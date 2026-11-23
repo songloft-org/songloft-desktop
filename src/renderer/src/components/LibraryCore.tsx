@@ -45,6 +45,7 @@ export function TrackRow({
   moreId,
   locLabel,
   onSelect,
+  onPlay,
   onFav,
   onMore,
   onRemove
@@ -61,6 +62,8 @@ export function TrackRow({
   moreId?: string
   locLabel?: string
   onSelect: (id: string) => void
+  /** 双击行起播（旧 renderer 同交互：单击只选中） */
+  onPlay?: () => void
   onFav?: (id: string) => void
   onMore?: (id: string, e: MouseEvent<HTMLElement>) => void
   onRemove?: (id: string) => void
@@ -70,6 +73,7 @@ export function TrackRow({
       className={`${ROW}${song.hid ? ' hid' : ''}${on ? ' on' : ''}`}
       data-sid={song.id}
       onClick={() => onSelect(song.id)}
+      onDoubleClick={onPlay}
       onContextMenu={(e) => {
         onMore?.(song.id, e)
       }}
@@ -151,6 +155,7 @@ export function TrackCard({
   favOn = false,
   moreId,
   onSelect,
+  onPlay,
   onFav,
   onMore
 }: {
@@ -159,6 +164,8 @@ export function TrackCard({
   favOn?: boolean
   moreId?: string
   onSelect: (id: string) => void
+  /** 双击卡片起播（与列表行的交互一致） */
+  onPlay?: () => void
   onFav?: (id: string) => void
   onMore?: (id: string, e: MouseEvent<HTMLElement>) => void
 }) {
@@ -168,6 +175,7 @@ export function TrackCard({
         className={`${CARD}${song.hid ? ' hid' : ''}${on ? ' on' : ''}`}
         data-sid={song.id}
         onClick={() => onSelect(song.id)}
+        onDoubleClick={onPlay}
         onContextMenu={(e) => {
           onMore?.(song.id, e)
         }}
@@ -241,6 +249,7 @@ export function LibraryList({
   locLabel,
   footer,
   onSelect,
+  onPlay,
   onFav,
   onMore,
   onRemove
@@ -263,6 +272,8 @@ export function LibraryList({
    *  的滚动容器就是列表根自己，哨兵必须在根内才能被观察；grid 下自动 col-span-full。 */
   footer?: ReactNode
   onSelect: (id: string) => void
+  /** 双击行/卡片起播（传 id；调用方自己换算队列与起点） */
+  onPlay?: (id: string) => void
   onFav?: (id: string) => void
   onMore?: (id: string, e: MouseEvent<HTMLElement>) => void
   onRemove?: (id: string) => void
@@ -285,6 +296,7 @@ export function LibraryList({
           moreId={moreId}
           locLabel={locLabel}
           onSelect={onSelect}
+          onPlay={onPlay ? () => onPlay(s.id) : undefined}
           onFav={onFav}
           onMore={onMore}
           onRemove={onRemove}
@@ -302,6 +314,7 @@ export function LibraryList({
           favOn={favs ? favs.has(s.id) : favAll}
           moreId={moreId}
           onSelect={onSelect}
+          onPlay={onPlay ? () => onPlay(s.id) : undefined}
           onFav={onFav}
           onMore={onMore}
         />

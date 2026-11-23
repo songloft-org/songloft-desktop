@@ -25,6 +25,13 @@ export type InfiniteState = {
 
 export type Infinite<T> = InfiniteState & { items: T[] }
 
+/**
+ * `loadAll` 的收场：complete = 到底了；failed = 真失败（分页出错 / 一页零新增）；
+ * cancelled = 这一代列表被顶掉了（resetKey 切换 / 刷新 / 卸载），不算错。
+ */
+export type LoadAllResult = 'complete' | 'failed' | 'cancelled'
+export type LoadAll<T> = (onPage?: (added: T[]) => void) => Promise<LoadAllResult>
+
 /** 从哨兵向上找最近的可滚动祖先（外滚页面 = .lib-outer；内滚列表 = .lt/.gs 根自身） */
 function scrollParent(el: HTMLElement): HTMLElement | null {
   let p = el.parentElement
@@ -197,13 +204,17 @@ export function useInfiniteRemote<T>(opts: {
   pageSize?: number
   /** 查询「身份」：变化即清空重拉第一页 */
   resetKey?: string
+  /** 去重键（loadAll 续拉时判「这页是不是全是旧的」）；不传则按引用判等 */
+  keyOf?: (item: T) => string | number
   /** 拉一页。offset 从 0 起；抛错交给页脚的重试按钮 */
   fetch: (offset: number, limit: number) => Promise<{ items: T[]; total: number }>
-}): Infinite<T> & { refresh: () => void } {
+}): Infinite<T> & { refresh: () => void; loadAll: LoadAll<T> } {
   const pageSize = opts.pageSize ?? 30
   const resetKey = opts.resetKey ?? ''
   const fetchRef = useRef(opts.fetch)
   fetchRef.current = opts.fetch
+  const keyOfRef = useRef(opts.keyOf)
+  keyOfRef.current = opts.keyOf
 
   const [items, setItems] = useState<T[]>([])
   const [total, setTotal] = useState(0)
@@ -255,6 +266,56 @@ export function useInfiniteRemote<T>(opts: {
   const loadMore = useCallback(() => run(false), [run])
   /** 保持已加载数量整表重取（数据可能变少：以服务端返回为准截断） */
   const refresh = useCallback(() => run(true), [run])
+
+  /**
+   * 后台把**余下的分页一次拉完**，每拉到一页把新增的那些回调一次 —— 「播放全部」用它：
+   * 起播只等已在手的那一页，余下的边拉边接进播放队列（调用方自己按 id 去重入队）。
+   *
+   * ★ 与 loadMore/refresh 共用 loadingRef 这把闸：一轮拉完期间滚动翻页不再另起请求
+   *   （loadAll 本来就会把余下的都接上）。列表本身也跟着补全（页脚的「正在加载」是真的）。
+   * ★ 零新增即 failed：后端排序平局打转 / 翻页期间数据被增删时，同一个 offset 再要
+   *   也只会原地转 —— 静默返回 complete 会骗过调用方（队列此刻一定是残缺的）。
+   * ★ 作废：resetKey 切换 / refresh / 卸载都会作废（检查序号）。作废后 loading 的收尾
+   *   归触发作废的那一方，这里不碰。
+   */
+  const loadAll = useCallback<LoadAll<T>>(
+    async (onPage) => {
+      if (loadingRef.current) return 'cancelled'
+      loadingRef.current = true
+      setLoading(true)
+      const seqAtStart = seq.current
+      try {
+        while (seq.current === seqAtStart && itemsRef.current.length < totalRef.current) {
+          const page = await fetchRef.current(itemsRef.current.length, pageSize).catch(() => null)
+          if (seq.current !== seqAtStart) return 'cancelled'
+          if (!page) return 'failed'
+          const keyOf = keyOfRef.current
+          const keys = new Set<string | number>()
+          const refs = new Set<T>()
+          for (const it of itemsRef.current) {
+            if (keyOf) keys.add(keyOf(it))
+            else refs.add(it)
+          }
+          const fresh = page.items.filter((it) => (keyOf ? !keys.has(keyOf(it)) : !refs.has(it)))
+          if (fresh.length === 0) return 'failed'
+          itemsRef.current = [...itemsRef.current, ...fresh]
+          totalRef.current = page.total
+          setItems(itemsRef.current)
+          setTotal(page.total)
+          onPage?.(fresh)
+        }
+        return seq.current === seqAtStart && itemsRef.current.length >= totalRef.current
+          ? 'complete'
+          : 'cancelled'
+      } finally {
+        if (seq.current === seqAtStart) {
+          loadingRef.current = false
+          setLoading(false)
+        }
+      }
+    },
+    [pageSize]
+  )
 
   // 追加一页后，若哨兵仍在触发区（页数据太少没填满视口），链式补载下一页
   const chainCheckRef = useRef<(() => void) | null>(null)
@@ -332,7 +393,8 @@ export function useInfiniteRemote<T>(opts: {
     nearBottom,
     loadMore,
     sentinelRef,
-    refresh
+    refresh,
+    loadAll
   }
 }
 

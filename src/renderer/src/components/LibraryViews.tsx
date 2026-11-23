@@ -390,10 +390,13 @@ const RAD_PLAY =
 
 export function RadioList({
   stations,
-  favAll = false
+  favAll = false,
+  onPlay
 }: {
   stations: (RadioRow & { vid?: boolean })[]
   favAll?: boolean
+  /** 点播放/暂停钮：true = 要播这个台。on 态视觉仍由本组件本地记账（乐观置位） */
+  onPlay?: (station: RadioRow & { vid?: boolean }, play: boolean) => void
 }) {
   const [copied, setCopied] = useState('')
   const [playing, setPlaying] = useState('')
@@ -465,7 +468,11 @@ export function RadioList({
                   <button
                     className={RAD_PLAY}
                     onClick={() => {
-                      if (r.live) setPlaying(on ? '' : r.n)
+                      if (r.live) {
+                        const next = !on
+                        setPlaying(next ? r.n : '')
+                        onPlay?.(r, next)
+                      }
                     }}
                   >
                     <Icon name={on ? 'i-pause' : 'i-play'} />
@@ -656,7 +663,8 @@ export function DimBrowseView({
   showHidden,
   current,
   onEntry,
-  onSelect
+  onSelect,
+  onPlay
 }: {
   songs: Song[]
   dim: string
@@ -667,6 +675,8 @@ export function DimBrowseView({
   current: string | null
   onEntry: (entry: string) => void
   onSelect: (id: string) => void
+  /** 双击条目起播（透传给二级列表） */
+  onPlay?: (id: string) => void
 }) {
   const dimName = DIM_NAMES[dim] || '歌手'
   const es = dimEntries(songs, dim)
@@ -713,6 +723,7 @@ export function DimBrowseView({
         withSrc
         withAct
         onSelect={onSelect}
+        onPlay={onPlay}
       />
       {footHTML(tail)}
     </>
