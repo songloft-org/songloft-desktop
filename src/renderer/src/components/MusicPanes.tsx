@@ -1,9 +1,8 @@
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import type { MouseEvent } from 'react'
 import type { SongSortField } from '@shared/types'
 import {
   localSongs,
-  radioStations,
   favLibSongs,
   favRadioStations,
   recTracks,
@@ -11,9 +10,9 @@ import {
   type Song
 } from '@/lib/data'
 import type { RadioRow } from '@/lib/dataset'
-import { songToRow } from '@/lib/song-row'
+import { radioToRow, songToRow } from '@/lib/song-row'
 import { PLC, PLART, RMI, RMH } from '@/lib/wbui'
-import { deleteSong, getSongs } from '@/api/endpoints'
+import { deleteSong, addRadios, getSongs } from '@/api/endpoints'
 import { useAuth } from '@/state/useAuth'
 import { useLibrary } from '@/state/useLibrary'
 import { Icon } from './ui/Icon'
@@ -101,7 +100,7 @@ function AddRadioModal({
   onClose
 }: {
   stations: RadioStation[]
-  onAdd: (r: RadioStation) => void
+  onAdd: (r: RadioStation) => Promise<void>
   onClose: () => void
 }) {
   const [url, setUrl] = useState('')
@@ -130,15 +129,20 @@ function AddRadioModal({
     if (!/^https?:\/\//i.test(u)) return fail('地址要以 http:// 或 https:// 开头')
     const dup = stations.find((r) => r.url === u)
     if (dup) return fail('这个地址已经在列表里了：' + dup.n)
-    // 格式从地址后缀推断，码率未知就不假装知道（原稿 radSubmit）
-    onAdd({
-      n: name.trim() || '未命名电台',
-      url: u,
-      fmt: radFmt(u),
-      br: 0,
-      live: true,
-      vid,
-      cv: ('g' + ((stations.length % 4) + 1)) as RadioStation['cv']
+    // 格式从地址后缀推断，码率未知就不假装知道（原稿 radSubmit）。
+    // 添加是异步真请求：失败把错误就地显示（表单保留，不用重填），成功由外面关弹窗
+    void Promise.resolve(
+      onAdd({
+        n: name.trim() || '未命名电台',
+        url: u,
+        fmt: radFmt(u),
+        br: 0,
+        live: true,
+        vid,
+        cv: ('g' + ((stations.length % 4) + 1)) as RadioStation['cv']
+      })
+    ).catch((error: unknown) => {
+      fail(error instanceof Error ? error.message : '添加失败，请稍后再试')
     })
   }
 
@@ -310,8 +314,25 @@ export function LibraryPane() {
   const menuRef = useRef<HTMLDivElement>(null)
   const delCancelRef = useRef<HTMLButtonElement>(null)
   const { current, select } = useSelection()
-  // 电台列表可变（添加电台会插到顶部）：radioStations 是 const，这里拷一份本地副本
-  const [stations, setStations] = useState<RadioStation[]>(radioStations)
+  // ── 会话与曲库数据版本（服务器/电台两个真数据源都依赖） ─────────────────
+  const auth = useAuth()
+  const libraryRevision = useLibrary((s) => s.revision)
+  const client = auth.status === 'authenticated' ? auth.client : null
+  // 电台列表：真数据源（type=radio 的歌曲一次拉全；数量级小，不分页）
+  const [stations, setStations] = useState<RadioStation[]>([])
+  const loadStations = useCallback(() => {
+    if (!client) {
+      setStations([])
+      return
+    }
+    const api = client
+    getSongs(api, { type: 'radio', limit: 500 })
+      .then((res) => setStations(res.songs.map(radioToRow)))
+      .catch(() => setStations([]))
+  }, [client])
+  useEffect(() => {
+    loadStations()
+  }, [loadStations, libraryRevision])
   const [radOpen, setRadOpen] = useState(false)
   const [radNew, setRadNew] = useState('')
   // 添加成功后滚到刚加的那条，别让它悄悄跑出视野（原稿 radSubmit）
@@ -331,9 +352,6 @@ export function LibraryPane() {
   }
 
   // ── 服务器曲库：真数据源（getSongs 远端分页） ──────────────────────────────
-  const auth = useAuth()
-  const libraryRevision = useLibrary((s) => s.revision)
-  const client = auth.status === 'authenticated' ? auth.client : null
   // 子标签 → type 组合：「全部」= 本地+网络（多值逗号排掉电台），本地/网络单值
   const subType: 'local' | 'remote' | ('local' | 'remote')[] =
     sub === 1 ? 'local' : sub === 2 ? 'remote' : ['local', 'remote']
@@ -593,12 +611,18 @@ export function LibraryPane() {
       }
     }
   }
-  // 添加成功：新台插到列表顶部，关弹窗，滚到刚加的那条
+  // 添加成功：真 POST /songs/radio，重拉电台列表，关弹窗，滚到刚加的那条；
+  // 失败把错误抛回去（弹窗里就地显示，表单不清空）
   const addRadio = (r: RadioStation) => {
-    setStations((s) => [r, ...s])
-    setRadOpen(false)
-    notify('已添加电台「' + r.n + '」')
-    setRadNew(r.n)
+    if (!client) return Promise.reject(new Error('未连接服务器'))
+    return addRadios(client, [{ url: r.url, title: r.n, is_video: r.vid || undefined }]).then(
+      () => {
+        setRadOpen(false)
+        notify('已添加电台「' + r.n + '」')
+        setRadNew(r.n)
+        loadStations()
+      }
+    )
   }
 
   return (
@@ -1480,11 +1504,13 @@ export function LikedPane() {
     el?.scrollIntoView({ block: 'nearest' })
     setRadNew('')
   }, [radNew])
-  const addRadio = (r: RadioStation) => {
+  const addRadio = (r: RadioStation): Promise<void> => {
+    // 收藏页暂还是 mock 数据源（favorites 接线属后续阶段），本地插入即可
     setFavRadios((s) => [r, ...s])
     setRadOpen(false)
     notify('已添加电台「' + r.n + '」')
     setRadNew(r.n)
+    return Promise.resolve()
   }
   // 收藏行级交互：列表本身就是收藏集合（favAll），取消收藏 = 移出列表（原稿 favToggle favAll 分支）
   const [libSongs, setLibSongs] = useState<Song[]>(favLibSongs)
