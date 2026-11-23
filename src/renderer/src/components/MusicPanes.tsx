@@ -2368,7 +2368,8 @@ export function LikedPane() {
 
 export function RecentPane() {
   const [view, setView] = useState<'list' | 'grid'>('list')
-  const { select } = useSelection()
+  // current 要传给 LibraryList（♫ 标记落在点过的那行）；"h0" 是 mock 时代的死值残留
+  const { current, select } = useSelection()
   // ── 真数据源：本机偏好 recentSongIds（播放成功时写，上限 200）→ 按 id 反查 ──
   const auth = useAuth()
   const client = auth.status === 'authenticated' ? auth.client : null
@@ -2559,7 +2560,7 @@ export function RecentPane() {
                 flow
                 songs={inf.items}
                 view={view}
-                current="h0"
+                current={current}
                 selected={null}
                 withTime
                 withSrc
