@@ -313,20 +313,31 @@ html[data-form='mini'] body {
  *   按钮等交互元素作为它们的子元素声明 no-drag —— no-drag 只对**后代**挖洞，
  *   所以不能用「覆盖层 + 兄弟按钮」的做法（那样按钮会被整块吞掉）。
  */
-.titlebar,
-.titlebar .topbar-mid,
-.titlebar .segment,
-.titlebar .win-ctrls,
-.titlebar .overflow-wrap,
-.titlebar .tab-strip {
+/* 顶栏内**所有**元素默认都是拖拽区：不管空白处命中的是哪个容器/装饰节点，
+   都不会出现「上下能拖、中间那条不能」的情况。 */
+.titlebar * {
   -webkit-app-region: drag;
 }
 
+/* 交互元素连同它们的子树（svg / span / use）一律 no-drag ——
+   ★ 只给 button 本身写 no-drag 不够：点图标时命中的是里面的 <svg>，
+     它会退回 drag，按钮就永远收不到点击（主题/设置按钮点不动的根因）。 */
 .titlebar button,
+.titlebar button *,
 .titlebar input,
+.titlebar input *,
 .titlebar a,
+.titlebar a *,
 .titlebar select,
-.titlebar textarea {
+.titlebar select *,
+.titlebar textarea,
+.titlebar textarea * {
+  -webkit-app-region: no-drag;
+}
+
+/* 扩展顶栏的 ⋯ 菜单是浮层，整块都要能点 */
+.titlebar .overflow-menu,
+.titlebar .overflow-menu * {
   -webkit-app-region: no-drag;
 }
 
