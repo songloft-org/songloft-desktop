@@ -1,0 +1,21 @@
+<svg width="512" height="512" viewBox="0 0 512 512" xmlns="http://www.w3.org/2000/svg">
+  <!--
+    托盘专用小尺寸图形（22/44px），从 icon.svg 简化而来：
+      · 去掉音符与投影 —— 22px 下是糊成一片的色噪点
+      · 描边 24→44、音条 5→3 且加粗 —— 小尺寸下保持可辨
+      · 保留品牌渐变（青 #06B6D4 → 紫 #8B5CF6，与 icon.svg 同源）
+    改动后跑 pnpm run icons 重新生成 build/tray-22.png / tray-44.png。
+  -->
+  <defs>
+    <linearGradient id="g" x1="0%" y1="100%" x2="0%" y2="0%">
+      <stop offset="0%" stop-color="#06B6D4"/><stop offset="100%" stop-color="#8B5CF6"/>
+    </linearGradient>
+  </defs>
+  <path d="M 256 66 L 424 234 L 424 406 Q 424 426 404 426 L 108 426 Q 88 426 88 406 L 88 234 Z"
+        stroke="url(#g)" stroke-width="44" stroke-linejoin="round" stroke-linecap="round" fill="none"/>
+  <g fill="url(#g)">
+    <rect x="163" y="316" width="40" height="72"  rx="20"/>
+    <rect x="236" y="280" width="40" height="108" rx="20"/>
+    <rect x="309" y="316" width="40" height="72"  rx="20"/>
+  </g>
+</svg>
