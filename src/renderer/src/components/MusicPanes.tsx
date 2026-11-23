@@ -80,8 +80,6 @@ const DD_MENU =
 const CHIP =
   'chip [&.on]:bg-accent-soft [&.on]:border-transparent [&.on]:text-accent [&.on]:font-semibold [&:hover:not(.on)]:border-accent [&:hover:not(.on)]:text-accent bg-surface border-line border-solid border text-ink-2 duration-[120ms] text-[10px] px-2.5 py-1 rounded-xl transition-all'
 
-const SORTS = ['名称', '歌手', '专辑', '时长']
-
 // 歌单卡 ⋯ 菜单头部的「名字 | 一句话描述」（原稿 PDESC）
 const PDESC: Record<string, string> = {
   深夜电台: '深夜低频与电音',
@@ -283,22 +281,23 @@ const SORT_SETS: Record<'local' | 'radio' | 'server', [string, string][]> = {
     ['码率', '高 → 低']
   ],
   server: [
-    ['名称', 'A → Z'],
-    ['歌手', 'A → Z'],
-    ['专辑', 'A → Z'],
-    ['时长', '短 → 长']
+    ['加入时间', '新 → 旧'],
+    ['加入时间', '旧 → 新'],
+    ['时长', '长 → 短'],
+    ['年份', '新 → 旧']
   ]
 }
 
 /**
  * 服务端排序档位 → 服务端排序字段（真数据源走后端排序，客户端不再重排）。
- * 档位顺序与 SORT_SETS.server 一一对应。
+ * 档位顺序与 SORT_SETS.server 一一对应；默认档（0）= 最新加入。
+ * 字段全部在后端 songOrderWhitelist（filters.go）内。
  */
 const SERVER_SORTS: { field: SongSortField; order: 'asc' | 'desc' }[] = [
-  { field: 'title', order: 'asc' },
-  { field: 'artist', order: 'asc' },
-  { field: 'album', order: 'asc' },
-  { field: 'duration', order: 'asc' }
+  { field: 'added_at', order: 'desc' },
+  { field: 'added_at', order: 'asc' },
+  { field: 'duration', order: 'desc' },
+  { field: 'year', order: 'desc' }
 ]
 
 /** 空态块（本地列表为空 / 未连接服务器 / 服务器曲库为空共用同一套版式） */
@@ -870,7 +869,7 @@ export function LibraryPane() {
                 <div className={DD_MENU} role="listbox" aria-label="排序方式">
                   {sortDefs.map(([label, hint], i) => (
                     <button
-                      key={label}
+                      key={`${label}:${hint}`}
                       className={`${DD_ITEM}${i === sortIdx ? ' on' : ''}`}
                       role="option"
                       aria-selected={i === sortIdx ? 'true' : 'false'}
@@ -2034,7 +2033,7 @@ export function LikedPane() {
               ref={sortRef}
               className={`sortdd [&.open_.dd-menu]:opacity-100 [&.open_.dd-menu]:pointer-events-auto [&.open_.dd-menu]:[transform:none] [&.open_.dd-menu]:visible flex-none relative${sortOpen ? ' open' : ''}`}
             >
-              <Tooltip content={'排序方式：' + SORTS[sortIdx] + '（点击展开可选）'}>
+              <Tooltip content={'排序方式：' + SORT_SETS.server[sortIdx][0] + '（点击展开可选）'}>
                 <button
                   className={LIB_LNK}
                   aria-expanded={sortOpen ? 'true' : 'false'}
@@ -2042,14 +2041,14 @@ export function LikedPane() {
                   onClick={() => setSortOpen((v) => !v)}
                 >
                   <Icon name="i-sort" />
-                  <span>{SORTS[sortIdx]}</span>
+                  <span>{SORT_SETS.server[sortIdx][0]}</span>
                   <Icon name="i-chev-down" className="caret ml-[-1px] h-2.5 w-2.5" />
                 </button>
               </Tooltip>
               <div className={DD_MENU} role="listbox" aria-label="排序方式">
                 {SORT_SETS.server.map(([label, hint], i) => (
                   <button
-                    key={label}
+                    key={`${label}:${hint}`}
                     className={`${DD_ITEM}${i === sortIdx ? ' on' : ''}`}
                     role="option"
                     aria-selected={i === sortIdx ? 'true' : 'false'}
@@ -2159,7 +2158,7 @@ export function LikedPane() {
               dim={dim}
               entry={entry}
               view={view}
-              sortLabel={SORTS[sortIdx]}
+              sortLabel={SORT_SETS.server[sortIdx][0]}
               showHidden={showHidden}
               current={current}
               onEntry={setEntry}
