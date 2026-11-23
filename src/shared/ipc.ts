@@ -537,11 +537,10 @@ export interface ClientUiSettings {
   autoNext: boolean
   trayIcon: boolean
   /**
-   * 两个形态各自的窗口置顶（与 AppSettings 的同名顶层字段语义重合，保存时同时写两份）。
-   * 原型设置面板没有这两项，是后来补的：miniAlwaysOnTop 默认开（迷你条浮在别的东西旁边
-   * 才有意义），大窗口默认关（见 AppSettings 那两个字段的说明）。
+   * 迷你条形态的窗口置顶（与 AppSettings 的同名顶层字段语义重合，保存时同时写两份）。
+   * 原型设置面板没有这项，是后来补的：miniAlwaysOnTop 默认开（迷你条浮在别的东西旁边
+   * 才有意义）。主窗口置顶已移除（大窗口是拿来并排用的）。
    */
-  alwaysOnTop: boolean
   miniAlwaysOnTop: boolean
   volume: number
   playMode: number
@@ -590,7 +589,6 @@ export const UI_BOOLEAN_KEYS = [
   'rememberProgress',
   'autoNext',
   'trayIcon',
-  'alwaysOnTop',
   'miniAlwaysOnTop',
   'normalize',
   'fingerprint',
@@ -607,8 +605,7 @@ export const DEFAULT_UI_SETTINGS: ClientUiSettings = {
   rememberProgress: true,
   autoNext: true,
   trayIcon: true,
-  // 与 AppSettings 顶层那两份同名字段同值起步（大窗口关、迷你条开），保存时双写保证不漂移
-  alwaysOnTop: false,
+  // 与 AppSettings 顶层那份同名字段同值起步（迷你条开），保存时双写保证不漂移
   miniAlwaysOnTop: true,
   volume: 100,
   playMode: 0,
@@ -743,16 +740,11 @@ export interface AppSettings {
   /** 关闭窗口时最小化到托盘而不是退出 */
   closeToTray: boolean
   /**
-   * 普通（非迷你）窗口是否置顶。
-   *
-   * ★ 与 miniAlwaysOnTop **各存一份、互不影响**：它们是「两种形态各自的窗口偏好」，不是同一个
-   *   开关的两种读法。合并成一个的话，用户为了不让大窗口挡着别人而关掉置顶，迷你条也会跟着
-   *   掉下去 —— 而迷你条的整个用法就是浮在别的窗口之上。
-   */
-  alwaysOnTop: boolean
-  /**
    * 迷你窗口是否置顶。**默认开**：迷你模式就是「挂在屏幕一角、停在别的东西旁边」，
    * 不浮着就失去意义了（想让它安静待着的人可以在迷你条上右键关掉）。
+   *
+   * 主窗口置顶曾与它并存（各存一份、互不影响），已移除：大窗口是拿来跟别的窗口
+   * 并排用的，浮在最上层只会碍事；且 Wayland 原生会话根本不支持置顶。
    */
   miniAlwaysOnTop: boolean
   /** 默认音量 0–1 */
@@ -875,8 +867,6 @@ export const DEFAULT_SETTINGS: AppSettings = {
   lyricShowTranslation: true,
   lyricShowRoman: false,
   closeToTray: false,
-  // 大窗口默认不置顶：它是要跟别的窗口并排用的，浮在最上层只会碍事
-  alwaysOnTop: false,
   // 迷你条默认置顶：见 AppSettings.miniAlwaysOnTop 的说明
   miniAlwaysOnTop: true,
   volume: 0.8,

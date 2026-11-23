@@ -678,9 +678,6 @@ export function SettingsPane({
             >
               <Toggle on={settings.miniAlwaysOnTop} onChange={set('miniAlwaysOnTop')} />
             </Row>
-            <Row title="主窗口置顶" sub="完整界面浮在其他窗口上层；与迷你条那份互不影响">
-              <Toggle on={settings.alwaysOnTop} onChange={set('alwaysOnTop')} />
-            </Row>
             <div className="set-danger">
               <div>
                 <b>恢复默认设置</b>
