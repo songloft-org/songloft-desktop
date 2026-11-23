@@ -49,7 +49,6 @@ export function WinTopBar({
       {/* 【临时诊断】搜索栏整块移除：验证「按钮点不动 / 空白不能拖」是否由它引起。
           测完恢复这一段即可。 */}
 
-
       <div aria-hidden className="titlebar-gap flex-1 self-stretch" style={DRAG} />
 
       <div className="items-center flex flex-none gap-3.5">
