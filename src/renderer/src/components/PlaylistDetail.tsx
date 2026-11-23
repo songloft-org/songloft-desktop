@@ -1,5 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent } from 'react'
-import type { Song } from '@/lib/data'
+import type { PlaybackContext, Song as ServerSong } from '@shared/types'
+import { getPlaylistSongs } from '@/api/endpoints'
+import { songToRow } from '@/lib/song-row'
+import { useAuth } from '@/state/useAuth'
+import { usePlayer } from '@/state/usePlayer'
+import { usePlaylists } from '@/state/usePlaylists'
 import { LibraryList } from './LibraryCore'
 import { RMI, RMH } from '@/lib/wbui'
 import { Icon } from './ui/Icon'
@@ -16,101 +21,6 @@ export type Playlist = {
   hid?: boolean
 }
 
-const PD_T = [
-  '雨夜列车',
-  '蓝色台风',
-  '空白磁带',
-  '慢速快门',
-  '无人便利店',
-  '玻璃海',
-  '冷萃',
-  '夜航西飞',
-  '潮汐',
-  '十六毫米',
-  '橘子汽水',
-  '光年之外',
-  '旧唱片行',
-  '雾中风景',
-  '沙滩上的收音机',
-  '折返',
-  '纸飞机',
-  '磁力线',
-  '静音模式',
-  '八月未央',
-  '逆光',
-  '跳房子',
-  '木星时刻',
-  '白色噪音',
-  '南方车站',
-  '火柴盒',
-  '落水天',
-  '空气人',
-  '数字花园',
-  '后窗',
-  '月台',
-  '消失的第七天',
-  '星轨',
-  '长夜漫游',
-  '半糖',
-  '高架桥下',
-  '潮间带',
-  '木马',
-  '铁皮屋顶',
-  '小雨转晴',
-  '风筝误',
-  '咖啡因',
-  '失焦',
-  '深海来信',
-  '午夜广播',
-  '琥珀',
-  '慢船去中国',
-  '风速十九米'
-]
-const PD_R = [
-  '陈默',
-  '林一',
-  '双生花',
-  '夜航',
-  '麦田',
-  '可乐',
-  '苏打绿岛',
-  '无风带',
-  '阿岚',
-  '白噪计划',
-  '山雾',
-  '低空飞行',
-  '陶子',
-  '纸片人',
-  '南方小站',
-  '猫町',
-  '逆流',
-  '拾光',
-  '木箱',
-  '半野',
-  '赤道',
-  '晚风',
-  '云图',
-  '海边'
-]
-const PD_B = [
-  '夜行记',
-  '潮汐表',
-  '空白带',
-  '慢速',
-  '便利贴',
-  '玻璃屋',
-  '冷萃集',
-  '西飞',
-  '折返点',
-  '秒速',
-  '橘子汽水',
-  '光年',
-  '旧唱片',
-  '雾中',
-  '纸飞机',
-  '磁力线'
-]
-const PD_G = ['电子', '民谣', '摇滚', '爵士', '流行', '古典']
 const SORTS: [string, string][] = [
   ['名称', 'A → Z'],
   ['歌手', 'A → Z'],
@@ -122,36 +32,6 @@ const DD_ITEM =
   'dd-item [&.on]:bg-accent-soft [&.on]:font-semibold [&.on]:text-accent [&.on_.ck]:opacity-100 [&.on_.hint]:opacity-72 [&.on_.hint]:text-accent [&_.ck]:flex-none [&_.ck]:h-[11px] [&_.ck]:opacity-0 [&_.ck]:text-accent [&_.ck]:w-[11px] [&_.hint]:flex-none [&_.hint]:tabular-nums [&_.hint]:text-[9px] [&_.hint]:text-ink-3 [&_.nm]:flex-1 [&_.nm]:min-w-0 [&_.nm]:overflow-hidden [&_.nm]:text-ellipsis [&_.nm]:whitespace-nowrap duration-[100ms] flex gap-1.5 hover:bg-surface-2 hover:text-ink items-center pb-[5px] pl-1.5 pr-2 pt-[5px] rounded-md text-[10.5px] text-ink-2 text-left transition-all w-full'
 // 封面色表：[封面色类, 中文名]（原稿 WBUI.GRAD 第 1/2 列），卡片用的是同一份
 const CVG_NAMES = ['黄橙', '紫', '绿', '珊瑚']
-
-function hash(s: string) {
-  let h = 5381
-  for (let i = 0; i < s.length; i++) h = ((h << 5) + h + s.charCodeAt(i)) | 0
-  return Math.abs(h)
-}
-
-function makeSongs(p: Playlist): Song[] {
-  const m = p.meta.match(/(\d+)\s*本地(?:\s*·\s*(\d+)\s*网络)?/)
-  const l = m ? parseInt(m[1], 10) : 0
-  const w = m ? parseInt(m[2] || '0', 10) : 0
-  const h = hash(p.key)
-  const out: Song[] = []
-  for (let i = 0; i < l + w; i++) {
-    const d = 138 + ((h + i * 37) % 212)
-    out.push({
-      id: `pd:${p.key}:${i}`,
-      t: PD_T[(h + i * 7) % PD_T.length],
-      r: PD_R[(h * 3 + i * 11) % PD_R.length],
-      b: PD_B[(h * 5 + i * 13) % PD_B.length],
-      gen: PD_G[(h + i * 5) % PD_G.length],
-      f: ['FLAC', 'MP3', 'M4A', 'WAV'][(h + i * 3) % 4],
-      d: Math.floor(d / 60) + ':' + ('0' + (d % 60)).slice(-2),
-      cv: (['g1', 'g2', 'g3', 'g4'] as const)[(h + i * 2) % 4],
-      src: i < l ? 'loc' : 'net',
-      hid: i > 0 && i % 7 === 3
-    })
-  }
-  return out
-}
 
 const BTN_SOLID =
   'btn-solid [&_.icon]:h-3 [&_.icon]:w-3 items-center bg-accent border-transparent border-solid border flex duration-[150ms] flex-none gap-1.5 hover:brightness-[1.07] px-3 py-[5px] rounded-[14px] shadow-[0_2px_6px_rgba(127,119,221,.3)] text-[10.5px] text-white transition-all'
@@ -199,8 +79,6 @@ export function PlaylistDetail({
   const [dim, setDim] = useState('')
   const [showHidden, setShowHidden] = useState(false)
   const [playId, setPlayId] = useState('')
-  const [favs, setFavs] = useState<Set<string>>(new Set())
-  const [removed, setRemoved] = useState<Set<string>>(new Set())
   const [menu, setMenu] = useState<{ id: string; rect: DOMRect } | null>(null)
   const [refreshing, setRefreshing] = useState(false)
   const [toast, setToast] = useState('')
@@ -218,7 +96,32 @@ export function PlaylistDetail({
   const bodyRef = useRef<HTMLDivElement>(null)
   const menuRef = useRef<HTMLDivElement>(null)
   const timer = useRef<number | undefined>(undefined)
-  const songs = useMemo(() => makeSongs(playlist), [playlist.key])
+  /*
+   * 真数据：GET /playlists/{id}/songs（歌单 id 就在 playlist.key —— 父级用 String(id) 当 key）。
+   * 行走 songToRow（曲库同口径：真封面 / 加入时间 / 隐藏语义都在），raw 按行序对回播放队列。
+   */
+  const plId = Number(playlist.key)
+  const client = useAuth((s) => (s.status === 'authenticated' ? s.client : null))
+  const [rawSongs, setRawSongs] = useState<ServerSong[]>([])
+  const [loadFailed, setLoadFailed] = useState(false)
+  const loadSongs = useCallback(() => {
+    if (!client) {
+      setRawSongs([])
+      return
+    }
+    getPlaylistSongs(client, plId, { limit: 500 })
+      .then((res) => {
+        setRawSongs(res.songs)
+        setLoadFailed(false)
+      })
+      .catch(() => setLoadFailed(true))
+  }, [client, plId])
+  useEffect(() => {
+    loadSongs()
+  }, [loadSongs])
+  const songs = useMemo(() => rawSongs.map(songToRow), [rawSongs])
+  const favoriteIds = usePlaylists((s) => s.favoriteIds)
+  const favs = useMemo(() => new Set(Array.from(favoriteIds, String)), [favoriteIds])
 
   useEffect(() => () => window.clearTimeout(timer.current), [])
   // 删除确认框打开时焦点默认落「取消」，回车不会误删
@@ -244,22 +147,16 @@ export function PlaylistDetail({
     setPlayId('')
     const scroller = bodyRef.current?.firstElementChild as HTMLElement | null
     scroller?.scrollTo(0, 0)
-    notify('已重新读取「' + playlist.name + '」· ' + songs.length + ' 首')
+    loadSongs() // 真数据源：重新拉一遍歌单歌曲
+    notify('已重新读取「' + playlist.name + '」')
     window.setTimeout(() => setRefreshing(false), 720)
   }
 
   const toggleFav = (id: string) => {
-    setFavs((m) => {
-      const n = new Set(m)
-      if (n.has(id)) {
-        n.delete(id)
-        notify('已取消收藏')
-      } else {
-        n.add(id)
-        notify('已收藏')
-      }
-      return n
-    })
+    const songId = Number(id)
+    const favorited = usePlaylists.getState().favoriteIds.has(songId)
+    void usePlaylists.getState().setFavorite(songId, !favorited)
+    notify(favorited ? '已取消收藏' : '已收藏')
   }
 
   const openMenu = (id: string, e: MouseEvent<HTMLElement>) => {
@@ -281,16 +178,36 @@ export function PlaylistDetail({
   const delSong = (id: string) => {
     const s = songById(id)
     if (!s) return
-    setRemoved((m) => {
-      const n = new Set(m)
-      n.add(id)
-      return n
-    })
+    // 本地先摘掉（界面即时反馈），后端成功与否 store 自带 toast
+    setRawSongs((list) => list.filter((x) => String(x.id) !== id))
     if (playId === id) setPlayId('')
+    void usePlaylists.getState().removeSong(plId, Number(id))
     notify('已从歌单移除「' + s.t + '」')
   }
 
   const songById = (id: string) => songs.find((s) => s.id === id) || null
+  const rawById = (id: string) => rawSongs.find((s) => String(s.id) === id) || null
+
+  // ── 播放接线：以展示顺序为队列（usePlayer 真源；播放上下文标歌单，服务 play-history）──
+  const playCtx: PlaybackContext = { type: 'playlist', key: String(plId) }
+  const rawSorted = useMemo(() => {
+    const byId = new Map(rawSongs.map((s) => [String(s.id), s]))
+    return songs.map((r) => byId.get(r.id)).filter((s): s is ServerSong => s !== undefined)
+  }, [songs, rawSongs])
+  const playRow = (id: string) => {
+    const idx = songs.findIndex((r) => r.id === id)
+    if (idx < 0) return
+    setPlayId(id)
+    void usePlayer.getState().playSongs(rawSorted, idx, playCtx)
+  }
+  const queueSong = (song: ServerSong, position: 'next' | 'end') => {
+    usePlayer.getState().addToQueue([song], position)
+  }
+  // 「正在播」高亮读真实播放器：当前曲在队列里就按 id 对亮
+  const currentId = usePlayer((s) => {
+    const cur = s.currentSong()
+    return cur ? String(cur.id) : null
+  })
 
   const menuAct = (k: string) => {
     if (!menu) return
@@ -306,15 +223,18 @@ export function PlaylistDetail({
       return
     }
     if (k === 'play') {
-      setPlayId(o.id)
-      notify('播放「' + o.t + '」')
+      playRow(o.id)
       return
     }
     if (k === 'next') {
+      const raw = rawById(o.id)
+      if (raw) queueSong(raw, 'next')
       notify('已加入下一首播放')
       return
     }
     if (k === 'queue') {
+      const raw = rawById(o.id)
+      if (raw) queueSong(raw, 'end')
       notify('已加入播放队列')
       return
     }
@@ -336,7 +256,7 @@ export function PlaylistDetail({
   // （原稿 pdMenuOpen / pdMenuClose 规则）
   useRmenu(menu, setMenu, menuRef, { paneRef, ctxSel: '[data-rmenu],[data-sid]' })
 
-  const live = songs.filter((s) => !removed.has(s.id))
+  const live = songs
   const visible = live
     .filter((s) => {
       if (!showHidden && s.hid) return false
@@ -396,8 +316,8 @@ export function PlaylistDetail({
   const playing = !!playId
   const playAll = () => {
     if (playId) {
-      setPlayId('')
-      notify('已停止播放「' + playlist.name + '」')
+      // 再点一次主按钮 = 暂停 / 继续（播放态归播放器，本页只标记「从这份歌单起播过」）
+      void usePlayer.getState().toggle()
       return
     }
     if (!visible.length) {
@@ -405,6 +325,7 @@ export function PlaylistDetail({
       return
     }
     setPlayId(visible[0].id)
+    void usePlayer.getState().playSongs(rawSorted, 0, playCtx)
     const scroller = bodyRef.current?.firstElementChild as HTMLElement | null
     scroller?.scrollTo(0, 0)
     notify(
@@ -630,7 +551,7 @@ export function PlaylistDetail({
           <LibraryList
             songs={inf.items}
             view={view}
-            current={playId}
+            current={currentId ?? playId}
             selected={null}
             withSrc
             withAct
@@ -638,13 +559,19 @@ export function PlaylistDetail({
             moreId={menu?.id}
             footer={<InfiniteFoot inf={inf} />}
             onSelect={(id) => setPlayId((p) => (p === id ? '' : id))}
+            onPlay={(id) => {
+              setPlayId(id)
+              playRow(id)
+            }}
             onFav={toggleFav}
             onMore={openMenu}
           />
         ) : (
           <div className="[&_.icon]:h-7 [&_.icon]:opacity-42 [&_.icon]:w-7 [&_b]:font-semibold [&_b]:text-[12px] [&_b]:text-ink-2 [&_span]:text-[10px] [&_span]:text-ink-3 flex flex-1 flex-col gap-[7px] items-center justify-center text-ink-3">
             <Icon name={q ? 'i-search' : 'i-list-add'} />
-            <b>{q ? '没有匹配的歌曲' : '这个歌单还没有歌'}</b>
+            <b>
+              {loadFailed ? '读取失败，点「刷新」重试' : q ? '没有匹配的歌曲' : '这个歌单还没有歌'}
+            </b>
             <span>
               {q ? '换个关键词试试，或点亮眼睛看隐藏歌曲' : '从曲库搜索歌名，拖进来就能加进歌单'}
             </span>
