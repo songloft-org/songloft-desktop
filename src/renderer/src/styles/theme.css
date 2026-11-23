@@ -1,0 +1,2415 @@
+@import 'tailwindcss';
+
+/* ============ 主题 token ============
+   换肤只改这里的 --color-* 与下面 [data-theme] 里的同名变量；
+   所有原子类（bg-surface / text-ink-2 / border-line …）都读 var(--color-*)，
+   所以在任意祖先上覆盖变量即可局部换肤。 */
+@theme {
+  --font-sans:
+    -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans CJK SC', 'Microsoft YaHei', sans-serif;
+
+  --color-accent: #7f77dd;
+  --color-accent-strong: #6c63d6;
+  --color-accent-soft: #eeedfe;
+  --color-surface: #ffffff;
+  --color-surface-2: #f7f7fa;
+  --color-ink: #2c2b33;
+  --color-ink-2: #6b6980;
+  --color-ink-3: #9a98a8;
+  --color-line: #e4e2ee;
+  --color-stage: #f1f0fb;
+  /* 危险动作红：此前以 #C8625C 字面值散落十余处，收进 token 统一取用 */
+  --color-danger: #c8625c;
+  --color-danger-strong: #c24a42;
+
+  --animate-eq: eq 0.9s ease-in-out infinite;
+  @keyframes eq {
+    0%,
+    100% {
+      transform: scaleY(0.5);
+    }
+    50% {
+      transform: scaleY(1);
+    }
+  }
+
+  /* tooltip 出现动画：原位缩放淡入（transformOrigin 由 JS 按弹出方位指定） */
+  --animate-tip: tip-in 0.16s cubic-bezier(0.33, 1.2, 0.5, 1) both;
+  @keyframes tip-in {
+    from {
+      opacity: 0;
+      transform: scale(0.94);
+    }
+    to {
+      opacity: 1;
+      transform: scale(1);
+    }
+  }
+
+  /* 大屏切歌过渡：整块按方向滑入（--dir 为 1 右滑进/-1 左滑进，由触发方向决定） */
+  --animate-track-in: track-in 0.32s cubic-bezier(0.33, 1, 0.4, 1) both;
+  @keyframes track-in {
+    from {
+      opacity: 0;
+      transform: translateX(calc(var(--dir, 1) * 16px));
+    }
+    to {
+      opacity: 1;
+      transform: none;
+    }
+  }
+
+  /* 大屏进出场：display 切换会自动重放入场；退场由 closing 态挂类触发 */
+  --animate-big-in: big-in 0.26s cubic-bezier(0.33, 1, 0.4, 1) both;
+  @keyframes big-in {
+    from {
+      opacity: 0;
+      transform: scale(0.965) translateY(12px);
+    }
+    to {
+      opacity: 1;
+      transform: none;
+    }
+  }
+  --animate-big-out: big-out 0.18s ease-in both;
+  @keyframes big-out {
+    to {
+      opacity: 0;
+      transform: scale(0.97) translateY(10px);
+    }
+  }
+}
+
+/* 品牌资产 / 阴影：不随主题翻 */
+:root {
+  --shadow: 0 8px 30px rgba(40, 35, 80, 0.12);
+  /* tooltip 阴影：比窗体 --shadow 轻一档，双色层（远投影定形 + 近投影贴底） */
+  --tip-shadow: 0 5px 16px rgba(40, 35, 80, 0.16), 0 1px 3px rgba(40, 35, 80, 0.1);
+  --mask: rgba(30, 27, 48, 0.26); /* 浅底上的模态遮罩；深空要单独加深，见下 */
+  --sk-shine: rgba(255, 255, 255, 0.6); /* 骨架屏扫光；深空主题下调弱，见下 */
+  --cover-bg: #f6d365;
+
+  /* 字幕悬浮歌词条（桌面悬浮预览）：明色即白底条，暗色块见皮肤区之后 */
+  --lyr-bg-rgb: 255, 255, 255; /* 条背景（配 --bg-alpha 调透明度） */
+  --lyr-brd-rgb: 0, 0, 0; /* 顶栏底部分隔线 */
+  --lyr-btn: #8a8896; /* 顶栏置顶/设置/关闭图标 */
+  --lyr-btn-hover-bg: rgba(0, 0, 0, 0.06);
+  --lyr-btn-hover-ink: #2c2b33;
+  --lyr-shadow: 0 4px 18px rgba(40, 35, 80, 0.14); /* 白条浮在浅底上需要投影定形 */
+  --logo-url: url('data:image/png;base64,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');
+}
+
+/* ============ 皮肤 × 明暗 ============
+   结构：data-theme=皮肤 id，data-mode=light|dark（auto 由 JS 解析后写入）。
+   每款皮肤一套亮色块 + 一套 [data-mode="dark"] 暗色块；暗色块统一带
+   --shadow/--mask/--sk-shine 深色值（亮色用 :root 里的默认）。
+   原「深空」配色即暮紫的暗色形态（保持老用户观感连续）。 */
+
+/* ---- 暮紫（默认皮肤：亮色就是 @theme 基底，无需再声明） ---- */
+[data-theme='default'][data-mode='dark'] {
+  --color-accent: #afa9ec;
+  --color-accent-strong: #c4bef5;
+  --color-accent-soft: #333047;
+  --color-surface: #1e1e22;
+  --color-surface-2: #25252b;
+  --color-ink: #e8e8ec;
+  --color-ink-2: #a0a0aa;
+  --color-ink-3: #6e6e78;
+  --color-line: #3a3a42;
+  --color-stage: #26242e;
+  --shadow: 0 8px 30px rgba(0, 0, 0, 0.4);
+  /* 深底上 26% 的深紫压不出层次（底下本来就是 #1E1E22），要更重、更黑 */
+  --mask: rgba(4, 3, 10, 0.52);
+  /* 骨架屏扫光：深底上 60% 白会晃眼，压到 6% 只留一点流动感 */
+  --sk-shine: rgba(255, 255, 255, 0.06);
+}
+
+/* ---- 森野 ---- */
+[data-theme='forest'] {
+  --color-accent: #3f9e80;
+  --color-accent-strong: #2f8769;
+  --color-accent-soft: #e4f4ee;
+  --color-surface: #ffffff;
+  --color-surface-2: #f4f9f6;
+  --color-ink: #26332e;
+  --color-ink-2: #5f726a;
+  --color-ink-3: #96a8a0;
+  --color-line: #dcebe4;
+  --color-stage: #eaf5ef;
+}
+[data-theme='forest'][data-mode='dark'] {
+  --color-accent: #4fbf97;
+  --color-accent-strong: #6ed2b1;
+  --color-accent-soft: #24352e;
+  --color-surface: #1a221e;
+  --color-surface-2: #202924;
+  --color-ink: #e2ece6;
+  --color-ink-2: #9aafa3;
+  --color-ink-3: #5e6f65;
+  --color-line: #313e37;
+  --color-stage: #212a25;
+  --shadow: 0 8px 30px rgba(0, 0, 0, 0.4);
+  --mask: rgba(2, 8, 5, 0.52);
+  --sk-shine: rgba(255, 255, 255, 0.06);
+}
+
+/* ---- 暖阳 ---- */
+[data-theme='sun'] {
+  --color-accent: #e08a3c;
+  --color-accent-strong: #c9772b;
+  --color-accent-soft: #fdf0e4;
+  --color-surface: #ffffff;
+  --color-surface-2: #fbf7f2;
+  --color-ink: #3a2e24;
+  --color-ink-2: #7a6857;
+  --color-ink-3: #ac9a88;
+  --color-line: #f0e4d6;
+  --color-stage: #fdf3e9;
+}
+[data-theme='sun'][data-mode='dark'] {
+  --color-accent: #e5a35c;
+  --color-accent-strong: #efb677;
+  --color-accent-soft: #3c3226;
+  --color-surface: #242019;
+  --color-surface-2: #2b2620;
+  --color-ink: #f0e9df;
+  --color-ink-2: #b3a898;
+  --color-ink-3: #756b5d;
+  --color-line: #3d372e;
+  --color-stage: #2c2721;
+  --shadow: 0 8px 30px rgba(0, 0, 0, 0.4);
+  --mask: rgba(10, 6, 2, 0.52);
+  --sk-shine: rgba(255, 255, 255, 0.06);
+}
+
+/* ---- 樱粉 ---- */
+[data-theme='sakura'] {
+  --color-accent: #d66890;
+  --color-accent-strong: #c05580;
+  --color-accent-soft: #fbeaf0;
+  --color-surface: #ffffff;
+  --color-surface-2: #fbf5f7;
+  --color-ink: #382a31;
+  --color-ink-2: #7a616c;
+  --color-ink-3: #ac93a0;
+  --color-line: #f1dfe7;
+  --color-stage: #faeff3;
+}
+[data-theme='sakura'][data-mode='dark'] {
+  --color-accent: #e08cad;
+  --color-accent-strong: #ec9fb6;
+  --color-accent-soft: #3e2c36;
+  --color-surface: #231c20;
+  --color-surface-2: #2a2226;
+  --color-ink: #ede4e8;
+  --color-ink-2: #a896a0;
+  --color-ink-3: #6e5e67;
+  --color-line: #3d3138;
+  --color-stage: #2c2428;
+  --shadow: 0 8px 30px rgba(0, 0, 0, 0.4);
+  --mask: rgba(8, 3, 6, 0.52);
+  --sk-shine: rgba(255, 255, 255, 0.06);
+}
+
+/* ---- 海雾 ---- */
+[data-theme='ocean'] {
+  --color-accent: #3d8bd4;
+  --color-accent-strong: #2f77ba;
+  --color-accent-soft: #e6f1fb;
+  --color-surface: #ffffff;
+  --color-surface-2: #f4f8fc;
+  --color-ink: #22303c;
+  --color-ink-2: #5d7080;
+  --color-ink-3: #92a5b3;
+  --color-line: #dbe7f0;
+  --color-stage: #ecf4fa;
+}
+[data-theme='ocean'][data-mode='dark'] {
+  --color-accent: #6fa9e0;
+  --color-accent-strong: #8cbce8;
+  --color-accent-soft: #2a3644;
+  --color-surface: #1d2126;
+  --color-surface-2: #242a30;
+  --color-ink: #e5eaee;
+  --color-ink-2: #9faebb;
+  --color-ink-3: #64727e;
+  --color-line: #343c44;
+  --color-stage: #252b31;
+  --shadow: 0 8px 30px rgba(0, 0, 0, 0.4);
+  --mask: rgba(2, 5, 8, 0.52);
+  --sk-shine: rgba(255, 255, 255, 0.06);
+}
+
+/* ---- 墨玉 ---- */
+[data-theme='graphite'] {
+  --color-accent: #63616e;
+  --color-accent-strong: #4e4c58;
+  --color-accent-soft: #ececf1;
+  --color-surface: #ffffff;
+  --color-surface-2: #f6f6f8;
+  --color-ink: #26262b;
+  --color-ink-2: #66656e;
+  --color-ink-3: #9b9aa3;
+  --color-line: #e2e1e7;
+  --color-stage: #eff0f3;
+}
+[data-theme='graphite'][data-mode='dark'] {
+  --color-accent: #9c99a9;
+  --color-accent-strong: #b4b1c0;
+  --color-accent-soft: #303037;
+  --color-surface: #1d1d21;
+  --color-surface-2: #242429;
+  --color-ink: #e7e7eb;
+  --color-ink-2: #a2a1ac;
+  --color-ink-3: #66656e;
+  --color-line: #3a3a40;
+  --color-stage: #26262b;
+  --shadow: 0 8px 30px rgba(0, 0, 0, 0.4);
+  --mask: rgba(3, 3, 5, 0.52);
+  --sk-shine: rgba(255, 255, 255, 0.06);
+}
+
+/* 字幕悬浮条暗态（所有皮肤暗色共用）：即原稿硬编码的暗色桌面悬浮条 */
+[data-mode='dark'] {
+  --lyr-bg-rgb: 38, 36, 46;
+  --lyr-brd-rgb: 255, 255, 255;
+  --lyr-btn: #9a97a5;
+  --lyr-btn-hover-bg: rgba(255, 255, 255, 0.1);
+  --lyr-btn-hover-ink: #ffffff;
+  --lyr-shadow: none;
+  /* tooltip 阴影暗态：深底上浅色投影压不出层次，换成更重的纯黑双色层 */
+  --tip-shadow: 0 5px 16px rgba(0, 0, 0, 0.5), 0 1px 3px rgba(0, 0, 0, 0.4);
+}
+
+/* ============ base 层（preflight 之外仍需保留的全局规则） ============ */
+@layer base {
+  /* 原稿把 body 当设计稿画布（灰底 + 底部留白）；真实窗口是透明无边框窗口，
+     底色与边距由 .win 自己画（见 base.css），这里只留排版口径。 */
+  body {
+    @apply m-0 font-sans text-[12px] leading-[1.4] text-ink antialiased;
+  }
+  svg {
+    @apply block;
+  }
+  button {
+    @apply cursor-pointer border-0 bg-transparent text-inherit [font:inherit];
+  }
+}
+
+/* ============ 运行时类名兜底 ============
+   这些类名是 JS 运行时才拼出来的，静态注入扫不到：
+     · renderActs() 的 b.cls        → btn-soft / btn-solid
+     · s.cv 拼封面色                → g1..g4
+     · className 赋给浮层与 toast   → rmenu / toast
+   统一用 @apply 从同一套原子类生成，保证与标签上的写法逐字同源。 */
+@layer components {
+  /* 曲库工具栏按钮：renderActs() 用 b.cls 拼类名（btn-soft / btn-solid），
+     静态扫不到，token 串直接对齐同类静态实例（如「随机播放」「新建歌单」）。 */
+  .btn-soft {
+    @apply whitespace-nowrap [&_.icon]:h-3 [&_.icon]:w-3 items-center bg-surface border-line border-solid border text-ink-2 flex duration-[150ms] flex-none text-[10.5px] gap-1.5 hover:bg-accent-soft hover:border-accent hover:text-accent px-3 py-[5px] rounded-[14px] transition-all;
+  }
+  /* 小号变体：度量对齐 lib-primary.sm，与并排的小主按钮同高同圆角 */
+  .btn-soft.sm {
+    @apply px-[8px] py-[3px] rounded-[6px] text-[9.5px];
+  }
+  .btn-solid {
+    @apply [&.is-off]:opacity-42 [&.is-off]:pointer-events-none [&.is-off]:shadow-[none] [&_.icon]:h-3 [&_.icon]:w-3 items-center bg-accent border-transparent border-solid border text-white flex duration-[150ms] flex-none text-[10.5px] gap-1.5 hover:brightness-[1.07] px-3 py-[5px] rounded-[14px] shadow-[0_2px_6px_rgba(127,119,221,.3)] transition-all;
+  }
+
+  .g1 {
+    @apply bg-[linear-gradient(135deg,#F6D365,#F9A03F)];
+  }
+  .g2 {
+    @apply bg-[linear-gradient(135deg,#8E8BE8,#6C63D6)];
+  }
+  .g3 {
+    @apply bg-[linear-gradient(135deg,#7FC8A9,#3F9E80)];
+  }
+  .g4 {
+    @apply bg-[linear-gradient(135deg,#F2958E,#D9706B)];
+  }
+  .rmenu {
+    @apply fixed left-0 top-0 z-[200] w-[214px] p-[5px] flex flex-col gap-[1px] bg-surface border border-solid border-line rounded-[10px] shadow-[var(--shadow)];
+  }
+  .toast {
+    @apply fixed left-[50%] bottom-6.5 z-[300] py-[7px] px-3.5 rounded-full bg-[rgba(44,43,51,.93)] text-white text-[10.5px] tracking-[.2px] opacity-0 [transform:translate(-50%,6px)] transition-all duration-[160ms] pointer-events-none [&.on]:opacity-100 [&.on]:[transform:translate(-50%,0)];
+  }
+
+  /* 缩略图封面 hover 时的一层极淡压暗，给「这张卡正在被操作」一个比阴影更直接的反馈。
+     强度 .07 是实测值：再高封面主体会发灰，再低看不出来。
+     用真正的 :hover 选择器而非 Tailwind 的 hover: 变体 —— 后者被包在
+     @media (hover: hover) 里，无头环境恒为 false，测不出也调不准。
+     层级压在与 scrim 同一个 z-1（DOM 在其后，故覆盖 scrim），按钮 z-2/z-3 仍在它之上。 */
+  .gs-dim {
+    @apply absolute inset-0 z-1 opacity-0 pointer-events-none transition-all duration-[160ms] bg-[rgba(8,6,18,.07)];
+  }
+  .gs-cv:hover .gs-dim {
+    @apply opacity-100;
+  }
+
+  /* 收藏激活态的「圆形阴影」：不是 drop-shadow（那会贴着心形轮廓走），而是按钮大小的一团
+     从中心往外衰减的暗雾，压在 21px 按钮背后。
+     ① 必须放在独立的 ::before 上（inset:-9px，39px 见方）：如果把渐变直接写成按钮的
+        background，`rounded-full` 会在按钮边缘把渐变硬裁成一条正圆——那正是"太整齐"的来源。
+        ::before 溢出按钮外、又不被 overflow 裁切，边界才能自然消失。
+        用 z-index:-1 让它落在心形下面：按钮自己有 z-3，是个层叠上下文，负 z 只退到
+        按钮背景与内容之间，仍稳稳盖在封面之上。
+     ② 边缘"不整齐"靠三团不同中心/不同半径的径向渐变叠出来：中心 .060 / .024 / .017
+        按 alpha 合成约 .10（1-(1-a)(1-b)(1-c)），形状是一坨偏心、非正圆的雾，
+        没有一条能看出来的等值线；外层再给 .35px 模糊，把最后一点矢量感磨掉。
+     ②' 但"偏心"只许偏在边界上，不能偏在墨量上：三团按 alpha×面积 算出的质量中心必须
+        落在按钮中心 (10.5,10.5)。上一版团心在 52/62/40%，质量中心被拉到 x=11.6
+        （右偏 1.1px），白心压在偏右的暗盘上就显成"心形没居中"。现取 49% / 60%58% / 38%42%，
+        质量中心 (10.46,10.47)，偏差 ≤0.05px；轮廓仍是一头右下一头左上，边界依旧不规整。
+     ③ 半径上限 11px 略大于按钮半径 10.5px，但衰减到 transparent 的位置在 82~90%，
+        所以边缘附近已经几乎为 0，不会被封面卡片的 overflow-hidden 切出直边。 */
+  .gs-fav::before {
+    content: '';
+    position: absolute;
+    inset: -9px;
+    z-index: -1;
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 0.16s linear;
+    filter: blur(0.35px);
+    background:
+      radial-gradient(
+        ellipse 11px 10.5px at 49% 49%,
+        rgba(4, 2, 12, 0.06) 0%,
+        rgba(4, 2, 12, 0.031) 46%,
+        transparent 82%
+      ),
+      radial-gradient(circle 8.5px at 60% 58%, rgba(4, 2, 12, 0.024) 0%, transparent 88%),
+      radial-gradient(circle 7.5px at 38% 42%, rgba(4, 2, 12, 0.017) 0%, transparent 90%);
+  }
+  .gs-fav.on::before {
+    opacity: 1;
+  }
+
+  /* 弹窗蒙版（rc-mask）与 tooltip portal 到 .win 上作为挂载点：蒙版 absolute
+     inset-0 盖住窗体卡片（= 未来 Electron 程序的 BrowserWindow），不是浏览器视口。
+     宿主必须自己是定位上下文，否则 inset-0 / 锚定坐标会落到更外层的定位祖先。 */
+  .win:has(> .rc-mask),
+  .win:has(> [role='tooltip']) {
+    position: relative;
+  }
+}
+
+/* 工具栏按钮的图标尺寸必须落在 utilities 层。
+   原因：SVG 上自带 h-4 w-4（utilities 层），而 @layer components 的规则再具体也压不过
+   后置层的 utilities —— 层序优先于特异性。原稿靠 `.btn-solid .icon{12px}`（0,2,0）
+   压过 `.icon{16px}`，迁移后这条对应到 utility 就被层序吃掉了。
+   放进 utilities 层后，选择器特异性 0,2,0 > 0,1,0，恢复原行为。 */
+@layer utilities {
+  .btn-soft .icon,
+  .btn-solid .icon,
+  .lib-primary .icon,
+  .btn-danger .icon,
+  .lib-caret .icon,
+  .ex-input button .icon {
+    @apply h-3 w-3;
+  }
+
+  /* sm 档按钮字号 9.5px，12px 图标会明显高过字面，压到 11px（与 ex-tag 删除叉同档） */
+  .lib-primary.sm .icon,
+  .btn-soft.sm .icon,
+  .btn-danger.sm .icon {
+    @apply h-[11px] w-[11px];
+  }
+
+  /* 歌单页：只有缩略图一种视图（列表视图已按需求移除，不是隐藏——相关 DOM、CSS、JS 全删了），
+     这里只剩「显示隐藏歌单」的显隐。
+     必须落在 utilities 层：`.pl-grid` 自带 grid 工具类、`.pl-art` 自带 shadow 工具类，
+     components 层的规则再具体也压不过 utilities —— 层序优先于特异性。
+     隐藏状态挂在面板的 data-phid 上（hide / show），由脚本文末的 setHid 切换，CSS 只做呈现。 */
+  .pl.hid {
+    display: none;
+  }
+  .content[data-pane='playlists'][data-phid='show'] .pl.hid {
+    display: block;
+  }
+  /* 露出来的隐藏歌单压暗一半，和曲库里「已隐藏」的行一个语义 */
+  .content[data-pane='playlists'][data-phid='show'] .pl.hid .pl-art {
+    opacity: 0.5;
+  }
+
+  /* 刷新按钮：点下去把图标转一圈再复位（设计稿不接真实扫描，给一个必成的反馈） */
+  .pl-refreshing .icon {
+    animation: pl-spin 0.7s linear;
+  }
+  @keyframes pl-spin {
+    from {
+      transform: rotate(0deg);
+    }
+    to {
+      transform: rotate(360deg);
+    }
+  }
+
+  /* 封面右上角的 ⋯ 只在悬停/聚焦时出现。用真 :hover 写在 CSS 里，而不是往 14 张卡片的
+     class 串上再挂一个任意变体 —— 和上面 .gs-dim 同一个理由，也少改 14 行超长串。 */
+  .pl:hover .pl-m,
+  .pl-m:focus-visible {
+    opacity: 1;
+  }
+
+  /* 多选：复选框悬停或已选时浮现；选中态封面描一圈 accent、歌名变 accent。
+     同样用真 :hover，无头环境才能测出显隐。 */
+  .pl:hover .pl-ck,
+  .pl-ck.on {
+    opacity: 1;
+  }
+  .pl.sel .pl-art {
+    box-shadow:
+      0 0 0 2px var(--color-accent),
+      0 3px 10px rgba(40, 35, 80, 0.1);
+  }
+  .pl.sel b {
+    color: var(--color-accent);
+  }
+
+  /* ---- 按分类浏览的条目卡：hover 时封面保持原样 ----
+     点下去是「进层」不是放歌，所以这张卡不吃 pl-ic 那颗播放白圆：pl-ic 那身样式是给实心三角
+     写的（stroke-none + fill-current + 26px 白底圆角），换成描边图标后描边被抹掉、只剩 fill
+     的碎块，白底圆就成了一块什么都没有的白饼。条目卡靠 WBUI.card 的 noIc 把它关掉。
+     关掉之后封面中间只有名字首字，**hover 不再往上叠任何符号** —— 不加箭头，也不让首字淡出，
+     保持安静。可点的反馈交给卡片本来就有的两件事：封面阴影加深 + .gs-dim 那层 7% 压暗。
+     所以这里没有   .dim-cv 的规则；曾经为「hover 浮出一枚无底箭头」加过四条，已随箭头一起删掉。 */
+
+  /* ---- 外观主题面板：卡片 + 微型预览图 ----
+     这两块的类串以前是 1500 字符 ×4 抄在四张卡上（改一次预览图要动四处），现在只留这一份。
+     .tp 的配色必须写死字面值，不能用 var(--color-*) —— 预览图要展示的是「其它主题」长什么样，
+     而 var() 拿到的是当前主题。四套配色各给一组 --tp-* 变量，结构只写一份。
+     放 utilities 层：卡片元素上可能挂 utility 类，components 层压不过它们（层序优先于特异性）。 */
+  .theme-card {
+    border: 0.5px solid transparent;
+    border-radius: 9px;
+    cursor: pointer;
+    padding: 8px;
+    position: relative;
+    transition: border-color 0.16s;
+  }
+  .theme-card.active {
+    border-color: var(--color-accent);
+  }
+  .theme-card .tn {
+    align-items: center;
+    color: var(--color-ink-2);
+    display: flex;
+    font-size: 10px;
+    gap: 5px;
+  }
+  .theme-card .check {
+    color: var(--color-accent);
+    display: none;
+    margin-left: auto;
+  }
+  .theme-card.active .check {
+    display: block;
+  }
+
+  .tp {
+    --tp-surface: #ffffff;
+    --tp-side: #f7f7fa;
+    --tp-line: #e4e2ee;
+    --tp-ink: #2c2b33;
+    --tp-accent: #7f77dd;
+    --tp-accent2: #6c63d6;
+    border-radius: 6px;
+    box-shadow: inset 0 0 0 1px var(--tp-line);
+    display: flex;
+    flex-direction: column;
+    height: 64px;
+    margin-bottom: 6px;
+    overflow: hidden;
+  }
+  /* 预览形态开关：.dk 挂在卡片 tp 元素上，翻成对应皮肤的暗色形态；
+     暮紫暗色 = 原「深空」配色，直接覆写 .tp 基底变量。 */
+  .tp.dk {
+    --tp-surface: #1e1e22;
+    --tp-side: #25252b;
+    --tp-line: #3a3a42;
+    --tp-ink: #e8e8ec;
+    --tp-accent: #afa9ec;
+    --tp-accent2: #c4bef5;
+  }
+  .tp-forest {
+    --tp-surface: #ffffff;
+    --tp-side: #f4f9f6;
+    --tp-line: #dcebe4;
+    --tp-ink: #26332e;
+    --tp-accent: #3f9e80;
+    --tp-accent2: #2f8769;
+  }
+  .tp-forest.dk {
+    --tp-surface: #1a221e;
+    --tp-side: #202924;
+    --tp-line: #313e37;
+    --tp-ink: #e2ece6;
+    --tp-accent: #4fbf97;
+    --tp-accent2: #6ed2b1;
+  }
+  .tp-sun {
+    --tp-surface: #ffffff;
+    --tp-side: #fbf7f2;
+    --tp-line: #f0e4d6;
+    --tp-ink: #3a2e24;
+    --tp-accent: #e08a3c;
+    --tp-accent2: #c9772b;
+  }
+  .tp-sun.dk {
+    --tp-surface: #242019;
+    --tp-side: #2b2620;
+    --tp-line: #3d372e;
+    --tp-ink: #f0e9df;
+    --tp-accent: #e5a35c;
+    --tp-accent2: #efb677;
+  }
+  .tp-sakura {
+    --tp-surface: #ffffff;
+    --tp-side: #fbf5f7;
+    --tp-line: #f1dfe7;
+    --tp-ink: #382a31;
+    --tp-accent: #d66890;
+    --tp-accent2: #c05580;
+  }
+  .tp-sakura.dk {
+    --tp-surface: #231c20;
+    --tp-side: #2a2226;
+    --tp-line: #3d3138;
+    --tp-ink: #ede4e8;
+    --tp-accent: #e08cad;
+    --tp-accent2: #ec9fb6;
+  }
+  .tp-ocean {
+    --tp-surface: #ffffff;
+    --tp-side: #f4f8fc;
+    --tp-line: #dbe7f0;
+    --tp-ink: #22303c;
+    --tp-accent: #3d8bd4;
+    --tp-accent2: #2f77ba;
+  }
+  .tp-ocean.dk {
+    --tp-surface: #1d2126;
+    --tp-side: #242a30;
+    --tp-line: #343c44;
+    --tp-ink: #e5eaee;
+    --tp-accent: #6fa9e0;
+    --tp-accent2: #8cbce8;
+  }
+  .tp-graphite {
+    --tp-surface: #ffffff;
+    --tp-side: #f6f6f8;
+    --tp-line: #e2e1e7;
+    --tp-ink: #26262b;
+    --tp-accent: #63616e;
+    --tp-accent2: #4e4c58;
+  }
+  .tp-graphite.dk {
+    --tp-surface: #1d1d21;
+    --tp-side: #242429;
+    --tp-line: #3a3a40;
+    --tp-ink: #e7e7eb;
+    --tp-accent: #9c99a9;
+    --tp-accent2: #b4b1c0;
+  }
+
+  /* 顶栏：三个窗口点，第一个用强调色 —— 一眼分出「这是哪套主题」 */
+  .tp-top {
+    align-items: center;
+    background: var(--tp-surface);
+    border-bottom: 1px solid var(--tp-line);
+    display: flex;
+    flex: none;
+    gap: 3px;
+    height: 12px;
+    padding: 0 6px;
+  }
+  .tp-top i {
+    background: var(--tp-ink);
+    border-radius: 50%;
+    display: block;
+    height: 3px;
+    opacity: 0.32;
+    width: 3px;
+  }
+  .tp-top i:first-child {
+    background: var(--tp-accent);
+    opacity: 0.85;
+  }
+
+  /* 侧栏：三行导航块 */
+  .tp-bd {
+    display: flex;
+    flex: 1;
+    min-height: 0;
+  }
+  .tp-side {
+    background: var(--tp-side);
+    border-right: 1px solid var(--tp-line);
+    display: flex;
+    flex: none;
+    flex-direction: column;
+    gap: 4px;
+    padding: 6px 5px;
+    width: 21px;
+  }
+  .tp-side i {
+    background: var(--tp-ink);
+    border-radius: 2px;
+    display: block;
+    flex: none;
+    height: 3.5px;
+    opacity: 0.22;
+    width: 100%;
+  }
+  .tp-side i:first-child {
+    background: var(--tp-accent);
+    opacity: 0.85;
+  }
+
+  /* 主区：封面 + 两行标题 + 进度条 + 两行列表 —— 缩小到一个 135×64 的窗口里还能认出是播放器 */
+  .tp-main {
+    background: var(--tp-surface);
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    gap: 4px;
+    min-width: 0;
+    padding: 6px;
+  }
+  .tp-head {
+    align-items: center;
+    display: flex;
+    flex: none;
+    gap: 5px;
+    height: 18px;
+  }
+  .tp-cv {
+    background: linear-gradient(135deg, var(--tp-accent), var(--tp-accent2));
+    border-radius: 3px;
+    flex: none;
+    height: 18px;
+    width: 18px;
+  }
+  .tp-tx {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    gap: 3px;
+    min-width: 0;
+  }
+  .tp-tx i {
+    background: var(--tp-ink);
+    border-radius: 2px;
+    display: block;
+    height: 3px;
+  }
+  .tp-tx i:first-child {
+    opacity: 0.8;
+    width: 78%;
+  }
+  .tp-tx i:last-child {
+    opacity: 0.3;
+    width: 52%;
+  }
+  .tp-prog {
+    background: var(--tp-line);
+    border-radius: 1px;
+    display: block;
+    flex: none;
+    height: 2px;
+    overflow: hidden;
+  }
+  .tp-prog i {
+    background: var(--tp-accent);
+    border-radius: 1px;
+    display: block;
+    height: 2px;
+    width: 58%;
+  }
+  .tp-line {
+    background: var(--tp-ink);
+    border-radius: 1px;
+    display: block;
+    flex: none;
+    height: 2.5px;
+    opacity: 0.22;
+  }
+  .tp-line.s {
+    width: 62%;
+  }
+
+  /* ---- 设置面板：单页锚点 + 行 ----
+     设置是单页长滚动：左栏导航是锚点目录（点击平滑滚到对应 section，滚动时高亮联动），
+     右栏七个分区常驻堆叠，各自带 h4 标题。行统一成「标题 + 右侧控件 / 副标题在下一行」，
+     项之间一条 1px 线（和系统设置一个路数），分区标题下的第一项不画线。
+     .set-pane 显隐规则保留（section 永远带 .on），select/range 等后代选择器仍挂在它下面。 */
+
+  /* ---- 整页宽度护栏 ----
+     上限罩住整页（页头的「设置」标题一起）：
+     819 = 页面自身左右内边距 52 + 导航 124 + set-main 边框与内边距 23 + 内容列 620，
+     内容列上限由此自然得出，不再单独设 max。下限不下放到整页：窄窗时整页
+     min-width 会把内容挤出 win 的 overflow-hidden 被裁掉；窄窗兜底由
+     内容列自己的 min-width + set-main 横向滚动承担（页头只是标题+头像块，不需要护）。 */
+  .content[data-pane='settings'] {
+    max-width: 819px;
+    margin-inline: auto; /* 超宽窗时在侧边栏右侧的剩余空间内居中 */
+  }
+
+  .set-pane {
+    display: none;
+  }
+  .set-pane.on {
+    display: block;
+    /* 窄窗下限 380px：低于下限时靠 .set-main 的横向滚动条兜底，
+       而不是把行内容压扁；宽度上限由整页护栏（上方 768px）自然给出 */
+    min-width: 380px;
+  }
+  .set-row {
+    border-top: 1px solid var(--color-line);
+    padding: 10px 0;
+  }
+  /* h4 现在在 section 内部、行之前，所以「第一行」用 first-of-type 判定，不再用 first-child */
+  .set-pane > .set-row:first-of-type {
+    border-top: 0;
+    padding-top: 1px;
+  }
+  .sr-head {
+    align-items: center;
+    display: flex;
+    gap: 10px;
+    justify-content: space-between;
+  }
+  /* b 吃掉剩余宽度（与 lib-card 内同规则）：窄窗时长标题自行换行，不去挤压右侧控件 */
+  .sr-head > b {
+    color: var(--color-ink);
+    flex: 1;
+    font-size: 11.5px;
+    font-weight: 600;
+    min-width: 0;
+  }
+  .sr-sub {
+    color: var(--color-ink-3);
+    display: block;
+    font-size: 9.5px;
+    line-height: 1.5;
+    margin-top: 3px;
+  }
+  .sr-ctl {
+    align-items: center;
+    display: flex;
+    flex: none;
+    gap: 7px;
+  }
+  .sr-val {
+    color: var(--color-accent);
+    font-size: 10px;
+    font-variant-numeric: tabular-nums;
+    font-weight: 600;
+    min-width: 27px;
+    text-align: right;
+  }
+  /* 「服务端」这种小标记：底色用 accent-soft，跟着换肤走 */
+  .sr-tag {
+    background: var(--color-accent-soft);
+    border-radius: 3px;
+    color: var(--color-accent);
+    font-size: 8px;
+    font-style: normal;
+    font-weight: 600;
+    margin-left: 6px;
+    padding: 1px 4px;
+    vertical-align: 1px;
+    white-space: nowrap;
+  }
+  /* ---- 统一下拉组件（Select.tsx 配套，全项目唯一出口）----
+     触发器沿用原 .set-pane select 的度量：146px 定宽 / 11px 字号 / 圆角 6 /
+     surface-2 底 + line 边；弹层对齐账号菜单 .sa-menu 的浮层视觉
+     （surface 底 + line 边 + 8px 圆角 + 同一款阴影），选项 hover/键盘高亮 surface-2。
+     选中项前置 i-check（未选中隐藏占位），双行选项里标题左缘才能对齐。 */
+  .sel-btn {
+    align-items: center;
+    background: var(--color-surface);
+    border: 1px solid var(--color-line);
+    border-radius: 6px;
+    color: var(--color-ink);
+    cursor: pointer;
+    display: flex;
+    flex: none;
+    font: inherit;
+    font-size: 11px;
+    gap: 6px;
+    justify-content: space-between;
+    padding: 5px 9px;
+    text-align: left;
+    transition:
+      background 0.12s,
+      border-color 0.12s;
+    width: 146px;
+  }
+  .sel-btn:hover {
+    border-color: color-mix(in srgb, var(--color-accent) 45%, var(--color-line));
+  }
+  /* 打开即聚焦态：暗一档的 surface-2 底 + accent 边，与输入框 focus 同一口径；
+     平时是 surface 底（聚焦/未聚焦的底色反过来：暗色只在聚焦时出现）。
+     outline 关掉 UA 默认黑圈——选中回焦触发器（脚本 focus）会命中 :focus-visible，
+     键盘可达性由 accent 边框承担，不缺指示 */
+  .sel-btn:focus-visible,
+  .sel-btn.open {
+    background: var(--color-surface-2);
+    border-color: var(--color-accent);
+    outline: none;
+  }
+  .sel-btn .sel-chev {
+    color: var(--color-ink-3);
+    flex: none;
+    transition: transform 0.16s;
+  }
+  .sel-btn.open .sel-chev {
+    transform: rotate(180deg);
+  }
+
+  .sel-pop {
+    background: var(--color-surface);
+    border: 1px solid var(--color-line);
+    border-radius: 8px;
+    box-shadow: 0 6px 20px rgba(20, 16, 38, 0.18);
+    display: flex;
+    flex-direction: column;
+    gap: 1px;
+    max-height: 260px;
+    max-width: 300px;
+    overflow-y: auto;
+    padding: 3px;
+    position: fixed;
+    z-index: 200;
+  }
+  /* 检测重复「更多选项」菜单：与 sel-pop 同一浮层视觉，fixed 右对齐（transform 兜 translateX） */
+  .dup-pop {
+    background: var(--color-surface);
+    border: 1px solid var(--color-line);
+    border-radius: 10px;
+    box-shadow: 0 6px 20px rgba(20, 16, 38, 0.18);
+    display: flex;
+    flex-direction: column;
+    gap: 1px;
+    padding: 4px;
+    position: fixed;
+    transform: translateX(-100%);
+    z-index: 200;
+  }
+  .dup-pop button {
+    align-items: center;
+    background: none;
+    border: 0;
+    border-radius: 6px;
+    color: var(--color-ink);
+    cursor: pointer;
+    display: flex;
+    font: inherit;
+    font-size: 10.5px;
+    gap: 8px;
+    padding: 5px 10px 5px 8px;
+    text-align: left;
+    transition: background 0.12s;
+    white-space: nowrap;
+  }
+  .dup-pop button:hover {
+    background: var(--color-surface-2);
+  }
+  .dup-pop button .icon {
+    color: var(--color-ink-2);
+  }
+  .dup-sep {
+    background: var(--color-line);
+    display: block;
+    height: 1px;
+    margin: 3px 4px;
+  }
+  .sel-opt {
+    align-items: flex-start;
+    background: none;
+    border: 0;
+    border-radius: 6px;
+    color: var(--color-ink);
+    cursor: pointer;
+    display: flex;
+    flex: none;
+    font: inherit;
+    gap: 7px;
+    padding: 5px 7px;
+    text-align: left;
+    transition: background 0.12s;
+    width: 100%;
+  }
+  .sel-opt:hover,
+  .sel-opt.hi {
+    background: var(--color-surface-2);
+  }
+  .sel-opt:focus-visible {
+    outline: none;
+  }
+  .sel-ck {
+    color: var(--color-accent);
+    flex: none;
+    margin-top: 2px;
+    visibility: hidden;
+  }
+  .sel-opt.on .sel-ck {
+    visibility: visible;
+  }
+  .sel-tx {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+  }
+  .sel-lb {
+    color: var(--color-ink);
+    font-size: 10.5px;
+    line-height: 1.4;
+  }
+  .sel-opt.on .sel-lb {
+    color: var(--color-accent);
+    font-weight: 600;
+  }
+  .sel-ds {
+    color: var(--color-ink-3);
+    font-size: 9px;
+    line-height: 1.45;
+    margin-top: 1px;
+  }
+  .set-pane input[type='range'] {
+    accent-color: var(--color-accent);
+    cursor: pointer;
+    height: 3px;
+    width: 138px;
+  }
+  /* 开关：这套类串原来在 7 个地方各抄一遍（15px 高 / 26px 宽 / 圆点 11px / 位移 13px） */
+  .switch {
+    background: var(--color-line);
+    border: 0;
+    border-radius: 9px;
+    cursor: pointer;
+    display: block;
+    flex: none;
+    height: 15px;
+    padding: 0;
+    position: relative;
+    transition: background 0.15s;
+    width: 26px;
+  }
+  .switch::after {
+    background: #fff;
+    border-radius: 50%;
+    content: '';
+    height: 11px;
+    left: 2px;
+    position: absolute;
+    top: 2px;
+    transition: left 0.15s;
+    width: 11px;
+  }
+  .switch.on {
+    background: var(--color-accent);
+  }
+  .switch.on::after {
+    left: 13px;
+  }
+
+  /* ---- 快捷键的键帽 ----
+     动作在左、键帽在右（沿用 sr-head 的两端布局）；组合键用 + 号串联，
+     键帽本身不用 mono 字体——本项目字号体系里 mono 会显得突兀，600 字重够了。 */
+  .kbd {
+    background: var(--color-surface);
+    border: 1px solid var(--color-line);
+    border-radius: 5px;
+    color: var(--color-ink-2);
+    display: inline-block;
+    font-size: 9.5px;
+    font-weight: 600;
+    padding: 2px 6px;
+    white-space: nowrap;
+  }
+  .kbd-plus {
+    color: var(--color-ink-3);
+    font-size: 9px;
+  }
+
+  /* ---- 设置面板的「板块」----
+     板块容器只有一种：.set-sec 平铺分组（卡片形态已按反馈移除），板块之间用 1px 线隔开，
+     和 .set-row 的分隔线同一套视觉。往 .set-sec 里加 .set-row 就能长出设置项。 */
+  .set-sec {
+    border-top: 1px solid var(--color-line);
+    padding: 12px 0;
+  }
+  .set-sec:first-of-type {
+    border-top: 0;
+    padding-top: 1px;
+  }
+  /* 子分类标题与上一组之间多留呼吸，读起来是「段落」而不是「续行」 */
+  .sec-head {
+    align-items: center;
+    display: flex;
+    gap: 6px;
+    margin-bottom: 6px;
+  }
+  /* 板块标题统一 11.5px / 600 —— 与行标题同重同色，卡片内外不再分 11 / 11.5 两档 */
+  .sec-head h5 {
+    color: var(--color-ink);
+    font-size: 11.5px;
+    font-weight: 600;
+    letter-spacing: 0.2px;
+  }
+  .sec-tag {
+    background: var(--color-surface-2);
+    border-radius: 3px;
+    color: var(--color-ink-3);
+    font-size: 8px;
+    font-style: normal;
+    font-weight: 500;
+    padding: 1px 4px;
+  }
+  .sec-hint {
+    color: var(--color-ink-3);
+    display: block;
+    font-size: 9.5px;
+    line-height: 1.55;
+  }
+  /* 板块里第一行不再画线，否则小标题下面会多一条 */
+  .set-sec .sec-head + .set-row {
+    border-top: 0;
+    padding-top: 2px;
+  }
+
+  /* ---- 分类标题与吸顶面包屑 ----
+     大标题回归普通文档流（不再自带 sticky）：右栏滚动时标题跟着滚走，吸顶交给
+     .set-bar 面包屑条——分区顶越过内容区顶才渲染（SettingsPanel 的 stuckId）。
+     absolute 不占文档流，条高度怎么调都不会让大标题和行内容跳位置；
+     高度也从原来 sticky 标题的 ~36px 收紧到 30px。内容是「主分类 › 当前子分类」
+     （子分类取 spy 的 activeSub，仅当确实属于吸住的分区时显示）；底色不透明
+     （surface）盖住滚过的行，底部细线与行分隔线同一根。
+     注：sec-head（子分类标题）不做吸顶——子分区矮时没粘滞空间，行为不可靠。 */
+  .set-main h4 {
+    padding-bottom: 16px;
+  }
+  .sec-now {
+    color: var(--color-ink-3);
+    float: right;
+    font-size: 10px;
+    font-weight: 400;
+    letter-spacing: 0;
+  }
+  /* left: 124px = 左导航 w-[124px]；padding-left 16 对齐 set-main 的 pl-4；高度 30px 收紧吸顶 */
+  .set-bar {
+    align-items: center;
+    background: var(--color-surface);
+    border-bottom: 1px solid var(--color-line);
+    display: flex;
+    height: 30px;
+    left: 124px;
+    padding: 0 16px;
+    position: absolute;
+    right: 0;
+    top: 0;
+    z-index: 30;
+  }
+  .set-bar .crumb {
+    color: var(--color-ink);
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: 0.2px;
+  }
+  .set-bar .crumb-sep {
+    color: var(--color-ink-3);
+    font-size: 10px;
+    margin: 0 5px;
+  }
+  .set-bar .crumb-cur {
+    color: var(--color-ink-2);
+    font-size: 11px;
+    font-weight: 400;
+    letter-spacing: 0.2px;
+  }
+
+  /* ---- 主播放器的队列浮层（QueuePanel 共享组件的交互态）----
+     传 onRowClick 的行整行可点（迷你队列不传，无此态）；
+     传 onRemove 的行 hover 时时长让位给「移除」钮，宽度以两者占位近似持平，不引起行跳动 */
+  .mq-row.clickable {
+    cursor: pointer;
+  }
+  .mq-row .rm {
+    background: none;
+    border: 0;
+    border-radius: 4px;
+    color: var(--color-ink-3);
+    cursor: pointer;
+    display: none;
+    flex: none;
+    height: 16px;
+    place-items: center;
+    width: 24px;
+  }
+  .mq-row .rm:hover {
+    color: var(--color-ink);
+  }
+  .mq-row .rm .icon {
+    height: 10px;
+    width: 10px;
+  }
+  .mq-row:hover .rm {
+    display: grid;
+  }
+  .mq-row:hover .dur {
+    display: none;
+  }
+
+  /* ---- 长内容页（音乐库）需要滚动 ----
+     设置已迁入主内容区：面板高度由内容区 flex 拉伸决定（不再受视口 max-height 约束），
+     .set-main 必须 min-height:0 才会收缩并滚动；flex item 默认 min-height:auto，
+     少了这条它会把面板一路撑到内容高度，容器高度形同虚设。
+     左栏不滚：导航与账号块始终整条可见，跟着面板高度 stretch。 */
+  .set-main {
+    /* overflow-x 用 auto 而不是 hidden：内容列有 380px 下限，窄窗低于下限时
+       出横向滚动条，而不是无声裁掉行右侧的控件 */
+    min-height: 0;
+    overflow-x: auto;
+    overflow-y: auto;
+    scrollbar-color: transparent transparent;
+    scrollbar-width: thin;
+  }
+  .set-main::-webkit-scrollbar {
+    width: 7px;
+  }
+  .set-main::-webkit-scrollbar-button {
+    display: none;
+  }
+  .set-main::-webkit-scrollbar-corner,
+  .set-main::-webkit-scrollbar-track {
+    background: transparent;
+  }
+  .set-main::-webkit-scrollbar-thumb {
+    background: transparent;
+    background-clip: padding-box;
+    border: 2px solid transparent;
+    border-radius: 4px;
+    transition: background 0.18s;
+  }
+  .set-main:hover::-webkit-scrollbar-thumb {
+    background: rgba(120, 115, 140, 0.34);
+  }
+  .set-main:hover::-webkit-scrollbar-track {
+    background: rgba(120, 115, 140, 0.08);
+  }
+  .set-main:hover {
+    scrollbar-color: rgba(120, 115, 140, 0.34) transparent;
+  }
+
+  /* ---- 导航子锚点的展开 / 收起 ----
+   子锚点只在父分区处于高亮（滚动联动或点击）时展开，收起时不占高度：
+   grid-template-rows 0fr→1fr 做高度过渡；visibility 保证收起后 Tab 穿不进去
+   （visibility 可插值：展开立即显形，收起在过渡结束才隐去）。 */
+  .nav-sub {
+    display: grid;
+    grid-template-rows: 0fr;
+    transition: grid-template-rows 0.18s ease;
+  }
+  .nav-sub.open {
+    grid-template-rows: 1fr;
+  }
+  .nav-sub > div {
+    /* 树形引导线：压在父项图标中线上（px-2.5 + 14px icon → 中线约 17px），
+       子项文字经 8px 内缩后大致对齐父项文字，层级不用看颜色也能读出来 */
+    border-left: 1px solid var(--color-line);
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    margin-left: 16px;
+    min-height: 0;
+    overflow: hidden;
+    padding: 1px 0 1px 8px;
+    visibility: hidden;
+    transition: visibility 0.18s;
+  }
+  .nav-sub.open > div {
+    visibility: visible;
+  }
+
+  /* ---- 常规·登录状态 ----
+     登录态以身份行落在设置页「常规」第一项（原来在页头右上角、后来在顶栏头像菜单，
+     都因为「登录不是快节奏操作」被移走）；头像/名称/胶囊 tag 是共用基元（ua-*），
+     .acct-id 负责在 sr-head 里占标题位（flex:1，同 sr-head > b）。 */
+  .acct-id {
+    align-items: center;
+    display: flex;
+    flex: 1;
+    gap: 8px;
+    min-width: 0;
+  }
+  .ua-av {
+    align-items: center;
+    background: var(--color-accent);
+    border-radius: 50%;
+    color: var(--color-surface);
+    display: flex;
+    flex: none;
+    font-size: 9.5px;
+    font-weight: 600;
+    height: 21px;
+    justify-content: center;
+    width: 21px;
+  }
+  /* 本地模式头像：灰底 + user 图标，与已登录的 accent 圆区分 */
+  .ua-av.mute {
+    background: var(--color-surface-2);
+    color: var(--color-ink-3);
+  }
+  .ua-tx {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+  }
+  .ua-tx b {
+    color: var(--color-ink);
+    font-size: 11px;
+    font-weight: 600;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .ua-tx i {
+    color: var(--color-ink-3);
+    font-size: 8.5px;
+    font-style: normal;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .ua-tag {
+    background: var(--color-accent-soft);
+    border-radius: 8px;
+    color: var(--color-accent);
+    flex: none;
+    font-size: 8.5px;
+    font-style: normal;
+    padding: 1.5px 6px;
+  }
+  .ua-tag.mute {
+    background: var(--color-surface-2);
+    color: var(--color-ink-3);
+  }
+
+  /* ---- 扩展页（管理 + 商店）----
+     扩展不是普通内容 pane：入口在扩展模式屏的顶栏页签「管理」，视图在扩展模式
+     内容区域渲染（铺满标题栏以下），列表/网格自带滚动；页内控件（按钮/徽标/行/
+     卡片）走 .ext-* 族，所有颜色取主题 token，深浅色与四主题一起翻。 */
+  /* 搜索框：工具栏里 flex 吃满剩余宽度（input 的固有宽度不把它顶出去） */
+  .ext-search {
+    border-radius: 6px;
+  }
+  .ext-search:focus-within {
+    border-color: var(--color-accent);
+  }
+  .ext-search input::-webkit-search-cancel-button {
+    display: none;
+  }
+
+  .ext-btn {
+    align-items: center;
+    background: var(--color-surface);
+    border: 1px solid var(--color-line);
+    border-radius: 6px;
+    color: var(--color-ink-2);
+    display: flex;
+    flex: none;
+    font-size: 11px;
+    gap: 5px;
+    height: 26px;
+    padding: 0 10px;
+    transition:
+      background 0.15s,
+      color 0.15s,
+      border-color 0.15s;
+  }
+  .ext-btn .icon {
+    height: 12px;
+    width: 12px;
+  }
+  .ext-btn:hover:not(:disabled) {
+    background: var(--color-surface-2);
+    color: var(--color-ink);
+  }
+  .ext-btn:disabled {
+    opacity: 0.5;
+  }
+  /* 主操作（进商店 / 装）：accent-soft 底，不加边框——和页面里其余的「白底描边钮」拉开一档 */
+  .ext-btn.primary {
+    background: var(--color-accent-soft);
+    border-color: transparent;
+    color: var(--color-accent);
+    font-weight: 600;
+  }
+  .ext-btn.primary:hover:not(:disabled) {
+    background: var(--color-accent-soft);
+    color: var(--color-accent-strong);
+  }
+  /* 危险操作（覆盖安装）：红描边红字，hover 才上底 */
+  .ext-btn.danger {
+    border-color: rgba(200, 98, 92, 0.45);
+    color: var(--color-danger);
+  }
+  .ext-btn.danger:hover:not(:disabled) {
+    background: rgba(200, 98, 92, 0.08);
+    color: var(--color-danger-strong);
+  }
+  /* 有更新（立即更新）：琥珀描边——与「安装」的 accent、默认钮的灰三色拉开 */
+  .ext-btn.warn {
+    border-color: rgba(192, 138, 45, 0.45);
+    color: #a97b26;
+  }
+  .ext-btn.warn:hover:not(:disabled) {
+    background: rgba(192, 138, 45, 0.08);
+    color: #8a6520;
+  }
+
+  .ext-icobtn {
+    background: transparent;
+    border: 0;
+    color: var(--color-ink-2);
+    transition:
+      background 0.15s,
+      color 0.15s;
+  }
+  .ext-icobtn:hover:not(:disabled) {
+    background: var(--color-surface-2);
+    color: var(--color-ink);
+  }
+  .ext-icobtn.on {
+    color: var(--color-accent);
+  }
+  .ext-icobtn.danger:hover:not(:disabled) {
+    color: var(--color-danger);
+  }
+
+  .ext-badge {
+    background: var(--color-surface-2);
+    border-radius: 7px;
+    color: var(--color-ink-2);
+    flex: none;
+    font-size: 8.5px;
+    font-weight: 500;
+    padding: 1.5px 6px;
+    white-space: nowrap;
+  }
+  .ext-badge.accent {
+    background: var(--color-accent-soft);
+    color: var(--color-accent);
+  }
+  .ext-badge.warn {
+    background: rgba(192, 138, 45, 0.14);
+    color: #a97b26;
+  }
+  .ext-badge.danger {
+    background: rgba(200, 98, 92, 0.12);
+    color: var(--color-danger);
+  }
+  /* 权限数量徽标：悬停出 tooltip 速览，点击开详情弹窗 */
+  .ext-badge.perm {
+    cursor: pointer;
+  }
+
+  /* 已装列表：一个圆角容器 + 行分隔线；行 hover 起底色，抓手随行显形 */
+  .ext-list {
+    border: 1px solid var(--color-line);
+    border-radius: 10px;
+    padding: 2px;
+  }
+  /* 窗缘滚动条（扩展 pane 的 .ext-scroll + 音乐页外滚容器 .lib-outer +
+     订阅源弹窗滚动区 .rsm-body 共用，三处样式必须一致）：
+     - 两档透明度：常态 20%，拇指 :hover 加宽加深到 80%（border 收窄实现，无布局抖动），
+       轨道 :hover 显底色；transition 让 hover 明暗切换平滑
+     - min-height 保底拇指长度：无限滚动形式下列表可以很长，原生比例拇指会短到点不中
+     - ⚠️ 容器上不能设 scrollbar-width（哪怕 thin）——Chromium 121+ 一旦设了标准属性
+       就忽略全部 ::-webkit-* 自定义 */
+  .ext-scroll::-webkit-scrollbar,
+  .lib-outer::-webkit-scrollbar,
+  .rsm-body::-webkit-scrollbar {
+    width: 10px;
+  }
+  .ext-scroll::-webkit-scrollbar-track:hover,
+  .lib-outer::-webkit-scrollbar-track:hover,
+  .rsm-body::-webkit-scrollbar-track:hover {
+    background: var(--color-surface-2);
+  }
+  .ext-scroll::-webkit-scrollbar-thumb,
+  .lib-outer::-webkit-scrollbar-thumb,
+  .rsm-body::-webkit-scrollbar-thumb {
+    background-color: color-mix(in srgb, var(--color-ink-3) 20%, transparent);
+    background-clip: padding-box;
+    border-radius: 10px;
+    /* 透明边框只留左右（增宽/瘦身用）——上下必须为 0：四边都有的话 padding-box
+       裁剪会让可见背景距轨道端点缩进 3.5px，滚动到顶/底时拇指「够不着」两头 */
+    border-color: transparent;
+    border-style: solid;
+    border-width: 0 3.5px;
+    min-height: 48px;
+    transition: background-color 0.25s;
+  }
+  .ext-scroll::-webkit-scrollbar-thumb:hover,
+  .lib-outer::-webkit-scrollbar-thumb:hover,
+  .rsm-body::-webkit-scrollbar-thumb:hover {
+    background-color: color-mix(in srgb, var(--color-ink-3) 80%, transparent);
+    border-width: 0 1.5px;
+  }
+  .ext-row {
+    align-items: center;
+    border-radius: 8px;
+    cursor: pointer;
+    display: flex;
+    gap: 9px;
+    padding: 8px 10px;
+    position: relative;
+    transition: background 0.15s;
+  }
+  /* 行可点开详情；行内按钮的 pointer 由 base 层 button 规则统一给 */
+  .ext-row + .ext-row {
+    border-top: 1px solid var(--color-line);
+  }
+  .ext-row:hover {
+    background: var(--color-surface-2);
+  }
+  .ext-row.dragging {
+    opacity: 0.4;
+  }
+  /* 落点指示：压在行顶边的一条 accent 线（inset 阴影不占布局） */
+  .ext-row.over {
+    box-shadow: inset 0 2px 0 var(--color-accent);
+  }
+  /* GitHub star 徽标：复用 .ext-badge.warn 琥珀配色，这里只补图标排布 */
+  .ext-badge.star {
+    align-items: center;
+    display: inline-flex;
+    gap: 3px;
+  }
+  .ext-grip {
+    color: var(--color-ink-3);
+    flex: none;
+    height: 13px;
+    opacity: 0;
+    transition: opacity 0.15s;
+    width: 13px;
+  }
+  .ext-row:hover .ext-grip {
+    opacity: 1;
+  }
+  .ext-av {
+    align-items: center;
+    border-radius: 7px;
+    color: #fff;
+    display: flex;
+    flex: none;
+    font-size: 11px;
+    font-weight: 700;
+    height: 30px;
+    justify-content: center;
+    position: relative;
+    width: 30px;
+  }
+  .ext-name {
+    color: var(--color-ink);
+    font-size: 11.5px;
+    font-weight: 600;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .ext-meta {
+    color: var(--color-ink-2);
+    font-size: 10px;
+    margin-top: 3px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  /* 描述行与元信息行（来源/作者/主页）之间的间距略收紧 */
+  .ext-meta + .ext-meta {
+    margin-top: 2px;
+  }
+  .ext-meta .dim {
+    color: var(--color-ink-3);
+  }
+  .ext-meta .link {
+    color: var(--color-accent);
+    text-decoration: none;
+  }
+  .ext-meta .link:hover {
+    text-decoration: underline;
+  }
+
+  /* 行尾 ⋯ 菜单：偏好开关 + 低频动作 + 危险殿后；按钮 on 态给个 accent 提示 */
+  .ext-icobtn.on {
+    color: var(--color-accent);
+  }
+  .ext-menu {
+    background: var(--color-surface);
+    border: 1px solid var(--color-line);
+    border-radius: 8px;
+    box-shadow: 0 10px 28px rgba(40, 35, 80, 0.16);
+    min-width: 138px;
+    padding: 3px;
+    position: absolute;
+    right: 4px;
+    top: calc(100% - 4px);
+    z-index: 40;
+  }
+  .ext-menu button {
+    align-items: center;
+    border-radius: 6px;
+    color: var(--color-ink-2);
+    display: flex;
+    font-size: 11px;
+    gap: 7px;
+    padding: 5px 8px;
+    width: 100%;
+    transition:
+      background 0.15s,
+      color 0.15s;
+  }
+  .ext-menu button:hover {
+    background: var(--color-surface-2);
+    color: var(--color-ink);
+  }
+  .ext-menu button .icon {
+    flex: none;
+    height: 12px;
+    width: 12px;
+  }
+  .ext-menu button .chk {
+    color: var(--color-accent);
+    height: 11px;
+    margin-left: auto;
+    width: 11px;
+  }
+  .ext-menu button.danger {
+    color: var(--color-danger);
+  }
+  .ext-menu button.danger:hover {
+    background: rgba(200, 98, 92, 0.08);
+    color: var(--color-danger-strong);
+  }
+  .ext-menu .sep {
+    background: var(--color-line);
+    height: 1px;
+    margin: 3px 4px;
+  }
+
+  /* ---- 扩展商店 ----
+     卡片网格：auto-fill 最小 218px——窄窗一列、内容区宽了自动三列，
+     不写死列数；卡片内部与参考稿同一结构（顶部图标+名称+动作，描述，标签，底行）。 */
+  .ext-grid {
+    display: grid;
+    gap: 8px;
+    grid-template-columns: repeat(auto-fill, minmax(218px, 1fr));
+  }
+  .ext-card {
+    background: var(--color-surface);
+    border: 1px solid var(--color-line);
+    border-radius: 10px;
+    cursor: pointer;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding: 10px 11px;
+    transition: border-color 0.15s;
+  }
+  .ext-card:hover {
+    border-color: var(--color-ink-3);
+  }
+  .ext-card-top {
+    align-items: center;
+    display: flex;
+    gap: 8px;
+    min-width: 0;
+  }
+  .ext-card-top .ext-av {
+    height: 30px;
+    width: 30px;
+  }
+  .ext-card-name {
+    color: var(--color-ink);
+    flex: 1;
+    font-size: 11.5px;
+    font-weight: 600;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  /* 版本号跟在名称右边：名称过长截断也不挤掉版本（ver 不参与伸缩） */
+  .ext-card-ver {
+    color: var(--color-ink-3);
+    flex: none;
+    font-size: 10px;
+  }
+  .ext-card-desc {
+    color: var(--color-ink-2);
+    font-size: 10.5px;
+    line-height: 1.5;
+    margin: 0;
+    min-height: 31px; /* 描述固定两行高：一条描述与两条描述的卡片一样高 */
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    overflow: hidden;
+  }
+  .ext-card-tags {
+    align-items: center;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+    min-height: 19px;
+  }
+  .ext-card-foot {
+    align-items: center;
+    border-top: 1px solid var(--color-line);
+    color: var(--color-ink-3);
+    display: flex;
+    font-size: 9.5px;
+    gap: 8px;
+    justify-content: space-between;
+    margin-top: auto;
+    padding-top: 7px;
+  }
+  .ext-card-foot .link {
+    color: var(--color-accent);
+  }
+  .ext-card-foot .link:hover {
+    text-decoration: underline;
+  }
+
+  /* 骨架屏：加载中的占位卡片。结构复刻 ext-card 四段（头像+名称 / 描述两行 / 标签 / 底行），
+     底块用 surface-2，扫光走 --sk-shine（浅底白 60%、深底白 6%）；
+     整卡 pointer-events 全关——占位期间不可点、hover 也不变色 */
+  .ext-skel,
+  .ext-skel:hover {
+    border-color: var(--color-line);
+    cursor: default;
+    pointer-events: none;
+  }
+  .ext-skel-b {
+    background: var(--color-surface-2);
+    overflow: hidden;
+    position: relative;
+  }
+  .ext-skel-b::after {
+    animation: ext-shimmer 1.4s ease-in-out infinite;
+    background: linear-gradient(100deg, transparent 25%, var(--sk-shine) 50%, transparent 75%);
+    content: '';
+    inset: 0;
+    position: absolute;
+    transform: translateX(-100%);
+  }
+  @keyframes ext-shimmer {
+    to {
+      transform: translateX(100%);
+    }
+  }
+
+  /* ---- 管理订阅源弹窗（RegistrySourcesModal）----
+     弹窗本体 overflow-hidden 不滚：可滚的只有中段 .rsm-body（卡片 + 口径说明），
+     页头 / 添加行 / 按钮组固定常显；横向一律 hidden——宽度足够时不出横向滚动条，
+     名称行靠收缩省略消化窄场景。滚动条样式与播放器共用一套（见 ext-scroll 组）。 */
+  .rsm-body {
+    display: flex;
+    flex: 1 1 auto;
+    flex-direction: column;
+    gap: 10px;
+    min-height: 0;
+    overflow-x: hidden;
+    overflow-y: auto;
+  }
+  .rsm-card {
+    background: var(--color-surface-2);
+    border-radius: 10px;
+    display: flex;
+    flex: none;
+    flex-direction: column;
+    gap: 7px;
+    overflow: hidden;
+    padding: 10px 11px;
+    position: relative;
+  }
+  .rsm-card.special::before {
+    background: var(--color-accent);
+    bottom: 0;
+    content: '';
+    left: 0;
+    position: absolute;
+    top: 0;
+    width: 3.5px;
+  }
+  .rsm-card.special {
+    padding-left: 14px;
+  }
+  .rsm-sw {
+    background: var(--color-line);
+    border: 0;
+    border-radius: 999px;
+    cursor: pointer;
+    flex: none;
+    height: 17px;
+    padding: 0;
+    position: relative;
+    transition: background 0.15s;
+    width: 30px;
+  }
+  .rsm-sw::after {
+    background: #fff;
+    border-radius: 999px;
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.22);
+    content: '';
+    height: 13px;
+    left: 2px;
+    position: absolute;
+    top: 2px;
+    transition: left 0.15s;
+    width: 13px;
+  }
+  .rsm-sw.on {
+    background: var(--color-accent);
+  }
+  .rsm-sw.on::after {
+    left: 15px;
+  }
+  /* 名称可收缩：竖条出现/窄窗挤压时省略号兜底，不把行顶出横向滚动 */
+  .rsm-name {
+    font-size: 11.5px;
+    font-weight: 600;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .rsm-sub {
+    color: var(--color-ink-3);
+    flex: none;
+    font-size: 10px;
+  }
+  .rsm-badge {
+    background: var(--color-accent-soft);
+    border-radius: 5px;
+    color: var(--color-accent);
+    flex: none;
+    font-size: 9.5px;
+    padding: 2px 5px;
+    white-space: nowrap;
+  }
+  /* 不设 flex——卡片里输入框独占一行（width:100% 足够）；添加行里由
+     flex-1 / flex-[2] 工具类分配宽度，flex:none 会压过工具类导致横向溢出 */
+  .rsm-input {
+    background: var(--color-surface);
+    border: 1px solid var(--color-line);
+    border-radius: 7px;
+    color: var(--color-ink);
+    font-size: 11px;
+    height: 28px;
+    min-width: 0;
+    outline: none;
+    padding: 0 9px;
+    transition: border-color 0.15s;
+    width: 100%;
+  }
+  .rsm-input:focus {
+    border-color: var(--color-accent);
+  }
+  .rsm-input::placeholder {
+    color: var(--color-ink-3);
+  }
+  .rsm-note {
+    color: var(--color-ink-3);
+    font-size: 9.5px;
+    line-height: 1.5;
+    margin: 0;
+  }
+  .ext-btn.rsm-save {
+    background: var(--color-accent);
+    border-color: transparent;
+    color: #fff;
+    font-weight: 600;
+  }
+  .ext-btn.rsm-save:hover:not(:disabled) {
+    background: var(--color-accent-strong);
+    color: #fff;
+  }
+
+  /* ---- 恢复默认 ----
+     它作用于所有页面，不属于任何一页，所以放在默认打开的那页（常规）收尾；
+     不放「关于」—— 那页是信息与报障材料，不该掺破坏性动作。 */
+  .set-danger {
+    align-items: center;
+    border-top: 1px solid var(--color-line);
+    display: flex;
+    gap: 12px;
+    justify-content: space-between;
+    padding: 11px 0 3px;
+  }
+  .set-danger b {
+    color: var(--color-ink);
+    font-size: 11.5px;
+    font-weight: 600;
+  }
+  .set-danger span {
+    color: var(--color-ink-3);
+    display: block;
+    font-size: 9.5px;
+    line-height: 1.5;
+    margin-top: 3px;
+  }
+  /* 和 .btn-soft 同形（胶囊 / 10.5px / px-3 py-[5px]），只换颜色语义 */
+  .btn-danger {
+    align-items: center;
+    background: var(--color-surface);
+    border: 1px solid color-mix(in srgb, var(--color-danger) 42%, transparent);
+    border-radius: 14px;
+    color: var(--color-danger);
+    cursor: pointer;
+    display: flex;
+    flex: none;
+    font: inherit;
+    font-size: 10.5px;
+    gap: 6px;
+    padding: 5px 12px;
+    white-space: nowrap;
+    transition:
+      background 0.15s,
+      border-color 0.15s,
+      filter 0.15s;
+  }
+  .btn-danger:hover {
+    background: color-mix(in srgb, var(--color-danger) 10%, transparent);
+    border-color: var(--color-danger);
+  }
+  /* 小号变体：度量对齐 btn-soft.sm（行内控件统一 sm 档，见 TSX 侧的用法） */
+  .btn-danger.sm {
+    border-radius: 6px;
+    font-size: 9.5px;
+    padding: 3px 8px;
+  }
+
+  /* ---- 按压态（:active）----
+     hover 只在鼠标悬停时有反馈，点下去到弹 toast 之间没有可感知的响应；
+     统一口径：实心/填充族压亮度，描边族在各自 hover 的方向上再加深一步。 */
+  .lib-primary:active,
+  .lib-caret:active,
+  .btn-solid:active,
+  .btn-danger.solid:active {
+    filter: brightness(0.92);
+  }
+  .btn-soft:active {
+    background: color-mix(in srgb, var(--color-accent) 14%, transparent);
+    border-color: var(--color-accent);
+    color: var(--color-accent);
+  }
+  .btn-danger:active {
+    background: color-mix(in srgb, var(--color-danger) 16%, transparent);
+  }
+  .ex-input button:active {
+    background: var(--color-accent-soft);
+  }
+  .ex-tabs button:active {
+    background: var(--color-surface-2);
+    color: var(--color-ink);
+  }
+
+  /* ---- 禁用态 ----
+     目前设置页还没有 disabled 的按钮，先把口径立住：谁的 disabled 都降透明度 +
+     not-allowed 光标，后续加禁用逻辑时不用再考虑样式。 */
+  .set-page button:disabled {
+    cursor: not-allowed;
+    opacity: 0.45;
+  }
+  /* ---- 危险色使用口径（手机端反馈后收紧）----
+     正文一律中性色，红色只属于两处：破坏性动作按钮（btn-danger / .solid）与
+     统计里的失败计数（.lib-stat b.bad）。整组染红的 caution 调已移除。 */
+  .btn-danger.solid {
+    background: var(--color-danger);
+    border-color: transparent;
+    color: #fff;
+    box-shadow: 0 2px 6px color-mix(in srgb, var(--color-danger) 30%, transparent);
+  }
+  .btn-danger.solid:hover {
+    background: var(--color-danger);
+    filter: brightness(1.07);
+  }
+
+  /* ---- 面板内的确认层 ----
+     面板自己是 overflow-hidden，遮罩用 absolute inset:0 就只盖住面板，不需要另起全屏层。
+     面板高 280~500、宽 460，330 宽的卡居中，每一页都放得下。 */
+  .set-mask {
+    align-items: center;
+    background: var(--mask);
+    display: none;
+    inset: 0;
+    justify-content: center;
+    padding: 14px;
+    position: absolute;
+    z-index: 40;
+  }
+  .set-mask.open {
+    display: flex;
+  }
+  .set-dlg {
+    background: var(--color-surface);
+    border: 1px solid var(--color-line);
+    border-radius: 11px;
+    box-shadow: 0 20px 48px rgba(20, 18, 40, 0.26);
+    max-width: 100%;
+    padding: 13px 16px 12px;
+    width: 330px;
+  }
+  .sd-h {
+    align-items: center;
+    display: flex;
+    justify-content: space-between;
+    margin-bottom: 5px;
+  }
+  .sd-h b {
+    color: var(--color-ink);
+    font-size: 12.5px;
+    font-weight: 700;
+    letter-spacing: 0.2px;
+  }
+  .sd-x {
+    background: none;
+    border: 0;
+    border-radius: 5px;
+    color: var(--color-ink-3);
+    cursor: pointer;
+    display: grid;
+    height: 22px;
+    place-items: center;
+    transition:
+      background 0.12s,
+      color 0.12s;
+    width: 22px;
+  }
+  .sd-x:hover {
+    background: var(--color-surface-2);
+    color: var(--color-ink);
+  }
+  .sd-p {
+    color: var(--color-ink-2);
+    font-size: 9.5px;
+    line-height: 1.6;
+    margin: 0 0 11px;
+  }
+  .sd-f {
+    align-items: center;
+    display: flex;
+    gap: 6px;
+    justify-content: flex-end;
+  }
+  /* 弹窗底部的左侧工具组（验证 / 恢复默认）：margin-right:auto 与右侧确认对分开 */
+  .sd-f .lead {
+    display: flex;
+    gap: 6px;
+    margin-right: auto;
+  }
+  /* 缓存目录弹窗的路径输入：与 ex-input input 同一描边口径，弹窗内通栏 */
+  .cache-path {
+    background: var(--color-surface);
+    border: 1px solid var(--color-line);
+    border-radius: 6px;
+    color: var(--color-ink);
+    display: block;
+    font: inherit;
+    font-size: 10.5px;
+    margin-bottom: 12px;
+    outline: none;
+    padding: 6px 9px;
+    transition: border-color 0.12s;
+    width: calc(100% - 2px);
+  }
+  .cache-path:focus {
+    border-color: var(--color-accent);
+  }
+  .cache-path::placeholder {
+    color: var(--color-ink-3);
+  }
+
+  /* ---- 服务端设置的内容样式 ----
+     容器统一走 .set-sec 平铺分组（不再有卡片形态）；这里只保留行内内容：
+     主按钮 / 进度条 / 选中的排除方式 = --color-accent，
+     「服务端」角标 = accent-soft 底 + accent 字，失败数沿用菜单的 danger 红。
+     深空下 accent 是浅紫，主按钮的字色跟 surface 走（同账号头像的处理）。 */
+  .lib-primary {
+    align-items: center;
+    background: var(--color-accent);
+    border: 1px solid transparent;
+    border-radius: 7px;
+    color: var(--color-surface);
+    cursor: pointer;
+    display: flex;
+    font: inherit;
+    font-size: 10.5px;
+    font-weight: 600;
+    gap: 5px;
+    justify-content: center;
+    padding: 5px 10px;
+    transition: filter 0.15s;
+    white-space: nowrap;
+  }
+  .lib-primary:hover {
+    filter: brightness(1.07);
+  }
+  .lib-primary.sm {
+    border-radius: 6px;
+    font-size: 9.5px;
+    padding: 3px 8px;
+  }
+  .lib-primary.wide {
+    margin-top: 8px;
+    width: 100%;
+  }
+  .lib-primary.join {
+    border-radius: 7px 0 0 7px;
+  }
+  .lib-btns {
+    align-items: center;
+    display: flex;
+    gap: 6px;
+    margin-top: 8px;
+  }
+  .lib-btns > .lib-primary {
+    flex: 1;
+  }
+  /* 次键保持内容宽是有意为之：宽度差把用户往「重新扫描」引，全量扫描只给紧凑入口（2026-11-22 定调，勿当不一致修掉） */
+  .lib-btns > .btn-soft {
+    border-radius: 7px;
+    flex: none;
+  }
+  /* 检测重复 + 下拉箭头：拼接组不留缝，主键撑满、箭头固定 28px 紧贴右缘不脱节 */
+  .lib-btns.split {
+    gap: 0;
+  }
+  .lib-caret {
+    align-items: center;
+    align-self: stretch;
+    background: var(--color-accent);
+    border: 0;
+    border-left: 1px solid rgba(255, 255, 255, 0.28);
+    border-radius: 0 7px 7px 0;
+    color: var(--color-surface);
+    cursor: pointer;
+    display: flex;
+    flex: none;
+    justify-content: center;
+    transition: filter 0.15s;
+    width: 28px;
+  }
+  .lib-caret:hover {
+    filter: brightness(1.07);
+  }
+  .lib-caret .icon {
+    transition: transform 0.16s;
+  }
+  .lib-caret.open .icon {
+    transform: rotate(180deg);
+  }
+  .lib-prog {
+    background: var(--color-line);
+    border-radius: 3px;
+    height: 5px;
+    margin-top: 8px;
+    overflow: hidden;
+  }
+  .lib-prog i {
+    background: var(--color-accent);
+    border-radius: 3px;
+    display: block;
+    height: 100%;
+    transition: width 0.2s;
+  }
+
+  /* 排除目录：三种方式 / 说明 / 输入框 / 已添加的目录 */
+  /* 排除目录可折叠：整行头部（标题行+副标题）都可点，右侧只留「收起/展开」指示；
+     内容区 0fr→1fr 高度过渡 + visibility（与导航子锚点 .nav-sub 同一手法） */
+  .ex-toggle {
+    align-items: center;
+    color: var(--color-ink-2);
+    display: flex;
+    flex: none;
+    font-size: 9.5px;
+    gap: 4px;
+    transition: color 0.12s;
+  }
+  .set-row.clickable > .sr-head,
+  .set-row.clickable > .sr-sub {
+    cursor: pointer;
+  }
+  .set-row.clickable > .sr-head:focus-visible {
+    border-radius: 4px;
+    outline: 2px solid var(--color-accent);
+    outline-offset: 2px;
+  }
+  .set-row.clickable:hover > .sr-head .ex-toggle {
+    color: var(--color-accent);
+  }
+  /* dirty 时头部右侧的「撤销/保存」对（替代收起指示，阻止冒泡不触发折叠） */
+  .ex-head-acts {
+    align-items: center;
+    display: flex;
+    flex: none;
+    gap: 5px;
+  }
+  .ex-toggle .icon {
+    transition: transform 0.16s;
+  }
+  .ex-toggle.open .icon {
+    transform: rotate(180deg);
+  }
+  .ex-body {
+    display: grid;
+    grid-template-rows: 0fr;
+    transition: grid-template-rows 0.18s ease;
+  }
+  .ex-body.open {
+    grid-template-rows: 1fr;
+  }
+  .ex-body > div {
+    min-height: 0;
+    overflow: hidden;
+    visibility: hidden;
+    transition: visibility 0.18s;
+  }
+  .ex-body.open > div {
+    visibility: visible;
+  }
+
+  /* 页签与保存按钮同一行：页签在左、保存在右（折叠内容的间距由 .ex-bar 承担） */
+  .ex-bar {
+    align-items: center;
+    display: flex;
+    gap: 6px;
+    justify-content: space-between;
+    margin-top: 8px;
+  }
+  .ex-tabs {
+    display: flex;
+    gap: 4px;
+  }
+  .ex-tabs button {
+    background: transparent;
+    border: 1px solid var(--color-line);
+    border-radius: 6px;
+    color: var(--color-ink-3);
+    cursor: pointer;
+    font: inherit;
+    font-size: 9.5px;
+    padding: 3px 8px;
+    white-space: nowrap;
+    transition:
+      background 0.12s,
+      color 0.12s;
+  }
+  .ex-tabs button:hover {
+    color: var(--color-ink);
+  }
+  .ex-tabs button.active {
+    background: var(--color-accent-soft);
+    border-color: var(--color-accent-soft);
+    color: var(--color-accent);
+    font-weight: 600;
+  }
+  .ex-tip {
+    color: var(--color-ink-3);
+    display: block;
+    font-size: 9.5px;
+    line-height: 1.5;
+    margin-top: 7px;
+  }
+  .ex-input {
+    align-items: center;
+    display: flex;
+    gap: 6px;
+    margin-top: 7px;
+  }
+  .ex-input input {
+    background: var(--color-surface);
+    border: 1px solid var(--color-line);
+    border-radius: 6px;
+    color: var(--color-ink);
+    flex: 1;
+    font: inherit;
+    font-size: 9.5px;
+    min-width: 0;
+    outline: none;
+    padding: 5px 8px;
+    transition: border-color 0.12s;
+  }
+  .ex-input input:focus {
+    border-color: var(--color-accent);
+  }
+  .ex-input input::placeholder {
+    color: var(--color-ink-3);
+  }
+  .ex-input button {
+    align-items: center;
+    background: var(--color-surface);
+    border: 1px solid var(--color-line);
+    border-radius: 6px;
+    color: var(--color-ink-2);
+    cursor: pointer;
+    display: flex;
+    flex: none;
+    font: inherit;
+    font-size: 9.5px;
+    gap: 3px;
+    padding: 5px 7px;
+    white-space: nowrap;
+    transition:
+      border-color 0.12s,
+      color 0.12s;
+  }
+  .ex-input button:hover {
+    border-color: var(--color-accent);
+    color: var(--color-accent);
+  }
+  .ex-tags {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 5px;
+    margin-top: 7px;
+  }
+  .ex-tag {
+    align-items: center;
+    background: var(--color-surface);
+    border: 1px solid var(--color-line);
+    border-radius: 11px;
+    color: var(--color-ink-2);
+    display: flex;
+    font-size: 9px;
+    gap: 3px;
+    padding: 2px 5px 2px 9px;
+  }
+  .ex-tag button {
+    background: none;
+    border: 0;
+    color: var(--color-ink-3);
+    cursor: pointer;
+    display: grid;
+    padding: 0;
+    place-items: center;
+    transition: color 0.12s;
+  }
+  .ex-tag button:hover {
+    color: var(--color-danger);
+  }
+
+  /* 路径排除专属的目录树：勾选即加入/移出排除列表；▸ 展开/收起子级 */
+  .ex-tree {
+    background: var(--color-surface);
+    border: 1px solid var(--color-line);
+    border-radius: 8px;
+    margin-top: 8px;
+    padding: 7px 9px;
+  }
+  .ex-tree-head {
+    color: var(--color-ink-2);
+    font-size: 9.5px;
+    margin-bottom: 3px;
+  }
+  .ex-tree-node {
+    align-items: center;
+    display: flex;
+    gap: 3px;
+    padding: 2px 0;
+  }
+  .ex-tree-node.is-child {
+    padding-left: 22px;
+  }
+  .ex-tree-caret {
+    align-items: center;
+    color: var(--color-ink-3);
+    display: flex;
+    flex: none;
+    height: 16px;
+    justify-content: center;
+    width: 16px;
+  }
+  button.ex-tree-caret {
+    background: none;
+    border: 0;
+    cursor: pointer;
+    padding: 0;
+  }
+  button.ex-tree-caret .icon {
+    transform: rotate(-90deg);
+    transition: transform 0.14s;
+  }
+  button.ex-tree-caret.open .icon {
+    transform: none;
+  }
+  button.ex-tree-caret:hover {
+    color: var(--color-ink);
+  }
+  .ex-tree-label {
+    align-items: center;
+    color: var(--color-ink);
+    cursor: pointer;
+    display: flex;
+    font-size: 10px;
+    gap: 5px;
+  }
+  .ex-tree-label input {
+    accent-color: var(--color-accent);
+    cursor: pointer;
+    margin: 0;
+  }
+
+  .lib-stat {
+    background: var(--color-surface);
+    border: 1px solid var(--color-line);
+    border-radius: 7px;
+    display: grid;
+    gap: 2px 10px;
+    grid-template-columns: 1fr 1fr;
+    margin-top: 8px;
+    max-width: 420px;
+    padding: 8px 10px;
+  }
+  .lib-stat > div {
+    align-items: center;
+    display: flex;
+    font-size: 9.5px;
+    justify-content: space-between;
+  }
+  .lib-stat span {
+    color: var(--color-ink-3);
+  }
+  .lib-stat b {
+    color: var(--color-ink);
+    font-variant-numeric: tabular-nums;
+    font-weight: 600;
+  }
+  .lib-stat b.bad {
+    color: var(--color-danger);
+  }
+  /* 缓存页占用统计：同一套底，但排成单列「标签 / 数值」行（原版截图的口径） */
+  .lib-stat.tall {
+    gap: 7px;
+    grid-template-columns: 1fr;
+    max-width: none;
+    padding: 9px 12px;
+  }
+  .lib-stat.tall > div {
+    font-size: 10px;
+  }
+  /* 重复歌曲检测：内容全宽口径 —— 统计条解除 420 限宽、四项排成一行，
+     与下方全宽的检测按钮组（lib-btns.split 主键 flex:1）左右缘对齐 */
+  .lib-stat.wide {
+    gap: 2px 10px;
+    grid-template-columns: repeat(4, 1fr);
+    max-width: none;
+  }
+}

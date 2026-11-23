@@ -1,0 +1,159 @@
+import { cloneElement, isValidElement, useLayoutEffect, useRef, useState } from 'react'
+import type * as React from 'react'
+import { createPortal } from 'react-dom'
+
+import { useWinHost } from './win-host'
+
+/**
+ * 主题化 tooltip：替代原生 title 的统一悬停提示。
+ *
+ * - 配色全走 token（bg-surface / border-line / text-ink-2），换肤与明暗自动跟随；
+ * - 定位：portal 到最近的 `.win`，默认下方居中，放不下翻到上方，水平方向夹在窗内；
+ * - 交互：hover/focus 延迟出现，离开立即消失；点击触发元素也收起；
+ * - 注入式：children 必须是单个元素，事件与 ref 直接合并到它身上，不引入包裹节点
+ *   （包裹会让 truncate / flex-1 之类的布局类失效）。
+ */
+export function Tooltip({
+  content,
+  children,
+  side = 'bottom',
+  delay = 400
+}: {
+  content: React.ReactNode
+  children: React.ReactNode
+  side?: 'top' | 'bottom'
+  delay?: number
+}) {
+  const [open, setOpen] = useState(false)
+  const [placed, setPlaced] = useState<{ left: number; top: number; origin: string } | null>(null)
+  const timer = useRef<number | null>(null)
+  const { ref, host } = useWinHost<HTMLElement>()
+  const tipRef = useRef<HTMLDivElement>(null)
+
+  const show = () => {
+    if (timer.current !== null) window.clearTimeout(timer.current)
+    timer.current = window.setTimeout(() => setOpen(true), delay)
+  }
+  const hide = () => {
+    if (timer.current !== null) {
+      window.clearTimeout(timer.current)
+      timer.current = null
+    }
+    setOpen(false)
+  }
+
+  useLayoutEffect(
+    () => () => {
+      if (timer.current !== null) window.clearTimeout(timer.current)
+    },
+    []
+  )
+
+  useLayoutEffect(() => {
+    if (!open || !host || !ref.current || !tipRef.current) return
+    const wr = ref.current.getBoundingClientRect()
+    const hr = host.getBoundingClientRect()
+    const tw = tipRef.current.offsetWidth
+    const th = tipRef.current.offsetHeight
+    const gap = 7
+    const pad = 8
+
+    let cx = wr.left + wr.width / 2 - hr.left
+    const half = tw / 2 + pad
+    cx = Math.min(Math.max(cx, half), hr.width - half)
+
+    const roomBottom = wr.bottom - hr.top + gap + th <= hr.height - pad
+    const roomTop = wr.top - hr.top - gap - th >= pad
+    let s = side
+    if (s === 'bottom' && !roomBottom && roomTop) s = 'top'
+    if (s === 'top' && !roomTop && roomBottom) s = 'bottom'
+
+    setPlaced({
+      left: cx - tw / 2,
+      top: s === 'bottom' ? wr.bottom - hr.top + gap : wr.top - hr.top - gap - th,
+      origin: s === 'bottom' ? 'top center' : 'bottom center'
+    })
+  }, [open, host, side, ref])
+
+  if (!isValidElement(children)) return <>{children}</>
+
+  const child = children as React.ReactElement<Record<string, unknown>>
+  const p = child.props as {
+    onMouseEnter?: (e: React.MouseEvent) => void
+    onMouseLeave?: (e: React.MouseEvent) => void
+    onFocus?: (e: React.FocusEvent) => void
+    onBlur?: (e: React.FocusEvent) => void
+    onClick?: (e: React.MouseEvent) => void
+    disabled?: boolean
+    style?: React.CSSProperties
+    ref?: React.Ref<HTMLElement> | undefined
+    'aria-label'?: string
+  }
+
+  const merge =
+    <E,>(ours: () => void, theirs?: (e: E) => void) =>
+    (e: E) => {
+      theirs?.(e)
+      ours()
+    }
+
+  const setRef = (el: HTMLElement | null) => {
+    ref.current = el
+    const theirs = p.ref
+    if (typeof theirs === 'function') theirs(el)
+    else if (theirs && typeof theirs === 'object') theirs.current = el
+  }
+
+  const ariaLabel = typeof content === 'string' && !p['aria-label'] ? { 'aria-label': content } : {}
+
+  const tip =
+    open && host ? (
+      <div
+        ref={tipRef}
+        role="tooltip"
+        className="pointer-events-none absolute z-50 max-w-[240px] rounded-[9px] border-line border-solid bg-surface px-[10px] py-[7px] text-[10.5px] leading-[1.55] text-ink-2 whitespace-pre-line [overflow-wrap:anywhere] border shadow-[var(--tip-shadow)] animate-tip"
+        style={
+          placed
+            ? { left: placed.left, top: placed.top, transformOrigin: placed.origin }
+            : { visibility: 'hidden', left: 0, top: 0 }
+        }
+      >
+        {content}
+      </div>
+    ) : null
+
+  // disabled 的按钮不派发鼠标事件，注入挂不上 —— 退回包裹模式，并让 hit-test 落到包裹层
+  if (p.disabled === true) {
+    return (
+      <>
+        <span
+          ref={ref}
+          className="inline-flex"
+          onMouseEnter={show}
+          onMouseLeave={hide}
+          onFocus={show}
+          onBlur={hide}
+          onClick={hide}
+        >
+          {cloneElement(child, { style: { ...(p.style ?? {}), pointerEvents: 'none' } })}
+        </span>
+        {host ? createPortal(tip, host) : null}
+      </>
+    )
+  }
+
+  return (
+    <>
+      {cloneElement(child, {
+        ref: setRef,
+        onMouseEnter: merge(show, p.onMouseEnter),
+        onMouseLeave: merge(hide, p.onMouseLeave),
+        onFocus: merge(show, p.onFocus),
+        onBlur: merge(hide, p.onBlur),
+        onClick: merge(hide, p.onClick),
+        ...ariaLabel
+      })}
+      {host ? createPortal(tip, host) : null}
+    </>
+  )
+}
