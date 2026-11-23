@@ -304,10 +304,35 @@ html[data-form='mini'] body {
 }
 
 /*
- * 顶栏三段式（space-between）：中段只占搜索框自身宽度，不再 flex-1 铺满 ——
- * 铺满时中间大片空白命中的是容器，`-webkit-app-region` 按矩形算，窗口就拖不动。
- * 空白处现在落在 .win-topbar 自己的 drag 区域上。
+ * 整条标题栏的拖拽层。
+ *
+ * ★ 只把 drag 写在 .win-topbar 上不够稳：空白位置命中的往往是里面的容器，
+ *   拖拽表现取决于各个容器的实现。铺一层透明、无子元素的覆盖层，拖拽区域是确定的。
+ * ★ 交互控件必须同时满足两条，才不会被这层吞掉：
+ *   1) 抬到它之上（position + z-index > 20）—— 否则点击落到 drag 层上；
+ *   2) 自己 no-drag —— 否则按下会被当成拖动窗口。
+ * ★ 内容层**不要**设 pointer-events:none：那样按钮的 no-drag 矩形不会被收集，
+ *   drag 层就会把按钮一起盖成拖拽区（实测整条顶栏按钮全失效）。
  */
+.titlebar-drag {
+  -webkit-app-region: drag;
+}
+
+.titlebar button,
+.titlebar input,
+.titlebar a,
+.titlebar select,
+.titlebar textarea {
+  position: relative;
+  z-index: 30;
+  -webkit-app-region: no-drag;
+}
+
+/* 扩展顶栏的 ⋯ 菜单：按钮 + 弹层整块都在 drag 层之上 */
+.titlebar .overflow-wrap {
+  position: relative;
+  z-index: 30;
+}
 
 /* ── 滚动条 ─────────────────────────────────────────────────────────────────
    默认近乎隐形，悬停才显现（设计稿口径）。.ext-scroll / .lib-outer 有各自一份

@@ -83,6 +83,8 @@ export function WinTopBar({
           </Tooltip>
         </div>
       </div>
+      {/* 整条顶栏的拖拽覆盖层：透明、无子元素，压在内容上（按钮由 CSS 抬到它之上） */}
+      <div aria-hidden className="titlebar-drag absolute inset-0 z-20" />
     </div>
   )
 }
