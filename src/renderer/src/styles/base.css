@@ -138,6 +138,18 @@ html[data-fullscreen='true'] .win {
 .surface[data-hidden='true'] {
   z-index: 0;
   pointer-events: none;
+  /*
+   * ★ Chromium 收集拖拽区域时**不看 z-index**：隐藏面里那些 `-webkit-app-region: drag`
+   *   （扩展面的标题栏）照样会被算成可拖区域，并且与活动面完全重叠 ——
+   *   后一个 `.surface` 于是抢走了前一个的拖拽事件（点上去没反应）。
+   *   整面显式 no-drag，把隐藏面从拖拽区域里彻底剔除；后代也一并覆盖，
+   *   否则 `.titlebar` 这类规则会把它们重新加回去。
+   */
+  -webkit-app-region: no-drag;
+}
+
+.surface[data-hidden='true'] * {
+  -webkit-app-region: no-drag;
 }
 
 /* ── 同一窗口的两种形态 ─────────────────────────────────────────────────────
