@@ -1,11 +1,44 @@
+import { useEffect, useMemo, useState } from 'react'
 import type { MouseEvent, ReactNode } from 'react'
 import type { Song } from '@/lib/data'
 import { CARD, CV, GF, GM, GS, GS_FLOW, LT, LT_FLOW, RB, ROW } from '@/lib/wbui'
+import { buildCoverUrl } from '@/lib/url'
+import { useAuth } from '@/state/useAuth'
 import { Icon } from './ui/Icon'
 import { Tooltip } from './ui/Tooltip'
 
 const HID_TAG =
   'hid-tag items-center bg-surface-2 border-line border-solid border text-ink-3 inline-flex text-[8.5px] not-italic font-medium h-3 leading-[1] ml-[5px] px-1 py-0 rounded-[3px] align-[1px]'
+
+/**
+ * 远程封面图（song.cvUrl 原始路径）：经 buildCoverUrl 解析成带 access_token 的可用地址
+ * ——封面是 `<img>` 直接请求的，走不了 fetch 封装（拿不到 Authorization 头），后端的媒体
+ * 端点专门接受 `?access_token=` 查询参数（与旧 renderer / Flutter 端同一口径）。
+ * width 走后端 `?w=` 缩略档，按显示尺寸要图，别一律拉原图。解析地址随 baseUrl/token
+ * 变化重算（token 刷新后旧地址失效，这里跟着换新）。加载失败就隐藏自己——底下的品牌
+ * 渐变（cv）自然露出来。
+ */
+function CoverImg({ raw, width }: { raw: string; width?: number }) {
+  const baseUrl = useAuth((s) => s.client?.getMediaBaseUrl() ?? s.baseUrl ?? '')
+  const accessToken = useAuth((s) => s.accessToken)
+  const [failed, setFailed] = useState(false)
+  const src = useMemo(
+    () => (raw && baseUrl ? buildCoverUrl(raw, { baseUrl, accessToken }, width) : ''),
+    [raw, baseUrl, accessToken, width]
+  )
+  useEffect(() => setFailed(false), [src])
+  if (!src || failed) return null
+  return (
+    <img
+      src={src}
+      alt=""
+      loading="lazy"
+      draggable={false}
+      className="absolute inset-0 h-full w-full object-cover"
+      onError={() => setFailed(true)}
+    />
+  )
+}
 
 export function ListHead({
   withSrc = false,
@@ -79,7 +112,9 @@ export function TrackRow({
       }}
     >
       <span className="c-n">{selected ? '♫' : index + 1}</span>
-      <span className={`c-a ${song.cv}`}></span>
+      <span className={`c-a ${song.cv}${song.cvUrl ? ' relative overflow-hidden' : ''}`}>
+        {song.cvUrl ? <CoverImg raw={song.cvUrl} width={96} /> : null}
+      </span>
       <span className="c-t">
         <span className="tt">{song.t}</span>
         {song.hid ? <i className={HID_TAG}>已隐藏</i> : null}
@@ -188,6 +223,7 @@ export function TrackCard({
           </Tooltip>
         ) : null}
         <div className={`${CV} ${song.cv}`}>
+          {song.cvUrl ? <CoverImg raw={song.cvUrl} width={256} /> : null}
           <span className="gs-dim"></span>
           <Icon name="i-play" className="pl-ic" />
           <span className="bottom-[4px] font-medium leading-[1.5] right-[5px] absolute tabular-nums text-[8.5px] text-[rgba(255,255,255,.97)] z-2 [text-shadow:0_1px_3px_rgba(4,2,12,.72)]">

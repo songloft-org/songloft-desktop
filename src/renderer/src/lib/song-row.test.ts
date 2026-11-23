@@ -113,6 +113,16 @@ describe('songToRow', () => {
     expect(songToRow(song({})).cv).toBe(songToRow(song({})).cv)
   })
 
+  it('cover_url 存原始值；没有就用源站封面，两者皆无则不带上', () => {
+    expect(songToRow(song({ cover_url: '/api/v1/songs/42/cover' })).cvUrl).toBe(
+      '/api/v1/songs/42/cover'
+    )
+    expect(
+      songToRow(song({ cover_url: null, source_cover_url: 'https://cdn.example/c.jpg' })).cvUrl
+    ).toBe('https://cdn.example/c.jpg')
+    expect(songToRow(song({})).cvUrl).toBeUndefined()
+  })
+
   it('后端没有隐藏标记，行上不造假徽章', () => {
     expect(songToRow(song({})).hid).toBeUndefined()
   })

@@ -51,8 +51,10 @@ export function songToRow(song: BackendSong): LibraryRow {
     t: song.title || '未知歌曲',
     r: song.artist ?? '',
     b: song.album ?? '',
-    // 真实封面渲染是下一阶段的事；这里先按条目散列到品牌渐变（同一条目列表/缩略图同色）
+    // 有远程封面就带上原始值（cover_url 优先，没有再用源站封面；相对路径或绝对地址，
+    // 渲染层经 buildCoverUrl 解析成带 access_token 的可用地址）。渐变 cv 仍是兜底。
     cv: gradOf(song.title || String(song.id)),
+    cvUrl: song.cover_url || song.source_cover_url || undefined,
     gen: song.genre ?? undefined,
     lang: song.language ?? undefined,
     st: song.style ?? undefined,
