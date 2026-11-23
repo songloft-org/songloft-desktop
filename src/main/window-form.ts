@@ -112,10 +112,26 @@ function enterMini(win: BrowserWindow, store: ConfigStore): void {
    *   「还原尺寸」，拿它算出来的右上角会落在还原后的窗口上，而不是用户眼前的
    *   那块最大化窗口 —— 迷你条于是出现在屏幕中间某处，看起来完全没对齐。
    */
+  /*
+   * ★ savedMain 存的必须是「主界面自己的尺寸」，不是最大化那一刻的屏幕尺寸：
+   *   最大化状态下 getBounds 拿到的是 3440×1392，直接存的话迷你条会变成 3440 宽、
+   *   还原时主窗口也回不到用户原本的大小 —— 表现就是「还原按钮恢复不了主播放器」。
+   * ★ 顺序：先 unmaximize 再取 bounds。Wayland 下 unmaximize 是异步的，紧接着读
+   *   可能仍拿着最大化尺寸 —— 所以最大化进入时**沿用上一次记录的非最大化尺寸**
+   *   （exitMini 每次都存的是非最大化尺寸），没有记录（启动即最大化）才退回默认。
+   */
   const maximized = win.isMaximized()
-  const bounds = win.getBounds()
-  savedMain.set(win.id, { ...bounds, maximized })
+  const prev = savedMain.get(win.id)
   if (maximized) win.unmaximize()
+  const bounds = win.getBounds()
+  const fromPrev = maximized && prev
+  savedMain.set(win.id, {
+    x: fromPrev ? prev.x : bounds.x,
+    y: fromPrev ? prev.y : bounds.y,
+    width: fromPrev ? prev.width : bounds.width,
+    height: fromPrev ? prev.height : bounds.height,
+    maximized
+  })
 
   const height = miniHeight(layoutOf(win))
   /*
