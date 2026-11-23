@@ -3,10 +3,22 @@ import { useEffect, useState, type ReactNode } from 'react'
 import { FullPlayer } from './components/FullPlayer'
 import { PlayerBar } from './components/PlayerBar'
 import { Sidebar } from './components/Sidebar'
+import { SongMenuHost } from './components/SongMenu'
 import { TitleBar } from './components/TitleBar'
 import { Toasts } from './components/Toasts'
 import { Icon } from './components/ui/Icon'
 import { PageActiveProvider } from './hooks/usePageActive'
+import { FavoritesPage } from './pages/FavoritesPage'
+import { FoldersView } from './pages/FoldersView'
+import { HomePage } from './pages/HomePage'
+import { LibraryPage } from './pages/LibraryPage'
+import { LocalFilesPage } from './pages/LocalFilesPage'
+import { LoginPage } from './pages/LoginPage'
+import { PlaylistDetailPage } from './pages/PlaylistDetailPage'
+import { PlaylistsPage } from './pages/PlaylistsPage'
+import { RadioPage } from './pages/RadioPage'
+import { RecentPage } from './pages/RecentPage'
+import { SearchPage } from './pages/SearchPage'
 import { subscribeCastState, useDlna } from './state/dlna'
 import { installMediaCommands } from './state/media-commands'
 import { installMiniHost } from './state/mini-host'
@@ -17,7 +29,7 @@ import { installMediaSessionHandlers, installNowPlayingSync, primeAudio } from '
 import { installLocalFileIntake } from './state/useLocalFiles'
 import { usePlaylists } from './state/usePlaylists'
 import { useSettings, watchSystemTheme } from './state/useSettings'
-import { routeFromPath, useUi, type NativeRoute } from './state/useUi'
+import { routeFromPath, useUi } from './state/useUi'
 
 /** 启动编排只跑一次：StrictMode 会挂上→卸下→再挂上，重跑会多建一个 ApiClient 与一次刷新 */
 let booted = false
@@ -37,28 +49,6 @@ type SlotKey =
   | 'settings'
   | 'login'
 
-function slotOf(route: NativeRoute): SlotKey {
-  return route.name
-}
-
-/** 阶段三的占位页：每个槽先有自己的标题与空态，阶段五逐页替换成真实实现 */
-function StubPage({ title, subtitle, hint }: { title: string; subtitle: string; hint: string }) {
-  return (
-    <div className="content flex h-full flex-col gap-3.5 px-6.5 pb-[6px] pt-4">
-      <div className="vhead items-end flex flex-none gap-4 justify-between">
-        <div className="min-w-0">
-          <div className="vh-title text-ink text-[16px] font-bold tracking-[.2px]">{title}</div>
-          <div className="vh-sub text-ink-3 text-[10.5px] mt-[3px]">{subtitle}</div>
-        </div>
-      </div>
-      <div className="items-center border-line border-solid border rounded-[10px] flex flex-1 flex-col gap-2 justify-center text-ink-3">
-        <Icon name="i-sparkles" className="h-6 w-6" />
-        <div className="text-[11px]">{hint}</div>
-      </div>
-    </div>
-  )
-}
-
 /** 页面槽：常驻（首次访问才挂、之后不卸），不活跃时只藏起来 */
 function PageSlot({ active, children }: { active: boolean; children: ReactNode }) {
   return (
@@ -68,7 +58,7 @@ function PageSlot({ active, children }: { active: boolean; children: ReactNode }
   )
 }
 
-/** 扩展面（阶段七接入真正的框架；先保留路由与侧栏骨架） */
+/** 扩展面（阶段六接入真正的框架；先保留路由与侧栏骨架） */
 function ExtensionSurface() {
   return (
     <div className="flex h-full min-h-0">
@@ -89,15 +79,41 @@ function ExtensionSurface() {
   )
 }
 
+/** 设置页在阶段七接上；这一版先把分区目录立出来，点一下能看清有哪些分区 */
+function SettingsPlaceholder({ section }: { section: string }) {
+  return (
+    <div className="flex min-h-full flex-col gap-3 px-6 pb-4 pt-4">
+      <div className="text-[16px] font-bold tracking-[.2px] text-ink">设置</div>
+      <div className="text-[10.5px] text-ink-3">
+        外观 / 播放 / 曲库 / 缓存 / 网络 / 数据 / 账号 / 快捷键 / 关于
+      </div>
+      <div className="flex flex-1 flex-col items-center justify-center gap-2 rounded-[10px] border border-solid border-line text-ink-3">
+        <Icon name="i-gear" className="h-6 w-6" />
+        <div className="text-[11px]">正在接入设置项（当前分区：{section}）…</div>
+      </div>
+    </div>
+  )
+}
+
+/**
+ * 主窗口根。
+ *
+ * 结构固定为三层：标题栏 / 「两个内容面」/ 播放条（播放条在原生面里）。
+ * 原生面里的每个页面各占一个**常驻页面槽**（只换可见性，不卸载），
+ * 于是切页时筛选条件、滚动位置、已加载的列表都还是离开时的样子。
+ *
+ * ★ 页面组件不许自己读路由：常驻之后，不活跃的那份实例读到的已经属于别人了。
+ *   参数一律由页面槽经 props 传进去（见下面的 slots 表）。
+ */
 export function App() {
   const [query, setQuery] = useState('')
   const route = useUi((state) => state.nativeRoute)
   const surface = useUi((state) => state.surface)
   const navigate = useUi((state) => state.navigate)
-  const authStatus = useAuth((state) => state.status)
-  const loadPlaylists = usePlaylists((state) => state.load)
   const fullPlayer = useUi((state) => state.fullPlayer)
   const setFullPlayer = useUi((state) => state.setFullPlayer)
+  const authStatus = useAuth((state) => state.status)
+  const loadPlaylists = usePlaylists((state) => state.load)
 
   // 版本协调：后端版本 / 插件列表签名变了就请主进程清掉对应会话缓存
   useRenderCacheReconcile()
@@ -107,7 +123,7 @@ export function App() {
    *
    * ★ 设置必须在前：皮肤 / 明暗要在第一帧就落到 <html> 上，晚一帧会看见旧配色闪一下；
    *   会话 bootstrap 又要读 settings.activeServerUrl，顺序反过来就得多一次重试。
-   * ★ 只有这一处用一次性守卫：它做的是一件事，不是订阅。订阅（下面那三条）不能这么写 ——
+   * ★ 只有这一处用一次性守卫：它做的是一件事，不是订阅。订阅（下面那几条）不能这么写 ——
    *   StrictMode 卸下时会退订，守卫会让第二次挂载直接 return，订阅从此再也装不回来。
    */
   useEffect(() => {
@@ -149,16 +165,6 @@ export function App() {
       for (const dispose of disposers) dispose()
     }
   }, [])
-
-  // Esc 收起满窗播放（与标题栏那颗收起钮同一条出口）
-  useEffect(() => {
-    if (!fullPlayer) return
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') setFullPlayer(false)
-    }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  }, [fullPlayer, setFullPlayer])
 
   useEffect(() => {
     const offTheme = watchSystemTheme()
@@ -204,83 +210,34 @@ export function App() {
     }
   }, [])
 
-  const activeSlot = slotOf(route)
+  // Esc 收起满窗播放（与标题栏那颗收起钮同一条出口）
+  useEffect(() => {
+    if (!fullPlayer) return
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setFullPlayer(false)
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [fullPlayer, setFullPlayer])
 
   const slots: { key: SlotKey; node: ReactNode }[] = [
-    {
-      key: 'home',
-      node: (
-        <StubPage title="首页" subtitle="最近在听、常听歌手与最近加入" hint="正在接入曲库数据…" />
-      )
-    },
-    {
-      key: 'library',
-      node: <StubPage title="曲库" subtitle="服务器曲库 · 按标签浏览" hint="正在接入分页与筛选…" />
-    },
-    {
-      key: 'radio',
-      node: <StubPage title="电台" subtitle="直播流与视频电台" hint="正在接入电台列表…" />
-    },
-    {
-      key: 'local',
-      node: (
-        <StubPage
-          title="本地文件"
-          subtitle="本机磁盘上的音频，不需要登录"
-          hint="正在接入本地文件…"
-        />
-      )
-    },
-    {
-      key: 'folders',
-      node: <StubPage title="文件夹" subtitle="按目录浏览" hint="正在接入目录树…" />
-    },
-    {
-      key: 'playlists',
-      node: <StubPage title="歌单" subtitle="全部歌单与收藏" hint="正在接入歌单列表…" />
-    },
-    {
-      key: 'playlist',
-      node: (
-        <StubPage
-          title="歌单详情"
-          subtitle={route.name === 'playlist' ? `歌单 #${route.id}` : ''}
-          hint="正在接入歌单内容…"
-        />
-      )
-    },
-    {
-      key: 'favorites',
-      node: <StubPage title="我的收藏" subtitle="我喜欢的音乐" hint="正在接入收藏…" />
-    },
-    {
-      key: 'recent',
-      node: <StubPage title="最近播放" subtitle="本机记录，最多 200 首" hint="正在接入播放记录…" />
-    },
-    {
-      key: 'search',
-      node: (
-        <StubPage
-          title="搜索"
-          subtitle={route.name === 'search' ? `关键词：${route.keyword}` : ''}
-          hint="正在接入搜索接口…"
-        />
-      )
-    },
+    { key: 'home', node: <HomePage /> },
+    { key: 'library', node: <LibraryPage /> },
+    { key: 'radio', node: <RadioPage /> },
+    { key: 'local', node: <LocalFilesPage /> },
+    { key: 'folders', node: <FoldersView path={route.name === 'folders' ? route.path : ''} /> },
+    { key: 'playlists', node: <PlaylistsPage /> },
+    { key: 'playlist', node: <PlaylistDetailPage id={route.name === 'playlist' ? route.id : 0} /> },
+    { key: 'favorites', node: <FavoritesPage /> },
+    { key: 'recent', node: <RecentPage /> },
+    { key: 'search', node: <SearchPage keyword={route.name === 'search' ? route.keyword : ''} /> },
     {
       key: 'settings',
       node: (
-        <StubPage
-          title="设置"
-          subtitle="外观 / 播放 / 曲库 / 缓存 / 网络 / 关于"
-          hint="正在接入设置项…"
-        />
+        <SettingsPlaceholder section={route.name === 'settings' ? route.section : 'appearance'} />
       )
     },
-    {
-      key: 'login',
-      node: <StubPage title="连接服务器" subtitle="地址 · 账号 · 探测" hint="正在接入登录页…" />
-    }
+    { key: 'login', node: <LoginPage /> }
   ]
 
   return (
@@ -302,7 +259,7 @@ export function App() {
               <main className="main-scroll">
                 <div className="page-host">
                   {slots.map((slot) => (
-                    <PageSlot key={slot.key} active={activeSlot === slot.key}>
+                    <PageSlot key={slot.key} active={route.name === slot.key}>
                       {slot.node}
                     </PageSlot>
                   ))}
@@ -319,6 +276,7 @@ export function App() {
         </div>
       </div>
       <Toasts />
+      <SongMenuHost />
     </>
   )
 }

@@ -20,6 +20,40 @@ html {
   --win-inset: 10px;
   /* 标题栏高度：满窗播放要把上边界伸到它底下（见 .fullplayer），两处读同一个值 */
   --titlebar-h: 44px;
+  /* 播放条高度（h-14）与歌曲行高：行窗口化按 --row-h 折算，两块读同一份 */
+  --playerbar-h: 56px;
+  --row-h: 46px;
+}
+
+/* 紧凑密度：只压行高与控件高度，字号不动（字号一变小，10.5px 那档就读不清了） */
+html[data-density='compact'] {
+  --row-h: 38px;
+}
+
+/* 原型里的 chip 是拼在 className 上的一长串任意值；页面里要用同一个观感，
+   统一收成这一条（换肤只改 token，不必每个 chip 各写一遍）。 */
+.chip {
+  display: inline-flex;
+  align-items: center;
+  padding: 4px 10px;
+  border: 1px solid var(--color-line);
+  border-radius: 12px;
+  background: var(--color-surface);
+  color: var(--color-ink-2);
+  font-size: 10px;
+  transition: all 0.12s;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.chip:hover {
+  border-color: var(--color-accent);
+  color: var(--color-accent);
+}
+.chip.on {
+  border-color: transparent;
+  background: var(--color-accent-soft);
+  color: var(--color-accent);
+  font-weight: 600;
 }
 html[data-maximized='true'],
 html[data-fullscreen='true'] {
