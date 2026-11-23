@@ -375,7 +375,9 @@ export function App() {
               {/* 设置页是普通内容页：侧边栏常驻，齿轮只是把内容区切到设置面板 */}
               <div className="normal-body flex min-h-0 flex-1 [&_.content.on]:flex [&_.content]:mt-3 [&_.content]:hidden [&_.content]:flex-col [&_.content]:gap-3.5 [&_.content]:pb-[6px] [&_.content]:px-6.5">
                 <Sidebar active={pane} onChange={setPane} />
-                {pane === 'home' ? <HomePane onRandom={playRandom} /> : null}
+                {pane === 'home' ? (
+                  <HomePane onRandom={playRandom} onNavigate={(next) => setPane(next)} />
+                ) : null}
                 {pane === 'library' ? <LibraryPane /> : null}
                 {pane === 'playlists' ? <PlaylistsPane /> : null}
                 {pane === 'liked' ? <LikedPane /> : null}
