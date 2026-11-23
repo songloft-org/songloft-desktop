@@ -50,12 +50,9 @@ export function durTxt(n: number) {
   return m + ' 分钟'
 }
 
-/** 名字哈希到四张品牌渐变之一，同一条目名字在列表和缩略图里颜色一致。 */
-export function gradOf(key: string) {
-  let h = 0
-  for (let i = 0; i < key.length; i++) h = (h * 31 + key.charCodeAt(i)) % 4096
-  return 'g' + ((h % 4) + 1)
-}
+/** 名字哈希到四张品牌渐变之一 —— 实现挪进了 @/lib/grad-of（song-row 映射层同用） */
+import { gradOf } from '@/lib/grad-of'
+export { gradOf }
 
 function metaText(dirs: number, songs: number) {
   const p: string[] = []
