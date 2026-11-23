@@ -13,6 +13,7 @@ import { requireClient } from '@/state/useAuth'
 import { useLibrary } from '@/state/useLibrary'
 import { usePlayer } from '@/state/usePlayer'
 import { toast } from '@/state/useToasts'
+import { useUi } from '@/state/useUi'
 
 /**
  * 电台：直播流与视频电台。
@@ -22,6 +23,7 @@ import { toast } from '@/state/useToasts'
  */
 export function RadioPage() {
   const player = usePlayer()
+  const navigate = useUi((state) => state.navigate)
   const selection = useSongSelection()
   const [keyword, setKeyword] = useState('')
   const [adding, setAdding] = useState(false)
@@ -67,7 +69,12 @@ export function RadioPage() {
         subtitle={`${list.total} 个电台 · 直播流播放时按 HLS 优先，解不开就请服务端转 MP3`}
         actions={
           <>
-            <LibrarySourceSwitch active="radio" />
+            <LibrarySourceSwitch
+              value="radio"
+              onChange={(next) => {
+                if (next !== 'radio') navigate({ name: 'library' })
+              }}
+            />
             <button className="btn-soft" onClick={() => setAdding((open) => !open)}>
               <Icon name="i-plus" className="h-3 w-3" />
               添加电台

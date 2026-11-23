@@ -1,5 +1,4 @@
 import type { NativeRoute } from '@/state/useUi'
-import { useAuth } from '@/state/useAuth'
 import { regularPlaylists, usePlaylists } from '@/state/usePlaylists'
 import { useUi } from '@/state/useUi'
 import { Icon } from './ui/Icon'
@@ -28,9 +27,7 @@ function navOf(route: NativeRoute): NavId | null {
       return 'home'
     case 'library':
     case 'radio':
-    case 'local':
     case 'folders':
-    case 'search':
       return 'library'
     case 'playlists':
     case 'playlist':
@@ -48,16 +45,13 @@ function navOf(route: NativeRoute): NavId | null {
  * 左侧侧栏：五项导航 + 「我的歌单」。
  *
  * 设置与扩展都**不在**这里：设置由顶栏齿轮打开，扩展走标题栏的分段入口。
- * 底部一行是服务器身份 —— 未连接时它就是「连接服务器」那颗入口（免登录是常态，
- * 但要有地方能进去）。
+ * ★ 原型侧栏只有「五项导航 + 我的歌单」，没有服务器身份块 —— 严格 1:1 下不在这里
+ *   放「连接服务器」入口（登录状态只在设置页「常规」里）。
  */
 export function Sidebar() {
   const route = useUi((state) => state.nativeRoute)
   const navigate = useUi((state) => state.navigate)
   const playlists = usePlaylists((state) => state.playlists)
-  const status = useAuth((state) => state.status)
-  const serverName = useAuth((state) => state.serverName)
-  const username = useAuth((state) => state.username)
 
   const active = navOf(route)
   const mine = regularPlaylists(playlists)
@@ -97,9 +91,7 @@ export function Sidebar() {
 
       <div className="side-list scroll flex flex-1 flex-col gap-0.5 -mr-2.5 min-h-0 overflow-x-hidden overflow-y-auto pr-0">
         {mine.length === 0 ? (
-          <div className="px-[9px] py-1.5 text-[10px] leading-[1.55] text-ink-3">
-            {status === 'authenticated' ? '还没有歌单' : '连接服务器后显示'}
-          </div>
+          <div className="px-[9px] py-1.5 text-[10px] leading-[1.55] text-ink-3">还没有歌单</div>
         ) : (
           mine.map((playlist) => (
             <div
@@ -119,33 +111,6 @@ export function Sidebar() {
             </div>
           ))
         )}
-      </div>
-
-      <div className="border-line border-t border-solid flex-none mt-1 pt-2 px-[3px]">
-        <Tooltip content={status === 'authenticated' ? '切换账号 / 服务器' : '连接服务器'}>
-          <button
-            className="items-center flex w-full gap-2 rounded-md px-[7px] py-[6px] text-left duration-[120ms] transition-all hover:bg-surface"
-            onClick={() => navigate({ name: 'login' })}
-          >
-            <span
-              className={`grid h-5 w-5 flex-none place-items-center rounded-full text-[9px] font-semibold ${
-                status === 'authenticated'
-                  ? 'bg-accent text-white'
-                  : 'bg-surface text-ink-3 border-line border-solid border'
-              }`}
-            >
-              <Icon name={status === 'authenticated' ? 'i-user' : 'i-wifi'} className="h-3 w-3" />
-            </span>
-            <span className="flex min-w-0 flex-col">
-              <span className="truncate text-[10.5px] font-semibold text-ink">
-                {status === 'authenticated' ? (username ?? '已连接') : '连接服务器'}
-              </span>
-              <span className="truncate text-[9px] text-ink-3">
-                {status === 'authenticated' ? (serverName ?? '') : '免登录只听本机文件'}
-              </span>
-            </span>
-          </button>
-        </Tooltip>
       </div>
     </aside>
   )

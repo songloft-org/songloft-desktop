@@ -1,6 +1,5 @@
 import { useCallback, useState } from 'react'
 
-import type { SkinId } from '@shared/ipc'
 import type { PlayMode } from '@shared/types'
 import { getCacheStats, getLibraryStats, getMusicPath, startScan } from '@/api/endpoints'
 import { useAsync } from '@/hooks/useAsync'
@@ -13,25 +12,17 @@ import { useSettings } from '@/state/useSettings'
 import { toast } from '@/state/useToasts'
 import { useUi, type SettingsSection } from '@/state/useUi'
 import { Icon } from '@/components/ui/Icon'
+import { flashTip } from '@/components/ui/Tooltip'
 
-const SECTIONS: { id: SettingsSection; label: string }[] = [
-  { id: 'appearance', label: '外观' },
-  { id: 'playback', label: '播放与歌词' },
-  { id: 'library', label: '曲库' },
-  { id: 'cache', label: '缓存' },
-  { id: 'network', label: '网络' },
-  { id: 'account', label: '账号' },
-  { id: 'shortcuts', label: '快捷键' },
-  { id: 'about', label: '关于与更新' }
-]
-
-const SKINS: { id: SkinId; label: string }[] = [
-  { id: 'default', label: '暮紫' },
-  { id: 'forest', label: '森野' },
-  { id: 'sun', label: '暖阳' },
-  { id: 'sakura', label: '樱粉' },
-  { id: 'ocean', label: '海雾' },
-  { id: 'graphite', label: '墨玉' }
+/** 与原型 SettingsPanel 的 NAV 一致：常规 / 播放 / 音乐库 / 缓存 / 网络 / 快捷键 / 关于 */
+const SECTIONS: { id: SettingsSection; label: string; icon: string }[] = [
+  { id: 'general', label: '常规', icon: 'i-gear' },
+  { id: 'play', label: '播放', icon: 'i-play' },
+  { id: 'library', label: '音乐库', icon: 'i-library' },
+  { id: 'cache', label: '缓存', icon: 'i-db' },
+  { id: 'network', label: '网络', icon: 'i-wifi' },
+  { id: 'shortcuts', label: '快捷键', icon: 'i-keyboard' },
+  { id: 'about', label: '关于', icon: 'i-compass' }
 ]
 
 const PLAY_MODES: { id: PlayMode; label: string }[] = [
@@ -39,12 +30,6 @@ const PLAY_MODES: { id: PlayMode; label: string }[] = [
   { id: 'single', label: '单曲循环' },
   { id: 'random', label: '随机播放' }
 ]
-
-const MODES = [
-  { id: 'system', label: '跟随系统' },
-  { id: 'light', label: '明亮' },
-  { id: 'dark', label: '暗黑' }
-] as const
 
 function Row({
   label,
@@ -128,9 +113,7 @@ export function SettingsPage({ section }: { section: SettingsSection }) {
     }
   }
 
-  const visible = SECTIONS.filter((item) =>
-    authenticated ? true : ['appearance', 'playback', 'shortcuts', 'about'].includes(item.id)
-  )
+  const visible = SECTIONS
   const current = visible.some((item) => item.id === section) ? section : visible[0].id
 
   return (
@@ -154,34 +137,57 @@ export function SettingsPage({ section }: { section: SettingsSection }) {
       <div className="scroll min-w-0 flex-1 overflow-y-auto px-6 pb-6 pt-4">
         <div className="mb-3 text-[16px] font-bold tracking-[.2px] text-ink">设置</div>
 
-        {current === 'appearance' ? (
+        {current === 'general' ? (
           <div className="setting-card flex flex-col gap-1">
-            <Row label="皮肤" hint="换肤只改配色 token，封面不做滤镜">
-              <div className="flex flex-wrap justify-end gap-1.5">
-                {SKINS.map((skin) => (
-                  <button
-                    key={skin.id}
-                    className={`chip${settings.skin === skin.id ? ' on' : ''}`}
-                    onClick={() => void patch({ skin: skin.id })}
-                  >
-                    {skin.label}
-                  </button>
-                ))}
+            {/* 登录状态：原型把身份信息放「常规」第一项，账号操作在右端 */}
+            <div className="set-row flex items-center justify-between gap-4 border-b border-solid border-line py-3">
+              <div className="flex min-w-0 items-center gap-2.5">
+                <span
+                  className={`grid h-8 w-8 flex-none place-items-center rounded-full text-[10px] font-semibold ${
+                    authenticated
+                      ? 'bg-accent text-white'
+                      : 'border border-solid border-line bg-surface-2 text-ink-3'
+                  }`}
+                >
+                  <Icon name={authenticated ? 'i-user' : 'i-wifi'} className="h-4 w-4" />
+                </span>
+                <div className="min-w-0">
+                  <div className="flex items-center gap-1.5">
+                    <b className="truncate text-[11px] font-semibold text-ink">
+                      {authenticated ? (username ?? '已登录') : '未登录 · 仅播放本机曲库'}
+                    </b>
+                    <i className="rounded-[4px] bg-accent-soft px-1 py-px text-[8.5px] not-italic text-accent">
+                      {authenticated ? '已登录' : '未登录'}
+                    </i>
+                  </div>
+                  <div className="mt-0.5 truncate text-[9.5px] text-ink-3">
+                    {authenticated
+                      ? `${serverName ?? ''} · 曲库、歌单与缓存跟随这个账号`
+                      : '登录后曲库与歌单跟随账号；本地模式下与账号无关的设置照常生效'}
+                  </div>
+                </div>
               </div>
-            </Row>
-            <Row label="明暗">
-              <div className="flex gap-1">
-                {MODES.map((mode) => (
+              <div className="flex flex-none gap-1.5">
+                {authenticated ? (
+                  <>
+                    <button className="btn-soft sm" onClick={() => openLogin()}>
+                      切换账号
+                    </button>
+                    <button className="btn-danger sm" onClick={() => void logout()}>
+                      退出登录
+                    </button>
+                  </>
+                ) : (
                   <button
-                    key={mode.id}
-                    className={`chip${settings.theme === mode.id ? ' on' : ''}`}
-                    onClick={() => void patch({ theme: mode.id })}
+                    className="btn-soft sm"
+                    onClick={() => flashTip('原型没有登录表单页，这一版暂不实现登录')}
                   >
-                    {mode.label}
+                    登录
                   </button>
-                ))}
+                )}
               </div>
-            </Row>
+            </div>
+
             <Row label="界面密度" hint="紧凑只压行高与控件高度，字号不动">
               <select
                 className={INPUT}
@@ -197,7 +203,6 @@ export function SettingsPage({ section }: { section: SettingsSection }) {
             <Row label="强调色跟随封面" hint="默认关闭：六皮肤的配色会被封面主色抹掉">
               <input
                 type="checkbox"
-                className="accent-accent"
                 checked={settings.accentFromCover}
                 onChange={(event) => void patch({ accentFromCover: event.target.checked })}
               />
@@ -223,7 +228,7 @@ export function SettingsPage({ section }: { section: SettingsSection }) {
           </div>
         ) : null}
 
-        {current === 'playback' ? (
+        {current === 'play' ? (
           <div className="setting-card flex flex-col gap-1">
             <Row label="播放模式" hint="换模式会重建播放顺序；随机模式下当前曲留在队首">
               <select
@@ -355,27 +360,6 @@ export function SettingsPage({ section }: { section: SettingsSection }) {
                   void patch({ localCacheMaxSize: Number(event.target.value) || 0 })
                 }
               />
-            </Row>
-          </div>
-        ) : null}
-
-        {current === 'account' ? (
-          <div className="setting-card flex flex-col gap-1">
-            <Row label="当前服务器" hint={serverName ?? '未连接'}>
-              <button className="btn-soft" onClick={() => openLogin()}>
-                切换
-              </button>
-            </Row>
-            <Row label="登录账号" hint={username ?? '未登录'}>
-              <button
-                className="btn-danger"
-                onClick={() => {
-                  void logout()
-                  openLogin()
-                }}
-              >
-                退出登录
-              </button>
             </Row>
           </div>
         ) : null}

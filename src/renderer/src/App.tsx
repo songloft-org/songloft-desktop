@@ -1,28 +1,23 @@
 import { useEffect, useState, type ReactNode } from 'react'
 
-import { CommandPalette } from './components/CommandPalette'
 import { ConfirmDialogHost } from './components/ConfirmDialogHost'
-import { DlnaDialog } from './components/DlnaDialog'
 import { ExtensionFrame } from './components/ExtensionFrame'
 import { FullPlayer } from './components/FullPlayer'
-import { PendingUpdateModal } from './components/PendingUpdateModal'
 import { PlayerBar } from './components/PlayerBar'
 import { Sidebar } from './components/Sidebar'
 import { SongMenuHost } from './components/SongMenu'
 import { TitleBar } from './components/TitleBar'
 import { Toasts } from './components/Toasts'
+import { flashTip } from './components/ui/Tooltip'
 import { PageActiveProvider } from './hooks/usePageActive'
 import { FavoritesPage } from './pages/FavoritesPage'
 import { FoldersView } from './pages/FoldersView'
 import { HomePage } from './pages/HomePage'
 import { LibraryPage } from './pages/LibraryPage'
-import { LocalFilesPage } from './pages/LocalFilesPage'
-import { LoginPage } from './pages/LoginPage'
 import { PlaylistDetailPage } from './pages/PlaylistDetailPage'
 import { PlaylistsPage } from './pages/PlaylistsPage'
 import { RadioPage } from './pages/RadioPage'
 import { RecentPage } from './pages/RecentPage'
-import { SearchPage } from './pages/SearchPage'
 import { SettingsPage } from './pages/SettingsPage'
 import { subscribeCastState, useDlna } from './state/dlna'
 import { installMediaCommands } from './state/media-commands'
@@ -32,7 +27,7 @@ import { installMetadataWatch } from './state/song-metadata'
 import { useAuth } from './state/useAuth'
 import { installMediaSessionHandlers, installNowPlayingSync, primeAudio } from './state/usePlayer'
 import { installLocalFileIntake } from './state/useLocalFiles'
-import { useClientUpdate, installClientUpdateProgress } from './state/useClientUpdate'
+import { installClientUpdateProgress } from './state/useClientUpdate'
 import { usePlaylists } from './state/usePlaylists'
 import { useSettings, watchSystemTheme } from './state/useSettings'
 import { routeFromPath, useUi } from './state/useUi'
@@ -45,15 +40,12 @@ type SlotKey =
   | 'home'
   | 'library'
   | 'radio'
-  | 'local'
   | 'folders'
   | 'playlists'
   | 'playlist'
   | 'favorites'
   | 'recent'
-  | 'search'
   | 'settings'
-  | 'login'
 
 /** 页面槽：常驻（首次访问才挂、之后不卸），不活跃时只藏起来 */
 function PageSlot({ active, children }: { active: boolean; children: ReactNode }) {
@@ -78,7 +70,6 @@ export function App() {
   const [query, setQuery] = useState('')
   const route = useUi((state) => state.nativeRoute)
   const surface = useUi((state) => state.surface)
-  const navigate = useUi((state) => state.navigate)
   const fullPlayer = useUi((state) => state.fullPlayer)
   const setFullPlayer = useUi((state) => state.setFullPlayer)
   const authStatus = useAuth((state) => state.status)
@@ -106,8 +97,6 @@ export function App() {
         // 播放要读设置（音量 / 播放模式），必须在设置到位之后再起
         primeAudio()
         void useDlna.getState().sync()
-        // 上次下好的安装包：启动时问一次要不要装（记录由主进程校验过，不可用的已清掉）
-        void useClientUpdate.getState().loadPending()
         if (useAuth.getState().status === 'authenticated') void loadPlaylists({ silent: true })
       })
   }, [loadPlaylists])
@@ -182,20 +171,6 @@ export function App() {
     }
   }, [])
 
-  // Ctrl/⌘ + K 叫出命令面板（输入框里让开：那里是「全选这段文字」的地盘）
-  useEffect(() => {
-    const onKey = (event: KeyboardEvent) => {
-      const mod = event.ctrlKey || event.metaKey
-      if (!mod || event.key.toLowerCase() !== 'k') return
-      const target = event.target
-      if (target instanceof HTMLElement && target.closest('input, textarea, select')) return
-      event.preventDefault()
-      useUi.getState().setPaletteOpen(!useUi.getState().paletteOpen)
-    }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  }, [])
-
   // Esc 收起满窗播放（与标题栏那颗收起钮同一条出口）
   useEffect(() => {
     if (!fullPlayer) return
@@ -210,18 +185,15 @@ export function App() {
     { key: 'home', node: <HomePage /> },
     { key: 'library', node: <LibraryPage /> },
     { key: 'radio', node: <RadioPage /> },
-    { key: 'local', node: <LocalFilesPage /> },
     { key: 'folders', node: <FoldersView path={route.name === 'folders' ? route.path : ''} /> },
     { key: 'playlists', node: <PlaylistsPage /> },
     { key: 'playlist', node: <PlaylistDetailPage id={route.name === 'playlist' ? route.id : 0} /> },
     { key: 'favorites', node: <FavoritesPage /> },
     { key: 'recent', node: <RecentPage /> },
-    { key: 'search', node: <SearchPage keyword={route.name === 'search' ? route.keyword : ''} /> },
     {
       key: 'settings',
-      node: <SettingsPage section={route.name === 'settings' ? route.section : 'appearance'} />
-    },
-    { key: 'login', node: <LoginPage /> }
+      node: <SettingsPage section={route.name === 'settings' ? route.section : 'general'} />
+    }
   ]
 
   return (
@@ -231,8 +203,8 @@ export function App() {
           query={query}
           onQuery={setQuery}
           onSearch={(value) => {
-            const keyword = value.trim()
-            if (keyword) navigate({ name: 'search', keyword })
+            // 原型只有顶栏那颗搜索框，没有搜索结果页 —— 按「严格 1:1」暂不实现
+            if (value.trim()) flashTip('原型没有搜索结果页，这一版暂不实现搜索')
           }}
         />
 
@@ -262,9 +234,6 @@ export function App() {
       <Toasts />
       <SongMenuHost />
       <ConfirmDialogHost />
-      <DlnaDialog />
-      <PendingUpdateModal />
-      <CommandPalette />
     </>
   )
 }

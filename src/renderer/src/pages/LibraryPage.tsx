@@ -1,6 +1,6 @@
 import { useCallback, useMemo, useState } from 'react'
 
-import { LibrarySourceSwitch } from '@/components/LibrarySourceSwitch'
+import { LibrarySourceSwitch, type LibrarySource } from '@/components/LibrarySourceSwitch'
 import { PageHeader } from '@/components/PageHeader'
 import { SelectionBar } from '@/components/SelectionBar'
 import { SongTable } from '@/components/SongTable'
@@ -13,6 +13,7 @@ import { useSongList } from '@/hooks/useSongList'
 import { useSongSelection } from '@/hooks/useSongSelection'
 import type { Song, SongQuery, SongSortField, SongType } from '@shared/types'
 import { usePlayer } from '@/state/usePlayer'
+import { useUi } from '@/state/useUi'
 
 const TYPES: { id: SongType | 'all'; label: string }[] = [
   { id: 'all', label: '全部' },
@@ -41,15 +42,24 @@ export function LibraryPage() {
   const active = usePageActive()
   const player = usePlayer()
   const [keyword, setKeyword] = useState('')
+  /** 原型的第一层来源：本地 / 服务器（电台是另一条路由） */
+  const [source, setSource] = useState<LibrarySource>('server')
   const [type, setType] = useState<SongType | 'all'>('all')
   const [sort, setSort] = useState<SongSortField>('added_at')
   const [order, setOrder] = useState<'asc' | 'desc'>('desc')
   const selection = useSongSelection()
+  const navigate = useUi((state) => state.navigate)
 
   const search = keyword.trim()
+  // 「本地」那一档压过类型筛选：它本身就是「只看服务器磁盘上的文件」
   const query = useMemo<SongQuery>(
-    () => ({ type, keyword: search || undefined, sort, order }),
-    [type, search, sort, order]
+    () => ({
+      type: source === 'local' ? 'local' : type,
+      keyword: search || undefined,
+      sort,
+      order
+    }),
+    [source, type, search, sort, order]
   )
   const list = useSongList(query)
 
@@ -84,7 +94,13 @@ export function LibraryPage() {
         subtitle={`${list.total} 首 · 按加入时间倒序`}
         actions={
           <>
-            <LibrarySourceSwitch active="library" />
+            <LibrarySourceSwitch
+              value={source}
+              onChange={(next) => {
+                if (next === 'radio') navigate({ name: 'radio' })
+                else setSource(next)
+              }}
+            />
             <button className="btn-soft" onClick={() => list.refresh()}>
               <Icon name="i-refresh" className="h-3 w-3" />
               刷新

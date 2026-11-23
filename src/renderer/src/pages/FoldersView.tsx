@@ -2,7 +2,6 @@ import { useCallback, useMemo } from 'react'
 
 import { getDirectories } from '@/api/endpoints'
 import { EmptyState } from '@/components/EmptyState'
-import { LibrarySourceSwitch } from '@/components/LibrarySourceSwitch'
 import { PageHeader } from '@/components/PageHeader'
 import { SongTable } from '@/components/SongTable'
 import { openSongMenu } from '@/components/SongMenu'
@@ -43,7 +42,12 @@ export function FoldersView({ path }: { path: string }) {
       <PageHeader
         title="文件夹"
         subtitle={path || '服务器的音乐目录'}
-        actions={<LibrarySourceSwitch active="folders" />}
+        actions={
+          <button className="btn-soft" onClick={() => navigate({ name: 'library' })}>
+            <Icon name="i-library" className="h-3 w-3" />
+            返回曲库
+          </button>
+        }
         toolbar={
           <>
             <button

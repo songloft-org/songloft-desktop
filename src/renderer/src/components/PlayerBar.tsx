@@ -34,7 +34,6 @@ export function PlayerBar() {
   const favoriteIds = usePlaylists((state) => state.favoriteIds)
   const toggleFavorite = usePlaylists((state) => state.toggleFavorite)
   const casting = useDlna((state) => state.casting)
-  const deviceName = useDlna((state) => state.activeDevice?.name ?? '音箱')
   const [scrub, setScrub] = useState<number | null>(null)
   const [queueOpen, setQueueOpen] = useState(false)
 
@@ -154,14 +153,8 @@ export function PlayerBar() {
               <Icon name="i-next" />
             </button>
           </Tooltip>
-          <Tooltip
-            content={casting ? `正在投送到「${deviceName}」，点击更换` : '投送到音箱（DLNA）'}
-          >
-            <button
-              className={`${ICON_BTN}${casting ? ' on' : ''}`}
-              onClick={() => useDlna.getState().openDialog()}
-              aria-label={casting ? '更换投送设备' : '投送到音箱'}
-            >
+          <Tooltip content="投送到音箱（DLNA）">
+            <button className={`${ICON_BTN}${casting ? ' on' : ''}`} aria-label="投送到音箱">
               <Icon name="i-cast" />
             </button>
           </Tooltip>

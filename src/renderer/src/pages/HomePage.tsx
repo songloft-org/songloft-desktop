@@ -2,6 +2,7 @@ import { useCallback, useMemo } from 'react'
 
 import { getFacets, getLibraryStats, getSongs } from '@/api/endpoints'
 import { EmptyState } from '@/components/EmptyState'
+import { flashTip } from '@/components/ui/Tooltip'
 import { PageHeader } from '@/components/PageHeader'
 import { Cover } from '@/components/ui/Cover'
 import { Icon } from '@/components/ui/Icon'
@@ -75,8 +76,11 @@ export function HomePage() {
           title="还没有连接服务器"
           description="连上服务器之后，这里会出现曲库统计、你的歌单、常听歌手与最近加入。本机文件可以直接从「曲库 → 本地」里挑。"
           action={
-            <button className="btn-solid mt-2" onClick={() => navigate({ name: 'login' })}>
-              连接服务器
+            <button
+              className="btn-solid mt-2"
+              onClick={() => navigate({ name: 'settings', section: 'general' })}
+            >
+              去设置里登录
             </button>
           }
         />
@@ -140,7 +144,7 @@ export function HomePage() {
             <button
               key={facet.value}
               className="chip"
-              onClick={() => navigate({ name: 'search', keyword: facet.value })}
+              onClick={() => flashTip('原型没有搜索结果页，这一版暂不实现按歌手筛选')}
             >
               {facet.value}
               <b className="ml-1 text-[9px] opacity-60">{facet.count}</b>

@@ -106,7 +106,7 @@ export function TitleBar({
       <Tooltip content="设置">
         <button
           className={ICON_BTN}
-          onClick={() => navigate({ name: 'settings', section: 'appearance' })}
+          onClick={() => navigate({ name: 'settings', section: 'general' })}
         >
           <Icon name="i-gear" />
         </button>

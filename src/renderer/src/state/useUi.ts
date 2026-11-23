@@ -12,16 +12,9 @@
  */
 import { create } from 'zustand'
 
+/** 设置分区：与原型 SettingsPanel 的 NAV 一一对应（常规 / 播放 / 音乐库 / 缓存 / 网络 / 快捷键 / 关于） */
 export type SettingsSection =
-  | 'appearance'
-  | 'playback'
-  | 'library'
-  | 'cache'
-  | 'network'
-  | 'data'
-  | 'account'
-  | 'shortcuts'
-  | 'about'
+  'general' | 'play' | 'library' | 'cache' | 'network' | 'shortcuts' | 'about'
 
 /** 标题栏以下那一整块显示哪一面 */
 export type Surface = 'native' | 'extensions'
@@ -34,23 +27,24 @@ export type ExtensionRoute =
   /** 某个扩展那一页：框架不变，右侧内容面换成 webview */
   | { name: 'plugin'; entryPath: string }
 
-/** 原生面（侧栏 + 内容区 + 播放条）的路由 */
+/**
+ * 原生面（侧栏 + 内容区 + 播放条）的路由。
+ *
+ * ★ 只保留原型里真实存在的页面。登录、搜索结果、本机磁盘文件这三页原型没有
+ *   （登录只是设置里的一行状态、搜索只有顶栏那颗输入框、本地是曲库的一个筛选档），
+ *   按「严格 1:1」的要求暂不实现 —— 别在这里顺手补回去。
+ */
 export type NativeRoute =
   | { name: 'home' }
   | { name: 'library' }
   /** 电台：曲库页的第一层来源之一，单占一条路由（换回来时筛选条件不会丢） */
   | { name: 'radio' }
-  /** 本地文件：唯一不需要登录的内容页，免登录的默认落点 */
-  | { name: 'local' }
   | { name: 'favorites' }
   | { name: 'recent' }
-  | { name: 'search'; keyword: string }
   | { name: 'playlists' }
   | { name: 'playlist'; id: number }
   | { name: 'folders'; path: string }
   | { name: 'settings'; section: SettingsSection }
-  /** 登录页是一个**目的地**，不是没登录时的默认落点（默认落点是免登录的主界面） */
-  | { name: 'login' }
 
 export type Route = NativeRoute | ExtensionRoute
 
@@ -172,13 +166,11 @@ export const useUi = create<UiState>((set, get) => ({
 }))
 
 const SETTINGS_SECTIONS: readonly SettingsSection[] = [
-  'appearance',
-  'playback',
+  'general',
+  'play',
   'library',
   'cache',
   'network',
-  'data',
-  'account',
   'shortcuts',
   'about'
 ] as const
@@ -191,7 +183,7 @@ export function routeFromPath(path: string): NativeRoute | null {
       name: 'settings',
       section: SETTINGS_SECTIONS.includes(section as SettingsSection)
         ? (section as SettingsSection)
-        : 'appearance'
+        : 'general'
     }
   }
   if (path === '/home') return { name: 'home' }
