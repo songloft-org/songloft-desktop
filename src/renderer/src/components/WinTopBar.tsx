@@ -1,5 +1,11 @@
+import type { CSSProperties } from 'react'
+
 import { Icon } from './ui/Icon'
 import { Tooltip } from './ui/Tooltip'
+
+/** 内联兜底：不依赖样式表是否已更新（dev 缓存/热更失效时 CSS 可能落后于 JSX） */
+const NO_DRAG = { WebkitAppRegion: 'no-drag' } as CSSProperties
+const DRAG = { WebkitAppRegion: 'drag' } as CSSProperties
 
 const ICON_BTN =
   'icon-btn [&_.icon]:h-[15px] [&_.icon]:w-[15px] text-ink-2 grid duration-[150ms] h-6.5 hover:bg-surface-2 hover:text-ink place-items-center rounded-md transition-all w-6.5'
@@ -38,7 +44,7 @@ export function WinTopBar({
 
       {/* 空白带用**空叶子 div** 承担：拖拽判定只认命中元素自身的矩形，
           容器（哪怕写了 drag）在部分平台上不算数；空 div 没有子元素，命中它就能拖。 */}
-      <div aria-hidden className="titlebar-gap flex-1 self-stretch" />
+      <div aria-hidden className="titlebar-gap flex-1 self-stretch" style={DRAG} />
 
       <div className="topbar-mid relative flex flex-none items-center justify-center">
         <div className="search [&_.icon]:h-[13px] [&_.icon]:w-[13px] items-center bg-surface-2 text-ink-3 flex gap-[7px] h-6.5 px-2.5 rounded-md w-[320px] max-w-full min-w-[150px]">
@@ -52,21 +58,21 @@ export function WinTopBar({
         </Tooltip>
       </div>
 
-      <div aria-hidden className="titlebar-gap flex-1 self-stretch" />
+      <div aria-hidden className="titlebar-gap flex-1 self-stretch" style={DRAG} />
 
       <div className="items-center flex flex-none gap-3.5">
         <Tooltip content="换肤">
-          <button className={ICON_BTN} onClick={onTheme}>
+          <button className={ICON_BTN} style={NO_DRAG} onClick={onTheme}>
             <Icon name="i-palette" />
           </button>
         </Tooltip>
         <Tooltip content="设置">
-          <button className={ICON_BTN} onClick={onSettings}>
+          <button className={ICON_BTN} style={NO_DRAG} onClick={onSettings}>
             <Icon name="i-gear" />
           </button>
         </Tooltip>
         <Tooltip content="切换到迷你播放器">
-          <button className={ICON_BTN} onClick={onGotoMini}>
+          <button className={ICON_BTN} style={NO_DRAG} onClick={onGotoMini}>
             <Icon name="i-pip" />
           </button>
         </Tooltip>
