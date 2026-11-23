@@ -1048,7 +1048,7 @@ export function setScanAutoFingerprint(client: ApiClient, enabled: boolean): Pro
 export function getAutoScan(client: ApiClient): Promise<AutoScanSetting> {
   return client.request<Partial<AutoScanSetting>>('/settings/auto-scan').then((res) => ({
     enabled: res.enabled ?? false,
-    // 后端默认 1 小时；越界的值它自己会夹到 [60, 86400]
+    // 后端默认 1 小时；写入时它对 interval_seconds 硬校验 [60, 86400]，越界是 400 不是夹取
     interval_seconds: res.interval_seconds ?? 3600
   }))
 }

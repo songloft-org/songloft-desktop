@@ -130,8 +130,13 @@ async function pushServer(client: ApiClient, patch: Partial<Settings>): Promise<
     jobs.push(setScanTitleSource(client, (['tag', 'filename'] as const)[patch.titleSource]))
   }
   if (patch.scanInterval !== undefined) {
-    const enabled = patch.scanInterval !== 0
-    jobs.push(setAutoScan(client, { enabled, interval_seconds: SCAN_SECONDS[patch.scanInterval] }))
+    /*
+     * 后端对 interval_seconds 无条件校验 [60, 86400]（scan.go:868），与 enabled 无关 ——
+     * 「关闭」档在本地的语义是 scanInterval=0，直发 0 必 400、整包设置写不下去。
+     * 关闭时改带一个合法的占位间隔（1 小时，后端默认值），enabled:false 才是真正的开关。
+     */
+    const seconds = patch.scanInterval === 0 ? 3600 : SCAN_SECONDS[patch.scanInterval]
+    jobs.push(setAutoScan(client, { enabled: patch.scanInterval !== 0, interval_seconds: seconds }))
   }
   if (patch.fingerprint !== undefined) jobs.push(setScanAutoFingerprint(client, patch.fingerprint))
   if (patch.writeTags !== undefined) jobs.push(setTagSyncToFile(client, patch.writeTags))
@@ -156,9 +161,12 @@ async function pullServer(base: Settings): Promise<Settings> {
       getLogLevel(client)
     ])
   const interval = (autoScan as AutoScanSetting).interval_seconds
-  const intervalIdx = autoScan.enabled
-    ? Math.max(1, SCAN_SECONDS.findIndex((s) => s === interval) || 3)
-    : 0
+  /*
+   * 服务端是权威来源，但可能是前端档位表之外的值（如有人手调过配置）——
+   * 找不到对应档位时回退默认的 1 小时档（3），不能落 0（那是「关闭」档）。
+   */
+  const found = SCAN_SECONDS.indexOf(interval as (typeof SCAN_SECONDS)[number])
+  const intervalIdx = autoScan.enabled ? (found >= 1 ? found : 3) : 0
   return {
     ...base,
     normalize: normalize.enabled,
