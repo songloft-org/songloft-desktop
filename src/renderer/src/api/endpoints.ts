@@ -86,9 +86,15 @@ export function getHealth(client: ApiClient): Promise<unknown> {
 
 /* ───────────────────────────── 歌曲 ───────────────────────────── */
 
-function songQuery(query: SongQuery): Record<string, string | number | undefined> {
+/** 请求参数序列化（导出仅供单测：多值 type 的逗号组合是后端契约，钉住它） */
+export function songQuery(query: SongQuery): Record<string, string | number | undefined> {
   const out: Record<string, string | number | undefined> = {}
-  if (query.type && query.type !== 'all') out.type = query.type
+  // type 支持数组组合（后端按逗号分隔解析，见 swagger /songs 的 type 参数）；
+  // 空数组与 'all' 一样视作「不过滤」
+  if (query.type && query.type !== 'all') {
+    const type = Array.isArray(query.type) ? query.type.join(',') : query.type
+    if (type) out.type = type
+  }
   if (query.keyword) out.keyword = query.keyword
   if (query.path_prefix) out.path_prefix = query.path_prefix
   if (query.genre) out.genre = query.genre
