@@ -136,6 +136,13 @@ html[data-fullscreen='true'] .win {
    ★ 不要用 visibility/display 藏：那会把它的栅格缓存丢掉，切回来第一帧得重画，
      用户看到的就是「新界面闪一下才长全」。 */
 .surface[data-hidden='true'] {
+  /*
+   * ★ 隐藏面必须**完全不参与布局**（display:none），而不是只靠 z-index/pointer-events
+   *   沉到下面：Chromium 收集拖拽区域时不看这两者，隐藏面里的 drag 声明照样生效，
+   *   会和活动面抢同一块矩形。display:none 的元素不进入 layout tree，也就不会贡献区域。
+   *   no-drag 一并保留，作为万一被改回 visibility 时的兜底。
+   */
+  display: none;
   z-index: 0;
   pointer-events: none;
   /*
