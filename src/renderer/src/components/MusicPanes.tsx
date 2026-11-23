@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
 import type { MouseEvent } from 'react'
+import type { SongSortField } from '@shared/types'
 import {
   localSongs,
-  serverLibSongs,
   radioStations,
   favLibSongs,
   favRadioStations,
@@ -11,13 +11,17 @@ import {
   type Song
 } from '@/lib/data'
 import type { RadioRow } from '@/lib/dataset'
+import { songToRow } from '@/lib/song-row'
 import { PLC, PLART, RMI, RMH } from '@/lib/wbui'
+import { deleteSong, getSongs } from '@/api/endpoints'
+import { useAuth } from '@/state/useAuth'
+import { useLibrary } from '@/state/useLibrary'
 import { Icon } from './ui/Icon'
 import { Tooltip } from './ui/Tooltip'
 import { LibraryList } from './LibraryCore'
 import { PlaylistDetail, type Playlist } from './PlaylistDetail'
 import { DimBrowseView, FolderTreeView, RadioList, dimCount, sortSongs } from './LibraryViews'
-import { InfiniteFoot, useInfinite } from '@/lib/infinite'
+import { InfiniteFoot, useInfinite, useInfiniteRemote } from '@/lib/infinite'
 import { menuKeys, ptRect, useRmenu } from './rmenu'
 
 /* 内容页壳：padding 统一由 .normal-body 的父规则给（pt 0 / pb 6px 圆角半高 / px 6.5），
@@ -258,6 +262,21 @@ const SORT_SETS: Record<'local' | 'radio' | 'server', [string, string][]> = {
     ['时长', '短 → 长']
   ]
 }
+
+/**
+ * 服务端排序档位 → 服务端排序字段（真数据源走后端排序，客户端不再重排）。
+ * 档位顺序与 SORT_SETS.server 一一对应。
+ */
+const SERVER_SORTS: { field: SongSortField; order: 'asc' | 'desc' }[] = [
+  { field: 'title', order: 'asc' },
+  { field: 'artist', order: 'asc' },
+  { field: 'album', order: 'asc' },
+  { field: 'duration', order: 'asc' }
+]
+
+/** 空态块（本地列表为空 / 未连接服务器 / 服务器曲库为空共用同一套版式） */
+const LIB_EMPTY =
+  'lib-empty [&_.btn-solid]:mt-[5px] [&_.icon]:h-7 [&_.icon]:opacity-42 [&_.icon]:w-7 [&_b]:text-ink-2 [&_b]:text-[12px] [&_b]:font-semibold [&_span]:text-ink-3 [&_span]:text-[10px] items-center text-ink-3 flex flex-1 flex-col gap-[7px] justify-center'
 const DD_ITEM =
   'dd-item [&.on]:bg-accent-soft [&.on]:font-semibold [&.on]:text-accent [&.on_.ck]:opacity-100 [&.on_.hint]:opacity-72 [&.on_.hint]:text-accent [&_.ck]:flex-none [&_.ck]:h-[11px] [&_.ck]:opacity-0 [&_.ck]:text-accent [&_.ck]:w-[11px] [&_.hint]:flex-none [&_.hint]:tabular-nums [&_.hint]:text-[9px] [&_.hint]:text-ink-3 [&_.nm]:flex-1 [&_.nm]:min-w-0 [&_.nm]:overflow-hidden [&_.nm]:text-ellipsis [&_.nm]:whitespace-nowrap duration-[100ms] flex gap-1.5 hover:bg-surface-2 hover:text-ink items-center pb-[5px] pl-1.5 pr-2 pt-[5px] rounded-md text-[10.5px] text-ink-2 text-left transition-all w-full'
 const DIMS = [
@@ -311,24 +330,79 @@ export function LibraryPane() {
     ;(notify as unknown as { t?: number }).t = window.setTimeout(() => setToast(''), 1500)
   }
 
-  const base: Song[] = (
-    src === 'local' ? localSongs : src === 'radio' ? [] : serverLibSongs
-  ).filter((s) => !removed.has(s.id))
-  const localEmpty = src === 'local' && (cleared || !base.length)
-  const subFiltered =
-    src === 'server' && sub === 1
-      ? base.filter((s) => s.src === 'loc')
-      : src === 'server' && sub === 2
-        ? base.filter((s) => s.src === 'net')
-        : base
+  // ── 服务器曲库：真数据源（getSongs 远端分页） ──────────────────────────────
+  const auth = useAuth()
+  const libraryRevision = useLibrary((s) => s.revision)
+  const client = auth.status === 'authenticated' ? auth.client : null
+  // 子标签 → type 组合：「全部」= 本地+网络（多值逗号排掉电台），本地/网络单值
+  const subType: 'local' | 'remote' | ('local' | 'remote')[] =
+    sub === 1 ? 'local' : sub === 2 ? 'remote' : ['local', 'remote']
+  const serverSort = SERVER_SORTS[Math.min(sortIdx, SERVER_SORTS.length - 1)]
+
+  const { refresh: refreshServer, ...serverInf } = useInfiniteRemote<Song>({
+    resetKey: `server:${sub}:${showHidden}:${sortIdx}:${auth.status}:${auth.baseUrl ?? ''}`,
+    fetch: (offset, limit) => {
+      if (!client) return Promise.resolve({ items: [], total: 0 })
+      return getSongs(client, {
+        type: subType,
+        sort: serverSort.field,
+        order: serverSort.order,
+        // 显示隐藏 = 不排除 hidden 歌单里的歌；默认由后端排除
+        exclude_playlist_labels: showHidden ? 'none' : undefined,
+        limit,
+        offset
+      }).then((res) => ({ items: res.songs.map(songToRow), total: res.total }))
+    }
+  })
+
+  // 子标签计数：三个 limit=1 轻请求只拿 total（与老实现同口径）
+  const [counts, setCounts] = useState<[number, number, number] | null>(null)
+  useEffect(() => {
+    if (!client) {
+      setCounts(null)
+      return
+    }
+    let alive = true
+    const exclude = showHidden ? 'none' : undefined
+    Promise.all([
+      getSongs(client, { type: ['local', 'remote'], limit: 1, exclude_playlist_labels: exclude }),
+      getSongs(client, { type: 'local', limit: 1, exclude_playlist_labels: exclude }),
+      getSongs(client, { type: 'remote', limit: 1, exclude_playlist_labels: exclude })
+    ])
+      .then(([all, loc, net]) => {
+        if (alive) setCounts([all.total, loc.total, net.total])
+      })
+      .catch(() => {
+        if (alive) setCounts(null)
+      })
+    return () => {
+      alive = false
+    }
+  }, [client, showHidden, libraryRevision])
+
+  // 扫描 / 元数据刷新结束（useLibrary.revision +1）→ 保位刷新服务器列表
+  useEffect(() => {
+    if (libraryRevision > 0) refreshServer()
+  }, [libraryRevision, refreshServer])
+
+  // ── 各 tab 的行集 ────────────────────────────────────────────────────────
+  // 服务器：服务端已按子标签/排序/隐藏过滤好，这里只摘掉本会话里删过的
+  const serverRows = serverInf.items.filter((s) => !removed.has(s.id))
+  const localBase = (src === 'local' ? localSongs : []).filter((s) => !removed.has(s.id))
+  const localEmpty = src === 'local' && (cleared || !localBase.length)
+  const subFiltered = src === 'server' ? serverRows : localBase
   const visible = showHidden ? subFiltered : subFiltered.filter((s) => !s.hid)
   const hiddenCount = subFiltered.filter((s) => s.hid).length
   const sortKind: 'local' | 'radio' | 'server' =
     src === 'local' ? 'local' : src === 'radio' ? 'radio' : 'server'
   const sortDefs = SORT_SETS[sortKind]
-  const songs = sortSongs(visible, sortIdx, sortKind === 'local' ? 'local' : 'server')
-  // 无限滚动分页：切片展示 + 滚近底部自动补页；数据源/子标签/隐藏切换重置，纯排序不重置
-  const inf = useInfinite(songs, { resetKey: `${src}:${sub}:${showHidden}` })
+  // mock 数据源客户端排序；服务器源已经是服务端排序，不再重排
+  const sortedMock =
+    src === 'server' ? [] : sortSongs(visible, sortIdx, src === 'local' ? 'local' : 'server')
+  const songs = src === 'server' ? serverRows : sortedMock
+  // 无限滚动分页：服务器走远端真分页，mock 数据源切片展示；数据源/子标签/隐藏切换重置
+  const mockInf = useInfinite(sortedMock, { resetKey: `${src}:${sub}:${showHidden}` })
+  const inf = src === 'server' ? serverInf : mockInf
 
   const acts =
     src === 'local'
@@ -348,10 +422,10 @@ export function LibraryPane() {
             { icon: 'i-play', text: '播放全部', solid: true }
           ]
 
-  // 无限滚动口径：所有数字取真实数据集（页脚「共 xx 首」必须与副标题 / 徽标一致）
-  const sLoc = base.filter((s) => s.src === 'loc').length
-  const sNet = base.length - sLoc
-  const totals = [base.length, sLoc, sNet]
+  // 无限滚动口径：计数来自服务端三个轻请求（页脚「共 xx 首」必须与副标题 / 徽标一致）
+  const sLoc = counts ? counts[1] : 0
+  const sNet = counts ? counts[2] : 0
+  const totals = [counts ? counts[0] : 0, sLoc, sNet]
   const hiddenTail = hiddenCount
     ? showHidden
       ? ' · 已显示 ' + hiddenCount + ' 首隐藏歌曲（淡显并打标）'
@@ -367,30 +441,32 @@ export function LibraryPane() {
         ' 首 · 1.8 GB · 只读本机文件系统，不上传'
       : src === 'radio'
         ? '电台 · ' + stations.length + ' 个电台 · 只保存流地址（HLS / AAC / MP3）· 不需要节目单'
-        : sub === 0
-          ? '服务器 · 全部 ' +
-            totals[0] +
-            ' 首（本地 ' +
-            sLoc +
-            ' · 网络 ' +
-            sNet +
-            '）· 已加载 ' +
-            inf.loaded +
-            ' · 5 分钟前同步'
-          : sub === 1
-            ? '服务器 · 本地 ' +
+        : !client
+          ? '服务器 · 未连接'
+          : sub === 0
+            ? '服务器 · 全部 ' +
+              totals[0] +
+              ' 首（本地 ' +
               sLoc +
-              ' 首 · 已加载 ' +
-              inf.loaded +
-              ' · 服务器磁盘上的音频文件，离线可播'
-            : '服务器 · 网络 ' +
+              ' · 网络 ' +
               sNet +
-              ' 首 · 已加载 ' +
+              '）· 已加载 ' +
               inf.loaded +
-              ' · 由插件抓取的音源，离线后不可播放'
+              (inf.loading ? ' · 正在加载…' : '')
+            : sub === 1
+              ? '服务器 · 本地 ' +
+                sLoc +
+                ' 首 · 已加载 ' +
+                inf.loaded +
+                ' · 服务器磁盘上的音频文件，离线可播'
+              : '服务器 · 网络 ' +
+                sNet +
+                ' 首 · 已加载 ' +
+                inf.loaded +
+                ' · 由插件抓取的音源，离线后不可播放'
 
   const songById = (id: string) =>
-    localSongs.find((s) => s.id === id) || serverLibSongs.find((s) => s.id === id) || null
+    localSongs.find((s) => s.id === id) || serverRows.find((s) => s.id === id) || null
   const menuSong = menu ? songById(menu.id) : null
   const delSong = delCtx ? songById(delCtx.id) : null
   const delWipeable = !!(delSong && delSong.src === 'loc')
@@ -419,8 +495,20 @@ export function LibraryPane() {
     })
     notify('已从列表移除')
   }
-  // ⋯ 菜单里的移除走确认框；确认后才真删（原稿 doRemove 口径）
+  // ⋯ 菜单里的移除走确认框；确认后才真删。服务器行走真删除（DELETE /songs/{id}），
+  //   成功后 invalidate → revision +1 → 列表与计数自动刷新；本地行维持会话内移除
   const doRemove = (id: string, wiped: boolean) => {
+    if (src === 'server' && client) {
+      deleteSong(client, Number(id), wiped)
+        .then(() => {
+          notify(wiped ? '已移除，服务器上的文件也删了' : '已从曲库移除')
+          useLibrary.getState().invalidate()
+        })
+        .catch((error: unknown) => {
+          notify('移除失败：' + (error instanceof Error ? error.message : '未知错误'))
+        })
+      return
+    }
     setRemoved((m) => {
       const n = new Set(m)
       n.add(id)
@@ -497,7 +585,12 @@ export function LibraryPane() {
     } else if (text === '添加电台') {
       setRadOpen(true)
     } else if (text === '刷新') {
-      notify('已刷新')
+      if (src === 'server') {
+        refreshServer()
+        notify('已刷新')
+      } else {
+        notify('已刷新')
+      }
     }
   }
   // 添加成功：新台插到列表顶部，关弹窗，滚到刚加的那条
@@ -712,7 +805,7 @@ export function LibraryPane() {
           ) : src === 'radio' ? (
             <RadioList stations={stations} />
           ) : src === 'local' && localEmpty ? (
-            <div className="lib-empty [&_.btn-solid]:mt-[5px] [&_.icon]:h-7 [&_.icon]:opacity-42 [&_.icon]:w-7 [&_b]:text-ink-2 [&_b]:text-[12px] [&_b]:font-semibold [&_span]:text-ink-3 [&_span]:text-[10px] items-center text-ink-3 flex flex-1 flex-col gap-[7px] justify-center">
+            <div className={LIB_EMPTY}>
               <Icon name="i-folder" />
               <b>列表是空的</b>
               <span>打开文件，或把文件夹直接拖进窗口</span>
@@ -723,6 +816,18 @@ export function LibraryPane() {
                 <Icon name="i-folder" />
                 打开文件…
               </button>
+            </div>
+          ) : src === 'server' && !client ? (
+            <div className={LIB_EMPTY}>
+              <Icon name="i-disc" />
+              <b>未连接服务器</b>
+              <span>连接服务器后，这里显示服务器曲库</span>
+            </div>
+          ) : src === 'server' && serverInf.done && !serverInf.total ? (
+            <div className={LIB_EMPTY}>
+              <Icon name="i-library" />
+              <b>曲库是空的</b>
+              <span>在服务器上扫描音乐后，这里就会出现歌曲</span>
             </div>
           ) : dimBrowse && src === 'server' && dim ? (
             <DimBrowseView
