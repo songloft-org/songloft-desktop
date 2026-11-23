@@ -324,29 +324,24 @@ html[data-form='mini'] body {
 }
 
 /*
- * 迷你条信息区的悬停换面：**纯 CSS**，不经 JS 状态。
- *
- * 触发 = 蒙版热区（18px，与 icon 等高）被悬停；维持 = 换面后指针落在
- * `.m-h`（占满信息区）上继续命中。两个条件用 :has 列出，换面瞬间
- * 蒙版转 pointer-events:none 与 `.m-h:hover` 生效发生在同一次 hover
- * 重算里，状态无缝接棒 —— 这也是不闪烁的关键：全程不卸载任何元素。
- * 交互组件留在 mini-player（titlebar）内，故 m-info/mask 各自 no-drag，
- * 歌曲信息层（.m-d）显式 drag，指针在歌名上下空白处仍可拖动窗口。
+ * 迷你条信息区的悬停换面：**纯 CSS**，写法与旧版 renderer-ui2 的
+ * `.mini-stage:hover .mini-info-hover` 一致 —— 判据挂在**交互带**（.m-body，
+ * 中栏 + 播放控件整行）的框上，控制层以 opacity 淡入、文本层随之淡出，
+ * 两层都常驻布局（无 display 切换、无元素增删，hover 链不会被换面动作重算）。
+ * ★ 判据范围 = 整带：鼠标落在中栏、播放控件、「播放顺序 / DLNA」上都必须换面 ——
+ *   这几样是一组（收藏 / 音量 / 播放顺序 / DLNA 一起显形），只认中栏的话
+ *   指到右侧控件上时中栏不换，组就散了。
+ * ★ 历史教训（旧版样式表记了五轮）沿用到这里：drag 区内 :hover 不生效，
+ *   所以整带标 no-drag（见 MiniPlayer.tsx 的 .m-body）；带上下的空带、封面
+ *   都不算 —— 它们在带的框外，也仍是拖拽区（按住拖窗口、右键归系统）。
  */
-.mini-player .m-info:has(.m-info-mask:hover, .m-h:hover) .m-d {
-  display: none;
-}
-
-.mini-player .m-info:has(.m-info-mask:hover, .m-h:hover) .m-h {
-  display: flex;
-}
-
-.mini-player .m-info:has(.m-info-mask:hover, .m-h:hover) .m-info-mask {
-  pointer-events: none;
-}
-
-.mini-player .m-info:has(.m-info-mask:hover, .m-h:hover) .m-fade {
+.mini-player .m-body:hover .m-h {
   opacity: 1;
+  pointer-events: auto;
+}
+
+.mini-player .m-body:hover .m-d {
+  opacity: 0;
 }
 
 .titlebar button,
