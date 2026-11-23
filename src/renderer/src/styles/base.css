@@ -322,6 +322,9 @@ html[data-form='mini'] body {
 /* 顶栏空白带：空的 flex-1 叶子节点，命中它就是拖拽（不依赖父容器是否被判定） */
 .titlebar-gap {
   -webkit-app-region: drag;
+  /* 与顶栏同色：视觉上完全不可见，但让这一块**有绘制内容** ——
+     空元素在部分合成路径下不会被算进可拖区域（命中它是 drag，却拖不动）。 */
+  background: var(--color-surface);
 }
 
 /* 交互元素连同它们的子树（svg / span / use）一律 no-drag ——

@@ -62,8 +62,17 @@ export function WinTopBar({
           容器（哪怕写了 drag）在部分平台上不算数；空 div 没有子元素，命中它就能拖。 */}
       <div aria-hidden className="titlebar-gap flex-1 self-stretch" style={DRAG} />
 
-      {/* 【临时诊断】搜索栏整块移除：验证「按钮点不动 / 空白不能拖」是否由它引起。
-          测完恢复这一段即可。 */}
+      <div className="topbar-mid relative flex flex-none items-center justify-center">
+        <div className="search [&_.icon]:h-[13px] [&_.icon]:w-[13px] items-center bg-surface-2 text-ink-3 flex gap-[7px] h-6.5 px-2.5 rounded-md w-[320px] max-w-full min-w-[150px]">
+          <Icon name="i-search" />
+          <span className="min-w-0 truncate">搜索歌曲、歌手、歌单</span>
+        </div>
+        <Tooltip content="搜索">
+          <button className="icon-btn [&_.icon]:h-[15px] [&_.icon]:w-[15px] text-ink-2 duration-[150ms] h-6.5 hidden hover:bg-surface-2 hover:text-ink place-items-center rounded-md transition-all w-6.5 absolute right-0 top-1/2 -translate-y-1/2">
+            <Icon name="i-search" />
+          </button>
+        </Tooltip>
+      </div>
 
       <div aria-hidden className="titlebar-gap flex-1 self-stretch" style={DRAG} />
 
