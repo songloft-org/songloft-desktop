@@ -161,8 +161,17 @@ export function getFacets(
     offset?: number
     sort?: 'count' | 'name'
     order?: 'asc' | 'desc'
+    /** 歌曲类型过滤，支持多值组合（与 /songs 的 type 同口径） */
+    type?: SongQuery['type']
+    exclude_playlist_labels?: string
   } = {}
 ): Promise<SongFacetResponse> {
+  const type =
+    options.type && options.type !== 'all'
+      ? Array.isArray(options.type)
+        ? options.type.join(',')
+        : options.type
+      : undefined
   return client.request<SongFacetResponse>('/songs/facets', {
     query: {
       field,
@@ -170,7 +179,9 @@ export function getFacets(
       limit: options.limit,
       offset: options.offset,
       sort: options.sort,
-      order: options.order
+      order: options.order,
+      type,
+      exclude_playlist_labels: options.exclude_playlist_labels
     }
   })
 }

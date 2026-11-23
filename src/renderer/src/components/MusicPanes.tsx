@@ -7,7 +7,7 @@ import { radioToRow, songToRow } from '@/lib/song-row'
 import { formatBytes } from '@/lib/format'
 import { pickLocalFiles, useLocalFiles } from '@/state/useLocalFiles'
 import { PLC, PLART, RMI, RMH } from '@/lib/wbui'
-import { deleteSong, addRadios, getSongs } from '@/api/endpoints'
+import { deleteSong, addRadios, getFacets, getSongs } from '@/api/endpoints'
 import { useAuth } from '@/state/useAuth'
 import { useLibrary } from '@/state/useLibrary'
 import { Icon } from './ui/Icon'
@@ -286,6 +286,15 @@ const DIMS = [
   { id: 'style', label: '风格' }
 ] as const
 
+/** 分面维度 → facets API 的 field（lang 在 UI 里叫 lang，API 叫 language） */
+const DIM_FIELD = {
+  artist: 'artist',
+  album: 'album',
+  genre: 'genre',
+  lang: 'language',
+  style: 'style'
+} as const
+
 export function LibraryPane() {
   const [src, setSrc] = useState<'local' | 'radio' | 'server'>('server')
   const [sub, setSub] = useState(0)
@@ -395,6 +404,31 @@ export function LibraryPane() {
   useEffect(() => {
     if (libraryRevision > 0) refreshServer()
   }, [libraryRevision, refreshServer])
+
+  // 分面芯片计数：每个维度一个 limit=1 的 facets 轻请求拿 total（= 不同取值数）。
+  // 只在分面浏览开着时拉；到货前芯片先用已加载页的 dimCount 顶着（渐进增强）
+  const [dimTotals, setDimTotals] = useState<Partial<Record<string, number>>>({})
+  useEffect(() => {
+    if (!client || !dimBrowse) return
+    let alive = true
+    const exclude = showHidden ? 'none' : undefined
+    Promise.all(
+      DIMS.map((d) =>
+        getFacets(client, DIM_FIELD[d.id], {
+          limit: 1,
+          type: subType,
+          exclude_playlist_labels: exclude
+        })
+          .then((r) => [d.id, r.total] as const)
+          .catch(() => [d.id, 0] as const)
+      )
+    ).then((pairs) => {
+      if (alive) setDimTotals(Object.fromEntries(pairs))
+    })
+    return () => {
+      alive = false
+    }
+  }, [client, dimBrowse, showHidden, subType, libraryRevision])
 
   // ── 各 tab 的行集 ────────────────────────────────────────────────────────
   // 本地：本机文件收件箱（双击关联 / 「打开文件」/ 收件线带来的路径都收在这）
@@ -801,7 +835,7 @@ export function LibraryPane() {
                 }}
               >
                 {d.label}
-                <em>{dimCount(songs, d.id)}</em>
+                <em>{dimTotals[d.id] ?? dimCount(songs, d.id)}</em>
               </button>
             ))}
           </div>
