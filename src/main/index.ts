@@ -611,6 +611,20 @@ function registerIpcHandlers(): void {
     const win = senderWindow(event)
     if (win) setMiniFormLayout(win, layout)
   })
+  /*
+   * 强制重算拖拽区域：Chromium 在首帧算出的 draggable region 偶尔会把
+   * `no-drag` 的按钮一并算成拖拽区（按钮点不动、按下变拖窗口）。
+   * 任何一次尺寸变化都会让它重算，所以这里做一次 1px 往返 —— 用户看不见。
+   */
+  ipcMain.handle(IPC.windowNudge, (event) => {
+    const win = senderWindow(event)
+    if (!win || win.isDestroyed() || win.isMaximized() || win.isFullScreen()) return
+    const bounds = win.getBounds()
+    win.setBounds({ ...bounds, width: bounds.width + 1 })
+    setTimeout(() => {
+      if (!win.isDestroyed()) win.setBounds(bounds)
+    }, 40)
+  })
   ipcMain.handle(IPC.windowGetState, (event) => {
     const win = senderWindow(event)
     return {

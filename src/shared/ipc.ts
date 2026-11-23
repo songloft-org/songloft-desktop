@@ -39,6 +39,8 @@ export const IPC = {
   windowSetForm: 'window:set-form',
   /** 迷你形态下的布局（面板展开 / 高度）：只改窗口几何，不动渲染进程 */
   windowMiniLayout: 'window:mini-layout',
+  /** 启动后做一次 1px 尺寸微调：强制 Chromium 重算窗口的拖拽/非拖拽区域 */
+  windowNudge: 'window:nudge',
   trayUpdate: 'tray:update',
   openExternal: 'shell:open-external',
   /** 弹保存框把文本写盘（导出歌单备份；渲染层没有文件系统权限） */

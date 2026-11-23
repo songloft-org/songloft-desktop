@@ -76,6 +76,14 @@ export interface SongloftBridge {
     setForm(form: WindowForm): Promise<void>
     /** 迷你形态下面板展开 / 高度变化：只调窗口几何 */
     miniLayout(layout: MiniWindowLayout): Promise<void>
+    /**
+     * 启动后微调一次尺寸再还原。
+     *
+     * ★ 只为强制 Chromium 重算 draggable region —— 首帧算出的区域有时会把
+     *   `no-drag` 的按钮一起算成拖拽区（表现为按钮点不动、拖窗口），
+     *   任何一次尺寸变化都会让它重算。
+     */
+    nudge(): Promise<void>
   }
   /**
    * 迷你窗口（独立 BrowserWindow，见 main/mini-window.ts）。

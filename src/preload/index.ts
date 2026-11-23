@@ -65,7 +65,8 @@ const bridge: SongloftBridge = {
     close: () => ipcRenderer.invoke(IPC.windowClose) as Promise<void>,
     getState: () => ipcRenderer.invoke(IPC.windowGetState) as Promise<WindowState>,
     setForm: (form) => ipcRenderer.invoke(IPC.windowSetForm, form) as Promise<void>,
-    miniLayout: (layout) => ipcRenderer.invoke(IPC.windowMiniLayout, layout) as Promise<void>
+    miniLayout: (layout) => ipcRenderer.invoke(IPC.windowMiniLayout, layout) as Promise<void>,
+    nudge: () => ipcRenderer.invoke(IPC.windowNudge) as Promise<void>
   },
   mini: {
     setOpen: (open) => ipcRenderer.invoke(IPC.miniSetOpen, open) as Promise<void>,

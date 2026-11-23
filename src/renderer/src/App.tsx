@@ -130,6 +130,18 @@ export function App() {
     document.documentElement.dataset.form = windowForm
   }, [windowForm])
 
+  /*
+   * 首帧后让主进程做一次 1px 尺寸往返，强制 Chromium 重算 draggable region。
+   *
+   * ★ 症状：有时刚启动时顶栏的按钮点不动、按下变成拖动窗口（空白反而正常），
+   *   而任何一次窗口尺寸变化之后就恢复正常 —— 说明首帧算出的拖拽区域没有把
+   *   `no-drag` 的按钮减掉。这一步成本极低，用户看不见。
+   */
+  useEffect(() => {
+    const timer = window.setTimeout(() => void window.songloft.window.nudge(), 250)
+    return () => window.clearTimeout(timer)
+  }, [])
+
   // 最大化 / 全屏时把窗口阴影那圈边距收掉（否则四周会露出桌面）
   useEffect(() => {
     let alive = true
