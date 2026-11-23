@@ -361,7 +361,10 @@ export function LibraryPane() {
   // 原始 Song 留一份给播放（RadioList 的行没有 id，按 url 对回原始歌）
   const [stations, setStations] = useState<RadioStation[]>([])
   const [stationSongs, setStationSongs] = useState<ServerSong[]>([])
+  // 请求序号闸：client 切换 / revision 连发时旧响应不得覆盖新响应（其它加载线都有闸，这里补上）
+  const stationReqRef = useRef(0)
   const loadStations = useCallback(() => {
+    const token = ++stationReqRef.current
     if (!client) {
       setStations([])
       setStationSongs([])
@@ -370,10 +373,12 @@ export function LibraryPane() {
     const api = client
     getSongs(api, { type: 'radio', limit: 500 })
       .then((res) => {
+        if (token !== stationReqRef.current) return
         setStationSongs(res.songs)
         setStations(res.songs.map(radioToRow))
       })
       .catch(() => {
+        if (token !== stationReqRef.current) return
         setStations([])
         setStationSongs([])
       })
