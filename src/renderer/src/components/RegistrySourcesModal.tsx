@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { useCloseOnSurfaceChange } from '@/state/useSurfaceClose'
 import { createPortal } from 'react-dom'
 import type { RegistrySource } from '@/lib/extensions'
 import { useWinHost } from './ui/win-host'
@@ -30,6 +31,8 @@ export function RegistrySourcesModal({
   onSave: (next: RegistrySource[]) => void
   onClose: () => void
 }) {
+  // 蒙版 portal 到 .win：切面时自行关闭，避免盖在新界面上
+  useCloseOnSurfaceChange(onClose)
   const { ref, host } = useWinHost<HTMLDivElement>()
   // 草稿：深拷贝一份在弹窗里改，保存才生效。「全部订阅源」是聚合档不是真源，
   // 不进卡片也不可改，保存时原样带回

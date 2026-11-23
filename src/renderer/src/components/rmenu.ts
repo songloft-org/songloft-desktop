@@ -1,4 +1,6 @@
 import { useEffect, useLayoutEffect } from 'react'
+
+import { useCloseOnSurfaceChange } from '@/state/useSurfaceClose'
 import type { KeyboardEvent as ReactKeyboardEvent } from 'react'
 
 // 行级「⋯ / 右键」菜单的共享实现（曲库 rmOpen / rmClose、歌单 pmOpen 两套规则的合并版）。
@@ -73,6 +75,8 @@ export function useRmenu<T extends RmenuLike>(
   opts?: { paneRef?: { current: HTMLElement | null }; closeSel?: string; ctxSel?: string }
 ) {
   const { paneRef, closeSel = '[data-rmenu]', ctxSel = '[data-rmenu],[data-sid]' } = opts || {}
+  // 切内容面时菜单一律收起（fixed 定位的菜单不受父级 visibility 约束）
+  useCloseOnSurfaceChange(() => setMenu(null))
   // 目标标识（歌曲菜单用 id、歌单菜单用 key）：目标变化时重挂监听；仅锚点变化（右键挪位）不重挂
   const dep = menu
     ? 'id' in menu

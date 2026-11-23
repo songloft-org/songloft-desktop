@@ -1,4 +1,5 @@
 import { useEffect } from 'react'
+import { useCloseOnSurfaceChange } from '@/state/useSurfaceClose'
 import { createPortal } from 'react-dom'
 import { permDesc, sensitivePerms, type InstalledExt } from '@/lib/extensions'
 import { useWinHost } from './ui/win-host'
@@ -11,6 +12,8 @@ import { Tooltip } from './ui/Tooltip'
  *  蒙版 portal 到最近 `.win`（= Electron 程序的窗体卡片）：盖住窗体
  *  而非浏览器视口——设计画布上有多个 .win 屏，fixed 会盖到画布其他区域。 */
 export function ExtDetailModal({ ext, onClose }: { ext: InstalledExt; onClose: () => void }) {
+  // 蒙版 portal 到 .win：切面时自行关闭，避免盖在新界面上
+  useCloseOnSurfaceChange(onClose)
   const { ref, host } = useWinHost<HTMLDivElement>()
   useEffect(() => {
     const key = (ev: KeyboardEvent) => {

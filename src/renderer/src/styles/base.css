@@ -131,6 +131,7 @@ html[data-fullscreen='true'] .win {
 
 .surface[data-hidden='true'] {
   visibility: hidden;
+  pointer-events: none;
 }
 
 /* 标题栏以下是「侧栏 + 内容面」 */

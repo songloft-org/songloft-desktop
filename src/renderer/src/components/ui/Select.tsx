@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useCloseOnSurfaceChange } from '@/state/useSurfaceClose'
 import { createPortal } from 'react-dom'
 import { Icon } from './Icon'
 import { Tooltip } from './Tooltip'
@@ -55,6 +56,9 @@ export function Select({
   useLayoutEffect(() => {
     if (open) place()
   }, [open])
+
+  // 弹层 portal 到 .win，切面后不跟着隐藏 —— 主动收起
+  useCloseOnSurfaceChange(() => setOpen(false))
 
   useEffect(() => {
     if (!open) return

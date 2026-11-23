@@ -1,4 +1,5 @@
 import { useEffect } from 'react'
+import { useCloseOnSurfaceChange } from '@/state/useSurfaceClose'
 import { createPortal } from 'react-dom'
 import { useWinHost } from './ui/win-host'
 import { Icon } from './ui/Icon'
@@ -29,6 +30,8 @@ export function ConfirmDialog({
   onConfirm: () => void
   onClose: () => void
 }) {
+  // 蒙版 portal 到 .win：切面时自行关闭，避免盖在新界面上
+  useCloseOnSurfaceChange(onClose)
   const { ref, host } = useWinHost<HTMLDivElement>()
   useEffect(() => {
     const key = (ev: KeyboardEvent) => {

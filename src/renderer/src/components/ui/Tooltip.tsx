@@ -1,4 +1,5 @@
 import { cloneElement, isValidElement, useLayoutEffect, useRef, useState } from 'react'
+import { useCloseOnSurfaceChange } from '@/state/useSurfaceClose'
 import type * as React from 'react'
 import { createPortal } from 'react-dom'
 
@@ -84,6 +85,15 @@ export function Tooltip({
     },
     []
   )
+
+  // tooltip portal 在 .win 上，不受 .surface 的 visibility 管；切面必须主动收起
+  useCloseOnSurfaceChange(() => {
+    if (timer.current !== null) {
+      window.clearTimeout(timer.current)
+      timer.current = null
+    }
+    setOpen(false)
+  })
 
   useLayoutEffect(() => {
     if (!open || !host || !ref.current || !tipRef.current) return
