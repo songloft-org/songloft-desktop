@@ -84,6 +84,15 @@ export interface SongloftBridge {
      *   任何一次尺寸变化都会让它重算。
      */
     nudge(): Promise<void>
+    /**
+     * 渲染层驱动的窗口拖拽（替代 -webkit-app-region）。
+     *
+     * ★ 为什么不用 app-region：这台机器上它对容器/空白节点反复失效
+     *   （只有 LOGO、文字这类有绘制内容的叶子生效），行为不可控。
+     *   改为渲染层在空白处按下时通知主进程，由主进程轮询光标移动窗口。
+     */
+    dragStart(): Promise<void>
+    dragEnd(): Promise<void>
   }
   /**
    * 迷你窗口（独立 BrowserWindow，见 main/mini-window.ts）。

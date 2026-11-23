@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { useWindowDrag } from '@/lib/use-window-drag'
 import { CoverArt, Icon } from './ui/Icon'
 import { QueuePanel, type QueueRow } from './QueuePanel'
 import { Tooltip } from './ui/Tooltip'
@@ -112,7 +113,7 @@ export function MiniBar({
   }
 
   return (
-    <div className={MINI_PLAYER}>
+    <div className={MINI_PLAYER} onPointerDownCapture={useWindowDrag()}>
       <div className={M_COVER}>
         <CoverArt />
       </div>

@@ -293,10 +293,9 @@ html[data-form='mini'] body {
   object-fit: contain;
 }
 
-/* 无边框窗口：只有标题栏是拖拽区，里面的可点元素一律让开 */
-.titlebar {
-  -webkit-app-region: drag;
-}
+/* 无边框窗口的拖拽由渲染层驱动（lib/use-window-drag + main/window-drag）。
+   ★ 不用 -webkit-app-region：它在容器/空白节点上反复失效（只有 LOGO 与文字这类
+     有绘制内容的叶子生效），行为不可控；保留 no-drag 语义只防有人再加区域。 */
 .titlebar button,
 .titlebar input,
 .titlebar .no-drag {
@@ -317,14 +316,6 @@ html[data-form='mini'] body {
    都不会出现「上下能拖、中间那条不能」的情况。 */
 .titlebar * {
   -webkit-app-region: drag;
-}
-
-/* 顶栏空白带：空的 flex-1 叶子节点，命中它就是拖拽（不依赖父容器是否被判定） */
-.titlebar-gap {
-  -webkit-app-region: drag;
-  /* 与顶栏同色：视觉上完全不可见，但让这一块**有绘制内容** ——
-     空元素在部分合成路径下不会被算进可拖区域（命中它是 drag，却拖不动）。 */
-  background: var(--color-surface);
 }
 
 /* 交互元素连同它们的子树（svg / span / use）一律 no-drag ——

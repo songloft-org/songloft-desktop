@@ -1,12 +1,6 @@
-import type { CSSProperties } from 'react'
-
 import { Icon } from './ui/Icon'
-import { flashTip } from './ui/Tooltip'
+import { useWindowDrag } from '@/lib/use-window-drag'
 import { Tooltip } from './ui/Tooltip'
-
-/** 内联兜底：不依赖样式表是否已更新（dev 缓存/热更失效时 CSS 可能落后于 JSX） */
-const NO_DRAG = { WebkitAppRegion: 'no-drag' } as CSSProperties
-const DRAG = { WebkitAppRegion: 'drag' } as CSSProperties
 
 const ICON_BTN =
   'icon-btn [&_.icon]:h-[15px] [&_.icon]:w-[15px] text-ink-2 grid duration-[150ms] h-6.5 hover:bg-surface-2 hover:text-ink place-items-center rounded-md transition-all w-6.5'
@@ -19,18 +13,6 @@ const ICON_BTN =
  *   命中的是它的容器而不是标题栏，窗口就拖不动了（`-webkit-app-region` 只按元素矩形算）。
  *   中间段只占自己内容宽，两侧空白直接属于 `.win-topbar` 的 drag 区域。
  */
-/**
- * 【临时诊断】把顶栏上每次 pointerdown 的命中对象直接显示出来。
- * 若点击后**没有任何提示**，说明按下事件根本没进渲染层（被拖拽区在浏览器进程里消费）。
- */
-function reportHit(event: React.PointerEvent): void {
-  const target = event.target as HTMLElement
-  const cls = (target.getAttribute('class') || '').split(' ')[0] || '-'
-  const region =
-    (getComputedStyle(target) as unknown as { webkitAppRegion?: string }).webkitAppRegion ?? '-'
-  flashTip(`命中 ${target.tagName}.${cls} · ${region}`, 2500)
-}
-
 export function WinTopBar({
   onTheme,
   onSettings,
@@ -45,7 +27,7 @@ export function WinTopBar({
   return (
     <div
       className="win-topbar titlebar items-center bg-surface border-line border-b flex gap-3.5 h-11 relative px-3.5 py-0"
-      onPointerDownCapture={reportHit}
+      onPointerDownCapture={useWindowDrag()}
     >
       <div className="items-center flex flex-none gap-3.5">
         <div className="brand-mark bg-[image:var(--logo-url)] bg-center bg-no-repeat bg-contain flex-none h-5 w-5"></div>
@@ -60,7 +42,7 @@ export function WinTopBar({
 
       {/* 空白带用**空叶子 div** 承担：拖拽判定只认命中元素自身的矩形，
           容器（哪怕写了 drag）在部分平台上不算数；空 div 没有子元素，命中它就能拖。 */}
-      <div aria-hidden className="titlebar-gap flex-1 self-stretch" style={DRAG} />
+      <div aria-hidden className="titlebar-gap flex-1 self-stretch" />
 
       <div className="topbar-mid relative flex flex-none items-center justify-center">
         <div className="search [&_.icon]:h-[13px] [&_.icon]:w-[13px] items-center bg-surface-2 text-ink-3 flex gap-[7px] h-6.5 px-2.5 rounded-md w-[320px] max-w-full min-w-[150px]">
@@ -74,21 +56,21 @@ export function WinTopBar({
         </Tooltip>
       </div>
 
-      <div aria-hidden className="titlebar-gap flex-1 self-stretch" style={DRAG} />
+      <div aria-hidden className="titlebar-gap flex-1 self-stretch" />
 
       <div className="items-center flex flex-none gap-3.5">
         <Tooltip content="换肤">
-          <button className={ICON_BTN} style={NO_DRAG} onClick={onTheme}>
+          <button className={ICON_BTN} onClick={onTheme}>
             <Icon name="i-palette" />
           </button>
         </Tooltip>
         <Tooltip content="设置">
-          <button className={ICON_BTN} style={NO_DRAG} onClick={onSettings}>
+          <button className={ICON_BTN} onClick={onSettings}>
             <Icon name="i-gear" />
           </button>
         </Tooltip>
         <Tooltip content="切换到迷你播放器">
-          <button className={ICON_BTN} style={NO_DRAG} onClick={onGotoMini}>
+          <button className={ICON_BTN} onClick={onGotoMini}>
             <Icon name="i-pip" />
           </button>
         </Tooltip>
