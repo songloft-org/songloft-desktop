@@ -27,7 +27,9 @@ export function PlayerBar({
   queue,
   curIdx,
   onPlayIdx,
-  onRemoveIdx
+  onRemoveIdx,
+  onSubtitle,
+  subtitleOn
 }: {
   mode: number
   onMode: () => void
@@ -43,6 +45,8 @@ export function PlayerBar({
   curIdx: number
   onPlayIdx: (i: number) => void
   onRemoveIdx: (i: number) => void
+  onSubtitle?: () => void
+  subtitleOn?: boolean
 }) {
   // 队列浮层：播放条贴窗口底，浮层向上展开；点播放条以外收起，Esc 同效
   const [queueOpen, setQueueOpen] = useState(false)
@@ -130,7 +134,10 @@ export function PlayerBar({
           </div>
           <div className="ctrl-right-actions items-center flex gap-1">
             <Tooltip content="桌面歌词">
-              <button className={`icon-btn cc-on ${ICON_BTN} text-accent`}>
+              <button
+                className={`icon-btn cc-on ${ICON_BTN}${subtitleOn ? ' on text-accent' : ''}`}
+                onClick={() => onSubtitle?.()}
+              >
                 <Icon name="i-cc" />
               </button>
             </Tooltip>

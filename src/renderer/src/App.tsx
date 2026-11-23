@@ -9,6 +9,7 @@ import { Overlay, type OverlayKind } from './components/Overlay'
 import { MODES, PlayerBar } from './components/PlayerBar'
 import { SettingsPane } from './components/SettingsPanel'
 import { Sidebar } from './components/Sidebar'
+import { SubtitleMode } from './components/SubtitleMode'
 import { WinTopBar } from './components/WinTopBar'
 import { recentTracks, type PaneId, type Track } from './lib/data'
 import { DEFAULT_SETTINGS, type Settings } from './lib/settings'
@@ -69,6 +70,11 @@ export function App() {
   }
 
   const [loggedIn, setLoggedIn] = useState(true)
+  // 桌面歌词：原型是独立的一屏（悬浮歌词条 + 字幕设置面板）。
+  // ★ 主进程还没有字幕窗口，这一轮先以窗口内浮层呈现同一套 UI 供审核；
+  //   接 API 的阶段再换成真正的置顶悬浮窗。
+  const [subtitleOpen, setSubtitleOpen] = useState(false)
+  const [dark, setDark] = useState(false)
   // 扩展页视图记忆：切走再回来仍落在上次打开的视图
   const [extensionView, setExtensionView] = useState<ExtView>('manage')
   // 设置页不进侧边栏：齿轮打开时记住来源页，关闭时回到那里
@@ -80,6 +86,17 @@ export function App() {
       setPane('settings')
     }
   }
+
+  // 字幕屏的歌词默认色要按明暗解析一次（与原型一致）
+  useEffect(() => {
+    const media = window.matchMedia('(prefers-color-scheme: dark)')
+    const resolve = () => {
+      setDark(settings.themeMode === 'dark' || (settings.themeMode === 'auto' && media.matches))
+    }
+    resolve()
+    media.addEventListener('change', resolve)
+    return () => media.removeEventListener('change', resolve)
+  }, [settings.themeMode])
 
   // 皮肤 = data-theme（6 款）；明暗 = data-mode（auto 时由系统偏好解析）
   useEffect(() => {
@@ -182,6 +199,8 @@ export function App() {
               curIdx={curIdx}
               onPlayIdx={playIdx}
               onRemoveIdx={removeIdx}
+              subtitleOn={subtitleOpen}
+              onSubtitle={() => setSubtitleOpen((open) => !open)}
             />
           </div>
 
@@ -193,6 +212,19 @@ export function App() {
             />
           </div>
         </div>
+
+        {subtitleOpen ? (
+          <div
+            className="absolute inset-0 z-[60] flex items-center justify-center bg-[rgba(0,0,0,.18)] p-6"
+            onClick={(event) => {
+              if (event.target === event.currentTarget) setSubtitleOpen(false)
+            }}
+          >
+            <div className="max-h-full overflow-auto" onClick={(event) => event.stopPropagation()}>
+              <SubtitleMode mode={dark ? 'dark' : 'light'} />
+            </div>
+          </div>
+        ) : null}
 
         {fullPlayer ? (
           <div className="absolute inset-0 z-50">

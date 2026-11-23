@@ -78,6 +78,7 @@ const COMPACT_ROWS: MqRow[] = [
 export function MiniBar({
   initialPlaying,
   queueOn,
+  onQueue,
   songTitle,
   songArtist,
   curTime,
@@ -91,6 +92,7 @@ export function MiniBar({
   curTime: string
   totalTime: string
   onRestore?: () => void
+  onQueue?: () => void
 }) {
   const [modeIdx, setModeIdx] = useState(1)
   const [playing, setPlaying] = useState(initialPlaying)
@@ -175,7 +177,10 @@ export function MiniBar({
             </button>
           </Tooltip>
           <Tooltip content="队列">
-            <button className={`m-btn${queueOn ? ' on' : ''} ${MBTN_CORE}`}>
+            <button
+              className={`m-btn${queueOn ? ' on' : ''} ${MBTN_CORE}`}
+              onClick={() => onQueue?.()}
+            >
               <Icon name="i-queue" />
             </button>
           </Tooltip>
