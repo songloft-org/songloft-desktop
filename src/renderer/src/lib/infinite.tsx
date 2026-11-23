@@ -232,7 +232,16 @@ export function useInfiniteRemote<T>(opts: {
 
   const run = useCallback(
     (replace: boolean) => {
-      if (loadingRef.current) return
+      if (loadingRef.current) {
+        /*
+         * 闸被占着时分两种情况：loadMore 该让（loadAll 在途时它本来就会把余下拉完）；
+         * 但 **refresh 不能干等** —— 静默 no-op 会让扫描结束后的重拉凭空丢失（调用方
+         * 以为刷新了）。bump 序号作废在途的那一轮（loadAll/run 在下个检查点退出，
+         * 收尾因序号不符让给我们），由本次重取接管闸。
+         */
+        if (!replace) return
+        seq.current += 1
+      }
       const limit = replace ? Math.max(pageSize, itemsRef.current.length) : pageSize
       const token = ++seq.current
       loadingRef.current = true
