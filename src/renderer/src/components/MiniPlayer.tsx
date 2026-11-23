@@ -135,9 +135,7 @@ export function MiniBar({
           className="m-info relative flex-1 h-full min-w-0"
           onMouseLeave={() => setInfoHover(false)}
         >
-          {/* 盖在歌曲信息上的透明蒙版：进来就隐藏自身与歌曲信息，露出下方按钮。
-              放在 m-info 的**第一个子元素**：绝对定位 + z-3 已保证盖在内容之上，
-              DOM 顺序靠前也让「它是这层交互的入口」这一点在结构上更直观 */}
+          {/* 盖在歌曲信息上的透明蒙版：进来就隐藏自身与歌曲信息，露出下方按钮 */}
           {!infoHover ? (
             <div className={M_MASK} onMouseEnter={() => setInfoHover(true)}></div>
           ) : null}
