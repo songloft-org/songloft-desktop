@@ -1,13 +1,14 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { MouseEvent } from 'react'
 import type { PlaybackContext, SongSortField, Song as ServerSong } from '@shared/types'
-import { playlistCards, type Song } from '@/lib/data'
+import type { Song } from '@/lib/data'
 import type { RadioRow } from '@/lib/dataset'
 import { radioToRow, songToRow } from '@/lib/song-row'
 import { formatBytes } from '@/lib/format'
 import { mapLimit } from '@/lib/concurrency'
 import { pickLocalFiles, playLocalFileAt, useLocalFiles } from '@/state/useLocalFiles'
 import { PLC, PLART, RMI, RMH } from '@/lib/wbui'
+import { gradOf } from '@/lib/grad-of'
 import {
   addRadios,
   addSongsToPlaylist,
@@ -21,14 +22,16 @@ import { useLibrary } from '@/state/useLibrary'
 import {
   FAVORITE_PLAYLIST_ID,
   RADIO_FAVORITE_PLAYLIST_ID,
+  isDeletablePlaylist,
   usePlaylists
 } from '@/state/usePlaylists'
 import { useSettings } from '@/state/useSettings'
 import { usePlayer } from '@/state/usePlayer'
+import { CoverImg } from './ui/CoverImg'
 import { Icon } from './ui/Icon'
 import { Tooltip } from './ui/Tooltip'
 import { LibraryList } from './LibraryCore'
-import { PlaylistDetail, type Playlist } from './PlaylistDetail'
+import { PlaylistDetail } from './PlaylistDetail'
 import { DimBrowseView, FolderTreeView, RadioList, dimCount, sortSongs } from './LibraryViews'
 import { InfiniteFoot, useInfinite, useInfiniteRemote } from '@/lib/infinite'
 import { useDismissOnOutside } from '@/lib/use-dismiss-on-outside'
@@ -81,22 +84,6 @@ const CHIP =
   'chip [&.on]:bg-accent-soft [&.on]:border-transparent [&.on]:text-accent [&.on]:font-semibold [&:hover:not(.on)]:border-accent [&:hover:not(.on)]:text-accent bg-surface border-line border-solid border text-ink-2 duration-[120ms] text-[10px] px-2.5 py-1 rounded-xl transition-all'
 
 // 歌单卡 ⋯ 菜单头部的「名字 | 一句话描述」（原稿 PDESC）
-const PDESC: Record<string, string> = {
-  深夜电台: '深夜低频与电音',
-  通勤路上: '高峰期不吵的歌',
-  专注工作: '纯器乐，无歌词',
-  雨天钢琴: '雨声与琴键',
-  '90 年代华语': '磁带里的黄金年代',
-  城市夜跑: 'BPM 150 上下',
-  周末打扫: '轻快不费脑',
-  清晨咖啡: '慢热的第一杯',
-  旧日磁带: '八九十年代的翻录',
-  睡前白噪: '渐弱，不惊梦',
-  爵士午后: '标准曲与即兴',
-  深夜代码: '无歌词，长时段',
-  雨天读书: '低语般的音量',
-  待整理: '还没归类的新东西'
-}
 
 const RM_SEP = <i className="rm-sep bg-line block h-[1px] mx-0.5 my-1"></i>
 
@@ -1267,20 +1254,44 @@ export function LibraryPane() {
 }
 
 export function PlaylistsPane() {
+  const authStatus = useAuth((s) => s.status)
+  // 真数据：usePlaylists（/playlists CRUD）。store 动作自带 toast 与乐观更新，
+  // 这里只管「调它 + 用 playlists 渲染」。
+  const playlists = usePlaylists((s) => s.playlists)
+  const loading = usePlaylists((s) => s.loading)
+  const load = usePlaylists((s) => s.load)
   const [showHidden, setShowHidden] = useState(false)
-  const [cards, setCards] = useState<Playlist[]>(playlistCards)
-  const [detail, setDetail] = useState<Playlist | null>(null)
-  const [selected, setSelected] = useState<Set<string>>(new Set())
-  const [pinned, setPinned] = useState<string[]>([]) // 置顶顺序：先置顶的排最前
+  const [detailKey, setDetailKey] = useState<string | null>(null)
+  const [selected, setSelected] = useState<Set<number>>(new Set())
   const [toast, setToast] = useState('')
-  const [plMenu, setPlMenu] = useState<{ key: string; name: string; rect: DOMRect } | null>(null)
-  const [delReq, setDelReq] = useState<string[] | null>(null) // 待删除的歌单 key 列表，二次确认后才真删
+  const [plMenu, setPlMenu] = useState<{
+    key: string
+    name: string
+    desc: string
+    rect: DOMRect
+  } | null>(null)
+  const [delReq, setDelReq] = useState<number[] | null>(null) // 待删除的歌单 id 列表，二次确认后才真删
+  const [creating, setCreating] = useState(false)
+  const [newName, setNewName] = useState('')
+  const [renaming, setRenaming] = useState<{ id: number; name: string; desc: string } | null>(null)
+  const [renameDraft, setRenameDraft] = useState('')
+  const [renameDesc, setRenameDesc] = useState('')
+  const [coverFor, setCoverFor] = useState<number | null>(null) // 待换封面的歌单 id（file input 由它驱动）
+  const coverInputRef = useRef<HTMLInputElement>(null)
   const paneRef = useRef<HTMLDivElement>(null)
   const plMenuRef = useRef<HTMLDivElement>(null)
   const plDelCancelRef = useRef<HTMLButtonElement>(null)
+  const createInputRef = useRef<HTMLInputElement>(null)
   useEffect(() => {
     if (delReq) plDelCancelRef.current?.focus() // 默认焦点落在「取消」上，回车不会误删
   }, [delReq])
+  useEffect(() => {
+    if (creating) createInputRef.current?.focus()
+  }, [creating])
+  useEffect(() => {
+    if (renaming) renamingInputRef.current?.focus()
+  }, [renaming])
+  const renamingInputRef = useRef<HTMLInputElement>(null)
 
   const notify = (msg: string) => {
     setToast(msg)
@@ -1296,113 +1307,174 @@ export function PlaylistsPane() {
     ctxSel: '[data-plmenu],[data-plk]'
   })
 
-  if (detail) {
-    return (
-      <PlaylistDetail
-        key={detail.key}
-        playlist={detail}
-        pinned={pinned.includes(detail.key)}
-        allNames={cards.map((c) => c.name)}
-        onBack={() => setDetail(null)}
-        onRename={(name) => {
-          setCards((cs) => cs.map((c) => (c.key === detail.key ? { ...c, name } : c)))
-          setDetail((d) => (d ? { ...d, name } : d))
-        }}
-        onToggleHide={() => {
-          setCards((cs) => cs.map((c) => (c.key === detail.key ? { ...c, hid: !c.hid } : c)))
-          setDetail((d) => (d ? { ...d, hid: !d.hid } : d))
-        }}
-        onTogglePin={() => {
-          setPinned((s) =>
-            s.includes(detail.key) ? s.filter((k) => k !== detail.key) : [detail.key, ...s]
-          )
-        }}
-        onDelete={() => {
-          const nm = detail.name
-          setCards((cs) => cs.filter((c) => c.key !== detail.key))
-          setDetail(null)
-          notify('已删除「' + nm + '」') // 详情组件即将卸载，toast 由父级出（原稿 4685）
-        }}
-      />
-    )
-  }
+  /** 真歌单 → 卡片视图模型。口径与侧栏 regularPlaylists 一致：内置收藏 / built_in 不进这一页。 */
+  const cards = useMemo(() => {
+    const items = playlists
+      .filter((p) => p.type === 'normal' && !p.labels.includes('built_in'))
+      .map((p) => {
+        const net = p.remote_count
+        const loc = Math.max(p.song_count - net, 0)
+        return {
+          pl: p,
+          key: String(p.id),
+          name: p.name,
+          desc: p.description ?? '',
+          meta: net > 0 ? `${loc} 本地 · ${net} 网络` : `${loc} 本地`,
+          grad: gradOf(p.name),
+          cv: Number(gradOf(p.name).slice(1)) || 1,
+          hid: p.labels.includes('hidden'),
+          pinned: Boolean(p.pinned_at)
+        }
+      })
+    // 「显示隐藏」关着时不渲染隐藏卡（数据可能仍带着：store.load 的 includeHidden 口径由这里兜）
+    return showHidden ? items : items.filter((c) => !c.hid)
+  }, [playlists, showHidden])
 
-  // 置顶：已置顶的按置顶顺序排在前，其余保持卡片原始顺序（原稿 setPin 规则）
-  const pinnedHead = pinned
-    .map((k) => cards.find((c) => c.key === k))
-    .filter((c): c is Playlist => !!c)
-  const shownCards = [...pinnedHead, ...cards.filter((c) => !pinned.includes(c.key))]
-  const plMenuHid = !!(plMenu && cards.find((c) => c.key === plMenu.key)?.hid)
+  const detail = useMemo(() => cards.find((c) => c.key === detailKey) ?? null, [cards, detailKey])
+  const plMenuCard = plMenu ? (cards.find((c) => c.key === plMenu.key) ?? null) : null
 
-  const parsed = cards.map((p) => {
-    const m = p.meta.match(/(\d+)\s*本地(?:\s*·\s*(\d+)\s*网络)?/)
+  const parsed = cards.map((c) => {
+    const m = c.meta.match(/(\d+)\s*本地(?:\s*·\s*(\d+)\s*网络)?/)
     return { l: m ? Number(m[1]) : 0, w: m ? Number(m[2] || 0) : 0 }
   })
   const totalSongs = parsed.reduce((n, x) => n + x.l + x.w, 0)
   const totalLoc = parsed.reduce((n, x) => n + x.l, 0)
   const totalNet = parsed.reduce((n, x) => n + x.w, 0)
 
-  const toggleSel = (key: string) => {
+  const toggleSel = (id: number) => {
     setSelected((s) => {
       const n = new Set(s)
-      if (n.has(key)) n.delete(key)
-      else n.add(key)
+      if (n.has(id)) n.delete(id)
+      else n.add(id)
       return n
     })
+  }
+
+  const refresh = () => {
+    void load({ includeHidden: showHidden }).then(() => notify('歌单已刷新'))
+  }
+
+  const handleCreate = () => {
+    const name = newName.trim()
+    if (!name) return
+    void usePlaylists
+      .getState()
+      .create({ type: 'normal', name })
+      .then((pl) => {
+        setCreating(false)
+        setNewName('')
+        if (pl) {
+          notify('已创建「' + pl.name + '」')
+          setDetailKey(String(pl.id))
+        }
+      })
+  }
+
+  const handleRename = () => {
+    if (!renaming) return
+    const name = renameDraft.trim()
+    if (!name) return
+    void usePlaylists.getState().rename(renaming.id, {
+      name,
+      description: renameDesc.trim() || undefined
+    })
+    notify('已重命名为「' + name + '」')
+    setRenaming(null)
+  }
+
+  const pickCover = (id: number) => {
+    setCoverFor(id)
+    coverInputRef.current?.click()
+  }
+
+  const onCoverChosen = (file: File | undefined) => {
+    const id = coverFor
+    setCoverFor(null)
+    if (!file || id == null) return
+    if (file.size > 8 * 1024 * 1024) {
+      notify('封面不能超过 8MB')
+      return
+    }
+    void usePlaylists.getState().uploadCover(id, file)
   }
 
   const plMenuAct = (k: string) => {
     if (!plMenu) return
     const { key, name } = plMenu
+    const card = cards.find((c) => c.key === key)
     setPlMenu(null)
+    if (!card) return
     if (k === 'open') {
-      setDetail(cards.find((c) => c.key === key) || null)
+      setDetailKey(key)
       return
     }
     if (k === 'rename') {
-      notify('重命名 / 改描述：' + name)
+      setRenameDraft(card.name)
+      setRenameDesc(card.desc)
+      setRenaming({ id: card.pl.id, name: card.name, desc: card.desc })
       return
     }
     if (k === 'cover') {
-      notify('更换封面：' + name)
+      pickCover(card.pl.id)
       return
     }
     if (k === 'pin') {
-      const on = !pinned.includes(key)
-      setPinned((s) => (on ? [key, ...s.filter((x) => x !== key)] : s.filter((x) => x !== key)))
-      notify(on ? '已置顶「' + name + '」' : '已取消置顶「' + name + '」')
+      void usePlaylists.getState().setPinned(card.pl.id, !card.pinned)
+      notify(card.pinned ? '已取消置顶「' + name + '」' : '已置顶「' + name + '」')
       return
     }
     if (k === 'hide') {
-      const cur = cards.find((c) => c.key === key)
-      const nowHid = cur ? !cur.hid : false
-      setCards((cs) => cs.map((c) => (c.key === key ? { ...c, hid: nowHid } : c)))
       // 和工具栏那只眼睛是同一份状态：藏一张卡顺手点亮眼睛，让用户看到它变半透明 + 角标
-      if (nowHid && !showHidden) setShowHidden(true)
-      notify(nowHid ? '已隐藏「' + name + '」' : '「' + name + '」已恢复显示')
+      if (!card.hid && !showHidden) setShowHidden(true)
+      void usePlaylists.getState().setHidden(card.pl.id, !card.hid)
       return
     }
     if (k === 'del') {
-      setDelReq([key])
+      setDelReq([card.pl.id])
       return
     }
   }
 
-  // 二次确认后的真删：卡片、批量选择、toast 一次收尾（toast 口径：单删 4685 / 批量 4117）
-  const doDeletePl = (keys: string[]) => {
+  // 二次确认后的真删：卡片、批量选择、toast 一次收尾（store 自带失败 toast）
+  const doDeletePl = (ids: number[]) => {
     setDelReq(null)
-    setCards((cs) => cs.filter((c) => !keys.includes(c.key)))
-    setSelected((s) => {
-      const n = new Set(s)
-      keys.forEach((k) => n.delete(k))
-      return n
-    })
-    if (keys.length === 1) {
-      const c = cards.find((x) => x.key === keys[0])
-      notify('已删除「' + (c ? c.name : '') + '」')
-    } else {
-      notify('已删除 ' + keys.length + ' 个歌单')
-    }
+    void usePlaylists
+      .getState()
+      .removeMany(ids, false)
+      .then((ok) => {
+        if (!ok) return
+        setSelected((s) => {
+          const n = new Set(s)
+          ids.forEach((id) => n.delete(id))
+          return n
+        })
+        if (detailKey && ids.includes(Number(detailKey))) setDetailKey(null)
+        notify(ids.length === 1 ? '已删除 1 个歌单' : '已删除 ' + ids.length + ' 个歌单')
+      })
+  }
+
+  const delCards = useMemo(
+    () => (delReq ? cards.filter((c) => delReq.includes(c.pl.id)) : []),
+    [delReq, cards]
+  )
+
+  if (detail) {
+    return (
+      <PlaylistDetail
+        key={detail.key}
+        playlist={detail}
+        pinned={detail.pinned}
+        allNames={cards.map((c) => c.name)}
+        onBack={() => setDetailKey(null)}
+        onRename={(name) => {
+          void usePlaylists.getState().rename(detail.pl.id, { name })
+          notify('已重命名为「' + name + '」')
+        }}
+        onToggleHide={() => void usePlaylists.getState().setHidden(detail.pl.id, !detail.hid)}
+        onTogglePin={() => void usePlaylists.getState().setPinned(detail.pl.id, !detail.pinned)}
+        onDelete={() => setDelReq([detail.pl.id])} // 详情组件即将卸载，toast 由父级出（原稿 4685）
+      />
+    )
   }
 
   return (
@@ -1417,15 +1489,25 @@ export function PlaylistsPane() {
           <div>
             <div className={V_TITLE}>歌单</div>
             <div className={V_SUB}>
-              {cards.length} 个歌单 · 共 {totalSongs} 首 · 本地 {totalLoc} / 网络 {totalNet}
+              {authStatus !== 'authenticated'
+                ? '未连接服务器'
+                : `${cards.length} 个歌单 · 共 ${totalSongs} 首 · 本地 ${totalLoc} / 网络 ${totalNet}`}
             </div>
           </div>
           <div className="vh-acts items-center flex flex-none gap-2">
-            <button className="btn-soft [&_.icon]:h-3 [&_.icon]:w-3 items-center bg-surface-2 border-line border-solid border text-ink-2 flex text-[10.5px] gap-1.5 px-3 py-[5px] rounded-[14px]">
+            <button
+              className="btn-soft [&_.icon]:h-3 [&_.icon]:w-3 items-center bg-surface-2 border-line border-solid border text-ink-2 flex text-[10.5px] gap-1.5 px-3 py-[5px] rounded-[14px]"
+              onClick={refresh}
+              disabled={authStatus !== 'authenticated'}
+            >
               <Icon name="i-refresh" />
-              刷新
+              {loading ? '刷新中…' : '刷新'}
             </button>
-            <button className="btn-solid [&_.icon]:h-3 [&_.icon]:w-3 items-center bg-accent text-white flex text-[10.5px] gap-1.5 px-3 py-[5px] rounded-[14px]">
+            <button
+              className="btn-solid [&_.icon]:h-3 [&_.icon]:w-3 items-center bg-accent text-white flex text-[10.5px] gap-1.5 px-3 py-[5px] rounded-[14px]"
+              onClick={() => setCreating(true)}
+              disabled={authStatus !== 'authenticated'}
+            >
               <Icon name="i-plus" />
               新建歌单
             </button>
@@ -1456,7 +1538,12 @@ export function PlaylistsPane() {
             <Tooltip content="显示隐藏歌单">
               <button
                 className={`${LNK} icobtn${showHidden ? ' on' : ''}`}
-                onClick={() => setShowHidden((v) => !v)}
+                onClick={() => {
+                  const next = !showHidden
+                  setShowHidden(next)
+                  // 开关带着条件去取：后端默认排除 hidden，显示隐藏时必须带 includeHidden
+                  void load({ silent: true, includeHidden: next })
+                }}
               >
                 <Icon name={showHidden ? 'i-eye' : 'i-eye-off'} />
               </button>
@@ -1464,72 +1551,100 @@ export function PlaylistsPane() {
           </div>
         </div>
       </div>
-      <div className="pl-grid grid gap-x-2.5 gap-y-2 grid-cols-7 min-h-0 overflow-hidden">
-        {shownCards.map((p) => (
-          <div
-            key={p.key}
-            className={`${PLC}${p.hid ? ' hid' : ''}${selected.has(p.key) ? ' sel' : ''}`}
-            data-plk={p.key}
-            onClick={() => setDetail(p)}
-            onContextMenu={(e) => {
-              // 右键歌单卡 = 弹出与卡上 ⋯ 完全同一份菜单（锚点用鼠标点）；同卡再右键 = 挪到新位置
-              e.preventDefault()
-              setPlMenu({ key: p.key, name: p.name, rect: ptRect(e.clientX, e.clientY) })
-            }}
-          >
-            <div className={`${PLART} g${(p.cv % 4) + 1}`}>
-              <Icon name="i-list-music" />
-              <Tooltip content="更多操作">
-                <button
-                  className="pl-m [&:active]:bg-[rgba(255,255,255,.94)] duration-[160ms] absolute flex-none grid h-[21px] opacity-0 place-items-center right-[2px] rounded-full text-[rgba(255,255,255,.95)] top-[2px] transition-all w-[21px] z-3"
-                  data-plmenu={p.key}
-                  aria-haspopup="menu"
-                  aria-expanded={plMenu?.key === p.key ? 'true' : 'false'}
-                  onClick={(e) => {
-                    e.stopPropagation()
-                    if (plMenu && plMenu.key === p.key) {
-                      setPlMenu(null)
-                      return
-                    } // 再点同一个 ⋯ = 收起
-                    setPlMenu({
-                      key: p.key,
-                      name: p.name,
-                      rect: e.currentTarget.getBoundingClientRect()
-                    })
-                  }}
-                >
-                  <svg className="block fill-none flex-none h-[13px] stroke-current [stroke-linecap:round] [stroke-linejoin:round] stroke-[1.75] w-[13px] [filter:drop-shadow(0_1px_3px_rgba(4,2,12,.7))]">
-                    <use href="#i-more" />
-                  </svg>
-                </button>
-              </Tooltip>
-              <Tooltip content="选择">
-                <button
-                  className={`pl-ck [&.on]:bg-accent [&.on]:border-accent [&.on]:text-white absolute bg-[rgba(12,10,24,.42)] border border-solid border-[rgba(255,255,255,.85)] duration-[120ms] flex-none grid h-[15px] left-1 opacity-0 place-items-center rounded-[4px] text-transparent top-1 transition-all w-[15px] z-3${selected.has(p.key) ? ' on' : ''}`}
-                  data-plck={p.key}
-                  aria-pressed={selected.has(p.key) ? 'true' : 'false'}
-                  onClick={(e) => {
-                    e.stopPropagation()
-                    toggleSel(p.key)
-                  }}
-                >
-                  <svg className="block fill-none h-[9px] w-[9px] stroke-current [stroke-linecap:round] [stroke-linejoin:round] stroke-[2.8]">
-                    <use href="#i-check" />
-                  </svg>
-                </button>
-              </Tooltip>
-              {p.hid ? (
-                <i className="pl-hidbadge absolute bg-[rgba(12,10,24,.55)] bottom-1 leading-[1.5] not-italic px-1 right-1 rounded-[3px] text-[8px] text-[rgba(255,255,255,.95)] z-1">
-                  已隐藏
-                </i>
-              ) : null}
+      {authStatus !== 'authenticated' ? (
+        <div className={LIB_EMPTY}>
+          <Icon name="i-list-music" />
+          <b>未连接服务器</b>
+          <span>歌单保存在服务器上，先从侧栏「连接服务器」登录</span>
+        </div>
+      ) : cards.length === 0 ? (
+        <div className={LIB_EMPTY}>
+          <Icon name="i-list-music" />
+          <b>还没有歌单</b>
+          <span>点右上角「新建歌单」，或在曲库里把歌收进收藏</span>
+        </div>
+      ) : (
+        <div className="pl-grid grid gap-x-2.5 gap-y-2 grid-cols-7 min-h-0 overflow-hidden">
+          {cards.map((p) => (
+            <div
+              key={p.key}
+              className={`${PLC}${p.hid ? ' hid' : ''}${selected.has(p.pl.id) ? ' sel' : ''}${p.pinned ? ' pin' : ''}`}
+              data-plk={p.key}
+              onClick={() => setDetailKey(p.key)}
+              onContextMenu={(e) => {
+                // 右键歌单卡 = 弹出与卡上 ⋯ 完全同一份菜单（锚点用鼠标点）；同卡再右键 = 挪到新位置
+                e.preventDefault()
+                setPlMenu({
+                  key: p.key,
+                  name: p.name,
+                  desc: p.desc,
+                  rect: ptRect(e.clientX, e.clientY)
+                })
+              }}
+            >
+              <div className={`${PLART} ${p.grad}`}>
+                {p.pl.cover_url ? <CoverImg raw={p.pl.cover_url} width={256} /> : null}
+                <Icon name="i-list-music" />
+                <Tooltip content="更多操作">
+                  <button
+                    className="pl-m [&:active]:bg-[rgba(255,255,255,.94)] duration-[160ms] absolute flex-none grid h-[21px] opacity-0 place-items-center right-[2px] rounded-full text-[rgba(255,255,255,.95)] top-[2px] transition-all w-[21px] z-3"
+                    data-plmenu={p.key}
+                    aria-haspopup="menu"
+                    aria-expanded={plMenu?.key === p.key ? 'true' : 'false'}
+                    onClick={(e) => {
+                      e.stopPropagation()
+                      if (plMenu && plMenu.key === p.key) {
+                        setPlMenu(null)
+                        return
+                      } // 再点同一个 ⋯ = 收起
+                      setPlMenu({
+                        key: p.key,
+                        name: p.name,
+                        desc: p.desc,
+                        rect: e.currentTarget.getBoundingClientRect()
+                      })
+                    }}
+                  >
+                    <svg className="block fill-none flex-none h-[13px] stroke-current [stroke-linecap:round] [stroke-linejoin:round] stroke-[1.75] w-[13px] [filter:drop-shadow(0_1px_3px_rgba(4,2,12,.7))]">
+                      <use href="#i-more" />
+                    </svg>
+                  </button>
+                </Tooltip>
+                {isDeletablePlaylist(p.pl) ? (
+                  <Tooltip content="选择">
+                    <button
+                      className={`pl-ck [&.on]:bg-accent [&.on]:border-accent [&.on]:text-white absolute bg-[rgba(12,10,24,.42)] border border-solid border-[rgba(255,255,255,.85)] duration-[120ms] flex-none grid h-[15px] left-1 opacity-0 place-items-center rounded-[4px] text-transparent top-1 transition-all w-[15px] z-3${selected.has(p.pl.id) ? ' on' : ''}`}
+                      data-plck={p.key}
+                      aria-pressed={selected.has(p.pl.id) ? 'true' : 'false'}
+                      onClick={(e) => {
+                        e.stopPropagation()
+                        toggleSel(p.pl.id)
+                      }}
+                    >
+                      <svg className="block fill-none h-[9px] w-[9px] stroke-current [stroke-linecap:round] [stroke-linejoin:round] stroke-[2.8]">
+                        <use href="#i-check" />
+                      </svg>
+                    </button>
+                  </Tooltip>
+                ) : null}
+                {p.hid ? (
+                  <i className="pl-hidbadge absolute bg-[rgba(12,10,24,.55)] bottom-1 leading-[1.5] not-italic px-1 right-1 rounded-[3px] text-[8px] text-[rgba(255,255,255,.95)] z-1">
+                    已隐藏
+                  </i>
+                ) : null}
+                {p.pinned ? (
+                  <span className="absolute bg-[rgba(12,10,24,.55)] flex-none h-[15px] items-center justify-center left-1 flex rounded-[4px] text-[rgba(255,255,255,.95)] text-white top-1 w-[15px] z-1">
+                    <Icon name="i-pin" className="h-[9px] w-[9px]" />
+                  </span>
+                ) : null}
+              </div>
+              <b>{p.name}</b>
+              <span>{p.meta}</span>
             </div>
-            <b>{p.name}</b>
-            <span>{p.meta}</span>
-          </div>
-        ))}
-      </div>
-      {plMenu ? (
+          ))}
+        </div>
+      )}
+      {plMenu && plMenuCard ? (
         <div
           ref={plMenuRef}
           className="rmenu outline-none"
@@ -1540,7 +1655,7 @@ export function PlaylistsPane() {
           data-plmenu={plMenu.key}
         >
           <div className={RMH}>
-            {PDESC[plMenu.name] ? plMenu.name + ' | ' + PDESC[plMenu.name] : plMenu.name}
+            {plMenuCard.desc ? plMenuCard.name + ' | ' + plMenuCard.desc : plMenuCard.name}
           </div>
           <button className={RMI} role="menuitem" data-plm="open" onClick={() => plMenuAct('open')}>
             <span>打开</span>
@@ -1563,22 +1678,22 @@ export function PlaylistsPane() {
           </button>
           {RM_SEP}
           <button
-            className={`${RMI}${pinned.includes(plMenu.key) ? ' on' : ''}`}
+            className={`${RMI}${plMenuCard.pinned ? ' on' : ''}`}
             role="menuitem"
             data-plm="pin"
             onClick={() => plMenuAct('pin')}
           >
             <Icon name="i-pin" />
-            <span>置顶</span>
+            <span>{plMenuCard.pinned ? '取消置顶' : '置顶'}</span>
           </button>
           <button
-            className={`${RMI}${plMenuHid ? ' on' : ''}`}
+            className={`${RMI}${plMenuCard.hid ? ' on' : ''}`}
             role="menuitem"
             data-plm="hide"
             onClick={() => plMenuAct('hide')}
           >
             <Icon name="i-eye-off" />
-            <span>{plMenuHid ? '取消隐藏' : '隐藏（不出现在列表里）'}</span>
+            <span>{plMenuCard.hid ? '取消隐藏' : '隐藏（不出现在列表里）'}</span>
           </button>
           {RM_SEP}
           <button
@@ -1592,10 +1707,130 @@ export function PlaylistsPane() {
           </button>
         </div>
       ) : null}
+      {creating ? (
+        <div
+          className="rc-mask cf-mask items-center bg-[rgba(30,27,48,.26)] flex inset-0 justify-center p-3.5 fixed z-32"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setCreating(false)
+          }}
+        >
+          <div
+            className="rc-dialog cf-dialog bg-surface border-line border-solid border flex flex-col gap-2.5 max-w-full pb-[13px] pt-[15px] px-[17px] rounded-xl shadow-[0_20px_48px_rgba(20,18,40,.26)] w-[344px]"
+            role="dialog"
+            aria-modal="true"
+          >
+            <div className="rc-h [&_b]:text-ink [&_b]:text-[13px] [&_b]:font-bold [&_b]:tracking-[.2px] items-center flex justify-between mb-[1px]">
+              <b>新建歌单</b>
+              <Tooltip content="关闭">
+                <button
+                  className="rc-x [&_.icon]:h-[13px] [&_.icon]:w-[13px] text-ink-3 grid duration-[120ms] h-5.5 hover:bg-surface-2 hover:text-ink place-items-center rounded-[5px] transition-all w-5.5"
+                  onClick={() => setCreating(false)}
+                >
+                  <Icon name="i-close" />
+                </button>
+              </Tooltip>
+            </div>
+            <input
+              ref={createInputRef}
+              className="bg-surface-2 border-line border-solid border text-ink h-8 placeholder:text-ink-3 px-2.5 rounded-[8px] text-[11px] w-full"
+              placeholder="歌单名称"
+              value={newName}
+              onChange={(e) => setNewName(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') handleCreate()
+                if (e.key === 'Escape') setCreating(false)
+              }}
+            />
+            <div className="rc-f [&_.btn-soft]:px-[13px] [&_.btn-soft]:py-[5px] [&_.btn-solid]:px-[13px] [&_.btn-solid]:py-[5px] items-center flex gap-1.5 justify-end mt-[3px]">
+              <button
+                className="btn-soft [&_.icon]:h-3 [&_.icon]:w-3 items-center bg-surface border-line border-solid border text-ink-2 flex duration-[150ms] flex-none text-[10.5px] gap-1.5 hover:bg-accent-soft hover:border-accent hover:text-accent px-3 py-[5px] rounded-[14px] transition-all"
+                onClick={() => setCreating(false)}
+              >
+                取消
+              </button>
+              <button
+                className="btn-solid [&_.icon]:h-3 [&_.icon]:w-3 items-center bg-accent text-white flex duration-[150ms] flex-none text-[10.5px] gap-1.5 px-3 py-[5px] rounded-[14px] transition-all disabled:opacity-40"
+                disabled={!newName.trim()}
+                onClick={handleCreate}
+              >
+                创建
+              </button>
+            </div>
+          </div>
+        </div>
+      ) : null}
+      {renaming ? (
+        <div
+          className="rc-mask cf-mask items-center bg-[rgba(30,27,48,.26)] flex inset-0 justify-center p-3.5 fixed z-32"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setRenaming(null)
+          }}
+        >
+          <div
+            className="rc-dialog cf-dialog bg-surface border-line border-solid border flex flex-col gap-2.5 max-w-full pb-[13px] pt-[15px] px-[17px] rounded-xl shadow-[0_20px_48px_rgba(20,18,40,.26)] w-[344px]"
+            role="dialog"
+            aria-modal="true"
+          >
+            <div className="rc-h [&_b]:text-ink [&_b]:text-[13px] [&_b]:font-bold [&_b]:tracking-[.2px] items-center flex justify-between mb-[1px]">
+              <b>重命名歌单</b>
+              <Tooltip content="关闭">
+                <button
+                  className="rc-x [&_.icon]:h-[13px] [&_.icon]:w-[13px] text-ink-3 grid duration-[120ms] h-5.5 hover:bg-surface-2 hover:text-ink place-items-center rounded-[5px] transition-all w-5.5"
+                  onClick={() => setRenaming(null)}
+                >
+                  <Icon name="i-close" />
+                </button>
+              </Tooltip>
+            </div>
+            <input
+              ref={renamingInputRef}
+              className="bg-surface-2 border-line border-solid border text-ink h-8 placeholder:text-ink-3 px-2.5 rounded-[8px] text-[11px] w-full"
+              placeholder="歌单名称"
+              value={renameDraft}
+              onChange={(e) => setRenameDraft(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') handleRename()
+                if (e.key === 'Escape') setRenaming(null)
+              }}
+            />
+            <input
+              className="bg-surface-2 border-line border-solid border text-ink h-8 placeholder:text-ink-3 px-2.5 rounded-[8px] text-[11px] w-full"
+              placeholder="一句话描述（可选）"
+              value={renameDesc}
+              onChange={(e) => setRenameDesc(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') handleRename()
+              }}
+            />
+            <div className="rc-f [&_.btn-soft]:px-[13px] [&_.btn-soft]:py-[5px] [&_.btn-solid]:px-[13px] [&_.btn-solid]:py-[5px] items-center flex gap-1.5 justify-end mt-[3px]">
+              <button
+                className="btn-soft [&_.icon]:h-3 [&_.icon]:w-3 items-center bg-surface border-line border-solid border text-ink-2 flex duration-[150ms] flex-none text-[10.5px] gap-1.5 hover:bg-accent-soft hover:border-accent hover:text-accent px-3 py-[5px] rounded-[14px] transition-all"
+                onClick={() => setRenaming(null)}
+              >
+                取消
+              </button>
+              <button
+                className="btn-solid [&_.icon]:h-3 [&_.icon]:w-3 items-center bg-accent text-white flex duration-[150ms] flex-none text-[10.5px] gap-1.5 px-3 py-[5px] rounded-[14px] transition-all disabled:opacity-40"
+                disabled={!renameDraft.trim()}
+                onClick={handleRename}
+              >
+                保存
+              </button>
+            </div>
+          </div>
+        </div>
+      ) : null}
+      <input
+        ref={coverInputRef}
+        type="file"
+        accept="image/*"
+        className="hidden"
+        onChange={(e) => onCoverChosen(e.target.files?.[0])}
+      />
       {delReq
         ? (() => {
             const many = delReq.length > 1
-            const first = cards.find((c) => c.key === delReq[0])
+            const first = delCards[0]
             return (
               <div
                 className="rc-mask cf-mask items-center bg-[rgba(30,27,48,.26)] flex inset-0 justify-center p-3.5 fixed z-32"
@@ -1622,7 +1857,7 @@ export function PlaylistsPane() {
 
                   <div className="cf-song items-center bg-surface-2 flex gap-[9px] min-w-0 px-2 py-[7px] rounded-[9px]">
                     <span
-                      className={`cf-cv ${first ? 'g' + ((first.cv % 4) + 1) : 'g1'} bg-[linear-gradient(135deg,#F6D365,#F9A03F)] flex-none h-8.5 rounded-[7px] shadow-[inset_0_0_0_1px_rgba(255,255,255,.16)] w-8.5${many ? ' grid place-items-center text-[13px] font-semibold text-white' : ''}`}
+                      className={`cf-cv ${first ? first.grad : 'g1'} bg-[linear-gradient(135deg,#F6D365,#F9A03F)] flex-none h-8.5 rounded-[7px] shadow-[inset_0_0_0_1px_rgba(255,255,255,.16)] w-8.5${many ? ' grid place-items-center text-[13px] font-semibold text-white' : ''}`}
                     >
                       {many ? delReq.length : ''}
                     </span>
@@ -1662,7 +1897,6 @@ export function PlaylistsPane() {
     </div>
   )
 }
-
 export function LikedPane() {
   const [tab, setTab] = useState<'server' | 'radio'>('server')
   const [sub, setSub] = useState(0)
