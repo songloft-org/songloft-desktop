@@ -1,12 +1,15 @@
 import { useEffect, useState, type ReactNode } from 'react'
 
+import { ConfirmDialogHost } from './components/ConfirmDialogHost'
+import { DlnaDialog } from './components/DlnaDialog'
+import { ExtensionFrame } from './components/ExtensionFrame'
 import { FullPlayer } from './components/FullPlayer'
+import { PendingUpdateModal } from './components/PendingUpdateModal'
 import { PlayerBar } from './components/PlayerBar'
 import { Sidebar } from './components/Sidebar'
 import { SongMenuHost } from './components/SongMenu'
 import { TitleBar } from './components/TitleBar'
 import { Toasts } from './components/Toasts'
-import { Icon } from './components/ui/Icon'
 import { PageActiveProvider } from './hooks/usePageActive'
 import { FavoritesPage } from './pages/FavoritesPage'
 import { FoldersView } from './pages/FoldersView'
@@ -19,6 +22,7 @@ import { PlaylistsPage } from './pages/PlaylistsPage'
 import { RadioPage } from './pages/RadioPage'
 import { RecentPage } from './pages/RecentPage'
 import { SearchPage } from './pages/SearchPage'
+import { SettingsPage } from './pages/SettingsPage'
 import { subscribeCastState, useDlna } from './state/dlna'
 import { installMediaCommands } from './state/media-commands'
 import { installMiniHost } from './state/mini-host'
@@ -27,6 +31,7 @@ import { installMetadataWatch } from './state/song-metadata'
 import { useAuth } from './state/useAuth'
 import { installMediaSessionHandlers, installNowPlayingSync, primeAudio } from './state/usePlayer'
 import { installLocalFileIntake } from './state/useLocalFiles'
+import { useClientUpdate, installClientUpdateProgress } from './state/useClientUpdate'
 import { usePlaylists } from './state/usePlaylists'
 import { useSettings, watchSystemTheme } from './state/useSettings'
 import { routeFromPath, useUi } from './state/useUi'
@@ -55,43 +60,6 @@ function PageSlot({ active, children }: { active: boolean; children: ReactNode }
     <section className="page-slot" data-hidden={active ? 'false' : 'true'} aria-hidden={!active}>
       <PageActiveProvider value={active}>{children}</PageActiveProvider>
     </section>
-  )
-}
-
-/** 扩展面（阶段六接入真正的框架；先保留路由与侧栏骨架） */
-function ExtensionSurface() {
-  return (
-    <div className="flex h-full min-h-0">
-      <aside className="bg-surface-2 border-line border-r flex w-[62px] flex-none flex-col items-center gap-2 px-2 py-3">
-        <div className="grid h-8 w-8 place-items-center rounded-lg bg-accent-soft text-accent">
-          <Icon name="i-puzzle" className="h-[15px] w-[15px]" />
-        </div>
-        <div className="bg-line h-[1px] w-6" />
-        <div className="text-[9px] leading-[1.5] text-ink-3">暂无已启用扩展</div>
-      </aside>
-      <div className="flex flex-1 items-center justify-center">
-        <div className="flex flex-col items-center gap-2 text-ink-3">
-          <Icon name="i-puzzle" className="h-7 w-7" />
-          <div className="text-[11px]">正在接入扩展框架…</div>
-        </div>
-      </div>
-    </div>
-  )
-}
-
-/** 设置页在阶段七接上；这一版先把分区目录立出来，点一下能看清有哪些分区 */
-function SettingsPlaceholder({ section }: { section: string }) {
-  return (
-    <div className="flex min-h-full flex-col gap-3 px-6 pb-4 pt-4">
-      <div className="text-[16px] font-bold tracking-[.2px] text-ink">设置</div>
-      <div className="text-[10.5px] text-ink-3">
-        外观 / 播放 / 曲库 / 缓存 / 网络 / 数据 / 账号 / 快捷键 / 关于
-      </div>
-      <div className="flex flex-1 flex-col items-center justify-center gap-2 rounded-[10px] border border-solid border-line text-ink-3">
-        <Icon name="i-gear" className="h-6 w-6" />
-        <div className="text-[11px]">正在接入设置项（当前分区：{section}）…</div>
-      </div>
-    </div>
   )
 }
 
@@ -137,6 +105,8 @@ export function App() {
         // 播放要读设置（音量 / 播放模式），必须在设置到位之后再起
         primeAudio()
         void useDlna.getState().sync()
+        // 上次下好的安装包：启动时问一次要不要装（记录由主进程校验过，不可用的已清掉）
+        void useClientUpdate.getState().loadPending()
         if (useAuth.getState().status === 'authenticated') void loadPlaylists({ silent: true })
       })
   }, [loadPlaylists])
@@ -157,6 +127,7 @@ export function App() {
       installMetadataWatch(),
       installMediaSessionHandlers(),
       installNowPlayingSync(),
+      installClientUpdateProgress(),
       installMediaCommands({
         toggleLyrics: () => useUi.getState().togglePanel('now-playing')
       })
@@ -233,9 +204,7 @@ export function App() {
     { key: 'search', node: <SearchPage keyword={route.name === 'search' ? route.keyword : ''} /> },
     {
       key: 'settings',
-      node: (
-        <SettingsPlaceholder section={route.name === 'settings' ? route.section : 'appearance'} />
-      )
+      node: <SettingsPage section={route.name === 'settings' ? route.section : 'appearance'} />
     },
     { key: 'login', node: <LoginPage /> }
   ]
@@ -271,12 +240,15 @@ export function App() {
           </div>
 
           <div className="surface" data-hidden={surface !== 'extensions'}>
-            <ExtensionSurface />
+            <ExtensionFrame />
           </div>
         </div>
       </div>
       <Toasts />
       <SongMenuHost />
+      <ConfirmDialogHost />
+      <DlnaDialog />
+      <PendingUpdateModal />
     </>
   )
 }

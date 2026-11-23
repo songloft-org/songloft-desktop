@@ -13,6 +13,7 @@
 
 import { pluginDisplayName, type JSPlugin } from '@shared/plugin'
 
+import { confirmDialog } from '@/state/useConfirm'
 import { usePlugins } from '@/state/usePlugins'
 import { toast } from '@/state/useToasts'
 
@@ -44,14 +45,19 @@ export function togglePlugin(plugin: JSPlugin, next: boolean): void {
 /**
  * 卸载。
  *
- * 用 window.confirm 而不是自绘弹窗：仓库里所有破坏性确认都是这个路子（见
- * PlaylistsPage / SettingsPage）。它说的是**会发生什么**而不是「确定吗」——
+ * 走自绘确认框（见 state/useConfirm）：文案说的是**会发生什么**而不是「确定吗」——
  * 卸载会连插件的磁盘数据一起清掉，这一点必须讲明白。
  */
-export function uninstallPlugin(plugin: JSPlugin): void {
+export async function uninstallPlugin(plugin: JSPlugin): Promise<void> {
   const name = pluginDisplayName(plugin)
-  if (!window.confirm(`卸载「${name}」？插件在本机留下的数据会一并删除，不可恢复。`)) return
-  void usePlugins
+  const ok = await confirmDialog({
+    title: `卸载「${name}」`,
+    message: '插件在本机留下的数据会一并删除，之后要恢复只能重新安装。',
+    confirmLabel: '卸载',
+    danger: true
+  })
+  if (!ok) return
+  await usePlugins
     .getState()
     .remove(plugin.id)
     .then(
