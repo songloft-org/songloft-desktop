@@ -115,7 +115,7 @@ export function BigScreen({
     // 高度降档（@max-[640px]/big:h-...）会永远失效
     <div className="@container/big">
       <div
-        className={`bigscreen [&.rel]:relative overflow-hidden bg-surface/68 border-line backdrop-blur-2xl backdrop-saturate-150 border rounded-[11px] shadow-[0_24px_64px_rgba(20,16,40,.30)] [&_.ctrl-row]:pl-15 [&_.ctrl-row]:pr-15 [&_.playbar]:bg-transparent flex h-full flex-col relative ${closing ? 'animate-big-out' : 'animate-big-in'}`}
+        className={`bigscreen [&.rel]:relative overflow-hidden bg-surface/68 backdrop-blur-2xl backdrop-saturate-150 [&_.ctrl-row]:pl-15 [&_.ctrl-row]:pr-15 [&_.playbar]:bg-transparent flex h-full flex-col relative ${closing ? 'animate-big-out' : 'animate-big-in'}`}
       >
         {/* 沉浸氛围层：accent 光晕两团 + 顶部 accent-soft 渐弱洗色，全部读主题 token，明暗/换肤自适应 */}
         <div className="pointer-events-none absolute inset-0 z-0">
