@@ -323,16 +323,6 @@ html[data-form='mini'] body {
   -webkit-app-region: drag;
 }
 
-/*
- * 迷你条的歌曲信息区必须**退出拖拽区**：
- * 上面盖着悬停换面的透明热区（m-info-mask），drag 区里 Chromium 不向页面派发
- * 鼠标事件 —— 热区的 mouseenter 永远不会触发，换面就失效了。
- * 代价是这一小块（歌名/歌手/时间 + 喜欢/音量）不能再拖窗口；封面与其余空白仍可拖。
- */
-.titlebar .m-info {
-  -webkit-app-region: no-drag;
-}
-
 .titlebar button,
 .titlebar button *,
 .titlebar input,
