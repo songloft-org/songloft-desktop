@@ -122,11 +122,6 @@ export function MiniBar({
             <Icon name="i-restore" />
           </button>
         </Tooltip>
-        <Tooltip content="关闭">
-          <button>
-            <Icon name="i-close" />
-          </button>
-        </Tooltip>
       </div>
       <div className={M_BODY}>
         <div className="m-info flex-1 h-full min-w-0">
