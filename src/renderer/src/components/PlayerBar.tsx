@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { CoverArt, Icon } from './ui/Icon'
+import { CoverImg } from './ui/CoverImg'
 import { QueuePanel } from './QueuePanel'
 import { Tooltip } from './ui/Tooltip'
 import type { Track } from '@/lib/data'
@@ -79,6 +80,8 @@ export function PlayerBar({
               onClick={onGotoBig}
             >
               <CoverArt />
+              {/* 服务端封面（coverUrl 是原始路径，CoverImg 统一拼 access_token）；失败回退品牌占位 */}
+              <CoverImg raw={track.coverUrl} width={96} />
               <span className="expand-hint">
                 <Icon name="i-expand" />
               </span>

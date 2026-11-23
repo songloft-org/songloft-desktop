@@ -4,6 +4,7 @@ import { navItems, type PaneId } from '@/lib/data'
 import { gradOf } from '@/lib/grad-of'
 import { useAuth } from '@/state/useAuth'
 import { regularPlaylists, usePlaylists } from '@/state/usePlaylists'
+import { CoverImg } from './ui/CoverImg'
 import { Icon } from './ui/Icon'
 import { Tooltip } from './ui/Tooltip'
 
@@ -58,8 +59,10 @@ export function Sidebar({ active, onChange }: { active: PaneId; onChange: (id: P
             title={p.name}
             onClick={() => onChange('playlists')}
           >
-            {/* 色块按歌单名散列到品牌渐变（与曲库封面同一口径）；列表本身超长截断 */}
-            <span className={`swatch ${gradOf(p.name)}`}></span>
+            {/* 有服务端封面用真图（CoverImg 失败自动隐藏），否则色块按歌单名散列到品牌渐变 */}
+            <span className={`swatch ${gradOf(p.name)} relative overflow-hidden`}>
+              {p.cover_url ? <CoverImg raw={p.cover_url} width={96} /> : null}
+            </span>
             <span className="truncate">{p.name}</span>
           </div>
         ))}

@@ -34,7 +34,9 @@ function trackOf(song: ServerSong): Track {
     artist: song.artist ?? '',
     album: song.album ?? '',
     duration: rowDuration(song.duration),
-    cover: gradOf(song.title || String(song.id))
+    cover: gradOf(song.title || String(song.id)),
+    // 封面存原始值：媒体端点要 ?access_token=，由消费端的 CoverImg 统一解析（曲库同口径）
+    coverUrl: song.cover_url || song.source_cover_url || undefined
   }
 }
 
