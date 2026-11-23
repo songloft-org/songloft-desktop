@@ -1,30 +1,39 @@
 import { useEffect, useState, type ReactNode } from 'react'
 
 import { PlayerBar } from './components/PlayerBar'
-import { Sidebar, type NativeRoute, type NavId } from './components/Sidebar'
+import { Sidebar } from './components/Sidebar'
 import { TitleBar } from './components/TitleBar'
 import { Toasts } from './components/Toasts'
 import { Icon } from './components/ui/Icon'
+import { PageActiveProvider } from './hooks/usePageActive'
 import { useAuth } from './state/useAuth'
+import { usePlaylists } from './state/usePlaylists'
 import { useSettings, watchSystemTheme } from './state/useSettings'
+import { routeFromPath, useUi, type NativeRoute } from './state/useUi'
 
-/**
- * 主窗口根。
- *
- * 结构固定为三层：标题栏 / 「侧栏 + 内容面」/ 播放条。
- * 内容面里的每个页面各占一个**常驻页面槽**（只换可见性，不卸载），
- * 于是切页时筛选条件、滚动位置、已加载的列表都还是离开时的样子。
- *
- * ★ 页面组件不许自己读路由：常驻之后，不活跃的那份实例读到的已经属于别人了。
- *   参数一律由页面槽经 props 传进去。
- */
-/** 皮肤轮换顺序（换肤面板在阶段三接上，这里先让六套配色能立刻看到） */
-const SKINS = ['default', 'forest', 'sun', 'sakura', 'ocean', 'graphite'] as const
-
-/** 启动编排只跑一次：StrictMode 会挂上→卸下→再挂上，重跑会多建一个 ApiClient 与一次刷新令牌 */
+/** 启动编排只跑一次：StrictMode 会挂上→卸下→再挂上，重跑会多建一个 ApiClient 与一次刷新 */
 let booted = false
 
-/** 阶段一的占位页：每个页面槽先有自己的标题与空态，后续逐页替换成真实实现 */
+/** 页面槽的键：一个来源 / 一种看法各占一槽，换回来时筛选条件不会跟着丢 */
+type SlotKey =
+  | 'home'
+  | 'library'
+  | 'radio'
+  | 'local'
+  | 'folders'
+  | 'playlists'
+  | 'playlist'
+  | 'favorites'
+  | 'recent'
+  | 'search'
+  | 'settings'
+  | 'login'
+
+function slotOf(route: NativeRoute): SlotKey {
+  return route.name
+}
+
+/** 阶段三的占位页：每个槽先有自己的标题与空态，阶段五逐页替换成真实实现 */
 function StubPage({ title, subtitle, hint }: { title: string; subtitle: string; hint: string }) {
   return (
     <div className="content flex h-full flex-col gap-3.5 px-6.5 pb-[6px] pt-4">
@@ -42,17 +51,51 @@ function StubPage({ title, subtitle, hint }: { title: string; subtitle: string; 
   )
 }
 
+/** 页面槽：常驻（首次访问才挂、之后不卸），不活跃时只藏起来 */
+function PageSlot({ active, children }: { active: boolean; children: ReactNode }) {
+  return (
+    <section className="page-slot" data-hidden={active ? 'false' : 'true'} aria-hidden={!active}>
+      <PageActiveProvider value={active}>{children}</PageActiveProvider>
+    </section>
+  )
+}
+
+/** 扩展面（阶段七接入真正的框架；先保留路由与侧栏骨架） */
+function ExtensionSurface() {
+  return (
+    <div className="flex h-full min-h-0">
+      <aside className="bg-surface-2 border-line border-r flex w-[62px] flex-none flex-col items-center gap-2 px-2 py-3">
+        <div className="grid h-8 w-8 place-items-center rounded-lg bg-accent-soft text-accent">
+          <Icon name="i-puzzle" className="h-[15px] w-[15px]" />
+        </div>
+        <div className="bg-line h-[1px] w-6" />
+        <div className="text-[9px] leading-[1.5] text-ink-3">暂无已启用扩展</div>
+      </aside>
+      <div className="flex flex-1 items-center justify-center">
+        <div className="flex flex-col items-center gap-2 text-ink-3">
+          <Icon name="i-puzzle" className="h-7 w-7" />
+          <div className="text-[11px]">正在接入扩展框架…</div>
+        </div>
+      </div>
+    </div>
+  )
+}
+
 export function App() {
-  const [route, setRoute] = useState<NativeRoute>({ name: 'home' })
   const [query, setQuery] = useState('')
-  const settings = useSettings((state) => state.settings)
+  const route = useUi((state) => state.nativeRoute)
+  const surface = useUi((state) => state.surface)
+  const navigate = useUi((state) => state.navigate)
   const authStatus = useAuth((state) => state.status)
+  const loadPlaylists = usePlaylists((state) => state.load)
 
   /*
-   * 启动顺序：设置 → 会话。
+   * 启动顺序：设置 → 会话 → 预载。
    *
-   * ★ 设置必须在前：主题 / 强调色要在第一帧就落到 <html> 上，晚一帧会看见旧配色闪一下；
+   * ★ 设置必须在前：皮肤 / 明暗要在第一帧就落到 <html> 上，晚一帧会看见旧配色闪一下；
    *   会话 bootstrap 又要读 settings.activeServerUrl，顺序反过来就得多一次重试。
+   * ★ 只有这一处用一次性守卫：它做的是一件事，不是订阅。订阅（下面那三条）不能这么写 ——
+   *   StrictMode 卸下时会退订，守卫会让第二次挂载直接 return，订阅从此再也装不回来。
    */
   useEffect(() => {
     if (booted) return
@@ -61,17 +104,37 @@ export function App() {
       .getState()
       .load()
       .then(() => useAuth.getState().bootstrap())
+      .then(() => {
+        if (useAuth.getState().status === 'authenticated') void loadPlaylists({ silent: true })
+      })
+  }, [loadPlaylists])
 
+  useEffect(() => {
     const offTheme = watchSystemTheme()
     // 另一个窗口改了设置（换皮肤 / 拧不透明度）：收下并重新套到根节点
     const offSettings = window.songloft.on.settingsChanged((next) =>
       useSettings.getState().apply(next)
     )
+    // 主进程菜单发来的导航（应用菜单里的「设置」「曲库」）
+    const offNavigate = window.songloft.on.navigate((path) => {
+      const target = routeFromPath(path)
+      if (target) useUi.getState().navigate(target)
+    })
+    // 迷你窗开合：主进程是那个窗口的唯一主人，渲染层只能听它的回声
+    const offMini = window.songloft.mini.onOpen((open) => useUi.getState().setMiniOpen(open))
+    void window.songloft.mini.isOpen().then((open) => useUi.getState().setMiniOpen(open))
     return () => {
       offTheme()
       offSettings()
+      offNavigate()
+      offMini()
     }
   }, [])
+
+  // 有会话之后歌单才有意义：登录成功那一刻补一次（侧栏要立刻有内容）
+  useEffect(() => {
+    if (authStatus === 'authenticated') void loadPlaylists({ silent: true })
+  }, [authStatus, loadPlaylists])
 
   // 最大化 / 全屏时把窗口阴影那圈边距收掉（否则四周会露出桌面）
   useEffect(() => {
@@ -90,64 +153,71 @@ export function App() {
     }
   }, [])
 
-  const navigate = (id: NavId) => setRoute({ name: id })
-  const cycleSkin = () => {
-    const current = SKINS.indexOf(settings.skin)
-    const next = SKINS[(current + 1) % SKINS.length]
-    void useSettings.getState().patch({ skin: next })
-  }
+  const activeSlot = slotOf(route)
 
-  const activeNav: NativeRoute['name'] =
-    route.name === 'search' || route.name === 'login' ? 'library' : route.name
-
-  const slots: { key: string; active: boolean; node: ReactNode }[] = [
+  const slots: { key: SlotKey; node: ReactNode }[] = [
     {
       key: 'home',
-      active: route.name === 'home',
       node: (
         <StubPage title="首页" subtitle="最近在听、常听歌手与最近加入" hint="正在接入曲库数据…" />
       )
     },
     {
       key: 'library',
-      active: route.name === 'library',
+      node: <StubPage title="曲库" subtitle="服务器曲库 · 按标签浏览" hint="正在接入分页与筛选…" />
+    },
+    {
+      key: 'radio',
+      node: <StubPage title="电台" subtitle="直播流与视频电台" hint="正在接入电台列表…" />
+    },
+    {
+      key: 'local',
       node: (
         <StubPage
-          title="曲库"
-          subtitle="服务器曲库 / 文件夹 / 电台 / 本机文件"
-          hint="正在接入分页与筛选…"
+          title="本地文件"
+          subtitle="本机磁盘上的音频，不需要登录"
+          hint="正在接入本地文件…"
         />
       )
     },
     {
+      key: 'folders',
+      node: <StubPage title="文件夹" subtitle="按目录浏览" hint="正在接入目录树…" />
+    },
+    {
       key: 'playlists',
-      active: route.name === 'playlists',
-      node: <StubPage title="歌单" subtitle="全部歌单" hint="正在接入歌单列表…" />
+      node: <StubPage title="歌单" subtitle="全部歌单与收藏" hint="正在接入歌单列表…" />
+    },
+    {
+      key: 'playlist',
+      node: (
+        <StubPage
+          title="歌单详情"
+          subtitle={route.name === 'playlist' ? `歌单 #${route.id}` : ''}
+          hint="正在接入歌单内容…"
+        />
+      )
     },
     {
       key: 'favorites',
-      active: route.name === 'favorites',
-      node: <StubPage title="我的收藏" subtitle="我喜欢的音乐" hint="正在接入收藏歌单…" />
+      node: <StubPage title="我的收藏" subtitle="我喜欢的音乐" hint="正在接入收藏…" />
     },
     {
       key: 'recent',
-      active: route.name === 'recent',
       node: <StubPage title="最近播放" subtitle="本机记录，最多 200 首" hint="正在接入播放记录…" />
     },
     {
       key: 'search',
-      active: route.name === 'search',
       node: (
         <StubPage
           title="搜索"
-          subtitle={route.name === 'search' ? `关键词：${route.query}` : ''}
+          subtitle={route.name === 'search' ? `关键词：${route.keyword}` : ''}
           hint="正在接入搜索接口…"
         />
       )
     },
     {
       key: 'settings',
-      active: route.name === 'settings',
       node: (
         <StubPage
           title="设置"
@@ -155,6 +225,10 @@ export function App() {
           hint="正在接入设置项…"
         />
       )
+    },
+    {
+      key: 'login',
+      node: <StubPage title="连接服务器" subtitle="地址 · 账号 · 探测" hint="正在接入登录页…" />
     }
   ]
 
@@ -165,40 +239,32 @@ export function App() {
           query={query}
           onQuery={setQuery}
           onSearch={(value) => {
-            const text = value.trim()
-            if (text) setRoute({ name: 'search', query: text })
+            const keyword = value.trim()
+            if (keyword) navigate({ name: 'search', keyword })
           }}
-          onTheme={cycleSkin}
-          onSettings={() => setRoute({ name: 'settings' })}
-          onMini={() => void window.songloft.mini.setOpen(true)}
         />
 
-        <div className="shell-body">
-          <Sidebar
-            active={activeNav}
-            onNavigate={navigate}
-            playlists={[]}
-            onPlaylist={() => setRoute({ name: 'playlists' })}
-            onNewPlaylist={() => setRoute({ name: 'playlists' })}
-          />
-
-          <main className="main-scroll">
-            <div className="page-host">
-              {slots.map((slot) => (
-                <section
-                  key={slot.key}
-                  className="page-slot"
-                  data-hidden={slot.active ? 'false' : 'true'}
-                  aria-hidden={!slot.active}
-                >
-                  {slot.node}
-                </section>
-              ))}
+        <div className="surface-host">
+          <div className="surface" data-hidden={surface !== 'native'}>
+            <div className="shell-body">
+              <Sidebar />
+              <main className="main-scroll">
+                <div className="page-host">
+                  {slots.map((slot) => (
+                    <PageSlot key={slot.key} active={activeSlot === slot.key}>
+                      {slot.node}
+                    </PageSlot>
+                  ))}
+                </div>
+              </main>
             </div>
-          </main>
-        </div>
+            <PlayerBar />
+          </div>
 
-        <PlayerBar />
+          <div className="surface" data-hidden={surface !== 'extensions'}>
+            <ExtensionSurface />
+          </div>
+        </div>
       </div>
       <Toasts />
     </>
