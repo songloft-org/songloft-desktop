@@ -178,7 +178,8 @@ html[data-fullscreen='true'] .win {
   display: flex;
   flex: 1;
   flex-direction: column;
-  align-items: center;
+  /* 条纹窗口与主窗口同宽，条贴在**最右侧** —— 右边缘对齐主窗口的右边缘 */
+  align-items: flex-end;
   min-height: 0;
 }
 

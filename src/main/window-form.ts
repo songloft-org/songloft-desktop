@@ -14,13 +14,12 @@ import { MIN_HEIGHT, MIN_WIDTH } from './windows'
  *   · 播放状态天然连续：渲染进程、React 树、`<audio>` 单例、模块级 store 全都没被动过；
  *   · 不需要快照桥：没有第二个渲染层，也就不存在两份状态漂移的问题。
  *
- * ★ 尺寸口径必须与渲染层的迷你条一致（300×48 的 `.mini-player` + 每边 10px 阴影边距）。
- *   这组数字与 shared/ipc 里旧的迷你窗常量（380×64）不同：UI 换成原型之后，
- *   迷你条本身变成了 300×48，窗口跟着它走，否则条会在窗口里缩成一小块。
+ * ★ 高度口径必须与渲染层的迷你条一致（48px 的 `.mini-player` + 每边 10px 阴影边距）。
+ *   宽度**故意保持主窗口的宽度**：原生 Wayland 不允许客户端定位窗口，缩窄只会贴左上角；
+ *   宽度不变时只缩高度，右边缘天然与主窗口对齐，条画在窗口最右侧即可。
  */
 
-/** 迷你条本体（与原型 `.mini-player` 的 w-[300px] h-12 一致） */
-const FORM_WIDTH = 300
+/** 迷你条本体高度（与原型 `.mini-player` 的 h-12 一致；宽度由窗口宽度决定） */
 const FORM_BAR = 48
 /** 四周留给窗口阴影的透明边距（与 styles/base.css 的 --win-edge 同值） */
 const FORM_EDGE = 10
@@ -45,18 +44,6 @@ function layoutOf(win: BrowserWindow): MiniWindowLayout {
 function miniHeight(layout: MiniWindowLayout): number {
   const panel = layout.expanded ? Math.max(180, Math.round(layout.panelHeight)) : 0
   return FORM_BAR + panel + PAD
-}
-
-/** 右上角对齐后再夹进工作区：越界时先保住「右上」这条边，再退而求其次 */
-function clampRightTop(x: number, y: number, width: number, height: number) {
-  const { workArea } = screen.getDisplayNearestPoint({ x, y })
-  const maxX = workArea.x + workArea.width - width
-  const maxY = workArea.y + workArea.height - height
-  // 只在真的越界时才夹回来：对齐关系优先，不额外加边距
-  return {
-    x: Math.min(Math.max(x, workArea.x), Math.max(workArea.x, maxX)),
-    y: Math.min(Math.max(y, workArea.y), Math.max(workArea.y, maxY))
-  }
 }
 
 /** 形态切换时窗口该不该置顶：两种形态各读各的设置 */
@@ -101,41 +88,36 @@ function enterMini(win: BrowserWindow, store: ConfigStore): void {
   if (maximized) win.unmaximize()
 
   const height = miniHeight(layoutOf(win))
-  const target = clampRightTop(
-    Math.round(bounds.x + bounds.width - (FORM_WIDTH + PAD)),
-    Math.round(bounds.y),
-    FORM_WIDTH + PAD,
-    height
-  )
-
-  win.setMinimumSize(FORM_WIDTH + PAD, FORM_BAR + PAD)
-  win.setMaximumSize(FORM_WIDTH + PAD, height)
-  win.setBounds({ x: target.x, y: target.y, width: FORM_WIDTH + PAD, height })
-  lockSize(win, FORM_WIDTH + PAD, height)
   /*
-   * 再补一次位置：有的合成器会把「缩小窗口」和「移动窗口」拆成两次请求，
-   * 第一次只认尺寸、把左上角留在原处。60ms 后重设一次，位置就稳定落到位。
+   * ★ 关键：**宽度保持不变，只缩高度**。
+   *
+   *   原生 Wayland 不允许客户端定位窗口（xdg_toplevel 没有位置），
+   *   `setBounds` 里的 x 会被合成器忽略，缩窄的窗口只会贴着原来的**左上角**，
+   *   于是迷你条永远落在主窗口左上角。
+   *   而只改高度时，左上角不动、宽度不变 → 右边缘天然还是主窗口的右边缘，
+   *   把条画在窗口最右侧，就与主窗口右上角对齐了 —— 完全不依赖移动窗口。
    */
-  setTimeout(() => {
-    if (win.isDestroyed()) return
-    win.setBounds({ x: target.x, y: target.y, width: FORM_WIDTH + PAD, height })
-  }, 60)
+  const width = bounds.width
+  win.setMinimumSize(width, FORM_BAR + PAD)
+  win.setMaximumSize(width, height)
+  win.setBounds({ x: bounds.x, y: bounds.y, width, height })
+  lockSize(win, width, height)
   applyFormOnTop(win, store, 'mini')
 }
 
 /**
- * 还原成主界面。
- *
- * 宽高取进入迷你前的值（没记录过就用当前默认尺寸），位置按**右上角**反算：
- * 主窗口的右边 = 迷你窗的右边，顶边 = 迷你窗的顶边。于是来回切两次，
- * 窗口在屏幕上的右上角位置是稳定的，不会越切越往左上漂。
+ * 还原成主界面：宽高取进入迷你前的值，位置沿用迷你态（迷你态只缩过高度）。
  */
 function exitMini(win: BrowserWindow, store: ConfigStore): void {
   const miniBounds = win.getBounds()
   const main = savedMain.get(win.id)
   const width = main?.width ?? 1080
   const height = main?.height ?? 660
-  const target = clampRightTop(miniBounds.x + miniBounds.width - width, miniBounds.y, width, height)
+  /*
+   * 迷你态从没动过 x/y（只缩高度），右边缘天然还是主窗口的右边缘，
+   * 所以还原也不需要反算位置 —— 直接沿用即可。
+   */
+  const target = { x: miniBounds.x, y: miniBounds.y }
 
   // 顺序：先松上限、再松下限，最后摆尺寸 —— 反过来会被旧的 min/max 卡住
   const { workArea } = screen.getDisplayNearestPoint({ x: target.x, y: target.y })
@@ -163,10 +145,10 @@ export function setMiniFormLayout(win: BrowserWindow, layout: MiniWindowLayout):
   const height = miniHeight(layout)
   const bounds = win.getBounds()
   // 先松上限才能长大；缩小时先松下限（与旧迷你窗同一顺序）
-  win.setMinimumSize(FORM_WIDTH + PAD, FORM_BAR + PAD)
-  win.setMaximumSize(FORM_WIDTH + PAD, height)
-  win.setBounds({ x: bounds.x, y: bounds.y, width: FORM_WIDTH + PAD, height })
-  lockSize(win, FORM_WIDTH + PAD, height)
+  win.setMinimumSize(bounds.width, FORM_BAR + PAD)
+  win.setMaximumSize(bounds.width, height)
+  win.setBounds({ x: bounds.x, y: bounds.y, width: bounds.width, height })
+  lockSize(win, bounds.width, height)
 }
 
 /** 窗口销毁时清掉记账，避免 id 复用后串形态 */

@@ -103,8 +103,21 @@ export function createMainWindow(store: ConfigStore): BrowserWindow {
 
   if (saved.maximized) window.maximize()
 
-  // 首帧画好再显示，避免看到「白底 → 深色」的闪一下
-  window.once('ready-to-show', () => window.show())
+  /*
+   * 首帧画好再显示，避免看到「白底 → 深色」的闪一下。
+   *
+   * ★ 但 ready-to-show 在部分组合下永远不来：XWayland（SONGLOFT_OZONE=x11）
+   *   的软件位图呈现器拿不到窗口属性时就是这样 —— 进程活着、渲染进程也起来了，
+   *   窗口却一直 show:false，看起来就是「启动不了」。加一道兜底，到点强制显示。
+   */
+  const showFallback = setTimeout(() => {
+    if (!window.isDestroyed() && !window.isVisible()) window.show()
+  }, 1500)
+  window.once('ready-to-show', () => {
+    clearTimeout(showFallback)
+    window.show()
+  })
+  window.once('closed', () => clearTimeout(showFallback))
 
   // ── 导航围栏 ───────────────────────────────────────────────────────────
   // 任何试图把自家窗口导航到外部地址的行为都被拦下，改用系统浏览器打开。
