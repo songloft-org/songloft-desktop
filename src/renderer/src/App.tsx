@@ -439,7 +439,12 @@ export function App() {
           ) : null}
 
           {fullPlayer ? (
-            <div className="absolute inset-0 z-50">
+            /*
+             * 大屏不再铺满整窗：四周留边浮成一张卡片，底下被压暗的主界面透出来。
+             * 卡片自身的毛玻璃（backdrop-blur）糊的正是这层主界面 —— backdrop-filter
+             * 只能模糊同一窗口里它下面的内容，这里恰好满足（见 windows.ts 的平台限制注）。
+             */
+            <div className="absolute inset-0 z-50 bg-[rgba(12,10,24,.24)] p-4.5">
               <BigScreen
                 track={curTrack}
                 playing={playing}
