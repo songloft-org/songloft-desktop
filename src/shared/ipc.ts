@@ -504,11 +504,27 @@ export interface ClientUpdateProgress {
 /** 扩展主框架里那条侧边栏的形态：展开 / 折叠成图标条 / 整个隐藏 */
 export type ExtensionSidebarState = 'expanded' | 'collapsed' | 'hidden'
 
+/**
+ * 界面皮肤（六套配色）。
+ *
+ * 与 `theme`（明暗）正交：皮肤决定那一套 --color-* token，明暗决定用其中亮色还是暗色那一档。
+ * 名字与设计稿的 data-theme 取值一一对应 —— 样式表按它选 token，不要在这里另起别名。
+ */
+export type SkinId = 'default' | 'forest' | 'sun' | 'sakura' | 'ocean' | 'graphite'
+
 /** 桌面端偏好设置（纯本地，不属于后端 configs） */
 export interface AppSettings {
   /** 上次使用的服务器（按 URL 定位） */
   activeServerUrl: string | null
   theme: 'system' | 'dark' | 'light'
+  /** 配色皮肤；换肤只改这一项 */
+  skin: SkinId
+  /**
+   * 强调色覆盖。**空串 = 跟随皮肤**（常态）。
+   *
+   * 皮肤各自带一套 accent，用户只有在设置页主动选了自定义色时才写这里 ——
+   * 默认给一个具体色值会让六皮肤只剩下「暮紫」一种强调色。
+   */
   accent: string
   /** 主题色是否跟随封面取色 */
   accentFromCover: boolean
@@ -704,8 +720,11 @@ export const GITHUB_DISCOVERY_NAME = 'GitHub 发现'
 export const DEFAULT_SETTINGS: AppSettings = {
   activeServerUrl: null,
   theme: 'system',
-  accent: '#7c5cff',
-  accentFromCover: true,
+  skin: 'default',
+  // 空串 = 跟随皮肤（见 AppSettings.accent）
+  accent: '',
+  // 默认不跟封面取色：六皮肤是这一版界面的主要识别点，一播放就整窗换色会把它抹掉
+  accentFromCover: false,
   density: 'comfortable',
   glassIntensity: 62,
   // 两个整窗浓度都默认实心：透明窗口只是提供可能，要不要真透由用户拧滑块决定

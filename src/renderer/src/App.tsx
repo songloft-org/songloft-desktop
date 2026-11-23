@@ -3,7 +3,10 @@ import { useEffect, useState, type ReactNode } from 'react'
 import { PlayerBar } from './components/PlayerBar'
 import { Sidebar, type NativeRoute, type NavId } from './components/Sidebar'
 import { TitleBar } from './components/TitleBar'
+import { Toasts } from './components/Toasts'
 import { Icon } from './components/ui/Icon'
+import { useAuth } from './state/useAuth'
+import { useSettings, watchSystemTheme } from './state/useSettings'
 
 /**
  * 主窗口根。
@@ -15,7 +18,11 @@ import { Icon } from './components/ui/Icon'
  * ★ 页面组件不许自己读路由：常驻之后，不活跃的那份实例读到的已经属于别人了。
  *   参数一律由页面槽经 props 传进去。
  */
+/** 皮肤轮换顺序（换肤面板在阶段三接上，这里先让六套配色能立刻看到） */
 const SKINS = ['default', 'forest', 'sun', 'sakura', 'ocean', 'graphite'] as const
+
+/** 启动编排只跑一次：StrictMode 会挂上→卸下→再挂上，重跑会多建一个 ApiClient 与一次刷新令牌 */
+let booted = false
 
 /** 阶段一的占位页：每个页面槽先有自己的标题与空态，后续逐页替换成真实实现 */
 function StubPage({ title, subtitle, hint }: { title: string; subtitle: string; hint: string }) {
@@ -38,27 +45,32 @@ function StubPage({ title, subtitle, hint }: { title: string; subtitle: string; 
 export function App() {
   const [route, setRoute] = useState<NativeRoute>({ name: 'home' })
   const [query, setQuery] = useState('')
-  const [skin, setSkin] = useState<(typeof SKINS)[number]>('default')
-  const [mode, setMode] = useState<'light' | 'dark'>(() =>
-    window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'
-  )
+  const settings = useSettings((state) => state.settings)
+  const authStatus = useAuth((state) => state.status)
 
-  // 皮肤与明暗暂时由这里直接写根节点，阶段三会换成设置页 / 换肤浮层的真实来源
+  /*
+   * 启动顺序：设置 → 会话。
+   *
+   * ★ 设置必须在前：主题 / 强调色要在第一帧就落到 <html> 上，晚一帧会看见旧配色闪一下；
+   *   会话 bootstrap 又要读 settings.activeServerUrl，顺序反过来就得多一次重试。
+   */
   useEffect(() => {
-    document.documentElement.dataset.theme = skin
-  }, [skin])
+    if (booted) return
+    booted = true
+    void useSettings
+      .getState()
+      .load()
+      .then(() => useAuth.getState().bootstrap())
 
-  useEffect(() => {
-    document.documentElement.dataset.mode = mode
-  }, [mode])
-
-  // 阶段一先跟随系统明暗（设置里的 theme=system 默认档），阶段二交给 useSettings
-  useEffect(() => {
-    const media = window.matchMedia('(prefers-color-scheme: dark)')
-    const apply = () => setMode(media.matches ? 'dark' : 'light')
-    apply()
-    media.addEventListener('change', apply)
-    return () => media.removeEventListener('change', apply)
+    const offTheme = watchSystemTheme()
+    // 另一个窗口改了设置（换皮肤 / 拧不透明度）：收下并重新套到根节点
+    const offSettings = window.songloft.on.settingsChanged((next) =>
+      useSettings.getState().apply(next)
+    )
+    return () => {
+      offTheme()
+      offSettings()
+    }
   }, [])
 
   // 最大化 / 全屏时把窗口阴影那圈边距收掉（否则四周会露出桌面）
@@ -80,8 +92,9 @@ export function App() {
 
   const navigate = (id: NavId) => setRoute({ name: id })
   const cycleSkin = () => {
-    const next = SKINS[(SKINS.indexOf(skin) + 1) % SKINS.length]
-    setSkin(next)
+    const current = SKINS.indexOf(settings.skin)
+    const next = SKINS[(current + 1) % SKINS.length]
+    void useSettings.getState().patch({ skin: next })
   }
 
   const activeNav: NativeRoute['name'] =
@@ -146,45 +159,48 @@ export function App() {
   ]
 
   return (
-    <div className="win">
-      <TitleBar
-        query={query}
-        onQuery={setQuery}
-        onSearch={(value) => {
-          const text = value.trim()
-          if (text) setRoute({ name: 'search', query: text })
-        }}
-        onTheme={cycleSkin}
-        onSettings={() => setRoute({ name: 'settings' })}
-        onMini={() => void window.songloft.mini.setOpen(true)}
-      />
-
-      <div className="shell-body">
-        <Sidebar
-          active={activeNav}
-          onNavigate={navigate}
-          playlists={[]}
-          onPlaylist={() => setRoute({ name: 'playlists' })}
-          onNewPlaylist={() => setRoute({ name: 'playlists' })}
+    <>
+      <div className="win" data-auth={authStatus}>
+        <TitleBar
+          query={query}
+          onQuery={setQuery}
+          onSearch={(value) => {
+            const text = value.trim()
+            if (text) setRoute({ name: 'search', query: text })
+          }}
+          onTheme={cycleSkin}
+          onSettings={() => setRoute({ name: 'settings' })}
+          onMini={() => void window.songloft.mini.setOpen(true)}
         />
 
-        <main className="main-scroll">
-          <div className="page-host">
-            {slots.map((slot) => (
-              <section
-                key={slot.key}
-                className="page-slot"
-                data-hidden={slot.active ? 'false' : 'true'}
-                aria-hidden={!slot.active}
-              >
-                {slot.node}
-              </section>
-            ))}
-          </div>
-        </main>
-      </div>
+        <div className="shell-body">
+          <Sidebar
+            active={activeNav}
+            onNavigate={navigate}
+            playlists={[]}
+            onPlaylist={() => setRoute({ name: 'playlists' })}
+            onNewPlaylist={() => setRoute({ name: 'playlists' })}
+          />
 
-      <PlayerBar />
-    </div>
+          <main className="main-scroll">
+            <div className="page-host">
+              {slots.map((slot) => (
+                <section
+                  key={slot.key}
+                  className="page-slot"
+                  data-hidden={slot.active ? 'false' : 'true'}
+                  aria-hidden={!slot.active}
+                >
+                  {slot.node}
+                </section>
+              ))}
+            </div>
+          </main>
+        </div>
+
+        <PlayerBar />
+      </div>
+      <Toasts />
+    </>
   )
 }
