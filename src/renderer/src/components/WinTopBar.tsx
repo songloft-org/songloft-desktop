@@ -40,22 +40,32 @@ export function WinTopBar({
 
   useEffect(() => {
     const bar = barRef.current
-    if (!bar) return
+    const left = leftRef.current
+    const right = rightRef.current
+    if (!bar || !left || !right) return
     const measure = () => {
-      const left = leftRef.current?.offsetWidth ?? 0
-      const right = rightRef.current?.offsetWidth ?? 0
       setSearchWidth((prev) => {
         // 收成图标后中段没了，容器子元素少两个，间隙也从 4 个变 3 个（gap-3.5 = 14px）；
         // 常态按 4 个间隙扣。两种形态的阈值差 14px 天然形成滞回，不会在边界上抖动。
         // clientWidth 含内边距，px-3.5 左右各 14px 要扣掉。
         const collapsed = prev === null
-        const room = bar.clientWidth - 28 - left - right - 14 * (collapsed ? 3 : 4)
-        return room < SEARCH_MIN ? null : Math.min(SEARCH_MAX, room)
+        const room =
+          bar.getBoundingClientRect().width -
+          28 -
+          left.getBoundingClientRect().width -
+          right.getBoundingClientRect().width -
+          14 * (collapsed ? 3 : 4)
+        // 用 rect 的小数宽度测量、分配时 floor：offsetWidth/clientWidth 会取整，
+        // 亚像素误差会把贴着右缘的关闭钮切出一条边。
+        return room < SEARCH_MIN ? null : Math.floor(Math.min(SEARCH_MAX, room))
       })
     }
     measure()
     const ro = new ResizeObserver(measure)
+    // 左右两组的宽度也要盯：内容静态但 webfont 加载前后会变宽，只盯 bar 会漏掉
     ro.observe(bar)
+    ro.observe(left)
+    ro.observe(right)
     return () => ro.disconnect()
   }, [])
 
