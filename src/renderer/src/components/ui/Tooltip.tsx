@@ -5,6 +5,42 @@ import { createPortal } from 'react-dom'
 import { useWinHost } from './win-host'
 
 /**
+ * 「一次性提示」默认多久收场（与「再按一次 Ctrl+A」那个确认窗口是同一个数）。
+ *
+ * ★ 3 秒：那句话本身就是「快点再按一下」的指令，等太久反而让人以为已经确认过了。
+ */
+export const FLASH_TIMEOUT = 3000
+
+let flashNode: HTMLElement | null = null
+let flashTimer: ReturnType<typeof setTimeout> | null = null
+
+/**
+ * 弹一条**一次性**提示：不走悬停那条路，也不需要锚点 —— 键盘动作之后用来交代
+ * 「刚才那一下为什么没有立刻生效、接下来该按什么」。
+ *
+ * ★ 它固定落在窗口正中而不是指针旁：键盘操作时指针可能根本不在窗口里。
+ * ★ 只有超时会收它，新的提示直接顶掉旧的（不会叠两条）。
+ */
+export function flashTip(text: string, durationMs = FLASH_TIMEOUT): void {
+  if (flashTimer !== null) window.clearTimeout(flashTimer)
+  flashNode?.remove()
+
+  const element = document.createElement('div')
+  element.className =
+    'fixed left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 z-[400] rounded-[9px] bg-[rgba(44,43,51,.93)] px-3.5 py-2 text-[10.5px] leading-[1.5] text-white shadow-[var(--shadow)] pointer-events-none animate-tip'
+  element.setAttribute('role', 'status')
+  element.textContent = text
+  document.body.appendChild(element)
+
+  flashNode = element
+  flashTimer = window.setTimeout(() => {
+    flashTimer = null
+    flashNode?.remove()
+    flashNode = null
+  }, durationMs)
+}
+
+/**
  * 主题化 tooltip：替代原生 title 的统一悬停提示。
  *
  * - 配色全走 token（bg-surface / border-line / text-ink-2），换肤与明暗自动跟随；

@@ -1,12 +1,20 @@
 import { useEffect, useState, type ReactNode } from 'react'
 
+import { FullPlayer } from './components/FullPlayer'
 import { PlayerBar } from './components/PlayerBar'
 import { Sidebar } from './components/Sidebar'
 import { TitleBar } from './components/TitleBar'
 import { Toasts } from './components/Toasts'
 import { Icon } from './components/ui/Icon'
 import { PageActiveProvider } from './hooks/usePageActive'
+import { subscribeCastState, useDlna } from './state/dlna'
+import { installMediaCommands } from './state/media-commands'
+import { installMiniHost } from './state/mini-host'
+import { useRenderCacheReconcile } from './state/render-cache'
+import { installMetadataWatch } from './state/song-metadata'
 import { useAuth } from './state/useAuth'
+import { installMediaSessionHandlers, installNowPlayingSync, primeAudio } from './state/usePlayer'
+import { installLocalFileIntake } from './state/useLocalFiles'
 import { usePlaylists } from './state/usePlaylists'
 import { useSettings, watchSystemTheme } from './state/useSettings'
 import { routeFromPath, useUi, type NativeRoute } from './state/useUi'
@@ -88,6 +96,11 @@ export function App() {
   const navigate = useUi((state) => state.navigate)
   const authStatus = useAuth((state) => state.status)
   const loadPlaylists = usePlaylists((state) => state.load)
+  const fullPlayer = useUi((state) => state.fullPlayer)
+  const setFullPlayer = useUi((state) => state.setFullPlayer)
+
+  // 版本协调：后端版本 / 插件列表签名变了就请主进程清掉对应会话缓存
+  useRenderCacheReconcile()
 
   /*
    * 启动顺序：设置 → 会话 → 预载。
@@ -105,9 +118,47 @@ export function App() {
       .load()
       .then(() => useAuth.getState().bootstrap())
       .then(() => {
+        // 播放要读设置（音量 / 播放模式），必须在设置到位之后再起
+        primeAudio()
+        void useDlna.getState().sync()
         if (useAuth.getState().status === 'authenticated') void loadPlaylists({ silent: true })
       })
   }, [loadPlaylists])
+
+  /*
+   * 播放与系统之间的接线。
+   *
+   * ★ 这一组**不能**放进上面那个一次性守卫：StrictMode 会挂上→卸下→再挂上，
+   *   守卫会让第二次挂载直接 return，订阅被卸掉之后再也没装回来。
+   * ★ installMiniHost / installLocalFileIntake 自己会在装上时主动问一句
+   *   「迷你窗现在开着没有 / 有没有排队的本地文件」，所以重装是安全的。
+   */
+  useEffect(() => {
+    const disposers = [
+      installMiniHost(),
+      installLocalFileIntake(),
+      subscribeCastState(),
+      installMetadataWatch(),
+      installMediaSessionHandlers(),
+      installNowPlayingSync(),
+      installMediaCommands({
+        toggleLyrics: () => useUi.getState().togglePanel('now-playing')
+      })
+    ]
+    return () => {
+      for (const dispose of disposers) dispose()
+    }
+  }, [])
+
+  // Esc 收起满窗播放（与标题栏那颗收起钮同一条出口）
+  useEffect(() => {
+    if (!fullPlayer) return
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setFullPlayer(false)
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [fullPlayer, setFullPlayer])
 
   useEffect(() => {
     const offTheme = watchSystemTheme()
@@ -234,7 +285,7 @@ export function App() {
 
   return (
     <>
-      <div className="win" data-auth={authStatus}>
+      <div className="win" data-auth={authStatus} data-fullplayer={fullPlayer}>
         <TitleBar
           query={query}
           onQuery={setQuery}
@@ -259,6 +310,7 @@ export function App() {
               </main>
             </div>
             <PlayerBar />
+            {fullPlayer ? <FullPlayer /> : null}
           </div>
 
           <div className="surface" data-hidden={surface !== 'extensions'}>
