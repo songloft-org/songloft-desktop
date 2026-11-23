@@ -79,10 +79,17 @@ function miniHeight(layout: MiniWindowLayout): number {
   return FORM_BAR + panel + PAD
 }
 
-/** 形态切换时窗口该不该置顶：两种形态各读各的设置 */
-function applyFormOnTop(win: BrowserWindow, store: ConfigStore, form: WindowForm): void {
+/**
+ * 形态切换时窗口该不该置顶：两种形态各读各的设置。
+ *
+ * 导出给 index.ts 的设置 patch 用：设置页里改的是「当前这个形态的那一份」时，
+ * 主窗口要**按当前形态**重落 —— 只按 alwaysOnTop 落的话，迷你形态下改
+ * 「迷你播放器置顶」就得到下次切换形态才生效。
+ */
+export function applyFormOnTop(win: BrowserWindow, store: ConfigStore, form?: WindowForm): void {
   const settings = store.getSettings()
-  if (form === 'mini') {
+  const target = form ?? formOf(win)
+  if (target === 'mini') {
     win.setAlwaysOnTop(settings.miniAlwaysOnTop, 'floating')
     if (process.platform === 'darwin') {
       win.setVisibleOnAllWorkspaces(settings.miniAlwaysOnTop, {

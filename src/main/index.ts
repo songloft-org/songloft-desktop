@@ -78,8 +78,8 @@ import { isNewerVersion } from '@shared/version'
 import { acceptPendingUpdate, readPendingUpdate } from './pending-update'
 import { ConfigStore } from './store'
 import { createTray, destroyTray, render as renderTray, type TrayDeps } from './tray'
-import { applyWindowOnTop, createMainWindow } from './windows'
-import { forgetWindowForm, setMiniFormLayout, setWindowForm } from './window-form'
+import { createMainWindow } from './windows'
+import { applyFormOnTop, forgetWindowForm, setMiniFormLayout, setWindowForm } from './window-form'
 
 /**
  * ★ Linux 桌面集成身份（Wayland 的 app_id / X11 的 WM_CLASS）。
@@ -553,17 +553,22 @@ function registerIpcHandlers(): void {
      * 置顶是**窗口状态**而不是界面状态：写入配置只是记住了偏好，还得当场落到真窗口上。
      * 两个窗口各有一份（主窗 / 迷你窗），所以两项都要看一眼 —— 只落其中一份的话，
      * 用户勾了「迷你窗置顶」要等下次开迷你窗才生效。
+     * ★ 主窗口按**当前形态**落（applyFormOnTop）：迷你形态下改的就是 miniAlwaysOnTop 那份，
+     *   一律按 alwaysOnTop 落等于当场吞掉这次改动。
      */
-    if (has(patch, 'alwaysOnTop')) applyWindowOnTop()
-    if (has(patch, 'miniAlwaysOnTop')) applyMiniWindowOnTop()
+    if (has(patch, 'alwaysOnTop') || has(patch, 'miniAlwaysOnTop')) {
+      if (mainWindow && !mainWindow.isDestroyed()) applyFormOnTop(mainWindow, store)
+      applyMiniWindowOnTop()
+    }
     broadcastSettings(next, event.sender)
     return next
   })
   ipcMain.handle(IPC.settingsReset, (event) => {
     const next = store.resetSettings()
     applyTlsPolicy(next.allowInsecureTls)
-    // 复位会把两份置顶设置一起打回默认（大窗口关、迷你开），两个窗口都得跟着回去
-    applyWindowOnTop()
+    // 复位会把两份置顶设置一起打回默认（大窗口关、迷你开），两个窗口都得跟着回去；
+    // 主窗口仍按当前形态落（与 patch 同一条规则）
+    if (mainWindow && !mainWindow.isDestroyed()) applyFormOnTop(mainWindow, store)
     applyMiniWindowOnTop()
     broadcastSettings(next, event.sender)
     return next

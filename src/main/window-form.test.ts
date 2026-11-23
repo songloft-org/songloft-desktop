@@ -15,7 +15,7 @@ import type { BrowserWindow } from 'electron'
 
 import { DEFAULT_SETTINGS } from '@shared/ipc'
 import type { ConfigStore } from './store'
-import { setWindowForm } from './window-form'
+import { applyFormOnTop, setWindowForm } from './window-form'
 
 /** 假窗口上需要被测试断言到的 mock 方法 */
 type FakeWin = BrowserWindow & { setAlwaysOnTop: Mock }
@@ -104,5 +104,20 @@ describe('切换形态时的置顶', () => {
     win.setAlwaysOnTop.mockClear()
     setWindowForm(win, makeStore({}), 'mini')
     expect(win.setAlwaysOnTop).not.toHaveBeenCalled()
+  })
+
+  it('设置页改置顶后重落：按窗口当前形态读对应那份（迷你形态读 miniAlwaysOnTop）', () => {
+    const win = makeWin()
+    const store = makeStore({ miniAlwaysOnTop: true, alwaysOnTop: false })
+    setWindowForm(win, store, 'mini')
+    // 用户此刻关掉「迷你播放器置顶」—— index.ts 的 settingsPatch 走的就是这一句
+    applyFormOnTop(win, makeStore({ miniAlwaysOnTop: false, alwaysOnTop: false }))
+    expect(win.setAlwaysOnTop).toHaveBeenLastCalledWith(false, 'floating')
+  })
+
+  it('主形态下重落只认 alwaysOnTop，不受迷你那份影响', () => {
+    const win = makeWin()
+    applyFormOnTop(win, makeStore({ miniAlwaysOnTop: true, alwaysOnTop: false }))
+    expect(win.setAlwaysOnTop).toHaveBeenCalledWith(false)
   })
 })
