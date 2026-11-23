@@ -1,8 +1,7 @@
 import { useEffect, useState, type ReactNode } from 'react'
 
 import { ConfirmDialogHost } from './components/ConfirmDialogHost'
-import { ExtensionFrame } from './components/ExtensionFrame'
-import { ExtensionTopBar } from './components/ExtensionTopBar'
+import { ExtendedMode } from './components/ExtendedMode'
 import { FullPlayer } from './components/FullPlayer'
 import { PlayerBar } from './components/PlayerBar'
 import { Sidebar } from './components/Sidebar'
@@ -69,8 +68,11 @@ function PageSlot({ active, children }: { active: boolean; children: ReactNode }
  */
 export function App() {
   const [query, setQuery] = useState('')
+  // 扩展页视图记忆：切回音乐面再切回来，仍落在上次打开的管理 / 商店
+  const [extensionView, setExtensionView] = useState<'manage' | 'store'>('manage')
   const route = useUi((state) => state.nativeRoute)
   const surface = useUi((state) => state.surface)
+  const showSurface = useUi((state) => state.showSurface)
   const fullPlayer = useUi((state) => state.fullPlayer)
   const setFullPlayer = useUi((state) => state.setFullPlayer)
   const authStatus = useAuth((state) => state.status)
@@ -201,14 +203,10 @@ export function App() {
     <>
       <div className="win" data-auth={authStatus} data-fullplayer={fullPlayer}>
         {/*
-          两个内容面各有自己的顶栏组合（原型就是这么分的）：
-          音乐面是「品牌 + 分段 + 搜索 + 换肤 + 设置 + 迷你 + 窗口钮」，
-          扩展面是「品牌 + 分段 + 扩展管理 + 扩展 tab 带 + 折叠菜单 + 窗口钮」。
-          后者没有搜索 / 换肤 / 设置 / 迷你 —— 所以不能复用同一个 TitleBar。
+          扩展面（原型 ExtendedMode）自带顶栏，整块铺满标题栏以下的区域，
+          所以扩展态不渲染音乐面的 TitleBar —— 两个内容面的顶栏组合本来就不同。
         */}
-        {surface === 'extensions' ? (
-          <ExtensionTopBar />
-        ) : (
+        {surface === 'extensions' ? null : (
           <TitleBar
             query={query}
             onQuery={setQuery}
@@ -238,7 +236,11 @@ export function App() {
           </div>
 
           <div className="surface" data-hidden={surface !== 'extensions'}>
-            <ExtensionFrame />
+            <ExtendedMode
+              onGotoNormal={() => showSurface('native')}
+              view={extensionView}
+              onView={setExtensionView}
+            />
           </div>
         </div>
       </div>
