@@ -319,6 +319,11 @@ html[data-form='mini'] body {
   -webkit-app-region: drag;
 }
 
+/* 顶栏空白带：空的 flex-1 叶子节点，命中它就是拖拽（不依赖父容器是否被判定） */
+.titlebar-gap {
+  -webkit-app-region: drag;
+}
+
 /* 交互元素连同它们的子树（svg / span / use）一律 no-drag ——
    ★ 只给 button 本身写 no-drag 不够：点图标时命中的是里面的 <svg>，
      它会退回 drag，按钮就永远收不到点击（主题/设置按钮点不动的根因）。 */

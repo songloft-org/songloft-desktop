@@ -24,7 +24,7 @@ export function WinTopBar({
   onGotoExtended: () => void
 }) {
   return (
-    <div className="win-topbar titlebar items-center justify-between bg-surface border-line border-b flex gap-3.5 h-11 relative px-3.5 py-0">
+    <div className="win-topbar titlebar items-center bg-surface border-line border-b flex gap-3.5 h-11 relative px-3.5 py-0">
       <div className="items-center flex flex-none gap-3.5">
         <div className="brand-mark bg-[image:var(--logo-url)] bg-center bg-no-repeat bg-contain flex-none h-5 w-5"></div>
         <div className="win-logo items-center flex text-[12px] font-semibold gap-2 whitespace-nowrap">
@@ -36,7 +36,10 @@ export function WinTopBar({
         </div>
       </div>
 
-      {/* 中段只占内容宽：两侧空白留给 .win-topbar 自己拖 */}
+      {/* 空白带用**空叶子 div** 承担：拖拽判定只认命中元素自身的矩形，
+          容器（哪怕写了 drag）在部分平台上不算数；空 div 没有子元素，命中它就能拖。 */}
+      <div aria-hidden className="titlebar-gap flex-1 self-stretch" />
+
       <div className="topbar-mid relative flex flex-none items-center justify-center">
         <div className="search [&_.icon]:h-[13px] [&_.icon]:w-[13px] items-center bg-surface-2 text-ink-3 flex gap-[7px] h-6.5 px-2.5 rounded-md w-[320px] max-w-full min-w-[150px]">
           <Icon name="i-search" />
@@ -49,7 +52,9 @@ export function WinTopBar({
         </Tooltip>
       </div>
 
-      <div className="items-center flex gap-3.5">
+      <div aria-hidden className="titlebar-gap flex-1 self-stretch" />
+
+      <div className="items-center flex flex-none gap-3.5">
         <Tooltip content="换肤">
           <button className={ICON_BTN} onClick={onTheme}>
             <Icon name="i-palette" />
