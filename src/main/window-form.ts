@@ -14,12 +14,13 @@ import { MIN_HEIGHT, MIN_WIDTH } from './windows'
  *   · 播放状态天然连续：渲染进程、React 树、`<audio>` 单例、模块级 store 全都没被动过；
  *   · 不需要快照桥：没有第二个渲染层，也就不存在两份状态漂移的问题。
  *
- * ★ 高度口径必须与渲染层的迷你条一致（48px 的 `.mini-player` + 每边 10px 阴影边距）。
- *   宽度**故意保持主窗口的宽度**：原生 Wayland 不允许客户端定位窗口，缩窄只会贴左上角；
- *   宽度不变时只缩高度，右边缘天然与主窗口对齐，条画在窗口最右侧即可。
+ * ★ 尺寸口径与渲染层的迷你条一致：300×48 的 `.mini-player` + 每边 10px 阴影边距 = 320×68。
+ *   原生 Wayland 不允许客户端定位窗口，缩窄时左边缘不动、右边缘左移，
+ *   所以迷你条落在主窗口左上角（放弃右上角对齐），隐藏宽度随窗口一起真正消失。
  */
 
-/** 迷你条本体高度（与原型 `.mini-player` 的 h-12 一致；宽度由窗口宽度决定） */
+/** 迷你条本体（与原型 `.mini-player` 的 w-[300px] h-12 一致） */
+const FORM_BAR_WIDTH = 300
 const FORM_BAR = 48
 /** 四周留给窗口阴影的透明边距（与 styles/base.css 的 --win-edge 同值） */
 const FORM_EDGE = 10
@@ -70,11 +71,8 @@ function lockSize(win: BrowserWindow, width: number, height: number): void {
 }
 
 /**
- * 进迷你形态。
- *
- * 对齐：**右上角** —— 迷你窗的右边贴住主窗口的右边，顶边贴住主窗口的顶边。
- * 这样从主界面切过去时，迷你条正好落在主窗口标题栏右端那一带，视觉上像「收起来」，
- * 而不是跳到屏幕某个角落。
+ * 进迷你形态：窗口缩成条本身大小（320×68），左上角不动。
+ * 原生 Wayland 不能定位窗口，所以条落在主窗口左上角，而不是右上角。
  */
 function enterMini(win: BrowserWindow, store: ConfigStore): void {
   /*
@@ -89,15 +87,10 @@ function enterMini(win: BrowserWindow, store: ConfigStore): void {
 
   const height = miniHeight(layoutOf(win))
   /*
-   * ★ 关键：**宽度保持不变，只缩高度**。
-   *
-   *   原生 Wayland 不允许客户端定位窗口（xdg_toplevel 没有位置），
-   *   `setBounds` 里的 x 会被合成器忽略，缩窄的窗口只会贴着原来的**左上角**，
-   *   于是迷你条永远落在主窗口左上角。
-   *   而只改高度时，左上角不动、宽度不变 → 右边缘天然还是主窗口的右边缘，
-   *   把条画在窗口最右侧，就与主窗口右上角对齐了 —— 完全不依赖移动窗口。
+   * ★ 窗口真的缩到条的大小，隐藏宽度彻底消除。
+   *   Wayland 下 x 请求会被忽略，左边缘不动、右边缘左移 —— 条落在主窗口左上角。
    */
-  const width = bounds.width
+  const width = FORM_BAR_WIDTH + PAD
   win.setMinimumSize(width, FORM_BAR + PAD)
   win.setMaximumSize(width, height)
   win.setBounds({ x: bounds.x, y: bounds.y, width, height })
@@ -106,17 +99,14 @@ function enterMini(win: BrowserWindow, store: ConfigStore): void {
 }
 
 /**
- * 还原成主界面：宽高取进入迷你前的值，位置沿用迷你态（迷你态只缩过高度）。
+ * 还原成主界面：宽高取进入迷你前的值，位置沿用迷你态。
  */
 function exitMini(win: BrowserWindow, store: ConfigStore): void {
   const miniBounds = win.getBounds()
   const main = savedMain.get(win.id)
   const width = main?.width ?? 1080
   const height = main?.height ?? 660
-  /*
-   * 迷你态从没动过 x/y（只缩高度），右边缘天然还是主窗口的右边缘，
-   * 所以还原也不需要反算位置 —— 直接沿用即可。
-   */
+  /* 迷你态没有改过 x/y，直接沿用即可 */
   const target = { x: miniBounds.x, y: miniBounds.y }
 
   // 顺序：先松上限、再松下限，最后摆尺寸 —— 反过来会被旧的 min/max 卡住
@@ -138,7 +128,7 @@ export function setWindowForm(win: BrowserWindow, store: ConfigStore, form: Wind
   else exitMini(win, store)
 }
 
-/** 迷你形态下面板展开 / 收起：只改窗口高度，位置与右上角对齐关系不变 */
+/** 迷你形态下面板展开 / 收起：只改窗口高度，位置不变 */
 export function setMiniFormLayout(win: BrowserWindow, layout: MiniWindowLayout): void {
   if (win.isDestroyed() || formOf(win) !== 'mini') return
   lastLayout.set(win.id, layout)
