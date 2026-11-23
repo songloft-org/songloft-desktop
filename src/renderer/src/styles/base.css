@@ -304,17 +304,21 @@ html[data-form='mini'] body {
 }
 
 /*
- * 整条标题栏的拖拽层。
+ * 标题栏拖拽区。
  *
- * ★ 只把 drag 写在 .win-topbar 上不够稳：空白位置命中的往往是里面的容器，
- *   拖拽表现取决于各个容器的实现。铺一层透明、无子元素的覆盖层，拖拽区域是确定的。
- * ★ 交互控件必须同时满足两条，才不会被这层吞掉：
- *   1) 抬到它之上（position + z-index > 20）—— 否则点击落到 drag 层上；
- *   2) 自己 no-drag —— 否则按下会被当成拖动窗口。
- * ★ 内容层**不要**设 pointer-events:none：那样按钮的 no-drag 矩形不会被收集，
- *   drag 层就会把按钮一起盖成拖拽区（实测整条顶栏按钮全失效）。
+ * ★ Chromium 按**元素自身声明**的 app-region 判定拖拽（继承来的值不算），
+ *   所以光在 .win-topbar 上写 drag 不够：空白处命中的往往是它内部的容器，
+ *   那些容器没有声明 → 拖不动。
+ * ★ 正确写法是「拖拽容器 + 其内部交互元素 no-drag」：把承载空白的容器逐个声明 drag，
+ *   按钮等交互元素作为它们的子元素声明 no-drag —— no-drag 只对**后代**挖洞，
+ *   所以不能用「覆盖层 + 兄弟按钮」的做法（那样按钮会被整块吞掉）。
  */
-.titlebar-drag {
+.titlebar,
+.titlebar .topbar-mid,
+.titlebar .segment,
+.titlebar .win-ctrls,
+.titlebar .overflow-wrap,
+.titlebar .tab-strip {
   -webkit-app-region: drag;
 }
 
@@ -323,15 +327,7 @@ html[data-form='mini'] body {
 .titlebar a,
 .titlebar select,
 .titlebar textarea {
-  position: relative;
-  z-index: 30;
   -webkit-app-region: no-drag;
-}
-
-/* 扩展顶栏的 ⋯ 菜单：按钮 + 弹层整块都在 drag 层之上 */
-.titlebar .overflow-wrap {
-  position: relative;
-  z-index: 30;
 }
 
 /* ── 滚动条 ─────────────────────────────────────────────────────────────────
