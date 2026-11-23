@@ -1,15 +1,27 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { MouseEvent } from 'react'
-import type { SongSortField } from '@shared/types'
-import { favLibSongs, favRadioStations, recTracks, playlistCards, type Song } from '@/lib/data'
+import type { SongSortField, Song as ServerSong } from '@shared/types'
+import { recTracks, playlistCards, type Song } from '@/lib/data'
 import type { RadioRow } from '@/lib/dataset'
 import { radioToRow, songToRow } from '@/lib/song-row'
 import { formatBytes } from '@/lib/format'
 import { pickLocalFiles, useLocalFiles } from '@/state/useLocalFiles'
 import { PLC, PLART, RMI, RMH } from '@/lib/wbui'
-import { deleteSong, addRadios, getFacets, getSongs } from '@/api/endpoints'
+import {
+  addRadios,
+  addSongsToPlaylist,
+  deleteSong,
+  getFacets,
+  getPlaylistSongs,
+  getSongs
+} from '@/api/endpoints'
 import { useAuth } from '@/state/useAuth'
 import { useLibrary } from '@/state/useLibrary'
+import {
+  FAVORITE_PLAYLIST_ID,
+  RADIO_FAVORITE_PLAYLIST_ID,
+  usePlaylists
+} from '@/state/usePlaylists'
 import { Icon } from './ui/Icon'
 import { Tooltip } from './ui/Tooltip'
 import { LibraryList } from './LibraryCore'
@@ -1513,10 +1525,13 @@ export function LikedPane() {
   const [entry, setEntry] = useState('')
   const { current, select } = useSelection()
   const [toast, setToast] = useState('')
-  // 收藏电台列表可变（添加电台会插到顶部）：favRadioStations 是 const，这里拷一份本地副本
-  const [favRadios, setFavRadios] = useState<RadioStation[]>(favRadioStations)
+  // ── 会话与收藏真数据源（内置歌单 1 = 歌曲，内置歌单 2 = 电台） ─────────────
+  const auth = useAuth()
+  const libraryRevision = useLibrary((s) => s.revision)
+  const client = auth.status === 'authenticated' ? auth.client : null
   const [radOpen, setRadOpen] = useState(false)
   const [radNew, setRadNew] = useState('')
+  const [likedLoading, setLikedLoading] = useState(false)
 
   const notify = (msg: string) => {
     setToast(msg)
@@ -1532,16 +1547,75 @@ export function LikedPane() {
     el?.scrollIntoView({ block: 'nearest' })
     setRadNew('')
   }, [radNew])
+
+  /*
+   * 收藏是用户逐首攒出来的集合，量级有限：整表拉完再交给客户端逻辑
+   * （子标签 / 排序 / 分面浏览都是客户端行为，远端分页接进来反而切不全）。
+   * 分页兜底：每页 500，服务端报还有就接着拉。
+   */
+  const pullPlaylist = useCallback(
+    <T,>(playlistId: number, map: (song: ServerSong) => T): Promise<T[]> => {
+      if (!client) return Promise.resolve([])
+      const page = (offset: number): Promise<T[]> =>
+        getPlaylistSongs(client, playlistId, { limit: 500, offset }).then((res) => {
+          const rows = res.songs.map(map)
+          if (res.songs.length === 500 && offset + 500 < res.total) {
+            return page(offset + 500).then((rest) => [...rows, ...rest])
+          }
+          return rows
+        })
+      return page(0)
+    },
+    [client]
+  )
+
+  // 收藏歌曲（内置歌单 1）
+  const [likedSongs, setLikedSongs] = useState<Song[]>([])
+  const loadLiked = useCallback(() => {
+    setLikedLoading(true)
+    pullPlaylist(FAVORITE_PLAYLIST_ID, songToRow)
+      .then((rows) => setLikedSongs(rows))
+      .catch(() => setLikedSongs([]))
+      .finally(() => setLikedLoading(false))
+  }, [pullPlaylist])
+
+  // 收藏电台（内置歌单 2）
+  const [favRadios, setFavRadios] = useState<RadioStation[]>([])
+  const loadLikedRadios = useCallback(() => {
+    pullPlaylist(RADIO_FAVORITE_PLAYLIST_ID, radioToRow)
+      .then((rows) => setFavRadios(rows))
+      .catch(() => setFavRadios([]))
+  }, [pullPlaylist])
+
+  useEffect(() => {
+    loadLiked()
+    loadLikedRadios()
+  }, [loadLiked, loadLikedRadios, libraryRevision])
+
+  // 添加收藏电台：先 POST /songs/radio 建台，再绑进内置歌单 2；失败错误就地显示
   const addRadio = (r: RadioStation): Promise<void> => {
-    // 收藏页暂还是 mock 数据源（favorites 接线属后续阶段），本地插入即可
-    setFavRadios((s) => [r, ...s])
-    setRadOpen(false)
-    notify('已添加电台「' + r.n + '」')
-    setRadNew(r.n)
-    return Promise.resolve()
+    if (!client) return Promise.reject(new Error('未连接服务器'))
+    return addRadios(client, [{ url: r.url, title: r.n, is_video: r.vid || undefined }])
+      .then((res) => {
+        const added = res.songs[0]
+        const bind = added
+          ? addSongsToPlaylist(client, RADIO_FAVORITE_PLAYLIST_ID, [added.id]).catch(
+              () => undefined
+            )
+          : Promise.resolve()
+        return bind.then(() => {
+          setRadOpen(false)
+          notify('已添加电台「' + r.n + '」')
+          setRadNew(r.n)
+          loadLikedRadios()
+        })
+      })
+      .catch((error: unknown) => {
+        if (error instanceof Error) throw error
+        throw new Error('添加失败，请稍后再试')
+      })
   }
-  // 收藏行级交互：列表本身就是收藏集合（favAll），取消收藏 = 移出列表（原稿 favToggle favAll 分支）
-  const [libSongs, setLibSongs] = useState<Song[]>(favLibSongs)
+  // 收藏行级交互：列表本身就是收藏集合（favAll），取消收藏 = 从内置歌单 1 移除（真接口）
   const [menu, setMenu] = useState<{ id: string; rect: DOMRect } | null>(null)
   const [delCtx, setDelCtx] = useState<{ id: string } | null>(null)
   const [wipe, setWipe] = useState(false)
@@ -1552,13 +1626,27 @@ export function LikedPane() {
     if (delCtx) delCancelRef.current?.focus() // 默认焦点落在「取消」上，回车不会误删
   }, [delCtx?.id])
 
+  const libSongs = likedSongs
   const songById = (id: string) => libSongs.find((s) => s.id === id) || null
   const menuSong = menu ? songById(menu.id) : null
   const delSong = delCtx ? songById(delCtx.id) : null
-  const delWipeable = !!(delSong && delSong.src === 'loc')
+  // 从收藏移除只动收藏关系，永不删文件 —— wipe 开关在这里不出现
+  const delWipeable = false
   const unFav = (id: string) => {
-    setLibSongs((s) => s.filter((x) => x.id !== id))
-    notify('已取消收藏，并移出我的收藏')
+    if (!client) {
+      notify('未连接服务器')
+      return
+    }
+    void usePlaylists
+      .getState()
+      .setFavorite(Number(id), false)
+      .then(() => {
+        notify('已取消收藏')
+        loadLiked()
+      })
+      .catch((error: unknown) => {
+        notify('取消收藏失败：' + (error instanceof Error ? error.message : '未知错误'))
+      })
   }
   const openMenu = (id: string, e: MouseEvent<HTMLElement>) => {
     if (!songById(id)) return
@@ -1574,10 +1662,9 @@ export function LikedPane() {
     } // 再点同一个 ⋯ = 收起
     setMenu({ id, rect: e.currentTarget.getBoundingClientRect() })
   }
-  // ⋯ 菜单里的移除走确认框；确认后才真删（原稿 doRemove 口径，ctx = 收藏）
-  const doRemove = (id: string, wiped: boolean) => {
-    setLibSongs((s) => s.filter((x) => x.id !== id))
-    notify(wiped ? '已移除，本地文件也删了' : '已从收藏移除')
+  // ⋯ 菜单里的移除走确认框；确认后才真删。从收藏移除 = 取消收藏（不动任何文件）
+  const doRemove = (id: string, _wiped: boolean) => {
+    unFav(id)
   }
   const menuAct = (k: string) => {
     if (!menu) return
@@ -1647,7 +1734,7 @@ export function LikedPane() {
           kNet +
           '）· 已加载 ' +
           inf.loaded +
-          ' · 只存在本机，与播放器账号无关'
+          ' · 只存在服务器，登录后随处可听'
         : sub === 1
           ? '收藏 · 本地 ' +
             kLoc +
@@ -1701,7 +1788,17 @@ export function LikedPane() {
                     ? 'btn-solid [&_.icon]:h-3 [&_.icon]:w-3 items-center bg-accent border-transparent border-solid border text-white flex duration-[150ms] flex-none text-[10.5px] gap-1.5 hover:brightness-[1.07] px-3 py-[5px] rounded-[14px] shadow-[0_2px_6px_rgba(127,119,221,.3)] transition-all'
                     : 'btn-soft [&_.icon]:h-3 [&_.icon]:w-3 items-center bg-surface border-line border-solid border text-ink-2 flex duration-[150ms] flex-none text-[10.5px] gap-1.5 hover:bg-accent-soft hover:border-accent hover:text-accent px-3 py-[5px] rounded-[14px] transition-all'
                 }
-                onClick={a.text === '添加电台' ? () => setRadOpen(true) : undefined}
+                onClick={
+                  a.text === '添加电台'
+                    ? () => setRadOpen(true)
+                    : a.text === '刷新'
+                      ? () => {
+                          loadLiked()
+                          loadLikedRadios()
+                          notify('已刷新')
+                        }
+                      : undefined
+                }
               >
                 <Icon name={a.icon} />
                 {a.text}
@@ -1850,6 +1947,18 @@ export function LikedPane() {
         <div className="lib-body flex grow shrink-0 flex-col">
           {tab === 'radio' ? (
             <RadioList stations={favRadios} favAll />
+          ) : !client ? (
+            <div className={LIB_EMPTY}>
+              <Icon name="i-heart" />
+              <b>未连接服务器</b>
+              <span>连接服务器后，收藏会同步显示在这里</span>
+            </div>
+          ) : !likedLoading && !libSongs.length ? (
+            <div className={LIB_EMPTY}>
+              <Icon name="i-heart" />
+              <b>还没有喜欢的歌</b>
+              <span>在曲库或播放条点心形图标，就会收进这里</span>
+            </div>
           ) : dimBrowse && dim ? (
             <DimBrowseView
               songs={songs}
