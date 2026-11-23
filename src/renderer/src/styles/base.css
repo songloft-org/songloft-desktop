@@ -304,18 +304,10 @@ html[data-form='mini'] body {
 }
 
 /*
- * 顶栏中段（搜索框那一块）是唯一铺满空白的容器：让它不吃指针，
- * 空白处就会穿透到 .win-topbar 自身的 drag 区域。
- * 中段里真需要点的（窄窗那颗搜索钮）单独恢复。
- *
- * ★ 不要铺 absolute 的 drag 覆盖层：那层矩形会盖住按钮的 no-drag，按钮全部点不动。
+ * 顶栏三段式（space-between）：中段只占搜索框自身宽度，不再 flex-1 铺满 ——
+ * 铺满时中间大片空白命中的是容器，`-webkit-app-region` 按矩形算，窗口就拖不动。
+ * 空白处现在落在 .win-topbar 自己的 drag 区域上。
  */
-.titlebar .topbar-mid {
-  pointer-events: none;
-}
-.titlebar .topbar-mid button {
-  pointer-events: auto;
-}
 
 /* ── 滚动条 ─────────────────────────────────────────────────────────────────
    默认近乎隐形，悬停才显现（设计稿口径）。.ext-scroll / .lib-outer 有各自一份
