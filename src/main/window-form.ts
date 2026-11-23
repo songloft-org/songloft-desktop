@@ -90,15 +90,20 @@ function lockSize(win: BrowserWindow, width: number, height: number): void {
  * 而不是跳到屏幕某个角落。
  */
 function enterMini(win: BrowserWindow, store: ConfigStore): void {
+  /*
+   * ★ 先取 bounds 再 unmaximize：最大化时 unmaximize 之后 getBounds 拿到的是
+   *   「还原尺寸」，拿它算出来的右上角会落在还原后的窗口上，而不是用户眼前的
+   *   那块最大化窗口 —— 迷你条于是出现在屏幕中间某处，看起来完全没对齐。
+   */
   const maximized = win.isMaximized()
-  if (maximized) win.unmaximize()
   const bounds = win.getBounds()
   savedMain.set(win.id, { ...bounds, maximized })
+  if (maximized) win.unmaximize()
 
   const height = miniHeight(layoutOf(win))
   const target = clampRightTop(
-    bounds.x + bounds.width - (FORM_WIDTH + PAD),
-    bounds.y,
+    Math.round(bounds.x + bounds.width - (FORM_WIDTH + PAD)),
+    Math.round(bounds.y),
     FORM_WIDTH + PAD,
     height
   )
@@ -107,6 +112,14 @@ function enterMini(win: BrowserWindow, store: ConfigStore): void {
   win.setMaximumSize(FORM_WIDTH + PAD, height)
   win.setBounds({ x: target.x, y: target.y, width: FORM_WIDTH + PAD, height })
   lockSize(win, FORM_WIDTH + PAD, height)
+  /*
+   * 再补一次位置：有的合成器会把「缩小窗口」和「移动窗口」拆成两次请求，
+   * 第一次只认尺寸、把左上角留在原处。60ms 后重设一次，位置就稳定落到位。
+   */
+  setTimeout(() => {
+    if (win.isDestroyed()) return
+    win.setBounds({ x: target.x, y: target.y, width: FORM_WIDTH + PAD, height })
+  }, 60)
   applyFormOnTop(win, store, 'mini')
 }
 
