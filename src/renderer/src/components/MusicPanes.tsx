@@ -1,16 +1,11 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { MouseEvent } from 'react'
 import type { SongSortField } from '@shared/types'
-import {
-  localSongs,
-  favLibSongs,
-  favRadioStations,
-  recTracks,
-  playlistCards,
-  type Song
-} from '@/lib/data'
+import { favLibSongs, favRadioStations, recTracks, playlistCards, type Song } from '@/lib/data'
 import type { RadioRow } from '@/lib/dataset'
 import { radioToRow, songToRow } from '@/lib/song-row'
+import { formatBytes } from '@/lib/format'
+import { pickLocalFiles, useLocalFiles } from '@/state/useLocalFiles'
 import { PLC, PLART, RMI, RMH } from '@/lib/wbui'
 import { deleteSong, addRadios, getSongs } from '@/api/endpoints'
 import { useAuth } from '@/state/useAuth'
@@ -305,8 +300,6 @@ export function LibraryPane() {
   const [path, setPath] = useState<string[]>([])
   const [openFolders, setOpenFolders] = useState<Record<string, boolean>>({})
   const [favs, setFavs] = useState<Set<string>>(new Set())
-  const [removed, setRemoved] = useState<Set<string>>(new Set())
-  const [cleared, setCleared] = useState(false)
   const [toast, setToast] = useState('')
   const [menu, setMenu] = useState<{ id: string; rect: DOMRect } | null>(null)
   const [delCtx, setDelCtx] = useState<{ id: string } | null>(null)
@@ -404,10 +397,14 @@ export function LibraryPane() {
   }, [libraryRevision, refreshServer])
 
   // ── 各 tab 的行集 ────────────────────────────────────────────────────────
-  // 服务器：服务端已按子标签/排序/隐藏过滤好，这里只摘掉本会话里删过的
-  const serverRows = serverInf.items.filter((s) => !removed.has(s.id))
-  const localBase = (src === 'local' ? localSongs : []).filter((s) => !removed.has(s.id))
-  const localEmpty = src === 'local' && (cleared || !localBase.length)
+  // 本地：本机文件收件箱（双击关联 / 「打开文件」/ 收件线带来的路径都收在这）
+  const localFiles = useLocalFiles((s) => s.songs)
+  const localRows = useMemo(() => localFiles.map(songToRow), [localFiles])
+  const localSize = formatBytes(localFiles.reduce((sum, s) => sum + (s.file_size || 0), 0))
+  // 服务器：服务端已按子标签/排序/隐藏过滤好；删除走真接口，成功后列表自动刷新
+  const serverRows = serverInf.items
+  const localBase = src === 'local' ? localRows : []
+  const localEmpty = src === 'local' && !localBase.length
   const subFiltered = src === 'server' ? serverRows : localBase
   const visible = showHidden ? subFiltered : subFiltered.filter((s) => !s.hid)
   const hiddenCount = subFiltered.filter((s) => s.hid).length
@@ -456,7 +453,9 @@ export function LibraryPane() {
         inf.loaded +
         ' / ' +
         inf.total +
-        ' 首 · 1.8 GB · 只读本机文件系统，不上传'
+        ' 首' +
+        (localSize ? ' · ' + localSize : '') +
+        ' · 只读本机文件系统，不上传'
       : src === 'radio'
         ? '电台 · ' + stations.length + ' 个电台 · 只保存流地址（HLS / AAC / MP3）· 不需要节目单'
         : !client
@@ -484,10 +483,12 @@ export function LibraryPane() {
                 ' · 由插件抓取的音源，离线后不可播放'
 
   const songById = (id: string) =>
-    localSongs.find((s) => s.id === id) || serverRows.find((s) => s.id === id) || null
+    localRows.find((s) => s.id === id) || serverRows.find((s) => s.id === id) || null
   const menuSong = menu ? songById(menu.id) : null
   const delSong = delCtx ? songById(delCtx.id) : null
-  const delWipeable = !!(delSong && delSong.src === 'loc')
+  // 只有「服务器 · 本地」的文件才有「同时删除本地文件」（delete_files=true）；
+  // 客户端本地文件（本地 tab）移除不动磁盘，不给这个开关
+  const delWipeable = !!(delSong && delSong.src === 'loc' && src === 'server')
   // 服务器本机文件才有「同时删除本地文件」；确认框打开时焦点默认落在「取消」上，回车不会误删
   useEffect(() => {
     if (delCtx) delCancelRef.current?.focus()
@@ -505,16 +506,14 @@ export function LibraryPane() {
       return n
     })
   }
+  // 列表行的「移除」（本地 tab 的 actKind='del'）：只从收件箱去掉，不动磁盘文件
   const removeRow = (id: string) => {
-    setRemoved((m) => {
-      const n = new Set(m)
-      n.add(id)
-      return n
-    })
+    const row = localRows.find((s) => s.id === id)
+    if (row?.p) useLocalFiles.getState().remove([row.p])
     notify('已从列表移除')
   }
   // ⋯ 菜单里的移除走确认框；确认后才真删。服务器行走真删除（DELETE /songs/{id}），
-  //   成功后 invalidate → revision +1 → 列表与计数自动刷新；本地行维持会话内移除
+  //   成功后 invalidate → revision +1 → 列表与计数自动刷新；本地行从收件箱移除（不动磁盘）
   const doRemove = (id: string, wiped: boolean) => {
     if (src === 'server' && client) {
       deleteSong(client, Number(id), wiped)
@@ -527,12 +526,9 @@ export function LibraryPane() {
         })
       return
     }
-    setRemoved((m) => {
-      const n = new Set(m)
-      n.add(id)
-      return n
-    })
-    notify(wiped ? '已移除，本地文件也删了' : '已从曲库移除')
+    const row = localRows.find((s) => s.id === id)
+    if (row?.p) useLocalFiles.getState().remove([row.p])
+    notify('已从列表移除')
   }
   const openMenu = (id: string, e: MouseEvent<HTMLElement>) => {
     if (!songById(id)) return
@@ -596,10 +592,9 @@ export function LibraryPane() {
       if (first) select(first.id)
       else notify('列表是空的')
     } else if (text === '清空列表') {
-      setCleared(true)
+      useLocalFiles.getState().clear()
     } else if (text === '打开文件…') {
-      setCleared(false)
-      setRemoved(new Set())
+      void pickLocalFiles()
     } else if (text === '添加电台') {
       setRadOpen(true)
     } else if (text === '刷新') {
@@ -665,7 +660,6 @@ export function LibraryPane() {
                   setDim('')
                   setDimBrowse(false)
                   setSortIdx(0)
-                  if (v !== 'local') setCleared(false)
                   if (v !== 'server' && view === 'fold') setView('list')
                 }}
               >
