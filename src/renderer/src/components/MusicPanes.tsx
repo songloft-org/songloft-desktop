@@ -1,0 +1,2164 @@
+import { useEffect, useRef, useState } from 'react'
+import type { MouseEvent } from 'react'
+import {
+  localSongs,
+  serverLibSongs,
+  radioStations,
+  favLibSongs,
+  favRadioStations,
+  recTracks,
+  playlistCards,
+  type Song
+} from '@/lib/data'
+import type { RadioRow } from '@/lib/dataset'
+import { PLC, PLART, RMI, RMH } from '@/lib/wbui'
+import { Icon } from './ui/Icon'
+import { Tooltip } from './ui/Tooltip'
+import { LibraryList } from './LibraryCore'
+import { PlaylistDetail, type Playlist } from './PlaylistDetail'
+import { DimBrowseView, FolderTreeView, RadioList, dimCount, sortSongs } from './LibraryViews'
+import { InfiniteFoot, useInfinite } from '@/lib/infinite'
+import { menuKeys, ptRect, useRmenu } from './rmenu'
+
+/* 内容页壳：padding 统一由 .normal-body 的父规则给（pt 0 / pb 6px 圆角半高 / px 6.5），
+   这里不再重复声明，避免两层规则互相牵制 */
+const CONTENT = 'content on gap-3.5 flex-1 overflow-hidden relative'
+
+/** 页面级外滚容器（曲库/我的收藏/最近播放）：vhead、工具栏、列表、页脚整体在这一层滚，
+ *  滚动条贴住窗体右缘（-mr-[26px] 吃掉 .content 的 px-6.5，pr-[26px] 补回内容右界），
+ *  滚动条样式与扩展页共用 theme.css 的规则组（挂 .lib-outer 类）；
+ *  列表模式表头吸顶由 .lt 的 lt-head sticky top-0 对本层生效。 */
+const PAGE_SCROLL =
+  'lib-outer flex min-h-0 flex-1 flex-col gap-3.5 overflow-x-hidden overflow-y-auto -mr-[26px] pr-[26px] relative'
+const VHEAD = 'vhead items-end flex flex-none gap-4 justify-between'
+const V_TITLE = 'vh-title text-ink text-[16px] font-bold tracking-[.2px]'
+const V_SUB = 'vh-sub text-ink-3 text-[10.5px] mt-[3px]'
+const LNK =
+  'lnk [&.icobtn.on]:bg-accent-soft [&.icobtn.on]:text-accent [&.icobtn.on_.icon]:text-accent [&.icobtn]:px-1.5 [&.icobtn]:py-[3px] [&.icobtn_.icon]:h-[13px] [&.icobtn_.icon]:w-[13px] [&:hover_.icon]:text-accent [&_.icon]:text-ink-3 [&_.icon]:duration-[120ms] [&_.icon]:h-3 [&_.icon]:transition-all [&_.icon]:w-3 items-center text-ink-2 flex duration-[120ms] text-[10px] gap-[5px] hover:bg-surface-2 hover:text-ink px-[7px] py-[3px] rounded-[5px] transition-all whitespace-nowrap'
+const SEG =
+  'segment [&_button.active]:bg-surface [&_button.active]:text-accent [&_button.active]:font-semibold [&_button.active]:shadow-[0_1px_3px_rgba(0,0,0,.08)] [&_button:not(.active):hover]:text-accent [&_button]:text-ink-3 [&_button]:text-[11px] [&_button]:px-[13px] [&_button]:py-[3px] [&_button]:rounded-[5px] [&_button]:whitespace-nowrap items-center bg-surface-2 border-line border-solid border flex gap-0.5 p-0.5 rounded-[7px]'
+
+function useSelection() {
+  const [current, setCurrent] = useState<string | null>(null)
+  return { current, select: setCurrent }
+}
+
+const LIB_LNK =
+  'lnk [&.icobtn.on]:bg-accent-soft [&.icobtn.on]:text-accent [&.icobtn.on_.icon]:text-accent [&.icobtn]:px-1.5 [&.icobtn]:py-[3px] [&.icobtn_.icon]:h-[13px] [&.icobtn_.icon]:w-[13px] [&:hover_.icon]:text-accent [&_.icon]:text-ink-3 [&_.icon]:duration-[120ms] [&_.icon]:h-3 [&_.icon]:transition-all [&_.icon]:w-3 items-center text-ink-2 flex duration-[120ms] text-[10px] gap-[5px] hover:bg-surface-2 hover:text-ink px-[7px] py-[3px] rounded-[5px] transition-all whitespace-nowrap'
+const LIB_VSW =
+  'vsw [&_button.on]:bg-surface [&_button.on]:text-accent [&_button.on]:shadow-[0_1px_2px_rgba(0,0,0,.07)] [&_button:not(.on):hover]:text-accent [&_button]:text-ink-3 [&_button]:grid [&_button]:duration-[120ms] [&_button]:h-4.5 [&_button]:place-items-center [&_button]:rounded [&_button]:transition-all [&_button]:w-5.5 [&_button_.icon]:h-[11px] [&_button_.icon]:w-[11px] items-center bg-surface-2 border-line border-solid border flex flex-none gap-[1px] ml-1 p-[1px] rounded-md'
+const LIB_SUB =
+  'lib-sub [&_button.on]:bg-surface [&_button.on]:text-accent [&_button.on]:shadow-[0_1px_2px_rgba(0,0,0,.08)] [&_button.on_b]:opacity-75 [&_button:not(.on):hover]:text-accent [&_button]:text-ink-3 [&_button]:duration-[120ms] [&_button]:text-[10px] [&_button]:px-[9px] [&_button]:py-0.5 [&_button]:rounded-[5px] [&_button]:transition-all [&_button]:whitespace-nowrap [&_button_b]:font-semibold [&_button_b]:tabular-nums [&_button_b]:ml-[3px] [&_button_b]:opacity-50 items-center bg-surface-2 border-line border-solid border flex flex-none gap-0.5 p-0.5 rounded-[7px]'
+const DD_MENU =
+  'dd-menu bg-surface border-line border-solid border min-w-[170px] opacity-0 origin-top-right p-1 pointer-events-none absolute rounded-[9px] right-0 shadow-[var(--shadow)] scale-.98 top-[calc(100%_+_6px)] transition-[opacity_.12s,transform_.12s,visibility_.12s] invisible z-[60]'
+const CHIP =
+  'chip [&.on]:bg-accent-soft [&.on]:border-transparent [&.on]:text-accent [&.on]:font-semibold [&:hover:not(.on)]:border-accent [&:hover:not(.on)]:text-accent bg-surface border-line border-solid border text-ink-2 duration-[120ms] text-[10px] px-2.5 py-1 rounded-xl transition-all'
+
+const SORTS = ['名称', '歌手', '专辑', '时长']
+
+// 歌单卡 ⋯ 菜单头部的「名字 | 一句话描述」（原稿 PDESC）
+const PDESC: Record<string, string> = {
+  深夜电台: '深夜低频与电音',
+  通勤路上: '高峰期不吵的歌',
+  专注工作: '纯器乐，无歌词',
+  雨天钢琴: '雨声与琴键',
+  '90 年代华语': '磁带里的黄金年代',
+  城市夜跑: 'BPM 150 上下',
+  周末打扫: '轻快不费脑',
+  清晨咖啡: '慢热的第一杯',
+  旧日磁带: '八九十年代的翻录',
+  睡前白噪: '渐弱，不惊梦',
+  爵士午后: '标准曲与即兴',
+  深夜代码: '无歌词，长时段',
+  雨天读书: '低语般的音量',
+  待整理: '还没归类的新东西'
+}
+
+const RM_SEP = <i className="rm-sep bg-line block h-[1px] mx-0.5 my-1"></i>
+
+// ---------- 共享弹窗：添加电台（一条流地址 + 标题，可选视频流；原稿 rad-modal） ----------
+type RadioStation = RadioRow & { vid?: boolean }
+
+function radFmt(u: string) {
+  if (/\.m3u8(\?|#|$)/i.test(u)) return 'HLS'
+  if (/\.aac(\?|#|$)/i.test(u)) return 'AAC'
+  if (/\.(mp3|ogg|opus)(\?|#|$)/i.test(u)) return 'MP3'
+  return 'HLS'
+}
+
+const RC_L = 'rc-l text-ink-2 text-[10.5px] font-semibold'
+const RC_IN =
+  'rc-in [&.err]:border-[#D9706B] [&.err]:shadow-[0_0_0_2px_rgba(217,112,107,.13)] bg-surface-2 border-line border-solid border text-ink duration-[120ms] focus:bg-surface focus:border-accent focus:outline-none focus:shadow-[0_0_0_2px_rgba(127,119,221,.13)] text-[10.5px] h-7 placeholder:text-ink-3 px-[9px] py-0 rounded-[7px] transition-all'
+const RC_HINT = 'rc-hint [&.err]:text-[#C8625C] text-ink-3 text-[9.5px] leading-[1.45]'
+
+function AddRadioModal({
+  stations,
+  onAdd,
+  onClose
+}: {
+  stations: RadioStation[]
+  onAdd: (r: RadioStation) => void
+  onClose: () => void
+}) {
+  const [url, setUrl] = useState('')
+  const [name, setName] = useState('')
+  const [vid, setVid] = useState(false)
+  const [err, setErr] = useState('')
+  const urlRef = useRef<HTMLInputElement>(null)
+  useEffect(() => {
+    urlRef.current?.focus()
+  }, []) // 打开就聚焦地址输入
+  useEffect(() => {
+    const key = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose()
+    }
+    document.addEventListener('keydown', key)
+    return () => document.removeEventListener('keydown', key)
+  }, [onClose])
+
+  const fail = (msg: string) => {
+    setErr(msg)
+    urlRef.current?.focus()
+  }
+  const submit = () => {
+    const u = url.trim()
+    if (!u) return fail('先填播放地址，一条流地址就能听')
+    if (!/^https?:\/\//i.test(u)) return fail('地址要以 http:// 或 https:// 开头')
+    const dup = stations.find((r) => r.url === u)
+    if (dup) return fail('这个地址已经在列表里了：' + dup.n)
+    // 格式从地址后缀推断，码率未知就不假装知道（原稿 radSubmit）
+    onAdd({
+      n: name.trim() || '未命名电台',
+      url: u,
+      fmt: radFmt(u),
+      br: 0,
+      live: true,
+      vid,
+      cv: ('g' + ((stations.length % 4) + 1)) as RadioStation['cv']
+    })
+  }
+
+  return (
+    <div
+      className="rc-mask items-center bg-[rgba(30,27,48,.26)] flex inset-0 justify-center p-3.5 absolute z-30"
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose()
+      }}
+    >
+      <div
+        className="rc-dialog bg-surface border-line border-solid border flex flex-col gap-[9px] max-w-full pb-[13px] pt-[15px] px-[17px] rounded-xl shadow-[0_20px_48px_rgba(20,18,40,.26)] w-[358px]"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="rc-title"
+      >
+        <div className="rc-h [&_b]:text-ink [&_b]:text-[13px] [&_b]:font-bold [&_b]:tracking-[.2px] items-center flex justify-between mb-[1px]">
+          <b id="rc-title">添加电台</b>
+          <Tooltip content="关闭">
+            <button
+              className="rc-x [&_.icon]:h-[13px] [&_.icon]:w-[13px] text-ink-3 grid duration-[120ms] h-5.5 hover:bg-surface-2 hover:text-ink place-items-center rounded-[5px] transition-all w-5.5"
+              onClick={onClose}
+            >
+              <Icon name="i-close" />
+            </button>
+          </Tooltip>
+        </div>
+
+        <div className="rc-field flex flex-col gap-1">
+          <label className={RC_L} htmlFor="rc-url">
+            URL 地址
+          </label>
+          <input
+            ref={urlRef}
+            className={`${RC_IN}${err ? ' err' : ''}`}
+            id="rc-url"
+            type="text"
+            spellCheck={false}
+            autoComplete="off"
+            placeholder="http://.../playlist.m3u8"
+            value={url}
+            onChange={(e) => {
+              setUrl(e.target.value)
+              if (err) setErr('')
+            }}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') submit()
+            }}
+          />
+          <div className={`${RC_HINT}${err ? ' err' : ''}`}>
+            {err || '电台的播放地址，HLS（.m3u8）与普通音频流都行'}
+          </div>
+        </div>
+
+        <div className="rc-field flex flex-col gap-1">
+          <label className={RC_L} htmlFor="rc-name">
+            标题
+          </label>
+          <input
+            className={RC_IN}
+            id="rc-name"
+            type="text"
+            autoComplete="off"
+            placeholder="例如：中国之声"
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') submit()
+            }}
+          />
+        </div>
+
+        <div className="rc-field flex flex-col gap-1">
+          <div className="rc-rowline [&_.switch]:border-0 [&_.switch]:cursor-pointer [&_.switch]:flex-none [&_.switch]:p-0 items-center flex gap-2.5 justify-between">
+            <span className={RC_L}>视频内容</span>
+            <Tooltip content="开启后按视频流渲染">
+              <button
+                className={`switch [&.on::after]:left-[13px] [&.on]:bg-accent after:bg-white after:content-[''] after:duration-[150ms] after:h-[11px] after:left-0.5 after:absolute after:rounded-full after:top-0.5 after:transition-all after:w-[11px] bg-line duration-[150ms] flex-none h-[15px] relative rounded-[9px] transition-all w-6.5${vid ? ' on' : ''}`}
+                role="switch"
+                aria-checked={vid ? 'true' : 'false'}
+                onClick={() => setVid((v) => !v)}
+              ></button>
+            </Tooltip>
+          </div>
+          <div className={RC_HINT}>此链接含视频画面（如电视直播），开启后播放页渲染画面</div>
+        </div>
+
+        <div className="rc-f [&_.btn-soft]:px-[13px] [&_.btn-soft]:py-[5px] [&_.btn-solid.is-off]:pointer-events-auto [&_.btn-solid]:px-[13px] [&_.btn-solid]:py-[5px] items-center flex gap-1.5 justify-end mt-[3px]">
+          <button
+            className="btn-soft [&_.icon]:h-3 [&_.icon]:w-3 items-center bg-surface border-line border-solid border text-ink-2 flex duration-[150ms] flex-none text-[10.5px] gap-1.5 hover:bg-accent-soft hover:border-accent hover:text-accent px-3 py-[5px] rounded-[14px] transition-all"
+            onClick={onClose}
+          >
+            取消
+          </button>
+          <button
+            className={`btn-solid [&.is-off]:opacity-42 [&.is-off]:pointer-events-none [&.is-off]:shadow-[none] [&_.icon]:h-3 [&_.icon]:w-3 items-center bg-accent border-transparent border-solid border text-white flex duration-[150ms] flex-none text-[10.5px] gap-1.5 hover:brightness-[1.07] px-3 py-[5px] rounded-[14px] shadow-[0_2px_6px_rgba(127,119,221,.3)] transition-all${url.trim() ? '' : ' is-off'}`}
+            onClick={submit}
+          >
+            <Icon name="i-plus" />
+            添加
+          </button>
+        </div>
+      </div>
+    </div>
+  )
+}
+const SORT_SETS: Record<'local' | 'radio' | 'server', [string, string][]> = {
+  local: [
+    ['名称', 'A → Z'],
+    ['时长', '短 → 长'],
+    ['格式', 'A → Z']
+  ],
+  radio: [
+    ['名称', 'A → Z'],
+    ['码率', '高 → 低']
+  ],
+  server: [
+    ['名称', 'A → Z'],
+    ['歌手', 'A → Z'],
+    ['专辑', 'A → Z'],
+    ['时长', '短 → 长']
+  ]
+}
+const DD_ITEM =
+  'dd-item [&.on]:bg-accent-soft [&.on]:font-semibold [&.on]:text-accent [&.on_.ck]:opacity-100 [&.on_.hint]:opacity-72 [&.on_.hint]:text-accent [&_.ck]:flex-none [&_.ck]:h-[11px] [&_.ck]:opacity-0 [&_.ck]:text-accent [&_.ck]:w-[11px] [&_.hint]:flex-none [&_.hint]:tabular-nums [&_.hint]:text-[9px] [&_.hint]:text-ink-3 [&_.nm]:flex-1 [&_.nm]:min-w-0 [&_.nm]:overflow-hidden [&_.nm]:text-ellipsis [&_.nm]:whitespace-nowrap duration-[100ms] flex gap-1.5 hover:bg-surface-2 hover:text-ink items-center pb-[5px] pl-1.5 pr-2 pt-[5px] rounded-md text-[10.5px] text-ink-2 text-left transition-all w-full'
+const DIMS = [
+  { id: 'artist', label: '歌手' },
+  { id: 'album', label: '专辑' },
+  { id: 'genre', label: '流派' },
+  { id: 'lang', label: '语种' },
+  { id: 'style', label: '风格' }
+] as const
+
+export function LibraryPane() {
+  const [src, setSrc] = useState<'local' | 'radio' | 'server'>('server')
+  const [sub, setSub] = useState(0)
+  const [view, setView] = useState<'list' | 'grid' | 'fold'>('list')
+  const [showHidden, setShowHidden] = useState(false)
+  const [sortOpen, setSortOpen] = useState(false)
+  const [sortIdx, setSortIdx] = useState(0)
+  const [dimBrowse, setDimBrowse] = useState(false)
+  const [dim, setDim] = useState<string>('')
+  const [dimLast, setDimLast] = useState<string>('artist')
+  const [entry, setEntry] = useState('')
+  const [path, setPath] = useState<string[]>([])
+  const [openFolders, setOpenFolders] = useState<Record<string, boolean>>({})
+  const [favs, setFavs] = useState<Set<string>>(new Set())
+  const [removed, setRemoved] = useState<Set<string>>(new Set())
+  const [cleared, setCleared] = useState(false)
+  const [toast, setToast] = useState('')
+  const [menu, setMenu] = useState<{ id: string; rect: DOMRect } | null>(null)
+  const [delCtx, setDelCtx] = useState<{ id: string } | null>(null)
+  const [wipe, setWipe] = useState(false)
+  const menuRef = useRef<HTMLDivElement>(null)
+  const delCancelRef = useRef<HTMLButtonElement>(null)
+  const { current, select } = useSelection()
+  // 电台列表可变（添加电台会插到顶部）：radioStations 是 const，这里拷一份本地副本
+  const [stations, setStations] = useState<RadioStation[]>(radioStations)
+  const [radOpen, setRadOpen] = useState(false)
+  const [radNew, setRadNew] = useState('')
+  // 添加成功后滚到刚加的那条，别让它悄悄跑出视野（原稿 radSubmit）
+  useEffect(() => {
+    if (!radNew) return
+    const el = Array.from(document.querySelectorAll<HTMLElement>('[data-rad]')).find(
+      (n) => n.dataset.rad === radNew
+    )
+    el?.scrollIntoView({ block: 'nearest' })
+    setRadNew('')
+  }, [radNew])
+
+  const notify = (msg: string) => {
+    setToast(msg)
+    window.clearTimeout((notify as unknown as { t?: number }).t)
+    ;(notify as unknown as { t?: number }).t = window.setTimeout(() => setToast(''), 1500)
+  }
+
+  const base: Song[] = (
+    src === 'local' ? localSongs : src === 'radio' ? [] : serverLibSongs
+  ).filter((s) => !removed.has(s.id))
+  const localEmpty = src === 'local' && (cleared || !base.length)
+  const subFiltered =
+    src === 'server' && sub === 1
+      ? base.filter((s) => s.src === 'loc')
+      : src === 'server' && sub === 2
+        ? base.filter((s) => s.src === 'net')
+        : base
+  const visible = showHidden ? subFiltered : subFiltered.filter((s) => !s.hid)
+  const hiddenCount = subFiltered.filter((s) => s.hid).length
+  const sortKind: 'local' | 'radio' | 'server' =
+    src === 'local' ? 'local' : src === 'radio' ? 'radio' : 'server'
+  const sortDefs = SORT_SETS[sortKind]
+  const songs = sortSongs(visible, sortIdx, sortKind === 'local' ? 'local' : 'server')
+  // 无限滚动分页：切片展示 + 滚近底部自动补页；数据源/子标签/隐藏切换重置，纯排序不重置
+  const inf = useInfinite(songs, { resetKey: `${src}:${sub}:${showHidden}` })
+
+  const acts =
+    src === 'local'
+      ? [
+          { icon: 'i-folder', text: '打开文件…', solid: false },
+          { icon: '', text: '清空列表', solid: false },
+          { icon: 'i-play', text: '播放全部', solid: true }
+        ]
+      : src === 'radio'
+        ? [
+            { icon: 'i-plus', text: '添加电台', solid: false },
+            { icon: 'i-refresh', text: '刷新', solid: false },
+            { icon: 'i-play', text: '播放全部', solid: true }
+          ]
+        : [
+            { icon: 'i-refresh', text: '刷新', solid: false },
+            { icon: 'i-play', text: '播放全部', solid: true }
+          ]
+
+  // 无限滚动口径：所有数字取真实数据集（页脚「共 xx 首」必须与副标题 / 徽标一致）
+  const sLoc = base.filter((s) => s.src === 'loc').length
+  const sNet = base.length - sLoc
+  const totals = [base.length, sLoc, sNet]
+  const hiddenTail = hiddenCount
+    ? showHidden
+      ? ' · 已显示 ' + hiddenCount + ' 首隐藏歌曲（淡显并打标）'
+      : ' · 另有 ' + hiddenCount + ' 首隐藏歌曲 · 点眼睛显示'
+    : ''
+
+  const subTxt =
+    src === 'local'
+      ? '本地 · 已加载 ' +
+        inf.loaded +
+        ' / ' +
+        inf.total +
+        ' 首 · 1.8 GB · 只读本机文件系统，不上传'
+      : src === 'radio'
+        ? '电台 · ' + stations.length + ' 个电台 · 只保存流地址（HLS / AAC / MP3）· 不需要节目单'
+        : sub === 0
+          ? '服务器 · 全部 ' +
+            totals[0] +
+            ' 首（本地 ' +
+            sLoc +
+            ' · 网络 ' +
+            sNet +
+            '）· 已加载 ' +
+            inf.loaded +
+            ' · 5 分钟前同步'
+          : sub === 1
+            ? '服务器 · 本地 ' +
+              sLoc +
+              ' 首 · 已加载 ' +
+              inf.loaded +
+              ' · 服务器磁盘上的音频文件，离线可播'
+            : '服务器 · 网络 ' +
+              sNet +
+              ' 首 · 已加载 ' +
+              inf.loaded +
+              ' · 由插件抓取的音源，离线后不可播放'
+
+  const songById = (id: string) =>
+    localSongs.find((s) => s.id === id) || serverLibSongs.find((s) => s.id === id) || null
+  const menuSong = menu ? songById(menu.id) : null
+  const delSong = delCtx ? songById(delCtx.id) : null
+  const delWipeable = !!(delSong && delSong.src === 'loc')
+  // 服务器本机文件才有「同时删除本地文件」；确认框打开时焦点默认落在「取消」上，回车不会误删
+  useEffect(() => {
+    if (delCtx) delCancelRef.current?.focus()
+  }, [delCtx?.id])
+  const toggleFav = (id: string) => {
+    setFavs((m) => {
+      const n = new Set(m)
+      if (n.has(id)) {
+        n.delete(id)
+        notify('已取消收藏')
+      } else {
+        n.add(id)
+        notify('已收藏')
+      }
+      return n
+    })
+  }
+  const removeRow = (id: string) => {
+    setRemoved((m) => {
+      const n = new Set(m)
+      n.add(id)
+      return n
+    })
+    notify('已从列表移除')
+  }
+  // ⋯ 菜单里的移除走确认框；确认后才真删（原稿 doRemove 口径）
+  const doRemove = (id: string, wiped: boolean) => {
+    setRemoved((m) => {
+      const n = new Set(m)
+      n.add(id)
+      return n
+    })
+    notify(wiped ? '已移除，本地文件也删了' : '已从曲库移除')
+  }
+  const openMenu = (id: string, e: MouseEvent<HTMLElement>) => {
+    if (!songById(id)) return
+    if (e.type === 'contextmenu') {
+      // 右键：以鼠标点为锚打开；同一条目再右键 = 挪到新位置，不做 toggle 收起
+      e.preventDefault()
+      setMenu({ id, rect: ptRect(e.clientX, e.clientY) })
+      return
+    }
+    if (menu && menu.id === id) {
+      setMenu(null)
+      return
+    } // 再点同一个 ⋯ = 收起
+    setMenu({ id, rect: e.currentTarget.getBoundingClientRect() })
+  }
+  const menuAct = (k: string) => {
+    if (!menu) return
+    const o = songById(menu.id)
+    setMenu(null)
+    if (!o) return
+    if (k === 'fav') {
+      toggleFav(o.id)
+      return
+    }
+    if (k === 'play') {
+      select(o.id)
+      return
+    }
+    if (k === 'del') {
+      setMenu(null)
+      setWipe(false) // 每次打开都回到默认关
+      setDelCtx({ id: o.id })
+      return
+    }
+    if (k === 'next') {
+      notify('已加入下一首播放')
+      return
+    }
+    if (k === 'queue') {
+      notify('已加入播放队列')
+      return
+    }
+    if (k === 'playlist') {
+      notify('选择要加入的歌单…')
+      return
+    }
+    if (k === 'artist') {
+      notify('查看歌手：' + o.r)
+      return
+    }
+    if (k === 'album') {
+      notify('查看专辑：' + o.b)
+      return
+    }
+  }
+  // 菜单开合与定位统一走 rmenu.ts（⋯ 右对齐 anchor / 右键鼠标点锚、视口 clamp、外点 / Esc / 滚动 / 缩放收起）
+  useRmenu(menu, setMenu, menuRef)
+  const actClick = (text: string) => {
+    if (text === '播放全部') {
+      const first = songs[0]
+      if (first) select(first.id)
+      else notify('列表是空的')
+    } else if (text === '清空列表') {
+      setCleared(true)
+    } else if (text === '打开文件…') {
+      setCleared(false)
+      setRemoved(new Set())
+    } else if (text === '添加电台') {
+      setRadOpen(true)
+    } else if (text === '刷新') {
+      notify('已刷新')
+    }
+  }
+  // 添加成功：新台插到列表顶部，关弹窗，滚到刚加的那条
+  const addRadio = (r: RadioStation) => {
+    setStations((s) => [r, ...s])
+    setRadOpen(false)
+    notify('已添加电台「' + r.n + '」')
+    setRadNew(r.n)
+  }
+
+  return (
+    <div className={CONTENT} data-pane="library">
+      <div className={PAGE_SCROLL}>
+        <div className={VHEAD}>
+          <div>
+            <div className={V_TITLE}>曲库</div>
+            <div className={V_SUB}>{subTxt}</div>
+          </div>
+          <div className="vh-acts [&_.vsw]:ml-0 items-center flex flex-none gap-2">
+            {acts.map((a) => (
+              <button
+                key={a.text}
+                className={
+                  (a.solid
+                    ? 'btn-solid [&.is-off]:opacity-42 [&.is-off]:pointer-events-none [&.is-off]:shadow-[none] [&_.icon]:h-3 [&_.icon]:w-3 items-center bg-accent border-transparent border-solid border text-white flex duration-[150ms] flex-none text-[10.5px] gap-1.5 hover:brightness-[1.07] px-3 py-[5px] rounded-[14px] shadow-[0_2px_6px_rgba(127,119,221,.3)] transition-all'
+                    : 'btn-soft [&_.icon]:h-3 [&_.icon]:w-3 items-center bg-surface border-line border-solid border text-ink-2 flex duration-[150ms] flex-none text-[10.5px] gap-1.5 hover:bg-accent-soft hover:border-accent hover:text-accent px-3 py-[5px] rounded-[14px] transition-all') +
+                  (a.solid && localEmpty ? ' is-off' : '')
+                }
+                onClick={() => actClick(a.text)}
+              >
+                {a.icon ? <Icon name={a.icon} /> : null}
+                {a.text}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        <div className="lib-bar items-center flex flex-none gap-2 min-h-6">
+          <div className={`lib-src ${SEG}`}>
+            {(['local', 'radio', 'server'] as const).map((v) => (
+              <button
+                key={v}
+                className={src === v ? 'active' : ''}
+                onClick={() => {
+                  setSrc(v)
+                  setPath([])
+                  setEntry('')
+                  setDim('')
+                  setDimBrowse(false)
+                  setSortIdx(0)
+                  if (v !== 'local') setCleared(false)
+                  if (v !== 'server' && view === 'fold') setView('list')
+                }}
+              >
+                {v === 'local' ? '本地' : v === 'radio' ? '电台' : '服务器'}
+              </button>
+            ))}
+          </div>
+          {src === 'server' ? (
+            <div className={LIB_SUB}>
+              {['全部', '本地', '网络'].map((label, i) => (
+                <button
+                  key={label}
+                  className={sub === i ? 'on' : ''}
+                  onClick={() => {
+                    setSub(i)
+                    setEntry('')
+                  }}
+                >
+                  {label}
+                  <b>{totals[i]}</b>
+                </button>
+              ))}
+            </div>
+          ) : null}
+
+          <div className="lib-tools items-center flex flex-none gap-0.5 ml-[auto]">
+            {!localEmpty ? (
+              <div
+                className={`sortdd [&.open_#lib-sort]:bg-surface-2 [&.open_#lib-sort]:text-ink [&.open_#lib-sort_.caret]:[transform:rotate(180deg)] [&.open_#lib-sort_.icon]:text-accent [&.open_.dd-menu]:opacity-100 [&.open_.dd-menu]:pointer-events-auto [&.open_.dd-menu]:[transform:none] [&.open_.dd-menu]:visible flex-none relative${sortOpen ? ' open' : ''}`}
+              >
+                <Tooltip content={'排序方式：' + sortDefs[sortIdx][0] + '（点击展开可选）'}>
+                  <button
+                    className={LIB_LNK}
+                    aria-expanded={sortOpen ? 'true' : 'false'}
+                    aria-haspopup="listbox"
+                    onClick={() => setSortOpen((v) => !v)}
+                  >
+                    <Icon name="i-sort" />
+                    <span>{sortDefs[sortIdx][0]}</span>
+                    <Icon name="i-chev-down" className="caret ml-[-1px] h-2.5 w-2.5" />
+                  </button>
+                </Tooltip>
+                <div className={DD_MENU} role="listbox" aria-label="排序方式">
+                  {sortDefs.map(([label, hint], i) => (
+                    <button
+                      key={label}
+                      className={`${DD_ITEM}${i === sortIdx ? ' on' : ''}`}
+                      role="option"
+                      aria-selected={i === sortIdx ? 'true' : 'false'}
+                      onClick={() => {
+                        setSortIdx(i)
+                        setSortOpen(false)
+                      }}
+                    >
+                      <Icon name="i-check" className="ck" />
+                      <span className="nm">{label}</span>
+                      <span className="hint">{hint}</span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+            ) : null}
+            {src === 'server' && view !== 'fold' ? (
+              <Tooltip content="按分类浏览">
+                <button
+                  className={`${LIB_LNK} icobtn${dimBrowse ? ' on' : ''}`}
+                  onClick={() => {
+                    if (dimBrowse) {
+                      setDimBrowse(false)
+                      setDim('')
+                    } else {
+                      setDimBrowse(true)
+                      setDim(dimLast || 'artist')
+                    }
+                    setEntry('')
+                  }}
+                >
+                  <Icon name="i-tag" />
+                </button>
+              </Tooltip>
+            ) : null}
+            {src === 'server' ? (
+              <Tooltip content={showHidden ? '已显示隐藏歌曲（点击恢复隐藏）' : '显示隐藏歌曲'}>
+                <button
+                  className={`${LIB_LNK} icobtn${showHidden ? ' on' : ''}`}
+                  aria-pressed={showHidden ? 'true' : 'false'}
+                  onClick={() => setShowHidden((v) => !v)}
+                >
+                  <Icon name={showHidden ? 'i-eye' : 'i-eye-off'} />
+                </button>
+              </Tooltip>
+            ) : null}
+            {src === 'radio' ? null : (
+              <div className={LIB_VSW}>
+                <Tooltip content="列表视图">
+                  <button className={view === 'list' ? 'on' : ''} onClick={() => setView('list')}>
+                    <Icon name="i-list-music" />
+                  </button>
+                </Tooltip>
+                <Tooltip content="缩略图视图">
+                  <button className={view === 'grid' ? 'on' : ''} onClick={() => setView('grid')}>
+                    <Icon name="i-grid" />
+                  </button>
+                </Tooltip>
+                <Tooltip content="文件夹视图">
+                  <button
+                    className={view === 'fold' ? 'on' : ''}
+                    onClick={() => {
+                      setView('fold')
+                      setEntry('')
+                    }}
+                  >
+                    <Icon name="i-folder" />
+                  </button>
+                </Tooltip>
+              </div>
+            )}
+          </div>
+        </div>
+
+        {dimBrowse && src === 'server' && view !== 'fold' ? (
+          <div className="dims [&_.chip.on_em]:text-accent [&_.chip.on_em]:opacity-62 [&_.chip]:items-center [&_.chip]:flex [&_.chip]:text-[10px] [&_.chip]:gap-1 [&_.chip]:px-[9px] [&_.chip]:py-[3px] [&_.chip]:whitespace-nowrap [&_.chip_em]:text-ink-3 [&_.chip_em]:text-[9px] [&_.chip_em]:not-italic [&_.chip_em]:tabular-nums items-center flex flex-none gap-1.5 [-ms-overflow-style:none] overflow-x-auto overflow-y-hidden [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+            {DIMS.map((d) => (
+              <button
+                key={d.id}
+                data-dim={d.id}
+                className={`${CHIP}${dim === d.id ? ' on' : ''}`}
+                onClick={() => {
+                  if (dim === d.id) {
+                    setDimBrowse(false)
+                    setDim('')
+                    setDimLast(d.id)
+                  } else {
+                    setDim(d.id)
+                    setDimBrowse(true)
+                    setDimLast(d.id)
+                  }
+                  setEntry('')
+                }}
+              >
+                {d.label}
+                <em>{dimCount(songs, d.id)}</em>
+              </button>
+            ))}
+          </div>
+        ) : null}
+
+        <div className="lib-body flex grow shrink-0 flex-col">
+          {src === 'server' && view === 'fold' ? (
+            <FolderTreeView
+              songs={subFiltered}
+              sortIdx={sortIdx}
+              path={path}
+              openMap={openFolders}
+              showHidden={showHidden}
+              current={current}
+              onPath={setPath}
+              onToggle={(p) => setOpenFolders((m) => ({ ...m, [p]: !m[p] }))}
+              onSelect={select}
+            />
+          ) : src === 'radio' ? (
+            <RadioList stations={stations} />
+          ) : src === 'local' && localEmpty ? (
+            <div className="lib-empty [&_.btn-solid]:mt-[5px] [&_.icon]:h-7 [&_.icon]:opacity-42 [&_.icon]:w-7 [&_b]:text-ink-2 [&_b]:text-[12px] [&_b]:font-semibold [&_span]:text-ink-3 [&_span]:text-[10px] items-center text-ink-3 flex flex-1 flex-col gap-[7px] justify-center">
+              <Icon name="i-folder" />
+              <b>列表是空的</b>
+              <span>打开文件，或把文件夹直接拖进窗口</span>
+              <button
+                className="btn-solid [&.is-off]:opacity-42 [&.is-off]:pointer-events-none [&.is-off]:shadow-[none] [&_.icon]:h-3 [&_.icon]:w-3 items-center bg-accent border-transparent border-solid border text-white flex duration-[150ms] flex-none text-[10.5px] gap-1.5 hover:brightness-[1.07] px-3 py-[5px] rounded-[14px] shadow-[0_2px_6px_rgba(127,119,221,.3)] transition-all"
+                onClick={() => actClick('打开文件…')}
+              >
+                <Icon name="i-folder" />
+                打开文件…
+              </button>
+            </div>
+          ) : dimBrowse && src === 'server' && dim ? (
+            <DimBrowseView
+              songs={songs}
+              dim={dim}
+              entry={entry}
+              view={view === 'grid' ? 'grid' : 'list'}
+              sortLabel={sortDefs[sortIdx][0]}
+              showHidden={showHidden}
+              current={current}
+              onEntry={setEntry}
+              onSelect={select}
+            />
+          ) : (
+            <>
+              <LibraryList
+                flow
+                songs={inf.items}
+                view={view === 'grid' ? 'grid' : 'list'}
+                current={current}
+                selected={null}
+                withSrc={src !== 'local'}
+                withAct
+                actKind={src === 'local' ? 'del' : 'fav'}
+                favs={favs}
+                moreId={menu?.id}
+                footer={
+                  <InfiniteFoot
+                    inf={inf}
+                    extra={src === 'local' ? '拖动文件到窗口可追加' : hiddenTail}
+                  />
+                }
+                onSelect={select}
+                onFav={toggleFav}
+                onMore={openMenu}
+                onRemove={removeRow}
+              />
+            </>
+          )}
+        </div>
+      </div>
+      {menu && menuSong ? (
+        <div
+          ref={menuRef}
+          className="rmenu outline-none"
+          role="menu"
+          tabIndex={-1}
+          onKeyDown={menuKeys}
+          onContextMenu={(e) => e.preventDefault()}
+          data-rmenu={menuSong.id}
+        >
+          <div className={RMH}>
+            {menuSong.t} — {menuSong.r}
+          </div>
+          <button className={RMI} role="menuitem" data-rm="play" onClick={() => menuAct('play')}>
+            <Icon name="i-play" />
+            <span>播放</span>
+          </button>
+          <button className={RMI} role="menuitem" data-rm="next" onClick={() => menuAct('next')}>
+            <Icon name="i-next" />
+            <span>下一首播放</span>
+          </button>
+          <button className={RMI} role="menuitem" data-rm="queue" onClick={() => menuAct('queue')}>
+            <Icon name="i-queue" />
+            <span>加入播放队列</span>
+          </button>
+          <i className="rm-sep bg-line block h-[1px] mx-0.5 my-1"></i>
+          <button
+            className={RMI}
+            role="menuitem"
+            data-rm="playlist"
+            onClick={() => menuAct('playlist')}
+          >
+            <Icon name="i-list-add" />
+            <span>加入歌单…</span>
+          </button>
+          <button
+            className={`${RMI}${favs.has(menuSong.id) ? ' on' : ''}`}
+            role="menuitem"
+            data-rm="fav"
+            onClick={() => menuAct('fav')}
+          >
+            <Icon name="i-heart" />
+            <span>{favs.has(menuSong.id) ? '取消收藏' : '收藏'}</span>
+          </button>
+          {menuSong.r ? (
+            <button
+              className={RMI}
+              role="menuitem"
+              data-rm="artist"
+              onClick={() => menuAct('artist')}
+            >
+              <Icon name="i-user" />
+              <span>查看歌手：{menuSong.r}</span>
+            </button>
+          ) : null}
+          {menuSong.b ? (
+            <button
+              className={RMI}
+              role="menuitem"
+              data-rm="album"
+              onClick={() => menuAct('album')}
+            >
+              <Icon name="i-disc" />
+              <span>查看专辑：{menuSong.b}</span>
+            </button>
+          ) : null}
+          <i className="rm-sep bg-line block h-[1px] mx-0.5 my-1"></i>
+          <button
+            className={`${RMI} danger`}
+            role="menuitem"
+            data-rm="del"
+            onClick={() => menuAct('del')}
+          >
+            <Icon name="i-trash" />
+            <span>{src === 'local' ? '从列表移除' : '从曲库移除'}</span>
+          </button>
+        </div>
+      ) : null}
+      {delCtx && delSong ? (
+        <div
+          className="rc-mask cf-mask items-center bg-[rgba(30,27,48,.26)] flex inset-0 justify-center p-3.5 fixed z-32"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setDelCtx(null)
+          }}
+        >
+          <div
+            className={`rc-dialog cf-dialog bg-surface border-line border-solid border flex flex-col gap-2.5 max-w-full pb-[13px] pt-[15px] px-[17px] rounded-xl shadow-[0_20px_48px_rgba(20,18,40,.26)] w-[344px] [&.is-wipe_.cf-opt]:bg-[rgba(217,112,107,.07)] [&.is-wipe_.cf-opt]:border-[#D9706B]${wipe ? ' is-wipe' : ''}`}
+            role="dialog"
+            aria-modal="true"
+          >
+            <div className="rc-h [&_b]:text-ink [&_b]:text-[13px] [&_b]:font-bold [&_b]:tracking-[.2px] items-center flex justify-between mb-[1px]">
+              <b>从曲库移除？</b>
+              <Tooltip content="关闭">
+                <button
+                  className="rc-x [&_.icon]:h-[13px] [&_.icon]:w-[13px] text-ink-3 grid duration-[120ms] h-5.5 hover:bg-surface-2 hover:text-ink place-items-center rounded-[5px] transition-all w-5.5"
+                  onClick={() => setDelCtx(null)}
+                >
+                  <Icon name="i-close" />
+                </button>
+              </Tooltip>
+            </div>
+
+            <div className="cf-song items-center bg-surface-2 flex gap-[9px] min-w-0 px-2 py-[7px] rounded-[9px]">
+              <span
+                className={`cf-cv ${delSong.cv || 'g1'} bg-[linear-gradient(135deg,#F6D365,#F9A03F)] flex-none h-8.5 rounded-[7px] shadow-[inset_0_0_0_1px_rgba(255,255,255,.16)] w-8.5`}
+              ></span>
+              <span className="cf-info [&_.cf-path]:text-ink-3 [&_.cf-path]:text-[9px] [&_b]:text-ink [&_b]:text-[11.5px] [&_b]:font-semibold [&_b]:overflow-hidden [&_b]:text-ellipsis [&_b]:whitespace-nowrap [&_span]:text-ink-2 [&_span]:text-[9.5px] [&_span]:overflow-hidden [&_span]:text-ellipsis [&_span]:whitespace-nowrap flex flex-1 flex-col gap-[1px] min-w-0">
+                <b>{delSong.t}</b>
+                <span>
+                  {delSong.r}
+                  {delSong.b ? ' · ' + delSong.b : ''}
+                </span>
+                {delSong.p ? <span className="cf-path">{delSong.p}</span> : null}
+              </span>
+            </div>
+
+            <div className="cf-note text-ink-2 text-[9.8px] leading-[1.5]">
+              {delWipeable
+                ? '只把这首歌从曲库拿掉，硬盘上的文件默认保留。'
+                : '只从曲库索引里移除，服务器上的文件不动。'}
+            </div>
+
+            {delWipeable ? (
+              <div
+                className="cf-opt [&_.rc-hint]:text-[9px] [&_.rc-l]:text-ink [&_.rc-l]:text-[10.5px] [&_.rc-rowline]:gap-[9px] bg-surface-2 border-line border-solid border cursor-pointer flex flex-col gap-[5px] px-[9px] py-2 rounded-lg"
+                onClick={() => setWipe((v) => !v)}
+              >
+                <div className="rc-rowline [&_.switch]:border-0 [&_.switch]:cursor-pointer [&_.switch]:flex-none [&_.switch]:p-0 items-center flex gap-2.5 justify-between">
+                  <span className="rc-l text-ink-2 text-[10.5px] font-semibold">
+                    同时删除本地文件
+                  </span>
+                  <Tooltip content="连服务器硬盘上的文件一起删掉">
+                    <button
+                      className={`switch [&.on::after]:left-[13px] [&.on]:bg-accent after:bg-white after:content-[''] after:duration-[150ms] after:h-[11px] after:left-0.5 after:absolute after:rounded-full after:top-0.5 after:transition-all after:w-[11px] bg-line duration-[150ms] flex-none h-[15px] relative rounded-[9px] transition-all w-6.5${wipe ? ' on' : ''}`}
+                      role="switch"
+                      aria-checked={wipe ? 'true' : 'false'}
+                      onClick={(e) => {
+                        e.stopPropagation()
+                        setWipe((v) => !v)
+                      }}
+                    ></button>
+                  </Tooltip>
+                </div>
+                <div className="rc-hint [&.err]:text-[#C8625C] text-ink-3 text-[9.5px] leading-[1.45]">
+                  文件存放在服务器本机，开启后连文件一起删掉，无法恢复
+                </div>
+              </div>
+            ) : null}
+
+            <div className="rc-f [&_.btn-soft]:px-[13px] [&_.btn-soft]:py-[5px] [&_.btn-solid.is-off]:pointer-events-auto [&_.btn-solid]:px-[13px] [&_.btn-solid]:py-[5px] items-center flex gap-1.5 justify-end mt-[3px]">
+              <button
+                ref={delCancelRef}
+                className="btn-soft [&_.icon]:h-3 [&_.icon]:w-3 items-center bg-surface border-line border-solid border text-ink-2 flex duration-[150ms] flex-none text-[10.5px] gap-1.5 hover:bg-accent-soft hover:border-accent hover:text-accent px-3 py-[5px] rounded-[14px] transition-all"
+                onClick={() => setDelCtx(null)}
+              >
+                取消
+              </button>
+              <button
+                className="btn-solid cf-ok [&.is-off]:opacity-42 [&.is-off]:pointer-events-none [&.is-off]:shadow-[none] [&_.icon]:h-3 [&_.icon]:w-3 items-center bg-[#C8625C] border-transparent border-solid border text-white flex duration-[150ms] flex-none text-[10.5px] gap-1.5 hover:brightness-[1.07] px-3 py-[5px] rounded-[14px] shadow-[0_2px_6px_rgba(200,98,92,.3)] transition-all"
+                onClick={() => {
+                  const id = delSong.id
+                  const w = wipe && delWipeable
+                  setDelCtx(null)
+                  doRemove(id, w)
+                }}
+              >
+                移除
+              </button>
+            </div>
+          </div>
+        </div>
+      ) : null}
+      {radOpen ? (
+        <AddRadioModal stations={stations} onAdd={addRadio} onClose={() => setRadOpen(false)} />
+      ) : null}
+      <div className={`toast${toast ? ' on' : ''}`} role="status">
+        {toast}
+      </div>
+    </div>
+  )
+}
+
+export function PlaylistsPane() {
+  const [showHidden, setShowHidden] = useState(false)
+  const [cards, setCards] = useState<Playlist[]>(playlistCards)
+  const [detail, setDetail] = useState<Playlist | null>(null)
+  const [selected, setSelected] = useState<Set<string>>(new Set())
+  const [pinned, setPinned] = useState<string[]>([]) // 置顶顺序：先置顶的排最前
+  const [toast, setToast] = useState('')
+  const [plMenu, setPlMenu] = useState<{ key: string; name: string; rect: DOMRect } | null>(null)
+  const [delReq, setDelReq] = useState<string[] | null>(null) // 待删除的歌单 key 列表，二次确认后才真删
+  const paneRef = useRef<HTMLDivElement>(null)
+  const plMenuRef = useRef<HTMLDivElement>(null)
+  const plDelCancelRef = useRef<HTMLButtonElement>(null)
+  useEffect(() => {
+    if (delReq) plDelCancelRef.current?.focus() // 默认焦点落在「取消」上，回车不会误删
+  }, [delReq])
+
+  const notify = (msg: string) => {
+    setToast(msg)
+    window.clearTimeout((notify as unknown as { t?: number }).t)
+    ;(notify as unknown as { t?: number }).t = window.setTimeout(() => setToast(''), 1500)
+  }
+
+  // ⋯ 菜单开合与定位统一走 rmenu.ts：⋯ 右对齐 anchor / 右键鼠标点锚，夹在面板内而不是只夹视口（原稿 pmOpen 规则）
+  // 注意：必须在 if (detail) 提前返回之前调用，否则进详情后 hooks 数量变化会卸载整树
+  useRmenu(plMenu, setPlMenu, plMenuRef, {
+    paneRef,
+    closeSel: '[data-plmenu]',
+    ctxSel: '[data-plmenu],[data-plk]'
+  })
+
+  if (detail) {
+    return (
+      <PlaylistDetail
+        key={detail.key}
+        playlist={detail}
+        pinned={pinned.includes(detail.key)}
+        allNames={cards.map((c) => c.name)}
+        onBack={() => setDetail(null)}
+        onRename={(name) => {
+          setCards((cs) => cs.map((c) => (c.key === detail.key ? { ...c, name } : c)))
+          setDetail((d) => (d ? { ...d, name } : d))
+        }}
+        onToggleHide={() => {
+          setCards((cs) => cs.map((c) => (c.key === detail.key ? { ...c, hid: !c.hid } : c)))
+          setDetail((d) => (d ? { ...d, hid: !d.hid } : d))
+        }}
+        onTogglePin={() => {
+          setPinned((s) =>
+            s.includes(detail.key) ? s.filter((k) => k !== detail.key) : [detail.key, ...s]
+          )
+        }}
+        onDelete={() => {
+          const nm = detail.name
+          setCards((cs) => cs.filter((c) => c.key !== detail.key))
+          setDetail(null)
+          notify('已删除「' + nm + '」') // 详情组件即将卸载，toast 由父级出（原稿 4685）
+        }}
+      />
+    )
+  }
+
+  // 置顶：已置顶的按置顶顺序排在前，其余保持卡片原始顺序（原稿 setPin 规则）
+  const pinnedHead = pinned
+    .map((k) => cards.find((c) => c.key === k))
+    .filter((c): c is Playlist => !!c)
+  const shownCards = [...pinnedHead, ...cards.filter((c) => !pinned.includes(c.key))]
+  const plMenuHid = !!(plMenu && cards.find((c) => c.key === plMenu.key)?.hid)
+
+  const parsed = cards.map((p) => {
+    const m = p.meta.match(/(\d+)\s*本地(?:\s*·\s*(\d+)\s*网络)?/)
+    return { l: m ? Number(m[1]) : 0, w: m ? Number(m[2] || 0) : 0 }
+  })
+  const totalSongs = parsed.reduce((n, x) => n + x.l + x.w, 0)
+  const totalLoc = parsed.reduce((n, x) => n + x.l, 0)
+  const totalNet = parsed.reduce((n, x) => n + x.w, 0)
+
+  const toggleSel = (key: string) => {
+    setSelected((s) => {
+      const n = new Set(s)
+      if (n.has(key)) n.delete(key)
+      else n.add(key)
+      return n
+    })
+  }
+
+  const plMenuAct = (k: string) => {
+    if (!plMenu) return
+    const { key, name } = plMenu
+    setPlMenu(null)
+    if (k === 'open') {
+      setDetail(cards.find((c) => c.key === key) || null)
+      return
+    }
+    if (k === 'rename') {
+      notify('重命名 / 改描述：' + name)
+      return
+    }
+    if (k === 'cover') {
+      notify('更换封面：' + name)
+      return
+    }
+    if (k === 'pin') {
+      const on = !pinned.includes(key)
+      setPinned((s) => (on ? [key, ...s.filter((x) => x !== key)] : s.filter((x) => x !== key)))
+      notify(on ? '已置顶「' + name + '」' : '已取消置顶「' + name + '」')
+      return
+    }
+    if (k === 'hide') {
+      const cur = cards.find((c) => c.key === key)
+      const nowHid = cur ? !cur.hid : false
+      setCards((cs) => cs.map((c) => (c.key === key ? { ...c, hid: nowHid } : c)))
+      // 和工具栏那只眼睛是同一份状态：藏一张卡顺手点亮眼睛，让用户看到它变半透明 + 角标
+      if (nowHid && !showHidden) setShowHidden(true)
+      notify(nowHid ? '已隐藏「' + name + '」' : '「' + name + '」已恢复显示')
+      return
+    }
+    if (k === 'del') {
+      setDelReq([key])
+      return
+    }
+  }
+
+  // 二次确认后的真删：卡片、批量选择、toast 一次收尾（toast 口径：单删 4685 / 批量 4117）
+  const doDeletePl = (keys: string[]) => {
+    setDelReq(null)
+    setCards((cs) => cs.filter((c) => !keys.includes(c.key)))
+    setSelected((s) => {
+      const n = new Set(s)
+      keys.forEach((k) => n.delete(k))
+      return n
+    })
+    if (keys.length === 1) {
+      const c = cards.find((x) => x.key === keys[0])
+      notify('已删除「' + (c ? c.name : '') + '」')
+    } else {
+      notify('已删除 ' + keys.length + ' 个歌单')
+    }
+  }
+
+  return (
+    <div
+      ref={paneRef}
+      className={CONTENT}
+      data-pane="playlists"
+      data-phid={showHidden ? 'show' : 'hide'}
+    >
+      <div className="vhead flex-none flex flex-col gap-3.5">
+        <div className="items-end flex gap-4 justify-between">
+          <div>
+            <div className={V_TITLE}>歌单</div>
+            <div className={V_SUB}>
+              {cards.length} 个歌单 · 共 {totalSongs} 首 · 本地 {totalLoc} / 网络 {totalNet}
+            </div>
+          </div>
+          <div className="vh-acts items-center flex flex-none gap-2">
+            <button className="btn-soft [&_.icon]:h-3 [&_.icon]:w-3 items-center bg-surface-2 border-line border-solid border text-ink-2 flex text-[10.5px] gap-1.5 px-3 py-[5px] rounded-[14px]">
+              <Icon name="i-refresh" />
+              刷新
+            </button>
+            <button className="btn-solid [&_.icon]:h-3 [&_.icon]:w-3 items-center bg-accent text-white flex text-[10.5px] gap-1.5 px-3 py-[5px] rounded-[14px]">
+              <Icon name="i-plus" />
+              新建歌单
+            </button>
+          </div>
+        </div>
+        <div className="pl-bar h-[22px] items-center flex flex-none gap-1.5 justify-end">
+          {selected.size ? (
+            <div className="pl-selbar items-center flex flex-none gap-2 mr-auto">
+              <span className="text-ink-2 text-[10.5px] whitespace-nowrap">
+                已选 <b className="text-accent tabular-nums">{selected.size}</b> 项
+              </span>
+              <button
+                className="lnk [&:hover_.icon]:text-ink items-center text-ink-3 flex duration-[120ms] text-[10.5px] hover:text-ink px-1.5 py-[3px] rounded-[5px] transition-all"
+                onClick={() => setSelected(new Set())}
+              >
+                取消选择
+              </button>
+              <button
+                className="[&_.icon]:h-3 [&_.icon]:w-3 items-center bg-[#D9706B] border-transparent border-solid border text-white flex duration-[150ms] flex-none leading-[1.3] text-[10.5px] gap-1.5 hover:brightness-[1.07] px-3 py-[3px] rounded-[14px] shadow-[0_2px_6px_rgba(217,112,107,.3)] transition-all"
+                onClick={() => setDelReq([...selected])}
+              >
+                <Icon name="i-trash" />
+                删除
+              </button>
+            </div>
+          ) : null}
+          <div className="pl-tools items-center flex flex-none gap-0.5">
+            <Tooltip content="显示隐藏歌单">
+              <button
+                className={`${LNK} icobtn${showHidden ? ' on' : ''}`}
+                onClick={() => setShowHidden((v) => !v)}
+              >
+                <Icon name={showHidden ? 'i-eye' : 'i-eye-off'} />
+              </button>
+            </Tooltip>
+          </div>
+        </div>
+      </div>
+      <div className="pl-grid grid gap-x-2.5 gap-y-2 grid-cols-7 min-h-0 overflow-hidden">
+        {shownCards.map((p) => (
+          <div
+            key={p.key}
+            className={`${PLC}${p.hid ? ' hid' : ''}${selected.has(p.key) ? ' sel' : ''}`}
+            data-plk={p.key}
+            onClick={() => setDetail(p)}
+            onContextMenu={(e) => {
+              // 右键歌单卡 = 弹出与卡上 ⋯ 完全同一份菜单（锚点用鼠标点）；同卡再右键 = 挪到新位置
+              e.preventDefault()
+              setPlMenu({ key: p.key, name: p.name, rect: ptRect(e.clientX, e.clientY) })
+            }}
+          >
+            <div className={`${PLART} g${(p.cv % 4) + 1}`}>
+              <Icon name="i-list-music" />
+              <Tooltip content="更多操作">
+                <button
+                  className="pl-m [&:active]:bg-[rgba(255,255,255,.94)] duration-[160ms] absolute flex-none grid h-[21px] opacity-0 place-items-center right-[2px] rounded-full text-[rgba(255,255,255,.95)] top-[2px] transition-all w-[21px] z-3"
+                  data-plmenu={p.key}
+                  aria-haspopup="menu"
+                  aria-expanded={plMenu?.key === p.key ? 'true' : 'false'}
+                  onClick={(e) => {
+                    e.stopPropagation()
+                    if (plMenu && plMenu.key === p.key) {
+                      setPlMenu(null)
+                      return
+                    } // 再点同一个 ⋯ = 收起
+                    setPlMenu({
+                      key: p.key,
+                      name: p.name,
+                      rect: e.currentTarget.getBoundingClientRect()
+                    })
+                  }}
+                >
+                  <svg className="block fill-none flex-none h-[13px] stroke-current [stroke-linecap:round] [stroke-linejoin:round] stroke-[1.75] w-[13px] [filter:drop-shadow(0_1px_3px_rgba(4,2,12,.7))]">
+                    <use href="#i-more" />
+                  </svg>
+                </button>
+              </Tooltip>
+              <Tooltip content="选择">
+                <button
+                  className={`pl-ck [&.on]:bg-accent [&.on]:border-accent [&.on]:text-white absolute bg-[rgba(12,10,24,.42)] border border-solid border-[rgba(255,255,255,.85)] duration-[120ms] flex-none grid h-[15px] left-1 opacity-0 place-items-center rounded-[4px] text-transparent top-1 transition-all w-[15px] z-3${selected.has(p.key) ? ' on' : ''}`}
+                  data-plck={p.key}
+                  aria-pressed={selected.has(p.key) ? 'true' : 'false'}
+                  onClick={(e) => {
+                    e.stopPropagation()
+                    toggleSel(p.key)
+                  }}
+                >
+                  <svg className="block fill-none h-[9px] w-[9px] stroke-current [stroke-linecap:round] [stroke-linejoin:round] stroke-[2.8]">
+                    <use href="#i-check" />
+                  </svg>
+                </button>
+              </Tooltip>
+              {p.hid ? (
+                <i className="pl-hidbadge absolute bg-[rgba(12,10,24,.55)] bottom-1 leading-[1.5] not-italic px-1 right-1 rounded-[3px] text-[8px] text-[rgba(255,255,255,.95)] z-1">
+                  已隐藏
+                </i>
+              ) : null}
+            </div>
+            <b>{p.name}</b>
+            <span>{p.meta}</span>
+          </div>
+        ))}
+      </div>
+      {plMenu ? (
+        <div
+          ref={plMenuRef}
+          className="rmenu outline-none"
+          role="menu"
+          tabIndex={-1}
+          onKeyDown={menuKeys}
+          onContextMenu={(e) => e.preventDefault()}
+          data-plmenu={plMenu.key}
+        >
+          <div className={RMH}>
+            {PDESC[plMenu.name] ? plMenu.name + ' | ' + PDESC[plMenu.name] : plMenu.name}
+          </div>
+          <button className={RMI} role="menuitem" data-plm="open" onClick={() => plMenuAct('open')}>
+            <span>打开</span>
+          </button>
+          <button
+            className={RMI}
+            role="menuitem"
+            data-plm="rename"
+            onClick={() => plMenuAct('rename')}
+          >
+            <span>重命名 / 改描述</span>
+          </button>
+          <button
+            className={RMI}
+            role="menuitem"
+            data-plm="cover"
+            onClick={() => plMenuAct('cover')}
+          >
+            <span>更换封面…</span>
+          </button>
+          {RM_SEP}
+          <button
+            className={`${RMI}${pinned.includes(plMenu.key) ? ' on' : ''}`}
+            role="menuitem"
+            data-plm="pin"
+            onClick={() => plMenuAct('pin')}
+          >
+            <Icon name="i-pin" />
+            <span>置顶</span>
+          </button>
+          <button
+            className={`${RMI}${plMenuHid ? ' on' : ''}`}
+            role="menuitem"
+            data-plm="hide"
+            onClick={() => plMenuAct('hide')}
+          >
+            <Icon name="i-eye-off" />
+            <span>{plMenuHid ? '取消隐藏' : '隐藏（不出现在列表里）'}</span>
+          </button>
+          {RM_SEP}
+          <button
+            className={`${RMI} danger`}
+            role="menuitem"
+            data-plm="del"
+            onClick={() => plMenuAct('del')}
+          >
+            <Icon name="i-trash" />
+            <span>删除歌单</span>
+          </button>
+        </div>
+      ) : null}
+      {delReq
+        ? (() => {
+            const many = delReq.length > 1
+            const first = cards.find((c) => c.key === delReq[0])
+            return (
+              <div
+                className="rc-mask cf-mask items-center bg-[rgba(30,27,48,.26)] flex inset-0 justify-center p-3.5 fixed z-32"
+                onClick={(e) => {
+                  if (e.target === e.currentTarget) setDelReq(null)
+                }}
+              >
+                <div
+                  className="rc-dialog cf-dialog bg-surface border-line border-solid border flex flex-col gap-2.5 max-w-full pb-[13px] pt-[15px] px-[17px] rounded-xl shadow-[0_20px_48px_rgba(20,18,40,.26)] w-[344px]"
+                  role="dialog"
+                  aria-modal="true"
+                >
+                  <div className="rc-h [&_b]:text-ink [&_b]:text-[13px] [&_b]:font-bold [&_b]:tracking-[.2px] items-center flex justify-between mb-[1px]">
+                    <b>{many ? '删除 ' + delReq.length + ' 个歌单？' : '删除歌单？'}</b>
+                    <Tooltip content="关闭">
+                      <button
+                        className="rc-x [&_.icon]:h-[13px] [&_.icon]:w-[13px] text-ink-3 grid duration-[120ms] h-5.5 hover:bg-surface-2 hover:text-ink place-items-center rounded-[5px] transition-all w-5.5"
+                        onClick={() => setDelReq(null)}
+                      >
+                        <Icon name="i-close" />
+                      </button>
+                    </Tooltip>
+                  </div>
+
+                  <div className="cf-song items-center bg-surface-2 flex gap-[9px] min-w-0 px-2 py-[7px] rounded-[9px]">
+                    <span
+                      className={`cf-cv ${first ? 'g' + ((first.cv % 4) + 1) : 'g1'} bg-[linear-gradient(135deg,#F6D365,#F9A03F)] flex-none h-8.5 rounded-[7px] shadow-[inset_0_0_0_1px_rgba(255,255,255,.16)] w-8.5${many ? ' grid place-items-center text-[13px] font-semibold text-white' : ''}`}
+                    >
+                      {many ? delReq.length : ''}
+                    </span>
+                    <span className="cf-info [&_b]:text-ink [&_b]:text-[11.5px] [&_b]:font-semibold [&_b]:overflow-hidden [&_b]:text-ellipsis [&_b]:whitespace-nowrap [&_span]:text-ink-2 [&_span]:text-[9.5px] [&_span]:overflow-hidden [&_span]:text-ellipsis [&_span]:whitespace-nowrap flex flex-1 flex-col gap-[1px] min-w-0">
+                      <b>{many ? '已选 ' + delReq.length + ' 个歌单' : first ? first.name : ''}</b>
+                      <span>{many ? '按勾选顺序一起删掉' : first ? first.meta : ''}</span>
+                    </span>
+                  </div>
+
+                  <div className="cf-note text-ink-2 text-[9.8px] leading-[1.5]">
+                    只删除歌单本身，歌单里的歌曲和本地文件不受影响。
+                  </div>
+
+                  <div className="rc-f [&_.btn-soft]:px-[13px] [&_.btn-soft]:py-[5px] [&_.btn-solid]:px-[13px] [&_.btn-solid]:py-[5px] items-center flex gap-1.5 justify-end mt-[3px]">
+                    <button
+                      ref={plDelCancelRef}
+                      className="btn-soft [&_.icon]:h-3 [&_.icon]:w-3 items-center bg-surface border-line border-solid border text-ink-2 flex duration-[150ms] flex-none text-[10.5px] gap-1.5 hover:bg-accent-soft hover:border-accent hover:text-accent px-3 py-[5px] rounded-[14px] transition-all"
+                      onClick={() => setDelReq(null)}
+                    >
+                      取消
+                    </button>
+                    <button
+                      className="btn-solid cf-ok [&_.icon]:h-3 [&_.icon]:w-3 items-center bg-[#C8625C] border-transparent border-solid border text-white flex duration-[150ms] flex-none text-[10.5px] gap-1.5 hover:brightness-[1.07] px-3 py-[5px] rounded-[14px] shadow-[0_2px_6px_rgba(200,98,92,.3)] transition-all"
+                      onClick={() => doDeletePl(delReq)}
+                    >
+                      删除
+                    </button>
+                  </div>
+                </div>
+              </div>
+            )
+          })()
+        : null}
+      <div className={`toast${toast ? ' on' : ''}`} role="status">
+        {toast}
+      </div>
+    </div>
+  )
+}
+
+export function LikedPane() {
+  const [tab, setTab] = useState<'server' | 'radio'>('server')
+  const [sub, setSub] = useState(0)
+  const [view, setView] = useState<'list' | 'grid'>('list')
+  const [showHidden, setShowHidden] = useState(false)
+  const [sortIdx, setSortIdx] = useState(0)
+  const [sortOpen, setSortOpen] = useState(false)
+  const [dimBrowse, setDimBrowse] = useState(false)
+  const [dim, setDim] = useState('artist')
+  const [dimLast, setDimLast] = useState('artist')
+  const [entry, setEntry] = useState('')
+  const { current, select } = useSelection()
+  const [toast, setToast] = useState('')
+  // 收藏电台列表可变（添加电台会插到顶部）：favRadioStations 是 const，这里拷一份本地副本
+  const [favRadios, setFavRadios] = useState<RadioStation[]>(favRadioStations)
+  const [radOpen, setRadOpen] = useState(false)
+  const [radNew, setRadNew] = useState('')
+
+  const notify = (msg: string) => {
+    setToast(msg)
+    window.clearTimeout((notify as unknown as { t?: number }).t)
+    ;(notify as unknown as { t?: number }).t = window.setTimeout(() => setToast(''), 1500)
+  }
+  // 添加成功后滚到刚加的那条（原稿 radSubmit）
+  useEffect(() => {
+    if (!radNew) return
+    const el = Array.from(document.querySelectorAll<HTMLElement>('[data-rad]')).find(
+      (n) => n.dataset.rad === radNew
+    )
+    el?.scrollIntoView({ block: 'nearest' })
+    setRadNew('')
+  }, [radNew])
+  const addRadio = (r: RadioStation) => {
+    setFavRadios((s) => [r, ...s])
+    setRadOpen(false)
+    notify('已添加电台「' + r.n + '」')
+    setRadNew(r.n)
+  }
+  // 收藏行级交互：列表本身就是收藏集合（favAll），取消收藏 = 移出列表（原稿 favToggle favAll 分支）
+  const [libSongs, setLibSongs] = useState<Song[]>(favLibSongs)
+  const [menu, setMenu] = useState<{ id: string; rect: DOMRect } | null>(null)
+  const [delCtx, setDelCtx] = useState<{ id: string } | null>(null)
+  const [wipe, setWipe] = useState(false)
+  const menuRef = useRef<HTMLDivElement>(null)
+  const delCancelRef = useRef<HTMLButtonElement>(null)
+  useRmenu(menu, setMenu, menuRef)
+  useEffect(() => {
+    if (delCtx) delCancelRef.current?.focus() // 默认焦点落在「取消」上，回车不会误删
+  }, [delCtx?.id])
+
+  const songById = (id: string) => libSongs.find((s) => s.id === id) || null
+  const menuSong = menu ? songById(menu.id) : null
+  const delSong = delCtx ? songById(delCtx.id) : null
+  const delWipeable = !!(delSong && delSong.src === 'loc')
+  const unFav = (id: string) => {
+    setLibSongs((s) => s.filter((x) => x.id !== id))
+    notify('已取消收藏，并移出我的收藏')
+  }
+  const openMenu = (id: string, e: MouseEvent<HTMLElement>) => {
+    if (!songById(id)) return
+    if (e.type === 'contextmenu') {
+      // 右键：以鼠标点为锚打开；同一条目再右键 = 挪到新位置，不做 toggle 收起
+      e.preventDefault()
+      setMenu({ id, rect: ptRect(e.clientX, e.clientY) })
+      return
+    }
+    if (menu && menu.id === id) {
+      setMenu(null)
+      return
+    } // 再点同一个 ⋯ = 收起
+    setMenu({ id, rect: e.currentTarget.getBoundingClientRect() })
+  }
+  // ⋯ 菜单里的移除走确认框；确认后才真删（原稿 doRemove 口径，ctx = 收藏）
+  const doRemove = (id: string, wiped: boolean) => {
+    setLibSongs((s) => s.filter((x) => x.id !== id))
+    notify(wiped ? '已移除，本地文件也删了' : '已从收藏移除')
+  }
+  const menuAct = (k: string) => {
+    if (!menu) return
+    const o = songById(menu.id)
+    setMenu(null)
+    if (!o) return
+    if (k === 'play') {
+      select(o.id)
+      return
+    }
+    if (k === 'fav') {
+      unFav(o.id)
+      return
+    }
+    if (k === 'del') {
+      setWipe(false)
+      setDelCtx({ id: o.id })
+      return
+    }
+    if (k === 'next') {
+      notify('已加入下一首播放')
+      return
+    }
+    if (k === 'queue') {
+      notify('已加入播放队列')
+      return
+    }
+    if (k === 'playlist') {
+      notify('选择要加入的歌单…')
+      return
+    }
+    if (k === 'artist') {
+      notify('查看歌手：' + o.r)
+      return
+    }
+    if (k === 'album') {
+      notify('查看专辑：' + o.b)
+      return
+    }
+  }
+
+  const subFiltered =
+    sub === 1
+      ? libSongs.filter((s) => s.src === 'loc')
+      : sub === 2
+        ? libSongs.filter((s) => s.src === 'net')
+        : libSongs
+  const visible = showHidden ? subFiltered : subFiltered.filter((s) => !s.hid)
+  const hiddenCount = subFiltered.filter((s) => s.hid).length
+  const songs = sortSongs(visible, sortIdx)
+  // 无限滚动分页（收藏歌曲 tab）：数据源/子标签/隐藏切换重置，纯排序不重置
+  const inf = useInfinite(songs, { resetKey: `liked:${sub}:${showHidden}` })
+  // 无限滚动口径：数字取真实数据集（与页脚「共 xx 首」一致）
+  const kLoc = libSongs.filter((s) => s.src === 'loc').length
+  const kNet = libSongs.length - kLoc
+  const totals = [libSongs.length, kLoc, kNet]
+
+  const subTxt =
+    tab === 'radio'
+      ? '收藏 · ' + favRadios.length + ' 个电台 · 只保存流地址（HLS / AAC / MP3）· 换设备也跟着走'
+      : sub === 0
+        ? '收藏 · 全部 ' +
+          totals[0] +
+          ' 首（本地 ' +
+          kLoc +
+          ' · 网络 ' +
+          kNet +
+          '）· 已加载 ' +
+          inf.loaded +
+          ' · 只存在本机，与播放器账号无关'
+        : sub === 1
+          ? '收藏 · 本地 ' +
+            kLoc +
+            ' 首 · 已加载 ' +
+            inf.loaded +
+            ' · 收藏里存在本地磁盘上的歌，离线也能播'
+          : '收藏 · 网络 ' +
+            kNet +
+            ' 首 · 已加载 ' +
+            inf.loaded +
+            ' · 由插件抓取的音源，离线后不可播放'
+
+  const acts =
+    tab === 'radio'
+      ? [
+          { icon: 'i-plus', text: '添加电台', solid: false },
+          { icon: 'i-refresh', text: '刷新', solid: false }
+        ]
+      : [
+          { icon: 'i-refresh', text: '刷新', solid: false },
+          { icon: 'i-play', text: '播放全部', solid: true }
+        ]
+
+  const hiddenTail = hiddenCount
+    ? showHidden
+      ? ' · 已显示 ' + hiddenCount + ' 首隐藏歌曲（淡显并打标）'
+      : ' · 另有 ' + hiddenCount + ' 首隐藏歌曲 · 点眼睛显示'
+    : ''
+
+  const switchTab = (v: 'server' | 'radio') => {
+    setTab(v)
+    setEntry('')
+    setDimBrowse(false)
+    setDim('')
+  }
+
+  return (
+    <div className={CONTENT} data-pane="liked">
+      <div className={PAGE_SCROLL}>
+        <div className={VHEAD}>
+          <div>
+            <div className={V_TITLE}>我的收藏</div>
+            <div className={V_SUB}>{subTxt}</div>
+          </div>
+          <div className="vh-acts [&_.vsw]:ml-0 items-center flex flex-none gap-2">
+            {acts.map((a) => (
+              <button
+                key={a.text}
+                className={
+                  a.solid
+                    ? 'btn-solid [&_.icon]:h-3 [&_.icon]:w-3 items-center bg-accent border-transparent border-solid border text-white flex duration-[150ms] flex-none text-[10.5px] gap-1.5 hover:brightness-[1.07] px-3 py-[5px] rounded-[14px] shadow-[0_2px_6px_rgba(127,119,221,.3)] transition-all'
+                    : 'btn-soft [&_.icon]:h-3 [&_.icon]:w-3 items-center bg-surface border-line border-solid border text-ink-2 flex duration-[150ms] flex-none text-[10.5px] gap-1.5 hover:bg-accent-soft hover:border-accent hover:text-accent px-3 py-[5px] rounded-[14px] transition-all'
+                }
+                onClick={a.text === '添加电台' ? () => setRadOpen(true) : undefined}
+              >
+                <Icon name={a.icon} />
+                {a.text}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        <div className="lib-bar items-center flex flex-none gap-2 min-h-6">
+          <div className={SEG}>
+            <button className={tab === 'radio' ? 'active' : ''} onClick={() => switchTab('radio')}>
+              电台
+            </button>
+            <button
+              className={tab === 'server' ? 'active' : ''}
+              onClick={() => switchTab('server')}
+            >
+              服务器
+            </button>
+          </div>
+          {tab === 'server' ? (
+            <div className={LIB_SUB}>
+              {['全部', '本地', '网络'].map((label, i) => (
+                <button
+                  key={label}
+                  className={sub === i ? 'on' : ''}
+                  onClick={() => {
+                    setSub(i)
+                    setEntry('')
+                  }}
+                >
+                  {label}
+                  <b>{totals[i]}</b>
+                </button>
+              ))}
+            </div>
+          ) : null}
+          <div className="lib-tools items-center flex flex-none gap-0.5 ml-[auto]">
+            <div
+              className={`sortdd [&.open_.dd-menu]:opacity-100 [&.open_.dd-menu]:pointer-events-auto [&.open_.dd-menu]:[transform:none] [&.open_.dd-menu]:visible flex-none relative${sortOpen ? ' open' : ''}`}
+            >
+              <Tooltip content={'排序方式：' + SORTS[sortIdx] + '（点击展开可选）'}>
+                <button
+                  className={LIB_LNK}
+                  aria-expanded={sortOpen ? 'true' : 'false'}
+                  aria-haspopup="listbox"
+                  onClick={() => setSortOpen((v) => !v)}
+                >
+                  <Icon name="i-sort" />
+                  <span>{SORTS[sortIdx]}</span>
+                  <Icon name="i-chev-down" className="caret ml-[-1px] h-2.5 w-2.5" />
+                </button>
+              </Tooltip>
+              <div className={DD_MENU} role="listbox" aria-label="排序方式">
+                {SORT_SETS.server.map(([label, hint], i) => (
+                  <button
+                    key={label}
+                    className={`${DD_ITEM}${i === sortIdx ? ' on' : ''}`}
+                    role="option"
+                    aria-selected={i === sortIdx ? 'true' : 'false'}
+                    onClick={() => {
+                      setSortIdx(i)
+                      setSortOpen(false)
+                    }}
+                  >
+                    <Icon name="i-check" className="ck" />
+                    <span className="nm">{label}</span>
+                    <span className="hint">{hint}</span>
+                  </button>
+                ))}
+              </div>
+            </div>
+            {tab === 'server' ? (
+              <>
+                <Tooltip content="按分类浏览">
+                  <button
+                    className={`${LIB_LNK} icobtn${dimBrowse ? ' on' : ''}`}
+                    onClick={() => {
+                      if (dimBrowse) {
+                        setDimBrowse(false)
+                        setDim('')
+                      } else {
+                        setDimBrowse(true)
+                        setDim(dimLast || 'artist')
+                      }
+                      setEntry('')
+                    }}
+                  >
+                    <Icon name="i-tag" />
+                  </button>
+                </Tooltip>
+                <Tooltip content={showHidden ? '已显示隐藏歌曲（点击恢复隐藏）' : '显示隐藏歌曲'}>
+                  <button
+                    className={`${LIB_LNK} icobtn${showHidden ? ' on' : ''}`}
+                    onClick={() => setShowHidden((v) => !v)}
+                  >
+                    <Icon name={showHidden ? 'i-eye' : 'i-eye-off'} />
+                  </button>
+                </Tooltip>
+              </>
+            ) : null}
+            {tab === 'server' ? (
+              <div className={LIB_VSW}>
+                <Tooltip content="列表视图">
+                  <button className={view === 'list' ? 'on' : ''} onClick={() => setView('list')}>
+                    <Icon name="i-list-music" />
+                  </button>
+                </Tooltip>
+                <Tooltip content="缩略图视图">
+                  <button className={view === 'grid' ? 'on' : ''} onClick={() => setView('grid')}>
+                    <Icon name="i-grid" />
+                  </button>
+                </Tooltip>
+              </div>
+            ) : null}
+          </div>
+        </div>
+
+        {tab === 'server' && dimBrowse ? (
+          <div className="dims [&_.chip]:flex [&_.chip]:text-[10px] [&_.chip]:items-center [&_.chip]:gap-1 [&_.chip]:px-[9px] [&_.chip]:py-[3px] [&_.chip]:whitespace-nowrap [&_.chip_em]:text-ink-3 [&_.chip_em]:text-[9px] [&_.chip_em]:not-italic [&_.chip_em]:tabular-nums items-center flex flex-none gap-1.5 [-ms-overflow-style:none] overflow-x-auto overflow-y-hidden [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+            {DIMS.map((d) => (
+              <button
+                key={d.id}
+                data-dim={d.id}
+                className={`${CHIP}${dim === d.id ? ' on' : ''}`}
+                onClick={() => {
+                  if (dim === d.id) {
+                    setDimBrowse(false)
+                    setDim('')
+                    setDimLast(d.id)
+                  } else {
+                    setDim(d.id)
+                    setDimBrowse(true)
+                    setDimLast(d.id)
+                  }
+                  setEntry('')
+                }}
+              >
+                {d.label}
+                <em>{dimCount(songs, d.id)}</em>
+              </button>
+            ))}
+          </div>
+        ) : null}
+
+        <div className="lib-body flex grow shrink-0 flex-col">
+          {tab === 'radio' ? (
+            <RadioList stations={favRadios} favAll />
+          ) : dimBrowse && dim ? (
+            <DimBrowseView
+              songs={songs}
+              dim={dim}
+              entry={entry}
+              view={view}
+              sortLabel={SORTS[sortIdx]}
+              showHidden={showHidden}
+              current={current}
+              onEntry={setEntry}
+              onSelect={select}
+            />
+          ) : (
+            <>
+              <LibraryList
+                flow
+                songs={inf.items}
+                view={view}
+                current={current}
+                selected={null}
+                withSrc
+                withAct
+                favAll
+                locLabel="服务器"
+                moreId={menu?.id}
+                footer={<InfiniteFoot inf={inf} extra={hiddenTail} />}
+                onSelect={select}
+                onFav={unFav}
+                onMore={openMenu}
+              />
+            </>
+          )}
+        </div>
+      </div>
+      {menu && menuSong ? (
+        <div
+          ref={menuRef}
+          className="rmenu outline-none"
+          role="menu"
+          tabIndex={-1}
+          onKeyDown={menuKeys}
+          onContextMenu={(e) => e.preventDefault()}
+          data-rmenu={menuSong.id}
+        >
+          <div className={RMH}>
+            {menuSong.t} — {menuSong.r}
+          </div>
+          <button className={RMI} role="menuitem" data-rm="play" onClick={() => menuAct('play')}>
+            <Icon name="i-play" />
+            <span>播放</span>
+          </button>
+          <button className={RMI} role="menuitem" data-rm="next" onClick={() => menuAct('next')}>
+            <Icon name="i-next" />
+            <span>下一首播放</span>
+          </button>
+          <button className={RMI} role="menuitem" data-rm="queue" onClick={() => menuAct('queue')}>
+            <Icon name="i-queue" />
+            <span>加入播放队列</span>
+          </button>
+          {RM_SEP}
+          <button
+            className={RMI}
+            role="menuitem"
+            data-rm="playlist"
+            onClick={() => menuAct('playlist')}
+          >
+            <Icon name="i-list-add" />
+            <span>加入歌单…</span>
+          </button>
+          <button
+            className={`${RMI} on`}
+            role="menuitem"
+            data-rm="fav"
+            onClick={() => menuAct('fav')}
+          >
+            <Icon name="i-heart" />
+            <span>取消收藏</span>
+          </button>
+          {menuSong.r ? (
+            <button
+              className={RMI}
+              role="menuitem"
+              data-rm="artist"
+              onClick={() => menuAct('artist')}
+            >
+              <Icon name="i-user" />
+              <span>查看歌手：{menuSong.r}</span>
+            </button>
+          ) : null}
+          {menuSong.b ? (
+            <button
+              className={RMI}
+              role="menuitem"
+              data-rm="album"
+              onClick={() => menuAct('album')}
+            >
+              <Icon name="i-disc" />
+              <span>查看专辑：{menuSong.b}</span>
+            </button>
+          ) : null}
+          {RM_SEP}
+          <button
+            className={`${RMI} danger`}
+            role="menuitem"
+            data-rm="del"
+            onClick={() => menuAct('del')}
+          >
+            <Icon name="i-trash" />
+            <span>移除</span>
+          </button>
+        </div>
+      ) : null}
+      {delCtx && delSong ? (
+        <div
+          className="rc-mask cf-mask items-center bg-[rgba(30,27,48,.26)] flex inset-0 justify-center p-3.5 fixed z-32"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setDelCtx(null)
+          }}
+        >
+          <div
+            className="rc-dialog cf-dialog bg-surface border-line border-solid border flex flex-col gap-2.5 max-w-full pb-[13px] pt-[15px] px-[17px] rounded-xl shadow-[0_20px_48px_rgba(20,18,40,.26)] w-[344px]"
+            role="dialog"
+            aria-modal="true"
+          >
+            <div className="rc-h [&_b]:text-ink [&_b]:text-[13px] [&_b]:font-bold [&_b]:tracking-[.2px] items-center flex justify-between mb-[1px]">
+              <b>移除这首歌？</b>
+              <Tooltip content="关闭">
+                <button
+                  className="rc-x [&_.icon]:h-[13px] [&_.icon]:w-[13px] text-ink-3 grid duration-[120ms] h-5.5 hover:bg-surface-2 hover:text-ink place-items-center rounded-[5px] transition-all w-5.5"
+                  onClick={() => setDelCtx(null)}
+                >
+                  <Icon name="i-close" />
+                </button>
+              </Tooltip>
+            </div>
+
+            <div className="cf-song items-center bg-surface-2 flex gap-[9px] min-w-0 px-2 py-[7px] rounded-[9px]">
+              <span
+                className={`cf-cv ${delSong.cv || 'g1'} bg-[linear-gradient(135deg,#F6D365,#F9A03F)] flex-none h-8.5 rounded-[7px] shadow-[inset_0_0_0_1px_rgba(255,255,255,.16)] w-8.5`}
+              ></span>
+              <span className="cf-info [&_.cf-path]:text-ink-3 [&_.cf-path]:text-[9px] [&_b]:text-ink [&_b]:text-[11.5px] [&_b]:font-semibold [&_b]:overflow-hidden [&_b]:text-ellipsis [&_b]:whitespace-nowrap [&_span]:text-ink-2 [&_span]:text-[9.5px] [&_span]:overflow-hidden [&_span]:text-ellipsis [&_span]:whitespace-nowrap flex flex-1 flex-col gap-[1px] min-w-0">
+                <b>{delSong.t}</b>
+                <span>
+                  {delSong.r}
+                  {delSong.b ? ' · ' + delSong.b : ''}
+                </span>
+                {delSong.p ? <span className="cf-path">{delSong.p}</span> : null}
+              </span>
+            </div>
+
+            <div className="cf-note text-ink-2 text-[9.8px] leading-[1.5]">
+              {delWipeable
+                ? '只把这首歌从收藏拿掉，硬盘上的文件默认保留。'
+                : '只从收藏索引里移除，服务器上的文件不动。'}
+            </div>
+
+            {delWipeable ? (
+              <div
+                className="cf-opt [&_.rc-hint]:text-[9px] [&_.rc-l]:text-ink [&_.rc-l]:text-[10.5px] [&_.rc-rowline]:gap-[9px] bg-surface-2 border-line border-solid border cursor-pointer flex flex-col gap-[5px] px-[9px] py-2 rounded-lg"
+                onClick={() => setWipe((v) => !v)}
+              >
+                <div className="rc-rowline [&_.switch]:border-0 [&_.switch]:cursor-pointer [&_.switch]:flex-none [&_.switch]:p-0 items-center flex gap-2.5 justify-between">
+                  <span className="rc-l text-ink-2 text-[10.5px] font-semibold">
+                    同时删除本地文件
+                  </span>
+                  <Tooltip content="连服务器硬盘上的文件一起删掉">
+                    <button
+                      className={`switch [&.on::after]:left-[13px] [&.on]:bg-accent after:bg-white after:content-[''] after:duration-[150ms] after:h-[11px] after:left-0.5 after:absolute after:rounded-full after:top-0.5 after:transition-all after:w-[11px] bg-line duration-[150ms] flex-none h-[15px] relative rounded-[9px] transition-all w-6.5${wipe ? ' on' : ''}`}
+                      role="switch"
+                      aria-checked={wipe ? 'true' : 'false'}
+                      onClick={(e) => {
+                        e.stopPropagation()
+                        setWipe((v) => !v)
+                      }}
+                    ></button>
+                  </Tooltip>
+                </div>
+                <div className="rc-hint [&.err]:text-[#C8625C] text-ink-3 text-[9.5px] leading-[1.45]">
+                  文件存放在服务器本机，开启后连文件一起删掉，无法恢复
+                </div>
+              </div>
+            ) : null}
+
+            <div className="rc-f [&_.btn-soft]:px-[13px] [&_.btn-soft]:py-[5px] [&_.btn-solid.is-off]:pointer-events-auto [&_.btn-solid]:px-[13px] [&_.btn-solid]:py-[5px] items-center flex gap-1.5 justify-end mt-[3px]">
+              <button
+                ref={delCancelRef}
+                className="btn-soft [&_.icon]:h-3 [&_.icon]:w-3 items-center bg-surface border-line border-solid border text-ink-2 flex duration-[150ms] flex-none text-[10.5px] gap-1.5 hover:bg-accent-soft hover:border-accent hover:text-accent px-3 py-[5px] rounded-[14px] transition-all"
+                onClick={() => setDelCtx(null)}
+              >
+                取消
+              </button>
+              <button
+                className="btn-solid cf-ok [&.is-off]:opacity-42 [&.is-off]:pointer-events-none [&.is-off]:shadow-[none] [&_.icon]:h-3 [&_.icon]:w-3 items-center bg-[#C8625C] border-transparent border-solid border text-white flex duration-[150ms] flex-none text-[10.5px] gap-1.5 hover:brightness-[1.07] px-3 py-[5px] rounded-[14px] shadow-[0_2px_6px_rgba(200,98,92,.3)] transition-all"
+                onClick={() => {
+                  const id = delSong.id
+                  const w = wipe && delWipeable
+                  setDelCtx(null)
+                  doRemove(id, w)
+                }}
+              >
+                移除
+              </button>
+            </div>
+          </div>
+        </div>
+      ) : null}
+      {radOpen ? (
+        <AddRadioModal stations={favRadios} onAdd={addRadio} onClose={() => setRadOpen(false)} />
+      ) : null}
+      <div className={`toast${toast ? ' on' : ''}`} role="status">
+        {toast}
+      </div>
+    </div>
+  )
+}
+
+export function RecentPane() {
+  const [view, setView] = useState<'list' | 'grid'>('list')
+  const { select } = useSelection()
+  const [recList, setRecList] = useState<Song[]>(recTracks)
+  // 总数即真实数据集长度（原稿写死 46 与数据对不上）
+  const [total, setTotal] = useState(recTracks.length)
+  const [favs, setFavs] = useState<Set<string>>(new Set())
+  const [toast, setToast] = useState('')
+  const [menu, setMenu] = useState<{ id: string; rect: DOMRect } | null>(null)
+  const menuRef = useRef<HTMLDivElement>(null)
+  useRmenu(menu, setMenu, menuRef)
+
+  const notify = (msg: string) => {
+    setToast(msg)
+    window.clearTimeout((notify as unknown as { t?: number }).t)
+    ;(notify as unknown as { t?: number }).t = window.setTimeout(() => setToast(''), 1500)
+  }
+
+  const songs = recList
+  // 无限滚动分页：recList 是可变列表（移除 / 清空），loaded 由 hook 按 length 收敛，无需 resetKey
+  const inf = useInfinite(songs)
+  const empty = !songs.length
+  const songById = (id: string) => recList.find((s) => s.id === id) || null
+  const menuSong = menu ? songById(menu.id) : null
+  const openMenu = (id: string, e: MouseEvent<HTMLElement>) => {
+    if (!songById(id)) return
+    if (e.type === 'contextmenu') {
+      // 右键：以鼠标点为锚打开；同一条目再右键 = 挪到新位置，不做 toggle 收起
+      e.preventDefault()
+      setMenu({ id, rect: ptRect(e.clientX, e.clientY) })
+      return
+    }
+    if (menu && menu.id === id) {
+      setMenu(null)
+      return
+    } // 再点同一个 ⋯ = 收起
+    setMenu({ id, rect: e.currentTarget.getBoundingClientRect() })
+  }
+  const toggleFav = (id: string) => {
+    setFavs((m) => {
+      const n = new Set(m)
+      if (n.has(id)) {
+        n.delete(id)
+        notify('已取消收藏')
+      } else {
+        n.add(id)
+        notify('已收藏')
+      }
+      return n
+    })
+  }
+  // 从最近播放移除是真删：行从列表里拿掉，总数一起减，不然数字当场对不上（原稿 removeRecent）
+  const removeRecent = (id: string) => {
+    setRecList((s) => s.filter((x) => x.id !== id))
+    setTotal((t) => Math.max(0, t - 1))
+    notify('已从最近播放移除')
+  }
+  const menuAct = (k: string) => {
+    if (!menu) return
+    const o = songById(menu.id)
+    setMenu(null)
+    if (!o) return
+    if (k === 'play') {
+      select(o.id)
+      notify('播放「' + o.t + '」')
+      return
+    }
+    if (k === 'fav') {
+      toggleFav(o.id)
+      return
+    }
+    if (k === 'del') {
+      removeRecent(o.id)
+      return
+    }
+    if (k === 'next') {
+      notify('已加入下一首播放')
+      return
+    }
+    if (k === 'queue') {
+      notify('已加入播放队列')
+      return
+    }
+    if (k === 'playlist') {
+      notify('选择要加入的歌单…')
+      return
+    }
+    if (k === 'artist') {
+      notify('查看歌手：' + o.r)
+      return
+    }
+    if (k === 'album') {
+      notify('查看专辑：' + o.b)
+      return
+    }
+  }
+  const clearRecent = () => {
+    if (!recList.length) {
+      notify('最近播放已经是空的')
+      return
+    }
+    setRecList([])
+    setTotal(0)
+    notify('已清空最近播放记录 · 只删本机日志，收藏还在')
+  }
+  return (
+    <div className={CONTENT} data-pane="recent">
+      <div className={PAGE_SCROLL}>
+        <div className={VHEAD}>
+          <div>
+            <div className={V_TITLE}>最近播放</div>
+            <div className={V_SUB}>
+              近 7 天 · {empty ? '还没有记录' : '已加载 ' + inf.loaded + ' / ' + total + ' 首'} ·
+              记录只留在本机
+            </div>
+          </div>
+          <div className="vh-acts [&_.vsw]:ml-0 items-center flex flex-none gap-2">
+            <div className={LIB_VSW} id="rc-vsw">
+              <Tooltip content="列表视图">
+                <button className={view === 'list' ? 'on' : ''} onClick={() => setView('list')}>
+                  <Icon name="i-list-music" />
+                </button>
+              </Tooltip>
+              <Tooltip content="缩略图视图">
+                <button className={view === 'grid' ? 'on' : ''} onClick={() => setView('grid')}>
+                  <Icon name="i-grid" />
+                </button>
+              </Tooltip>
+            </div>
+            <button
+              className="btn-soft [&_.icon]:h-3 [&_.icon]:w-3 items-center bg-surface border-line border-solid border text-ink-2 flex duration-[150ms] flex-none text-[10.5px] gap-1.5 hover:bg-accent-soft hover:border-accent hover:text-accent px-3 py-[5px] rounded-[14px] transition-all"
+              onClick={clearRecent}
+            >
+              清空记录
+            </button>
+          </div>
+        </div>
+        <div className="lib-body flex grow shrink-0 flex-col">
+          {empty ? (
+            <div className="lib-empty [&_.icon]:h-7 [&_.icon]:opacity-42 [&_.icon]:w-7 [&_b]:text-ink-2 [&_b]:text-[12px] [&_b]:font-semibold [&_span]:text-ink-3 [&_span]:text-[10px] items-center text-ink-3 flex flex-1 flex-col gap-[7px] justify-center">
+              <Icon name="i-clock" />
+              <b>还没有播放记录</b>
+              <span>听过的歌会自动出现在这里，只保留最近 7 天</span>
+            </div>
+          ) : (
+            <>
+              <LibraryList
+                flow
+                songs={inf.items}
+                view={view}
+                current="h0"
+                selected={null}
+                withTime
+                withSrc
+                withAct
+                favs={favs}
+                moreId={menu?.id}
+                footer={
+                  <InfiniteFoot
+                    inf={inf}
+                    extra={view === 'grid' ? '缩略图视图' : '按播放时间倒序'}
+                  />
+                }
+                onSelect={select}
+                onFav={toggleFav}
+                onMore={openMenu}
+              />
+            </>
+          )}
+        </div>
+      </div>
+      {menu && menuSong ? (
+        <div
+          ref={menuRef}
+          className="rmenu outline-none"
+          role="menu"
+          tabIndex={-1}
+          onKeyDown={menuKeys}
+          onContextMenu={(e) => e.preventDefault()}
+          data-rmenu={menuSong.id}
+        >
+          <div className={RMH}>
+            {menuSong.t} — {menuSong.r}
+          </div>
+          <button className={RMI} role="menuitem" data-rm="play" onClick={() => menuAct('play')}>
+            <Icon name="i-play" />
+            <span>播放</span>
+          </button>
+          <button className={RMI} role="menuitem" data-rm="next" onClick={() => menuAct('next')}>
+            <Icon name="i-next" />
+            <span>下一首播放</span>
+          </button>
+          <button className={RMI} role="menuitem" data-rm="queue" onClick={() => menuAct('queue')}>
+            <Icon name="i-queue" />
+            <span>加入播放队列</span>
+          </button>
+          {RM_SEP}
+          <button
+            className={RMI}
+            role="menuitem"
+            data-rm="playlist"
+            onClick={() => menuAct('playlist')}
+          >
+            <Icon name="i-list-add" />
+            <span>加入歌单…</span>
+          </button>
+          <button
+            className={`${RMI}${favs.has(menuSong.id) ? ' on' : ''}`}
+            role="menuitem"
+            data-rm="fav"
+            onClick={() => menuAct('fav')}
+          >
+            <Icon name="i-heart" />
+            <span>{favs.has(menuSong.id) ? '取消收藏' : '收藏'}</span>
+          </button>
+          {menuSong.r ? (
+            <button
+              className={RMI}
+              role="menuitem"
+              data-rm="artist"
+              onClick={() => menuAct('artist')}
+            >
+              <Icon name="i-user" />
+              <span>查看歌手：{menuSong.r}</span>
+            </button>
+          ) : null}
+          {menuSong.b ? (
+            <button
+              className={RMI}
+              role="menuitem"
+              data-rm="album"
+              onClick={() => menuAct('album')}
+            >
+              <Icon name="i-disc" />
+              <span>查看专辑：{menuSong.b}</span>
+            </button>
+          ) : null}
+          {RM_SEP}
+          <button
+            className={`${RMI} danger`}
+            role="menuitem"
+            data-rm="del"
+            onClick={() => menuAct('del')}
+          >
+            <Icon name="i-trash" />
+            <span>从最近播放移除</span>
+          </button>
+        </div>
+      ) : null}
+      <div className={`toast${toast ? ' on' : ''}`} role="status">
+        {toast}
+      </div>
+    </div>
+  )
+}

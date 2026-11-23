@@ -1,161 +1,105 @@
-import { useEffect, useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState } from 'react'
 
-import { ConfirmDialogHost } from './components/ConfirmDialogHost'
+import { BigScreen } from './components/BigScreen'
 import { ExtendedMode } from './components/ExtendedMode'
-import { FullPlayer } from './components/FullPlayer'
-import { PlayerBar } from './components/PlayerBar'
+import type { ExtView } from './components/ExtensionsPane'
+import { HomePane } from './components/HomePane'
+import { LibraryPane, LikedPane, PlaylistsPane, RecentPane } from './components/MusicPanes'
+import { Overlay, type OverlayKind } from './components/Overlay'
+import { MODES, PlayerBar } from './components/PlayerBar'
+import { SettingsPane } from './components/SettingsPanel'
 import { Sidebar } from './components/Sidebar'
-import { SongMenuHost } from './components/SongMenu'
-import { TitleBar } from './components/TitleBar'
-import { Toasts } from './components/Toasts'
-import { flashTip } from './components/ui/Tooltip'
-import { PageActiveProvider } from './hooks/usePageActive'
-import { FavoritesPage } from './pages/FavoritesPage'
-import { FoldersView } from './pages/FoldersView'
-import { HomePage } from './pages/HomePage'
-import { LibraryPage } from './pages/LibraryPage'
-import { PlaylistDetailPage } from './pages/PlaylistDetailPage'
-import { PlaylistsPage } from './pages/PlaylistsPage'
-import { RadioPage } from './pages/RadioPage'
-import { RecentPage } from './pages/RecentPage'
-import { SettingsPage } from './pages/SettingsPage'
-import { subscribeCastState, useDlna } from './state/dlna'
-import { installMediaCommands } from './state/media-commands'
-import { installMiniHost } from './state/mini-host'
-import { useRenderCacheReconcile } from './state/render-cache'
-import { installMetadataWatch } from './state/song-metadata'
-import { useAuth } from './state/useAuth'
-import { installMediaSessionHandlers, installNowPlayingSync, primeAudio } from './state/usePlayer'
-import { installLocalFileIntake } from './state/useLocalFiles'
-import { installClientUpdateProgress } from './state/useClientUpdate'
-import { usePlaylists } from './state/usePlaylists'
-import { useSettings, watchSystemTheme } from './state/useSettings'
-import { routeFromPath, useUi } from './state/useUi'
-
-/** 启动编排只跑一次：StrictMode 会挂上→卸下→再挂上，重跑会多建一个 ApiClient 与一次刷新 */
-let booted = false
-
-/** 页面槽的键：一个来源 / 一种看法各占一槽，换回来时筛选条件不会跟着丢 */
-type SlotKey =
-  | 'home'
-  | 'library'
-  | 'radio'
-  | 'folders'
-  | 'playlists'
-  | 'playlist'
-  | 'favorites'
-  | 'recent'
-  | 'settings'
-
-/** 页面槽：常驻（首次访问才挂、之后不卸），不活跃时只藏起来 */
-function PageSlot({ active, children }: { active: boolean; children: ReactNode }) {
-  return (
-    <section className="page-slot" data-hidden={active ? 'false' : 'true'} aria-hidden={!active}>
-      <PageActiveProvider value={active}>{children}</PageActiveProvider>
-    </section>
-  )
-}
+import { WinTopBar } from './components/WinTopBar'
+import { recentTracks, type PaneId, type Track } from './lib/data'
+import { DEFAULT_SETTINGS, type Settings } from './lib/settings'
+import { useUi } from './state/useUi'
 
 /**
  * 主窗口根。
  *
- * 结构固定为三层：标题栏 / 「两个内容面」/ 播放条（播放条在原生面里）。
- * 原生面里的每个页面各占一个**常驻页面槽**（只换可见性，不卸载），
- * 于是切页时筛选条件、滚动位置、已加载的列表都还是离开时的样子。
- *
- * ★ 页面组件不许自己读路由：常驻之后，不活跃的那份实例读到的已经属于别人了。
- *   参数一律由页面槽经 props 传进去（见下面的 slots 表）。
+ * ★ 这一版是**原型的 1:1 移植**：组件与版式照抄 `songloft-ui-react`，
+ *   数据全部来自 `lib/data.ts` / `lib/dataset.ts` 的 mock，不接后端。
+ *   播放、登录、设置都还是原型的本地状态 —— 下一阶段才把它们换成真实 store。
+ * ★ 与原型的唯一结构差异：原型每个屏自绘一张 `.win` 卡片（设计稿画布上摆着多张），
+ *   真实应用外面已经有一张 `.win`，所以这里直接铺满窗口。
  */
 export function App() {
-  const [query, setQuery] = useState('')
-  // 扩展页视图记忆：切回音乐面再切回来，仍落在上次打开的管理 / 商店
-  const [extensionView, setExtensionView] = useState<'manage' | 'store'>('manage')
-  const route = useUi((state) => state.nativeRoute)
   const surface = useUi((state) => state.surface)
   const showSurface = useUi((state) => state.showSurface)
   const fullPlayer = useUi((state) => state.fullPlayer)
   const setFullPlayer = useUi((state) => state.setFullPlayer)
-  const authStatus = useAuth((state) => state.status)
-  const loadPlaylists = usePlaylists((state) => state.load)
 
-  // 版本协调：后端版本 / 插件列表签名变了就请主进程清掉对应会话缓存
-  useRenderCacheReconcile()
+  const [pane, setPane] = useState<PaneId>('home')
+  const [settings, setSettings] = useState<Settings>(DEFAULT_SETTINGS)
+  const [overlay, setOverlay] = useState<OverlayKind>(null)
+  const [mode, setMode] = useState(1)
+  const [playing, setPlaying] = useState(false)
+  const [liked, setLiked] = useState(true)
+  // 播放队列（mock）：初始取最近播放，当前曲 = 夜航星（与原型播放条文案一致）
+  const [queue, setQueue] = useState<Track[]>(recentTracks)
+  const [curIdx, setCurIdx] = useState(0)
+  const curTrack = queue[curIdx]
 
-  /*
-   * 启动顺序：设置 → 会话 → 预载。
-   *
-   * ★ 设置必须在前：皮肤 / 明暗要在第一帧就落到 <html> 上，晚一帧会看见旧配色闪一下；
-   *   会话 bootstrap 又要读 settings.activeServerUrl，顺序反过来就得多一次重试。
-   * ★ 只有这一处用一次性守卫：它做的是一件事，不是订阅。订阅（下面那几条）不能这么写 ——
-   *   StrictMode 卸下时会退订，守卫会让第二次挂载直接 return，订阅从此再也装不回来。
-   */
-  useEffect(() => {
-    if (booted) return
-    booted = true
-    void useSettings
-      .getState()
-      .load()
-      .then(() => useAuth.getState().bootstrap())
-      .then(() => {
-        // 播放要读设置（音量 / 播放模式），必须在设置到位之后再起
-        primeAudio()
-        void useDlna.getState().sync()
-        if (useAuth.getState().status === 'authenticated') void loadPlaylists({ silent: true })
+  const playIdx = (index: number) =>
+    setCurIdx(((index % queue.length) + queue.length) % queue.length)
+  const nextTrack = () => {
+    if (mode === 0 && queue.length > 1) {
+      // 随机：挑一首与当前不同的
+      setCurIdx((current) => {
+        let next = current
+        while (next === current) next = Math.floor(Math.random() * queue.length)
+        return next
       })
-  }, [loadPlaylists])
-
-  /*
-   * 播放与系统之间的接线。
-   *
-   * ★ 这一组**不能**放进上面那个一次性守卫：StrictMode 会挂上→卸下→再挂上，
-   *   守卫会让第二次挂载直接 return，订阅被卸掉之后再也没装回来。
-   * ★ installMiniHost / installLocalFileIntake 自己会在装上时主动问一句
-   *   「迷你窗现在开着没有 / 有没有排队的本地文件」，所以重装是安全的。
-   */
-  useEffect(() => {
-    const disposers = [
-      installMiniHost(),
-      installLocalFileIntake(),
-      subscribeCastState(),
-      installMetadataWatch(),
-      installMediaSessionHandlers(),
-      installNowPlayingSync(),
-      installClientUpdateProgress(),
-      installMediaCommands({
-        toggleLyrics: () => useUi.getState().togglePanel('now-playing')
-      })
-    ]
-    return () => {
-      for (const dispose of disposers) dispose()
+      return
     }
-  }, [])
-
-  useEffect(() => {
-    const offTheme = watchSystemTheme()
-    // 另一个窗口改了设置（换皮肤 / 拧不透明度）：收下并重新套到根节点
-    const offSettings = window.songloft.on.settingsChanged((next) =>
-      useSettings.getState().apply(next)
+    playIdx(curIdx + 1)
+  }
+  const prevTrack = () => playIdx(curIdx - 1)
+  const removeIdx = (index: number) => {
+    if (queue.length <= 1) return
+    const next = queue.filter((_, key) => key !== index)
+    setQueue(next)
+    setCurIdx((current) =>
+      index < current
+        ? current - 1
+        : index === current
+          ? Math.min(current, next.length - 1)
+          : current
     )
-    // 主进程菜单发来的导航（应用菜单里的「设置」「曲库」）
-    const offNavigate = window.songloft.on.navigate((path) => {
-      const target = routeFromPath(path)
-      if (target) useUi.getState().navigate(target)
-    })
-    // 迷你窗开合：主进程是那个窗口的唯一主人，渲染层只能听它的回声
-    const offMini = window.songloft.mini.onOpen((open) => useUi.getState().setMiniOpen(open))
-    void window.songloft.mini.isOpen().then((open) => useUi.getState().setMiniOpen(open))
-    return () => {
-      offTheme()
-      offSettings()
-      offNavigate()
-      offMini()
-    }
-  }, [])
+  }
 
-  // 有会话之后歌单才有意义：登录成功那一刻补一次（侧栏要立刻有内容）
+  const [loggedIn, setLoggedIn] = useState(true)
+  // 扩展页视图记忆：切走再回来仍落在上次打开的视图
+  const [extensionView, setExtensionView] = useState<ExtView>('manage')
+  // 设置页不进侧边栏：齿轮打开时记住来源页，关闭时回到那里
+  const prevPane = useRef<PaneId>('home')
+  const openSettings = () => {
+    if (pane === 'settings') setPane(prevPane.current)
+    else {
+      prevPane.current = pane
+      setPane('settings')
+    }
+  }
+
+  // 皮肤 = data-theme（6 款）；明暗 = data-mode（auto 时由系统偏好解析）
   useEffect(() => {
-    if (authStatus === 'authenticated') void loadPlaylists({ silent: true })
-  }, [authStatus, loadPlaylists])
+    document.documentElement.dataset.theme = settings.theme
+  }, [settings.theme])
+
+  useEffect(() => {
+    const root = document.documentElement
+    if (settings.themeMode !== 'auto') {
+      root.dataset.mode = settings.themeMode
+      return
+    }
+    const media = window.matchMedia('(prefers-color-scheme: dark)')
+    const apply = () => {
+      root.dataset.mode = media.matches ? 'dark' : 'light'
+    }
+    apply()
+    media.addEventListener('change', apply)
+    return () => media.removeEventListener('change', apply)
+  }, [settings.themeMode])
 
   // 最大化 / 全屏时把窗口阴影那圈边距收掉（否则四周会露出桌面）
   useEffect(() => {
@@ -174,7 +118,7 @@ export function App() {
     }
   }, [])
 
-  // Esc 收起满窗播放（与标题栏那颗收起钮同一条出口）
+  // Esc 收起满窗播放
   useEffect(() => {
     if (!fullPlayer) return
     const onKey = (event: KeyboardEvent) => {
@@ -184,55 +128,61 @@ export function App() {
     return () => window.removeEventListener('keydown', onKey)
   }, [fullPlayer, setFullPlayer])
 
-  const slots: { key: SlotKey; node: ReactNode }[] = [
-    { key: 'home', node: <HomePage /> },
-    { key: 'library', node: <LibraryPage /> },
-    { key: 'radio', node: <RadioPage /> },
-    { key: 'folders', node: <FoldersView path={route.name === 'folders' ? route.path : ''} /> },
-    { key: 'playlists', node: <PlaylistsPage /> },
-    { key: 'playlist', node: <PlaylistDetailPage id={route.name === 'playlist' ? route.id : 0} /> },
-    { key: 'favorites', node: <FavoritesPage /> },
-    { key: 'recent', node: <RecentPage /> },
-    {
-      key: 'settings',
-      node: <SettingsPage section={route.name === 'settings' ? route.section : 'general'} />
-    }
-  ]
+  const update = (patch: Partial<Settings>) => setSettings((current) => ({ ...current, ...patch }))
 
   return (
     <>
-      <div className="win" data-auth={authStatus} data-fullplayer={fullPlayer}>
-        {/*
-          扩展面（原型 ExtendedMode）自带顶栏，整块铺满标题栏以下的区域，
-          所以扩展态不渲染音乐面的 TitleBar —— 两个内容面的顶栏组合本来就不同。
-        */}
+      <div
+        className="win"
+        data-auth={loggedIn ? 'authenticated' : 'guest'}
+        data-fullplayer={fullPlayer}
+      >
         {surface === 'extensions' ? null : (
-          <TitleBar
-            query={query}
-            onQuery={setQuery}
-            onSearch={(value) => {
-              // 原型只有顶栏那颗搜索框，没有搜索结果页 —— 按「严格 1:1」暂不实现
-              if (value.trim()) flashTip('原型没有搜索结果页，这一版暂不实现搜索')
-            }}
+          <WinTopBar
+            onTheme={() => setOverlay('theme')}
+            onSettings={openSettings}
+            onGotoMini={() => void window.songloft.mini.setOpen(true)}
+            onGotoExtended={() => showSurface('extensions')}
           />
         )}
 
         <div className="surface-host">
           <div className="surface" data-hidden={surface !== 'native'}>
-            <div className="shell-body">
-              <Sidebar />
-              <main className="main-scroll">
-                <div className="page-host">
-                  {slots.map((slot) => (
-                    <PageSlot key={slot.key} active={route.name === slot.key}>
-                      {slot.node}
-                    </PageSlot>
-                  ))}
-                </div>
-              </main>
+            {/* 设置页是普通内容页：侧边栏常驻，齿轮只是把内容区切到设置面板 */}
+            <div className="normal-body flex min-h-0 flex-1 [&_.content.on]:flex [&_.content]:mt-3 [&_.content]:hidden [&_.content]:flex-col [&_.content]:gap-3.5 [&_.content]:pb-[6px] [&_.content]:px-6.5">
+              <Sidebar active={pane} onChange={setPane} />
+              {pane === 'home' ? <HomePane onRandom={() => setPlaying(true)} /> : null}
+              {pane === 'library' ? <LibraryPane /> : null}
+              {pane === 'playlists' ? <PlaylistsPane /> : null}
+              {pane === 'liked' ? <LikedPane /> : null}
+              {pane === 'recent' ? <RecentPane /> : null}
+              {pane === 'settings' ? (
+                <SettingsPane
+                  settings={settings}
+                  update={update}
+                  onReset={() => setSettings(DEFAULT_SETTINGS)}
+                  loggedIn={loggedIn}
+                  onLogin={() => setLoggedIn(true)}
+                  onLogout={() => setLoggedIn(false)}
+                />
+              ) : null}
             </div>
-            <PlayerBar />
-            {fullPlayer ? <FullPlayer /> : null}
+            <PlayerBar
+              mode={mode}
+              onMode={() => setMode((current) => (current + 1) % MODES.length)}
+              playing={playing}
+              onToggle={() => setPlaying((current) => !current)}
+              liked={liked}
+              onLike={() => setLiked((current) => !current)}
+              onGotoBig={() => setFullPlayer(true)}
+              track={curTrack}
+              onPrev={prevTrack}
+              onNext={nextTrack}
+              queue={queue}
+              curIdx={curIdx}
+              onPlayIdx={playIdx}
+              onRemoveIdx={removeIdx}
+            />
           </div>
 
           <div className="surface" data-hidden={surface !== 'extensions'}>
@@ -243,10 +193,32 @@ export function App() {
             />
           </div>
         </div>
+
+        {fullPlayer ? (
+          <div className="absolute inset-0 z-50">
+            <BigScreen
+              track={curTrack}
+              playing={playing}
+              onToggle={() => setPlaying((current) => !current)}
+              onPrev={prevTrack}
+              onNext={nextTrack}
+              liked={liked}
+              onLike={() => setLiked((current) => !current)}
+              mode={mode}
+              onMode={() => setMode((current) => (current + 1) % MODES.length)}
+              onBack={() => setFullPlayer(false)}
+            />
+          </div>
+        ) : null}
       </div>
-      <Toasts />
-      <SongMenuHost />
-      <ConfirmDialogHost />
+
+      <Overlay
+        kind={overlay}
+        settings={settings}
+        onTheme={(id) => update({ theme: id })}
+        onThemeMode={(themeMode) => update({ themeMode })}
+        onClose={() => setOverlay(null)}
+      />
     </>
   )
 }

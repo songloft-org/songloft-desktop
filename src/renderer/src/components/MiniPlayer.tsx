@@ -1,190 +1,292 @@
-import { useMemo } from 'react'
-
-import { displayArtist } from '@/lib/format'
-import { fallbackTitle, songCoverUrl } from '@shared/metadata'
-import { useMiniView } from '@/state/useMiniView'
-import { usePlayer } from '@/state/usePlayer'
-import { usePlaylists } from '@/state/usePlaylists'
-import { LyricsView } from './LyricsView'
+import { useState } from 'react'
+import { CoverArt, Icon } from './ui/Icon'
 import { QueuePanel, type QueueRow } from './QueuePanel'
-import { MODE_LABEL, modeIcon } from './play-mode'
-import { Cover } from './ui/Cover'
-import { Icon } from './ui/Icon'
+import { Tooltip } from './ui/Tooltip'
 
-const CTRL =
-  'grid h-6 w-6 flex-none place-items-center rounded text-ink-2 transition-colors hover:bg-[rgba(127,119,221,.12)] hover:text-accent disabled:opacity-40'
+/** 播放模式轮换：随机 → 列表循环 → 单曲循环（与原稿全局 script 一致，默认列表循环） */
+const MODES = [
+  { icon: 'i-shuffle', title: '随机' },
+  { icon: 'i-repeat', title: '列表循环' },
+  { icon: 'i-repeat1', title: '单曲循环' }
+] as const
 
-/**
- * 迷你播放条（300×48）。
- *
- * 布局照设计稿：左封面 45px，右侧两行（歌名 / 歌手），中段是传输控制与时间；
- * 指针压在中段才换出按钮，边缘留给拖窗与进度条。下方面板由 useMiniView 的
- * 「此刻那一块」高度决定，窗口高度由主进程按上报的布局算（见 MiniApp）。
- *
- * ★ 播放状态读的是 usePlayer（宿主 / 镜像的分流已在 store 层做过），
- *   所以这一条在两个身份下是同一份实现，一个分支都不必写。
- */
-export function MiniPlayer() {
-  const player = usePlayer()
-  const panel = useMiniView((state) => state.panel)
-  const togglePanel = useMiniView((state) => state.togglePanel)
-  const panelHeight = useMiniView((state) => state.heights[state.panel ?? 'lyrics'])
-  const favorite = useMiniView((state) => state.favorite)
-  const favoriteIds = usePlaylists((state) => state.favoriteIds)
-  const toggleFavorite = usePlaylists((state) => state.toggleFavorite)
+const MBTN_CORE =
+  '[&.on]:text-accent [&.play]:bg-accent [&.play]:text-white [&.play]:h-6 [&.play]:rounded-full [&.play]:w-6 [&.play_.icon]:fill-white [&.play_.icon]:h-[13px] [&.play_.icon]:stroke-none [&.play_.icon]:w-[13px] [&_.icon]:h-[15px] [&_.icon]:w-[15px] text-ink-2 grid flex-none h-4.5 place-items-center w-4.5'
+const MBTN_CORE_HIDDEN =
+  '[&.on]:text-accent [&.play]:bg-accent [&.play]:text-white [&.play]:h-6 [&.play]:rounded-full [&.play]:w-6 [&.play_.icon]:fill-white [&.play_.icon]:h-[13px] [&.play_.icon]:stroke-none [&.play_.icon]:w-[13px] [&_.icon]:h-[15px] [&_.icon]:w-[15px] hidden flex-none h-4.5 place-items-center w-4.5'
 
-  const song = useMemo(
-    () =>
-      player.cursor >= 0 && player.cursor < player.order.length
-        ? player.queue[player.order[player.cursor]]
-        : null,
-    [player.cursor, player.order, player.queue]
-  )
+const M_COVER =
+  'm-cover [&_svg]:h-full [&_svg]:w-full h-[45px] left-0 overflow-hidden absolute rounded-[8px_0_0_0] top-0 w-[45px]'
+const M_TOP =
+  'm-top [&_.icon]:h-2.5 [&_.icon]:stroke-[2] [&_.icon]:w-2.5 [&_button:hover]:text-ink [&_button]:text-ink-3 [&_button]:grid [&_button]:h-[13px] [&_button]:place-items-center [&_button]:w-3.5 items-center flex gap-1.5 h-[13px] justify-end left-[45px] pr-1.5 absolute right-0 top-0 z-2'
+const M_BODY =
+  'm-body [&:hover_.m-d]:hidden [&:hover_.m-fade]:opacity-100 [&:hover_.m-h]:flex [&:hover_.m-transient]:grid items-center flex gap-1 h-[45px] left-[45px] absolute px-2 py-0 right-0 top-0'
+const M_D = 'm-d items-center flex gap-[3px] h-full w-full'
+const M_SONG =
+  'm-song [&_b]:text-ink [&_b]:text-[11px] [&_b]:font-semibold [&_b]:overflow-hidden [&_b]:text-ellipsis [&_b]:whitespace-nowrap [&_span]:text-ink-3 [&_span]:text-[9px] [&_span]:overflow-hidden [&_span]:text-ellipsis [&_span]:whitespace-nowrap flex flex-1 flex-col justify-center leading-[1.25] min-w-0'
+const M_TIME =
+  'm-time [&_b]:text-ink-2 [&_b]:font-semibold text-ink-3 flex-none text-[10px] whitespace-nowrap'
+const M_H = 'm-h items-center hidden gap-[3px] h-full w-full'
+const M_BTN_LIKE = `m-btn m-fade ${MBTN_CORE} duration-[150ms] opacity-0 transition-[opacity]`
+const M_BTN_MODE = `m-btn mode-on m-transient text-ink-2 ${MBTN_CORE_HIDDEN}`
+const M_BTN_CAST = `m-btn m-transient ${MBTN_CORE_HIDDEN}`
+const M_BTN = `m-btn ${MBTN_CORE}`
+const M_BTN_PLAY = `m-btn play ${MBTN_CORE}`
+const M_VOL =
+  'm-vol [&_.icon]:text-ink-2 [&_.icon]:flex-none [&_.icon]:h-3.5 [&_.icon]:w-3.5 items-center flex flex-1 gap-[5px] min-w-0'
 
-  const duration = player.duration || song?.duration || 0
-  const position = player.currentTime
-  const percent = duration > 0 ? Math.min(100, (position / duration) * 100) : 0
-  const liked = song ? favorite || favoriteIds.has(song.id) : false
+const MINI_PLAYER =
+  'mini-player bg-surface border-line border-solid border h-12 overflow-hidden relative rounded-[9px] shadow-[var(--shadow)] w-[300px]'
+const M_PROG =
+  "m-prog [&_i::after]:bg-accent [&_i::after]:content-[''] [&_i::after]:h-1.5 [&_i::after]:absolute [&_i::after]:rounded-full [&_i::after]:right-[-3px] [&_i::after]:top-[-1.5px] [&_i::after]:w-1.5 [&_i]:bg-accent [&_i]:block [&_i]:h-full [&_i]:relative [&_i]:w-[44%] before:-bottom-0.5 before:content-[''] before:left-0 before:absolute before:right-0 before:-top-1 bg-line bottom-0 h-[3px] left-0 absolute right-0 z-4"
 
-  const rows: QueueRow[] = player.order.map((queueIndex, orderIndex) => {
-    const item = player.queue[queueIndex]
-    return {
-      key: `${orderIndex}-${queueIndex}-${item?.id ?? 0}`,
-      index: queueIndex,
-      title: item ? fallbackTitle(item) : '未知歌曲',
-      artist: item ? displayArtist(item.artist) : '',
-      duration: item?.duration ?? 0,
-      current: orderIndex === player.cursor
-    }
-  })
+const MQ_STAGE =
+  'mq-stage [&_.mini-player]:order-1 [&_.mq-compact]:order-2 [&_.mq-panel]:order-2 flex flex-col gap-1.5 w-[300px]'
+const MQ_STAGE_FLIP =
+  'mq-stage mq-flip [&_.mini-player]:order-2 [&_.mq-compact]:order-1 [&_.mq-panel]:order-1 flex flex-col gap-1.5 w-[300px] [&_.mq-head]:border-line [&_.mq-head]:border-b [&_.mq-head]:[border-top:0] [&_.mq-head]:order-1 [&_.mq-list]:order-2'
+const MQ_COMPACT =
+  'mq-compact bg-surface border-line border-solid border flex flex-col px-0 py-[3px] rounded-[9px] shadow-[0_10px_26px_rgba(40,35,80,.16)] w-[300px]'
+const CQ =
+  'cq [&.cur]:bg-[rgba(127,119,221,.1)] [&.cur]:text-accent [&.cur]:font-semibold [&_.ct]:flex-1 [&_.ct]:min-w-0 [&_.ct]:overflow-hidden [&_.ct]:text-ellipsis [&_.ct]:whitespace-nowrap [&_.dot]:bg-accent [&_.dot]:flex-none [&_.dot]:h-[3px] [&_.dot]:rounded-full [&_.dot]:w-[3px] [&_.dur]:text-ink-3 [&_.dur]:flex-none [&_.dur]:text-[9px] items-center text-ink-3 flex text-[10.5px] gap-[7px] h-[27px] px-2.5 py-0'
+
+const MINI_CAP = 'mini-cap text-ink-2 text-[11px] mb-[7px]'
+
+/** 迷你队列条目：原稿硬编码文案（时长格式 5:14 与数据集 05:14 不一致，逐字照抄故不接数据） */
+type MqRow = QueueRow
+const MQ_ROWS: MqRow[] = [
+  { idx: '01', tt: '十七岁的雨季', dur: '5:14' },
+  { idx: '02', tt: '祝你一路顺风', dur: '4:35' },
+  { idx: '03', tt: '今年夏天', dur: '4:58' },
+  { idx: '', tt: '不是每个恋曲都有美好回忆', dur: '5:32', cur: true },
+  { idx: '05', tt: '为什么受伤的总是我', dur: '4:41' },
+  { idx: '06', tt: '牵挂你的我', dur: '4:12' },
+  { idx: '07', tt: '戏梦', dur: '3:58' },
+  { idx: '08', tt: '稻草人', dur: '4:26' },
+  { idx: '09', tt: '用心良苦', dur: '4:47' },
+  { idx: '10', tt: '别了夏天', dur: '5:03' },
+  { idx: '11', tt: '海阔天空', dur: '5:26' },
+  { idx: '12', tt: '千千阙歌', dur: '4:59' }
+]
+
+const COMPACT_ROWS: MqRow[] = [
+  { idx: '', tt: '今年夏天', dur: '4:58' },
+  { idx: '', tt: '不是每个恋曲都有美好回忆', dur: '5:32', cur: true },
+  { idx: '', tt: '为什么受伤的总是我', dur: '4:41' }
+]
+
+/** 单个迷你播放器条（原稿五个实例的公共结构；hover 换面全靠 class 串里的 CSS 变体，无需 JS） */
+export function MiniBar({
+  initialPlaying,
+  queueOn,
+  songTitle,
+  songArtist,
+  curTime,
+  totalTime,
+  onRestore
+}: {
+  initialPlaying: boolean
+  queueOn: boolean
+  songTitle: string
+  songArtist: string
+  curTime: string
+  totalTime: string
+  onRestore?: () => void
+}) {
+  const [modeIdx, setModeIdx] = useState(1)
+  const [playing, setPlaying] = useState(initialPlaying)
 
   return (
-    <div className="mini-player flex w-[300px] flex-col overflow-hidden rounded-[9px] border border-solid border-line bg-surface shadow-[var(--shadow)]">
-      <div className="group relative h-12 flex-none overflow-hidden">
-        <div className="absolute left-0 top-0 h-12 w-12 overflow-hidden rounded-l-[9px]">
-          <Cover coverUrl={songCoverUrl(song)} width={96} size={48} radius={0} />
-        </div>
-
-        <div className="absolute inset-y-0 left-12 right-0 flex items-center gap-1 px-2">
-          <div className="flex min-w-0 flex-1 flex-col leading-[1.25]">
-            <b className="truncate text-[11px] font-semibold text-ink">
-              {song ? fallbackTitle(song) : '未在播放'}
-            </b>
-            <span className="truncate text-[9px] text-ink-3">
-              {song ? displayArtist(song.artist) : 'Songloft'}
-            </span>
+    <div className={MINI_PLAYER}>
+      <div className={M_COVER}>
+        <CoverArt />
+      </div>
+      <div className={M_TOP}>
+        <Tooltip content="还原为主窗口">
+          <button onClick={() => onRestore?.()}>
+            <Icon name="i-restore" />
+          </button>
+        </Tooltip>
+        <Tooltip content="关闭">
+          <button>
+            <Icon name="i-close" />
+          </button>
+        </Tooltip>
+      </div>
+      <div className={M_BODY}>
+        <div className="m-info flex-1 h-full min-w-0">
+          <div className={M_D}>
+            <div className={M_SONG}>
+              <b>{songTitle}</b>
+              <span>{songArtist}</span>
+            </div>
+            <div className={M_TIME}>
+              <b>{curTime}</b>/{totalTime}
+            </div>
           </div>
-
-          {/* 中段控制：只在指针压上来时出现（边缘留给拖窗） */}
-          <div className="absolute inset-y-0 left-0 right-0 hidden items-center gap-0.5 bg-surface px-1.5 group-hover:flex">
-            <button
-              className={CTRL}
-              onClick={() => player.cyclePlayMode()}
-              aria-label={MODE_LABEL[player.playMode]}
-            >
-              {modeIcon(player.playMode, 'h-3.5 w-3.5')}
-            </button>
-            <button
-              className={CTRL}
-              disabled={!song}
-              onClick={() => void player.previous()}
-              aria-label="上一首"
-            >
-              <Icon name="i-prev" className="h-3.5 w-3.5" />
-            </button>
-            <button
-              className="grid h-6 w-6 flex-none place-items-center rounded-full bg-accent text-white disabled:opacity-45"
-              disabled={!song}
-              onClick={() => void player.toggle()}
-              aria-label={player.playing ? '暂停' : '播放'}
-            >
-              <Icon
-                name={player.playing ? 'i-pause' : 'i-play'}
-                className="h-3 w-3 fill-white stroke-none"
-              />
-            </button>
-            <button
-              className={CTRL}
-              disabled={!song}
-              onClick={() => void player.next(false)}
-              aria-label="下一首"
-            >
-              <Icon name="i-next" className="h-3.5 w-3.5" />
-            </button>
-
-            <span className="mini-time ml-auto whitespace-nowrap text-[9px] text-ink-3">
-              <b className="font-semibold text-ink-2">{formatTime(position)}</b>/
-              {formatTime(duration)}
-            </span>
-
-            <button
-              className={`${CTRL}${liked ? ' text-accent' : ''}`}
-              disabled={!song}
-              onClick={() => song && void toggleFavorite(song)}
-              aria-label={liked ? '取消收藏' : '收藏'}
-            >
-              <Icon name="i-heart" className="h-3.5 w-3.5" />
-            </button>
-            <button
-              className={`${CTRL}${panel === 'lyrics' ? ' text-accent' : ''}`}
-              onClick={() => togglePanel('lyrics')}
-              aria-label="歌词"
-            >
-              <Icon name="i-cc" className="h-3.5 w-3.5" />
-            </button>
-            <button
-              className={`${CTRL}${panel === 'queue' ? ' text-accent' : ''}`}
-              onClick={() => togglePanel('queue')}
-              aria-label="播放队列"
-            >
-              <Icon name="i-queue" className="h-3.5 w-3.5" />
-            </button>
-            <button
-              className={CTRL}
-              onClick={() => void window.songloft.mini.setOpen(false)}
-              aria-label="关闭迷你播放器"
-            >
-              <Icon name="i-close" className="h-3.5 w-3.5" />
-            </button>
+          <div className={M_H}>
+            <Tooltip content="喜欢">
+              <button className={M_BTN_LIKE}>
+                <Icon name="i-heart" />
+              </button>
+            </Tooltip>
+            <div className={M_VOL}>
+              <Icon name="i-volume" />
+              <div className="m-volbar [&_i]:bg-accent [&_i]:block [&_i]:h-full [&_i]:w-[64%] bg-line flex-1 h-[3px] min-w-0 overflow-hidden rounded-xs">
+                <i></i>
+              </div>
+            </div>
           </div>
         </div>
-
-        {/* 进度线贴条底：点一下就是 seek（拖动留给主窗口那条完整的进度组件） */}
-        <div
-          className="absolute inset-x-0 bottom-0 z-[4] h-[3px] cursor-pointer bg-line"
-          onClick={(event) => {
-            if (duration <= 0) return
-            const rect = event.currentTarget.getBoundingClientRect()
-            const ratio = Math.max(0, Math.min(1, (event.clientX - rect.left) / rect.width))
-            player.seek(ratio * duration)
-          }}
-        >
-          <i className="block h-full bg-accent" style={{ width: `${percent}%` }} />
+        <div className="m-transport items-center flex flex-none gap-[3px]">
+          <Tooltip content={MODES[modeIdx].title}>
+            <button
+              className={M_BTN_MODE}
+              onClick={() => setModeIdx((v) => (v + 1) % MODES.length)}
+            >
+              <Icon name={MODES[modeIdx].icon} />
+            </button>
+          </Tooltip>
+          <Tooltip content="DLNA 投放">
+            <button className={M_BTN_CAST}>
+              <Icon name="i-cast" />
+            </button>
+          </Tooltip>
+          <Tooltip content="上一首">
+            <button className={M_BTN}>
+              <Icon name="i-prev" />
+            </button>
+          </Tooltip>
+          <Tooltip content={playing ? '暂停' : '播放'}>
+            <button className={M_BTN_PLAY} onClick={() => setPlaying((v) => !v)}>
+              <Icon name={playing ? 'i-pause' : 'i-play'} />
+            </button>
+          </Tooltip>
+          <Tooltip content="下一首">
+            <button className={M_BTN}>
+              <Icon name="i-next" />
+            </button>
+          </Tooltip>
+        </div>
+        <div className="m-sep bg-line flex-none h-[13px] w-[1px]"></div>
+        <div className="m-actions items-center flex flex-none gap-[3px]">
+          <Tooltip content="桌面歌词">
+            <button className={`m-btn on ${MBTN_CORE}`}>
+              <Icon name="i-cc" />
+            </button>
+          </Tooltip>
+          <Tooltip content="队列">
+            <button className={`m-btn${queueOn ? ' on' : ''} ${MBTN_CORE}`}>
+              <Icon name="i-queue" />
+            </button>
+          </Tooltip>
         </div>
       </div>
-
-      {panel ? (
-        <div
-          className="mini-panel border-line border-t border-solid"
-          style={{ height: panelHeight }}
-        >
-          {panel === 'lyrics' ? (
-            <div className="h-full overflow-hidden px-1">
-              <LyricsView compact />
-            </div>
-          ) : (
-            <div className="h-full overflow-hidden">
-              <QueuePanel rows={rows} small onRowClick={(index) => player.jumpTo(index)} />
-            </div>
-          )}
-        </div>
-      ) : null}
+      <div className={M_PROG}>
+        <i></i>
+      </div>
     </div>
   )
 }
 
-function formatTime(seconds: number): string {
-  if (!Number.isFinite(seconds) || seconds <= 0) return '0:00'
-  const total = Math.floor(seconds)
-  return `${Math.floor(total / 60)}:${String(total % 60).padStart(2, '0')}`
+/** 迷你队列浮层（方案 A / 翻转态共用；翻转态差异由 .mq-flip 的后代选择器接管） */
+function MQueuePanel({ small }: { small?: boolean }) {
+  const rows = small ? MQ_ROWS.slice(0, 5) : MQ_ROWS
+  // 原稿收起钮是静态占位（无行为），传空函数保持视觉一致
+  return <QueuePanel rows={rows} small={small} onClose={() => {}} />
+}
+
+export function MiniPlayer({ onRestoreMain }: { onRestoreMain?: () => void }) {
+  return (
+    <>
+      <div className="mini-stage items-start flex flex-wrap gap-10 px-0.5 py-2.5">
+        <div>
+          <div className={MINI_CAP}>实例一 — 鼠标移到中间按钮区看悬停态；移到边缘不触发</div>
+          <MiniBar
+            initialPlaying={false}
+            queueOn={false}
+            songTitle="十七岁的雨季"
+            songArtist="林志颖"
+            curTime="3:49"
+            totalTime="5:14"
+            onRestore={onRestoreMain}
+          />
+        </div>
+        <div>
+          <div className={MINI_CAP}>实例二 — 独立验证悬停</div>
+          <MiniBar
+            initialPlaying={false}
+            queueOn={false}
+            songTitle="十七岁的雨季"
+            songArtist="林志颖"
+            curTime="3:49"
+            totalTime="5:14"
+            onRestore={onRestoreMain}
+          />
+        </div>
+      </div>
+
+      {/* 播放队列方案：迷你条只有 300×48px，队列必须以浮层形式脱离窗口 */}
+      <div className="mq-schemes items-start flex flex-wrap gap-10 mt-6.5 px-0.5 py-1.5">
+        <div>
+          <div className={MINI_CAP}>
+            方案 A（推荐）— 默认向下展开 · 与迷你条同宽 · 标题栏在浮层底部 · 列表内部滚动
+          </div>
+          <div className={MQ_STAGE}>
+            <MQueuePanel />
+            <MiniBar
+              initialPlaying={true}
+              queueOn={true}
+              songTitle="不是每个恋曲都有美好回忆"
+              songArtist="林志颖"
+              curTime="1:12"
+              totalTime="5:32"
+              onRestore={onRestoreMain}
+            />
+          </div>
+        </div>
+        <div>
+          <div className={MINI_CAP}>
+            方案 B — 极简三行：上一首 / 当前 / 下一首，无标题栏（同样向下展开）
+          </div>
+          <div className={MQ_STAGE}>
+            <div className={MQ_COMPACT}>
+              {COMPACT_ROWS.map((row, i) => (
+                <div key={i} className={`cq${row.cur ? ' cur' : ''} ${CQ}`}>
+                  {row.cur ? <span className="dot"></span> : null}
+                  <span className="ct">{row.tt}</span>
+                  <span className="dur">{row.dur}</span>
+                </div>
+              ))}
+            </div>
+            <MiniBar
+              initialPlaying={true}
+              queueOn={true}
+              songTitle="不是每个恋曲都有美好回忆"
+              songArtist="林志颖"
+              curTime="1:12"
+              totalTime="5:32"
+              onRestore={onRestoreMain}
+            />
+          </div>
+        </div>
+        <div>
+          <div className={MINI_CAP}>
+            翻转态 — 迷你条贴近屏幕底边、下方空间不足时才改为向上展开（标题栏随之回到上方）
+          </div>
+          <div className={MQ_STAGE_FLIP}>
+            <MQueuePanel small />
+            <MiniBar
+              initialPlaying={true}
+              queueOn={true}
+              songTitle="不是每个恋曲都有美好回忆"
+              songArtist="林志颖"
+              curTime="1:12"
+              totalTime="5:32"
+              onRestore={onRestoreMain}
+            />
+          </div>
+        </div>
+      </div>
+    </>
+  )
 }

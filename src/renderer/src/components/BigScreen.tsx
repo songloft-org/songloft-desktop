@@ -1,0 +1,287 @@
+import { useEffect, useRef, useState, type CSSProperties, type PointerEvent } from 'react'
+import { CoverArt, Icon } from './ui/Icon'
+import { MODES } from './PlayerBar'
+import { Tooltip } from './ui/Tooltip'
+import type { Track } from '@/lib/data'
+
+/** mock 播放进度：统一「已播 01:24」，按各曲时长换算进度条宽度 */
+const ELAPSED = 84
+const toSecs = (d: string) => {
+  const [m, s] = d.split(':').map(Number)
+  return m * 60 + s
+}
+
+const ICON_BTN =
+  'icon-btn [&_.icon]:h-[15px] [&_.icon]:w-[15px] text-ink-2 grid duration-[150ms] h-6.5 hover:bg-surface-2 hover:text-ink place-items-center rounded-md transition-all w-6.5'
+
+/** 滑动切歌阈值：横向位移超过它且横向主导（盖过纵向）才算一次滑动 */
+const SWIPE_MIN = 60
+
+/**
+ * 形态三：大屏播放（原稿 #s-big 的 .win.bigscreen）
+ * 原稿 script 行为：播放模式轮换（随机→列表循环→单曲循环）、
+ * 「退出大屏」data-goto 返回音乐模式（此处走 onBack prop）。
+ * 播放状态与 App 共享：歌名/歌手/时长/播放暂停/喜欢/切歌都来自顶部播放条的同一份队列。
+ * 交互：横向滑动切歌（拖拽跟手、松手弹回）、封面点击播放/暂停、Esc 退出；
+ * 进场动画随 display 切换自动重放，退出先播退场动画再回落音乐模式。
+ */
+export function BigScreen({
+  track,
+  playing,
+  onToggle,
+  onPrev,
+  onNext,
+  liked,
+  onLike,
+  mode,
+  onMode,
+  onBack
+}: {
+  track: Track
+  playing: boolean
+  onToggle: () => void
+  onPrev: () => void
+  onNext: () => void
+  liked: boolean
+  onLike: () => void
+  mode: number
+  onMode: () => void
+  onBack?: () => void
+}) {
+  // —— 进出场：closing 态挂退场动画类，播完再回落；closingRef 防 Esc 连按重入
+  const [closing, setClosing] = useState(false)
+  const closingRef = useRef(false)
+  const exit = () => {
+    if (closingRef.current) return
+    closingRef.current = true
+    setClosing(true)
+    setTimeout(() => {
+      closingRef.current = false
+      setClosing(false)
+      onBack?.()
+    }, 170)
+  }
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') exit()
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+
+  // —— 滑动切歌：pointerdown 起点记 ref，move 更新 dragX 让封面+信息跟手；
+  //    up 时过阈值则按方向切歌（dx<0 左滑=下一首），swipedRef 短暂置位挡掉同一次操作的 click
+  const dragRef = useRef<{ x: number; y: number } | null>(null)
+  const swipedRef = useRef(false)
+  const [dragX, setDragX] = useState(0)
+  const [dragging, setDragging] = useState(false)
+  const [dir, setDir] = useState<1 | -1>(1)
+  const switchTrack = (d: 1 | -1) => {
+    setDir(d)
+    ;(d > 0 ? onNext : onPrev)()
+  }
+  const onDown = (e: PointerEvent<HTMLDivElement>) => {
+    dragRef.current = { x: e.clientX, y: e.clientY }
+    // 捕获指针保证移出手势区也能收到 move/up；合成事件没有真实 pointerId，失败无碍
+    try {
+      e.currentTarget.setPointerCapture(e.pointerId)
+    } catch {
+      /* noop */
+    }
+    setDragging(true)
+  }
+  const onMove = (e: PointerEvent<HTMLDivElement>) => {
+    if (!dragRef.current) return
+    setDragX(e.clientX - dragRef.current.x)
+  }
+  const onUp = (e: PointerEvent<HTMLDivElement>) => {
+    const start = dragRef.current
+    dragRef.current = null
+    setDragging(false)
+    setDragX(0)
+    if (!start) return
+    const dx = e.clientX - start.x
+    const dy = e.clientY - start.y
+    if (Math.abs(dx) > SWIPE_MIN && Math.abs(dx) > Math.abs(dy)) {
+      swipedRef.current = true
+      setTimeout(() => (swipedRef.current = false))
+      switchTrack(dx < 0 ? 1 : -1)
+    }
+  }
+
+  return (
+    // 容器声明必须放在 win 外层：容器查询查不到容器自身，挂在 win 上的
+    // 高度降档（@max-[640px]/big:h-...）会永远失效
+    <div className="@container/big">
+      <div
+        className={`bigscreen [&.rel]:relative bg-stage overflow-hidden [&_.ctrl-row]:pl-15 [&_.ctrl-row]:pr-15 [&_.playbar]:bg-transparent flex h-full flex-col relative ${closing ? 'animate-big-out' : 'animate-big-in'}`}
+      >
+        {/* 沉浸氛围层：accent 光晕两团 + 顶部 accent-soft 渐弱洗色，全部读主题 token，明暗/换肤自适应 */}
+        <div className="pointer-events-none absolute inset-0 z-0">
+          <div className="bg-accent/14 blur-3xl h-[320px] rounded-full w-[320px] absolute -left-20 -top-10"></div>
+          <div className="bg-accent/10 blur-3xl h-[280px] rounded-full w-[280px] absolute bottom-0 -right-14"></div>
+          <div className="bg-[linear-gradient(180deg,var(--color-accent-soft)_0%,transparent_45%)] h-full opacity-60 absolute inset-0 w-full"></div>
+        </div>
+        <div className="big-top items-center flex justify-between px-5 py-3.5 relative z-1">
+          <button
+            className="exit-big [&_.icon]:h-3.5 [&_.icon]:w-3.5 items-center text-ink-3 flex duration-[150ms] text-[11px] gap-1.5 hover:bg-[rgba(127,119,221,.1)] hover:text-accent px-[9px] py-[5px] rounded-md transition-all"
+            onClick={exit}
+          >
+            <Icon name="i-chev-down" />
+            退出大屏
+          </button>
+          <div className="win-ctrls [&_.icon]:h-[13px] [&_.icon]:w-[13px] [&_button.close:hover]:bg-[#E5534B] [&_button.close:hover]:text-white [&_button:hover]:bg-surface-2 [&_button]:text-ink-2 [&_button]:grid [&_button]:h-6 [&_button]:place-items-center [&_button]:rounded-[5px] [&_button]:w-6 items-center flex gap-0.5 ml-0.5">
+            <Tooltip content="最小化">
+              <button>
+                <Icon name="i-min" />
+              </button>
+            </Tooltip>
+            <Tooltip content="最大化">
+              <button>
+                <Icon name="i-max" />
+              </button>
+            </Tooltip>
+            <Tooltip content="关闭">
+              <button className="close">
+                <Icon name="i-close" />
+              </button>
+            </Tooltip>
+          </div>
+        </div>
+        {/* 滑动手势区：仅封面+信息+歌词；select-none 防拖拽选字，pan-y 保留纵向页面滚动 */}
+        <div
+          className="big-main items-center flex flex-1 min-h-0 px-15 @max-[820px]/big:px-8 @max-[560px]/big:px-5 py-0 relative z-1 cursor-grab select-none active:cursor-grabbing [touch-action:pan-y]"
+          onPointerDown={onDown}
+          onPointerMove={onMove}
+          onPointerUp={onUp}
+          onPointerCancel={onUp}
+        >
+          <div
+            className="big-swiper flex flex-1 items-center gap-12 @max-[820px]/big:gap-7 @max-[560px]/big:gap-4 min-w-0"
+            style={
+              {
+                transform: `translateX(${dragX * 0.18}px)`,
+                transition: dragging ? 'none' : 'transform .25s cubic-bezier(.33, 1, .4, 1)',
+                '--dir': dir
+              } as CSSProperties
+            }
+          >
+            {/* key 随曲目变化重挂 → 切歌时整块按 --dir 方向滑入（track-in） */}
+            <Tooltip content={playing ? '暂停' : '播放'}>
+              <div
+                key={`cover:${track.title}`}
+                className="big-cover-wrap animate-track-in flex-none relative cursor-pointer"
+                onClick={() => {
+                  if (!swipedRef.current) onToggle()
+                }}
+              >
+                {/* 封面环境投影：accent 光晕垫底，让封面从 stage 上「浮」起来 */}
+                <div className="bg-accent/25 blur-2xl h-full inset-2 rounded-full scale-95 absolute translate-y-4 w-full"></div>
+                <div className="big-cover [&_svg]:h-full [&_svg]:w-full flex-none h-[230px] @max-[820px]/big:h-[180px] @max-[560px]/big:h-[150px] overflow-hidden rounded-[14px] shadow-[0_20px_50px_rgba(40,35,80,.25)] relative w-[230px] @max-[820px]/big:w-[180px] @max-[560px]/big:w-[150px]">
+                  <CoverArt />
+                </div>
+              </div>
+            </Tooltip>
+            <div
+              key={`info:${track.title}`}
+              className="big-info animate-track-in [&_.ba]:text-ink-3 [&_.ba]:text-[13px] [&_.ba]:mb-5.5 [&_.ba]:mt-1.5 [&_.ba]:mx-0 [&_.bt]:text-ink [&_.bt]:text-[24px] [&_.bt]:font-bold @max-[820px]/big:[&_.bt]:text-[20px] @max-[560px]/big:[&_.bt]:text-[18px] @max-[560px]/big:[&_.ba]:text-[12px] flex-1 min-w-0"
+            >
+              <div className="bt items-center flex gap-2.5">
+                {track.title}
+                {playing ? (
+                  <span className="eq items-end flex gap-[2.5px] h-3.5" aria-hidden="true">
+                    <i className="animate-eq bg-accent h-full origin-bottom rounded-full w-[3px]"></i>
+                    <i className="animate-eq bg-accent h-full origin-bottom rounded-full w-[3px] [animation-delay:.15s]"></i>
+                    <i className="animate-eq bg-accent h-full origin-bottom rounded-full w-[3px] [animation-delay:.3s]"></i>
+                  </span>
+                ) : null}
+              </div>
+              <div className="ba">
+                {track.artist} · 专辑 · {track.album}
+              </div>
+              <div className="big-lyrics [&_.bl.cur]:text-accent [&_.bl.cur]:text-[17px] [&_.bl.cur]:font-semibold [&_.bl.cur_em]:text-accent-strong [&_.bl.cur_em]:not-italic [&_.bl]:text-ink-3 [&_.bl]:duration-[200ms] [&_.bl]:text-[13px] [&_.bl]:transition-all [&_.bl:not(.cur)]:opacity-75 @max-[560px]/big:[&_.bl]:text-[12px] flex flex-col gap-3">
+                <div className="bl">夜色漫过了街角</div>
+                <div className="bl">风吹散喧嚣</div>
+                <div className="bl cur">
+                  照亮<em>孤独</em>的星光
+                </div>
+                <div className="bl">我们在银河里远航</div>
+                <div className="bl">不问归途多长</div>
+              </div>
+            </div>
+          </div>
+        </div>
+        <div className="playbar bg-surface border-line border-t relative z-1">
+          <div className="progress-top [&_i::after]:bg-accent [&_i::after]:content-[''] [&_i::after]:h-2 [&_i::after]:absolute [&_i::after]:rounded-full [&_i::after]:-right-1 [&_i::after]:top-[-2.5px] [&_i::after]:w-2 [&_i]:bg-accent [&_i]:block [&_i]:h-full [&_i]:relative [&_i]:w-[38%] bg-line h-[3px] left-0 absolute right-0 top-[-1px] z-2">
+            <i style={{ width: `${Math.round((ELAPSED / toSecs(track.duration)) * 100)}%` }}></i>
+          </div>
+          <div className="ctrl-row [&_.icon-btn]:h-6.5 [&_.icon-btn]:w-6.5 items-center grid gap-3 grid-cols-[1fr_auto_1fr] h-14 pb-0 pt-1.5 px-4">
+            <div className="ctrl-left items-center flex gap-2.5 min-w-0">
+              <Tooltip content="喜欢">
+                <button
+                  className={`${ICON_BTN} heart [&.on]:text-accent${liked ? ' on' : ''}`}
+                  onClick={onLike}
+                >
+                  <Icon name="i-heart" />
+                </button>
+              </Tooltip>
+            </div>
+            <div className="ctrl-mid [&_.divider]:bg-line [&_.divider]:h-4 [&_.divider]:mx-1 [&_.divider]:my-0 [&_.divider]:w-[1px] items-center flex gap-1.5">
+              <Tooltip content="点击轮换播放模式">
+                <button className={ICON_BTN} onClick={onMode}>
+                  <Icon name={MODES[mode].icon} />
+                </button>
+              </Tooltip>
+              <span className="divider"></span>
+              <Tooltip content="上一首">
+                <button className={ICON_BTN} onClick={onPrev}>
+                  <Icon name="i-prev" />
+                </button>
+              </Tooltip>
+              <Tooltip content="播放/暂停">
+                <button
+                  className="play-main [&_.icon]:fill-white [&_.icon]:h-4 [&_.icon]:stroke-none [&_.icon]:w-4 bg-accent text-white grid flex-none h-7.5 hover:bg-accent-strong place-items-center rounded-full w-7.5"
+                  onClick={onToggle}
+                >
+                  <Icon name={playing ? 'i-pause' : 'i-play'} />
+                </button>
+              </Tooltip>
+              <Tooltip content="下一首">
+                <button className={ICON_BTN} onClick={onNext}>
+                  <Icon name="i-next" />
+                </button>
+              </Tooltip>
+              <Tooltip content="DLNA">
+                <button className={`${ICON_BTN} @max-[640px]/big:hidden`}>
+                  <Icon name="i-cast" />
+                </button>
+              </Tooltip>
+            </div>
+            <div className="ctrl-right items-end flex flex-col gap-[3px] @max-[640px]/big:items-center">
+              <div className="time [&_b]:text-ink-2 [&_b]:font-semibold text-ink-3 text-[11px] whitespace-nowrap">
+                <b>01:24</b> / {track.duration}
+              </div>
+              <div className="ctrl-right-actions items-center flex gap-1 @max-[640px]/big:hidden">
+                <Tooltip content="桌面歌词">
+                  <button className={`${ICON_BTN} cc-on text-accent`}>
+                    <Icon name="i-cc" />
+                  </button>
+                </Tooltip>
+                <Tooltip content="队列">
+                  <button className={ICON_BTN}>
+                    <Icon name="i-queue" />
+                  </button>
+                </Tooltip>
+                <Icon name="i-volume" className="h-4 w-4" />
+                <div className="volbar [&_i]:bg-accent [&_i]:block [&_i]:h-full [&_i]:w-[60%] bg-line h-[3px] ml-0.5 overflow-hidden rounded-xs w-13">
+                  <i></i>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  )
+}

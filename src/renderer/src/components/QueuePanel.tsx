@@ -1,103 +1,94 @@
-import { formatDuration } from '@/lib/format'
 import { Icon } from './ui/Icon'
 import { Tooltip } from './ui/Tooltip'
 
-export interface QueueRow {
-  key: string
-  index: number
-  title: string
-  artist: string
-  duration: number
-  current: boolean
-}
+/** 队列浮层行数据：idx 缺省由调用方决定（迷你队列原稿当前曲 idx 为空） */
+export type QueueRow = { idx?: string; tt: string; dur: string; cur?: boolean }
 
-const PANEL =
-  'bg-surface border-line border-solid border flex flex-col max-h-[320px] overflow-hidden rounded-[10px] shadow-[0_14px_36px_rgba(40,35,80,.18)] w-[320px]'
-
-const LIST = 'scroll flex-1 min-h-0 overflow-x-hidden overflow-y-auto py-1'
-
-const ROW =
-  'mq-row group items-center flex h-8 gap-[7px] px-[9px] text-[10.5px] relative hover:bg-surface-2 cursor-pointer'
+/* ---- 队列浮层视觉（与迷你播放器方案 A 同一套）----
+   类串从 MiniPlayer.tsx 上移到此共享：主播放器队列浮层与迷你队列共用，
+   改一处两处生效。面板 300 宽 / max-h 300 / 内部滚动。 */
+export const MQ_PANEL =
+  'mq-panel bg-surface border-line border-solid border flex flex-col max-h-[300px] overflow-hidden rounded-[10px] shadow-[0_14px_36px_rgba(40,35,80,.18)] w-[300px]'
+export const MQ_PANEL_SM =
+  'mq-panel mq-panel-sm bg-surface border-line border-solid border flex flex-col max-h-[none] overflow-hidden rounded-[10px] shadow-[0_14px_36px_rgba(40,35,80,.18)] w-[300px]'
+export const MQ_HEAD =
+  'mq-head [&_.icon]:h-[11px] [&_.icon]:w-[11px] [&_b]:text-ink [&_b]:flex-1 [&_b]:text-[11px] [&_b]:font-semibold [&_button:hover]:text-ink [&_button]:text-ink-3 [&_button]:grid [&_button]:h-4 [&_button]:place-items-center [&_button]:w-4 [&_span]:text-ink-3 [&_span]:text-[10px] items-center border-line border-t flex flex-none gap-1.5 order-2 px-[9px] py-[7px]'
+export const MQ_LIST =
+  'mq-list [&::-webkit-scrollbar-button]:hidden [&::-webkit-scrollbar-button]:h-0 [&::-webkit-scrollbar-button]:w-0 [&::-webkit-scrollbar-corner]:bg-transparent [&::-webkit-scrollbar-thumb]:bg-clip-padding-box [&::-webkit-scrollbar-thumb]:bg-ink-3 [&::-webkit-scrollbar-thumb]:border-transparent [&::-webkit-scrollbar-thumb]:border-solid [&::-webkit-scrollbar-thumb]:border-[2.5px] [&::-webkit-scrollbar-thumb]:duration-[180ms] [&::-webkit-scrollbar-thumb]:opacity-14 [&::-webkit-scrollbar-thumb]:rounded [&::-webkit-scrollbar-thumb]:transition-[opacity] [&::-webkit-scrollbar-track]:bg-transparent [&::-webkit-scrollbar-track]:duration-[180ms] [&::-webkit-scrollbar-track]:rounded [&::-webkit-scrollbar-track]:transition-[background] [&::-webkit-scrollbar]:w-2 flex-1 hover:[&::-webkit-scrollbar-thumb]:opacity-100 hover:[&::-webkit-scrollbar-track]:bg-[rgba(120,115,140,.12)] hover:[scrollbar-color:rgba(120,115,140,.75)_rgba(120,115,140,.12)] min-h-0 order-1 overflow-x-hidden overflow-y-auto px-0 py-1 [scrollbar-color:rgba(120,115,140,.16)_transparent] [scrollbar-width:thin]'
+export const MQ_ROW =
+  "mq-row [&.cur::before]:bg-accent [&.cur::before]:bottom-0 [&.cur::before]:content-[''] [&.cur::before]:left-0 [&.cur::before]:absolute [&.cur::before]:top-0 [&.cur::before]:w-0.5 [&.cur]:bg-[rgba(127,119,221,.12)] [&.cur_.idx]:items-end [&.cur_.idx]:flex [&.cur_.idx]:gap-[1.5px] [&.cur_.idx]:h-[11px] [&.cur_.idx]:justify-end [&.cur_.idx_i:nth-child(1)]:delay-[0s] [&.cur_.idx_i:nth-child(1)]:h-[5px] [&.cur_.idx_i:nth-child(2)]:delay-[.2s] [&.cur_.idx_i:nth-child(2)]:h-[11px] [&.cur_.idx_i:nth-child(3)]:delay-[.45s] [&.cur_.idx_i:nth-child(3)]:h-[7px] [&.cur_.idx_i]:animate-eq [&.cur_.idx_i]:bg-accent [&.cur_.idx_i]:origin-bottom [&.cur_.idx_i]:rounded-[1px] [&.cur_.idx_i]:w-0.5 [&.cur_.tt]:text-accent [&.cur_.tt]:font-semibold [&_.dur]:text-ink-3 [&_.dur]:flex-none [&_.dur]:text-[9.5px] [&_.idx]:text-ink-3 [&_.idx]:flex-none [&_.idx]:text-[9.5px] [&_.idx]:text-right [&_.idx]:w-3.5 [&_.tt]:text-ink-2 [&_.tt]:flex-1 [&_.tt]:min-w-0 [&_.tt]:overflow-hidden [&_.tt]:text-ellipsis [&_.tt]:whitespace-nowrap items-center flex text-[10.5px] gap-[7px] h-8 hover:bg-surface-2 relative px-[9px] py-0"
 
 /**
- * 播放队列浮层：底栏与迷你窗共用。
- *
- * 当前曲的数字位置换成三根跳动的竖条（animate-eq），并给整行一层 accent 淡底 ——
- * 这样「现在放到哪」在一列数字里一眼能找到，不必去读行号。
+ * 播放队列浮层：迷你队列与主播放器共用。
+ * headTop：迷你方案 A 的标题栏在浮层底部（order-2 + 上边线）；主播放器浮层习惯标题在上，
+ * 传 headTop 后由面板级任意变体以更高特异性改写顺序与边线。
+ * 传 onRowClick 后整行可点（点行切歌）；传 onRemove 后行 hover 出「移除」钮
+ * （hover 态样式在 theme.css 的 .mq-row .rm）。
  */
 export function QueuePanel({
   rows,
-  small = false,
+  small,
   headTop,
   onClose,
   onRowClick,
   onRemove
 }: {
-  rows: readonly QueueRow[]
-  /** 迷你窗那一块：宽高都交给外面（窗口本身只有 300px 宽） */
+  rows: QueueRow[]
   small?: boolean
-  /** 标题栏在上（底栏浮层）还是在下（迷你窗方案 A） */
   headTop?: boolean
   onClose?: () => void
-  onRowClick?: (index: number) => void
-  onRemove?: (index: number) => void
+  onRowClick?: (i: number) => void
+  onRemove?: (i: number) => void
 }) {
-  const shell = small ? 'bg-surface flex flex-col h-full w-full overflow-hidden' : PANEL
   return (
-    <div className={`${shell}${headTop ? ' [&_.mq-head]:order-1 [&_.mq-list]:order-2' : ''}`}>
-      <div className="mq-head items-center flex flex-none gap-1.5 border-line border-t px-[9px] py-[7px] order-2 [&.order-1]:border-b [&.order-1]:border-t-0">
-        <b className="flex-1 text-[11px] font-semibold text-ink">播放队列</b>
-        <span className="text-[10px] text-ink-3">{rows.length} 首</span>
+    <div
+      className={`${small ? MQ_PANEL_SM : MQ_PANEL}${
+        headTop
+          ? ' [&_.mq-head]:order-1 [&_.mq-head]:border-b [&_.mq-head]:border-t-0 [&_.mq-list]:order-2'
+          : ''
+      }`}
+    >
+      <div className={MQ_HEAD}>
+        <b>播放队列</b>
+        <span>{rows.length} 首</span>
         {onClose ? (
           <Tooltip content="收起队列">
-            <button
-              className="grid h-4 w-4 place-items-center text-ink-3 hover:text-ink"
-              onClick={onClose}
-            >
-              <Icon name="i-close" className="h-[11px] w-[11px]" />
+            <button onClick={onClose}>
+              <Icon name="i-close" />
             </button>
           </Tooltip>
         ) : null}
       </div>
-
-      <div className={`mq-list ${LIST}`}>
-        {rows.map((row, position) => (
+      <div className={MQ_LIST}>
+        {rows.map((row, i) => (
           <div
-            key={row.key}
-            className={`${ROW}${row.current ? ' cur bg-[rgba(127,119,221,.12)]' : ''}`}
-            onClick={onRowClick ? () => onRowClick(row.index) : undefined}
+            key={`${row.tt}-${i}`}
+            className={`mq-row${row.cur ? ' cur' : ''}${onRowClick ? ' clickable' : ''} ${MQ_ROW}`}
+            onClick={onRowClick ? () => onRowClick(i) : undefined}
           >
-            {row.current ? (
-              <span className="idx flex h-[11px] w-3.5 flex-none items-end justify-end gap-[1.5px]">
-                <i className="animate-eq h-[5px] w-0.5 origin-bottom rounded-[1px] bg-accent" />
-                <i className="animate-eq h-[11px] w-0.5 origin-bottom rounded-[1px] bg-accent [animation-delay:.2s]" />
-                <i className="animate-eq h-[7px] w-0.5 origin-bottom rounded-[1px] bg-accent [animation-delay:.45s]" />
+            {row.cur ? (
+              <span className="idx">
+                <i></i>
+                <i></i>
+                <i></i>
               </span>
             ) : (
-              <span className="idx w-3.5 flex-none text-right text-[9.5px] text-ink-3">
-                {String(position + 1).padStart(2, '0')}
-              </span>
+              <span className="idx">{row.idx ?? ''}</span>
             )}
-            <span
-              className={`tt min-w-0 flex-1 truncate text-[10.5px] ${row.current ? 'font-semibold text-accent' : 'text-ink-2'}`}
-            >
-              {row.title}
-            </span>
-            <span className="dim shrink-0 text-[9px] text-ink-3">{row.artist}</span>
-            <span className="dur flex-none text-[9.5px] text-ink-3 group-hover:hidden">
-              {formatDuration(row.duration)}
-            </span>
+            <span className="tt">{row.tt}</span>
+            <span className="dur">{row.dur}</span>
             {onRemove ? (
-              <button
-                className="rm hidden h-4 w-6 flex-none place-items-center rounded text-ink-3 hover:text-ink group-hover:grid"
-                onClick={(event) => {
-                  event.stopPropagation()
-                  onRemove(row.index)
-                }}
-                aria-label="从队列移除"
-              >
-                <Icon name="i-close" className="h-[10px] w-[10px]" />
-              </button>
+              <Tooltip content="从队列移除">
+                <button
+                  className="rm"
+                  onClick={(e) => {
+                    e.stopPropagation()
+                    onRemove(i)
+                  }}
+                >
+                  <Icon name="i-close" />
+                </button>
+              </Tooltip>
             ) : null}
           </div>
         ))}

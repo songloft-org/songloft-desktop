@@ -1,226 +1,173 @@
-import { useMemo, useState } from 'react'
-
-import { useNowPlayingStatus } from '@/hooks/useNowPlayingStatus'
-import { displayArtist } from '@/lib/format'
-import { fallbackTitle, songCoverUrl } from '@shared/metadata'
-import { useDlna } from '@/state/dlna'
-import { usePlayer } from '@/state/usePlayer'
-import { usePlaylists } from '@/state/usePlaylists'
-import { useUi } from '@/state/useUi'
-import { PlayerProgress } from './PlayerProgress'
-import { QueuePanel, type QueueRow } from './QueuePanel'
-import { MODE_LABEL, modeIcon } from './play-mode'
-import { Cover } from './ui/Cover'
-import { Icon } from './ui/Icon'
-import { Slider } from './ui/Slider'
+import { useEffect, useRef, useState } from 'react'
+import { CoverArt, Icon } from './ui/Icon'
+import { QueuePanel } from './QueuePanel'
 import { Tooltip } from './ui/Tooltip'
+import type { Track } from '@/lib/data'
+
+export const MODES = [
+  { icon: 'i-shuffle', title: '随机' },
+  { icon: 'i-repeat', title: '列表循环' },
+  { icon: 'i-repeat1', title: '单曲循环' }
+] as const
 
 const ICON_BTN =
-  'icon-btn [&_.icon]:h-[15px] [&_.icon]:w-[15px] [&.on]:text-accent text-ink-2 grid duration-[150ms] h-6.5 place-items-center rounded-md transition-all w-6.5 hover:bg-surface-2 hover:text-ink disabled:opacity-40 disabled:hover:bg-transparent'
+  'icon-btn [&_.icon]:h-[15px] [&_.icon]:w-[15px] [&.on]:text-accent text-ink-2 grid duration-[150ms] h-6.5 hover:bg-surface-2 hover:text-ink place-items-center rounded-md transition-all w-6.5'
 
-/**
- * 底部播放条。
- *
- * 左「放的是哪一首」、中「怎么放」、右「换个看法」三格，进度条是贴栏顶的 3px 细线
- * （见 PlayerProgress：拖动与键盘那套只有一份实现）。
- *
- * ★ 歌手那一行兼作**播放状态行**（放不出来时的错误、正在补齐元数据时的提示都在这一行）——
- *   播放失败刻意**不走 toast**：音源成片失效时 toast 会一首弹三条、堆满一屏，
- *   而底栏这一行位置固定、不遮挡、也不会互相盖掉。
- */
-export function PlayerBar() {
-  const player = usePlayer()
-  const setFullPlayer = useUi((state) => state.setFullPlayer)
-  const favoriteIds = usePlaylists((state) => state.favoriteIds)
-  const toggleFavorite = usePlaylists((state) => state.toggleFavorite)
-  const casting = useDlna((state) => state.casting)
-  const [scrub, setScrub] = useState<number | null>(null)
+export function PlayerBar({
+  mode,
+  onMode,
+  playing,
+  onToggle,
+  liked,
+  onLike,
+  onGotoBig,
+  track,
+  onPrev,
+  onNext,
+  queue,
+  curIdx,
+  onPlayIdx,
+  onRemoveIdx
+}: {
+  mode: number
+  onMode: () => void
+  playing: boolean
+  onToggle: () => void
+  liked: boolean
+  onLike: () => void
+  onGotoBig: () => void
+  track: Track
+  onPrev: () => void
+  onNext: () => void
+  queue: Track[]
+  curIdx: number
+  onPlayIdx: (i: number) => void
+  onRemoveIdx: (i: number) => void
+}) {
+  // 队列浮层：播放条贴窗口底，浮层向上展开；点播放条以外收起，Esc 同效
   const [queueOpen, setQueueOpen] = useState(false)
-
-  const song = useMemo(
-    () =>
-      player.cursor >= 0 && player.cursor < player.order.length
-        ? player.queue[player.order[player.cursor]]
-        : null,
-    [player.cursor, player.order, player.queue]
-  )
-
-  const duration = player.duration || song?.duration || 0
-  const favorited = song ? favoriteIds.has(song.id) : false
-  const status = useNowPlayingStatus(song, player.error)
-
-  const rows: QueueRow[] = player.order.map((queueIndex, position) => {
-    const item = player.queue[queueIndex]
-    return {
-      key: `${position}-${queueIndex}-${item?.id ?? 0}`,
-      index: queueIndex,
-      title: item ? fallbackTitle(item) : '未知歌曲',
-      artist: item ? displayArtist(item.artist) : '',
-      duration: item?.duration ?? 0,
-      current: position === player.cursor
+  const barRef = useRef<HTMLDivElement | null>(null)
+  useEffect(() => {
+    if (!queueOpen) return
+    const onDown = (e: MouseEvent) => {
+      if (!barRef.current?.contains(e.target as Node)) setQueueOpen(false)
     }
-  })
-
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setQueueOpen(false)
+    }
+    window.addEventListener('mousedown', onDown)
+    window.addEventListener('keydown', onKey)
+    return () => {
+      window.removeEventListener('mousedown', onDown)
+      window.removeEventListener('keydown', onKey)
+    }
+  }, [queueOpen])
   return (
-    <footer className="playerbar bg-surface border-line border-t flex-none relative">
-      <PlayerProgress
-        duration={duration}
-        position={player.currentTime}
-        scrub={scrub}
-        onScrub={setScrub}
-        onSeek={(seconds) => player.seek(seconds)}
-        onSeekBy={(delta) => player.seekBy(delta)}
-      />
-
-      <div className="ctrl-row grid h-14 grid-cols-[1fr_auto_1fr] items-center gap-3 px-4 pt-1.5 pb-0">
-        <div className="flex min-w-0 items-center gap-2.5">
-          <Tooltip content="满窗播放">
-            <button
-              className="group relative h-8.5 w-8.5 flex-none cursor-pointer overflow-hidden rounded-[5px]"
-              onClick={() => setFullPlayer(true)}
-              aria-label="满窗播放"
-            >
-              <Cover coverUrl={songCoverUrl(song)} width={112} size={34} radius={5} />
-              <span className="absolute bottom-[1px] right-[1px] grid h-[13px] w-[13px] place-items-center rounded-[3px] bg-[rgba(0,0,0,.55)] text-white opacity-0 transition-opacity group-hover:opacity-100">
-                <Icon name="i-expand" className="h-[9px] w-[9px] stroke-[2]" />
-              </span>
-            </button>
-          </Tooltip>
-
-          <div className="min-w-0">
-            <div className="playerbar-title truncate text-[12px] font-semibold text-ink">
-              {song ? fallbackTitle(song) : '未在播放'}
-            </div>
+    <div ref={barRef} className="playbar bg-surface border-line border-t relative">
+      <div className="progress-top [&_i::after]:bg-accent [&_i::after]:content-[''] [&_i::after]:h-2 [&_i::after]:absolute [&_i::after]:rounded-full [&_i::after]:-right-1 [&_i::after]:top-[-2.5px] [&_i::after]:w-2 [&_i]:bg-accent [&_i]:block [&_i]:h-full [&_i]:relative [&_i]:w-[38%] bg-line h-[3px] left-0 absolute right-0 top-[-1px] z-2">
+        <i></i>
+      </div>
+      <div className="ctrl-row [&_.icon-btn]:h-6.5 [&_.icon-btn]:w-6.5 items-center grid gap-3 grid-cols-[1fr_auto_1fr] h-14 pb-0 pt-1.5 px-4">
+        <div className="ctrl-left items-center flex gap-2.5 min-w-0">
+          <Tooltip content="点击进入大屏">
             <div
-              className={`truncate text-[11px] ${player.error ? 'text-danger' : 'text-ink-3'}`}
-              title={player.error ?? undefined}
+              className="thumb [&_.expand-hint]:bg-[rgba(0,0,0,.55)] [&_.expand-hint]:bottom-[1px] [&_.expand-hint]:text-white [&_.expand-hint]:grid [&_.expand-hint]:h-[13px] [&_.expand-hint]:place-items-center [&_.expand-hint]:absolute [&_.expand-hint]:rounded-[3px] [&_.expand-hint]:right-[1px] [&_.expand-hint]:w-[13px] [&_.expand-hint_.icon]:h-[9px] [&_.expand-hint_.icon]:stroke-[2] [&_.expand-hint_.icon]:w-[9px] [&_svg]:h-full [&_svg]:w-full cursor-pointer flex-none h-8.5 overflow-hidden relative rounded-[5px] w-8.5"
+              onClick={onGotoBig}
             >
-              {status ?? (song ? displayArtist(song.artist) : '从曲库选一首开始播放')}
+              <CoverArt />
+              <span className="expand-hint">
+                <Icon name="i-expand" />
+              </span>
             </div>
+          </Tooltip>
+          <div className="meta [&_.artist]:text-ink-3 [&_.artist]:text-[11px] [&_.artist]:overflow-hidden [&_.artist]:text-ellipsis [&_.artist]:whitespace-nowrap [&_.song]:text-ink [&_.song]:text-[12px] [&_.song]:font-semibold [&_.song]:overflow-hidden [&_.song]:text-ellipsis [&_.song]:whitespace-nowrap min-w-0">
+            <div className="song">{track.title}</div>
+            <div className="artist">{track.artist}</div>
           </div>
-
-          {song ? (
-            <Tooltip content={favorited ? '取消收藏' : '收藏'}>
-              <button
-                className={`${ICON_BTN}${favorited ? ' on' : ''}`}
-                onClick={() => void toggleFavorite(song)}
-                aria-label={favorited ? '取消收藏' : '收藏'}
-              >
-                <Icon name="i-heart" />
-              </button>
-            </Tooltip>
-          ) : null}
-        </div>
-
-        <div className="flex items-center gap-1.5">
-          <Tooltip content={MODE_LABEL[player.playMode]}>
+          <Tooltip content="喜欢">
             <button
-              className={ICON_BTN}
-              onClick={() => player.cyclePlayMode()}
-              aria-label={MODE_LABEL[player.playMode]}
+              className={`icon-btn heart ${ICON_BTN} [&.on]:text-accent${liked ? ' on' : ''}`}
+              onClick={onLike}
             >
-              {modeIcon(player.playMode)}
+              <Icon name="i-heart" />
             </button>
           </Tooltip>
-          <span className="divider mx-1 h-4 w-[1px] bg-line" />
+        </div>
+        <div className="ctrl-mid [&_.divider]:bg-line [&_.divider]:h-4 [&_.divider]:mx-1 [&_.divider]:my-0 [&_.divider]:w-[1px] items-center flex gap-1.5">
+          <Tooltip content="点击轮换：随机→列表循环→单曲循环">
+            <button className={ICON_BTN} onClick={onMode}>
+              <Icon name={MODES[mode].icon} />
+            </button>
+          </Tooltip>
+          <span className="divider"></span>
           <Tooltip content="上一首">
-            <button
-              className={ICON_BTN}
-              disabled={!song}
-              onClick={() => void player.previous()}
-              aria-label="上一首"
-            >
+            <button className={ICON_BTN} onClick={onPrev}>
               <Icon name="i-prev" />
             </button>
           </Tooltip>
-          <Tooltip content={player.playing ? '暂停' : '播放'}>
+          <Tooltip content="播放/暂停">
             <button
-              className="play-main [&_.icon]:h-4 [&_.icon]:w-4 [&_.icon]:fill-white [&_.icon]:stroke-none bg-accent text-white grid h-7.5 w-7.5 flex-none place-items-center rounded-full duration-[120ms] transition-all hover:bg-accent-strong disabled:opacity-45"
-              disabled={!song}
-              onClick={() => void player.toggle()}
-              aria-label={player.playing ? '暂停' : '播放'}
+              className="play-main [&_.icon]:fill-white [&_.icon]:h-4 [&_.icon]:stroke-none [&_.icon]:w-4 bg-accent text-white grid flex-none h-7.5 hover:bg-accent-strong place-items-center rounded-full w-7.5"
+              onClick={onToggle}
             >
-              <Icon name={player.playing ? 'i-pause' : 'i-play'} />
+              <Icon name={playing ? 'i-pause' : 'i-play'} />
             </button>
           </Tooltip>
           <Tooltip content="下一首">
-            <button
-              className={ICON_BTN}
-              disabled={!song}
-              onClick={() => void player.next(false)}
-              aria-label="下一首"
-            >
+            <button className={ICON_BTN} onClick={onNext}>
               <Icon name="i-next" />
             </button>
           </Tooltip>
-          <Tooltip content="投送到音箱（DLNA）">
-            <button className={`${ICON_BTN}${casting ? ' on' : ''}`} aria-label="投送到音箱">
+          <Tooltip content="DLNA 投放">
+            <button className={ICON_BTN}>
               <Icon name="i-cast" />
             </button>
           </Tooltip>
         </div>
-
-        <div className="flex flex-col items-end gap-[3px]">
-          <div className="text-[11px] whitespace-nowrap text-ink-3">
-            <b className="font-semibold text-ink-2">{formatTime(scrub ?? player.currentTime)}</b>
-            {' / '}
-            {formatTime(duration)}
+        <div className="ctrl-right items-end flex flex-col gap-[3px]">
+          <div className="time [&_b]:text-ink-2 [&_b]:font-semibold text-ink-3 text-[11px] whitespace-nowrap">
+            <b>01:24</b> / {track.duration}
           </div>
-          <div className="flex items-center gap-1">
-            <Tooltip content={`播放队列（${rows.length} 首）`}>
+          <div className="ctrl-right-actions items-center flex gap-1">
+            <Tooltip content="桌面歌词">
+              <button className={`icon-btn cc-on ${ICON_BTN} text-accent`}>
+                <Icon name="i-cc" />
+              </button>
+            </Tooltip>
+            <Tooltip content={`播放队列（${queue.length} 首）`}>
               <button
-                className={`${ICON_BTN}${queueOpen ? ' on' : ''}`}
-                onClick={() => setQueueOpen((open) => !open)}
-                aria-label="播放队列"
+                className={`icon-btn queue-btn ${ICON_BTN}${queueOpen ? ' on' : ''}`}
+                onClick={() => setQueueOpen((v) => !v)}
               >
                 <Icon name="i-queue" />
               </button>
             </Tooltip>
-            <Tooltip content={player.muted ? '取消静音' : '静音'}>
-              <button
-                className={ICON_BTN}
-                onClick={() => player.toggleMute()}
-                aria-label={player.muted ? '取消静音' : '静音'}
-              >
-                <Icon name={player.muted || player.volume === 0 ? 'i-volume-x' : 'i-volume'} />
-              </button>
-            </Tooltip>
-            <Slider
-              ariaLabel="音量"
-              value={player.muted ? 0 : player.volume * 100}
-              max={100}
-              onChange={(value) => player.setVolume(value / 100)}
-              onCommit={(value) => {
-                player.setVolume(value / 100)
-                // 投送时那一格读到的已经是设备音量，不该当成用户的本机偏好落盘
-                if (!casting) player.flushVolume()
-              }}
-            />
+            <Icon name="i-volume" className="h-4 w-4" />
+            <div className="volbar [&_i]:bg-accent [&_i]:block [&_i]:h-full [&_i]:w-[60%] bg-line h-[3px] ml-0.5 overflow-hidden rounded-xs w-13">
+              <i></i>
+            </div>
           </div>
         </div>
       </div>
 
+      {/* 播放队列浮层：播放条贴窗口底，向上展开（标题栏在上，与迷你队列的底部标题栏不同）；
+          挂在 playbar 内——点外收起的判定以整条播放条为界，点播放条其他按钮不打断 */}
       {queueOpen ? (
-        <>
-          <div className="fixed inset-0 z-[25]" onClick={() => setQueueOpen(false)} />
-          <div className="absolute bottom-[calc(100%+6px)] right-2.5 z-30">
-            <QueuePanel
-              headTop
-              rows={rows}
-              onRowClick={(index) => player.jumpTo(index)}
-              onRemove={(index) => player.removeFromQueue([index])}
-              onClose={() => setQueueOpen(false)}
-            />
-          </div>
-        </>
+        <div className="pb-queue-pop absolute bottom-[calc(100%+6px)] right-2.5 z-30">
+          <QueuePanel
+            headTop
+            rows={queue.map((t, i) => ({
+              idx: String(i + 1).padStart(2, '0'),
+              tt: t.title,
+              dur: t.duration,
+              cur: i === curIdx
+            }))}
+            onRowClick={onPlayIdx}
+            onRemove={onRemoveIdx}
+            onClose={() => setQueueOpen(false)}
+          />
+        </div>
       ) : null}
-    </footer>
+    </div>
   )
-}
-
-function formatTime(seconds: number): string {
-  if (!Number.isFinite(seconds) || seconds <= 0) return '0:00'
-  const total = Math.floor(seconds)
-  const minutes = Math.floor(total / 60)
-  return `${minutes}:${String(total % 60).padStart(2, '0')}`
 }
