@@ -136,8 +136,68 @@ html[data-fullscreen='true'] .win {
    ★ 不要用 visibility/display 藏：那会把它的栅格缓存丢掉，切回来第一帧得重画，
      用户看到的就是「新界面闪一下才长全」。 */
 .surface[data-hidden='true'] {
+  /*
+   * ★ 隐藏面必须**完全不参与布局**（display:none），而不是只靠 z-index/pointer-events
+   *   沉到下面：Chromium 收集拖拽区域时不看这两者，隐藏面里的 drag 声明照样生效，
+   *   会和活动面抢同一块矩形。display:none 的元素不进入 layout tree，也就不会贡献区域。
+   *   no-drag 一并保留，作为万一被改回 visibility 时的兜底。
+   */
+  display: none;
   z-index: 0;
   pointer-events: none;
+  /*
+   * ★ Chromium 收集拖拽区域时**不看 z-index**：隐藏面里那些 `-webkit-app-region: drag`
+   *   （扩展面的标题栏）照样会被算成可拖区域，并且与活动面完全重叠 ——
+   *   后一个 `.surface` 于是抢走了前一个的拖拽事件（点上去没反应）。
+   *   整面显式 no-drag，把隐藏面从拖拽区域里彻底剔除；后代也一并覆盖，
+   *   否则 `.titlebar` 这类规则会把它们重新加回去。
+   */
+  -webkit-app-region: no-drag;
+}
+
+.surface[data-hidden='true'] * {
+  -webkit-app-region: no-drag;
+}
+
+/* ── 同一窗口的两种形态 ─────────────────────────────────────────────────────
+   完整界面与迷你条共用一个 BrowserWindow：两个子树都常驻（只换显隐），
+   于是队列、当前曲、播放中这些状态在切换时原地连续，不需要任何镜像/快照。 */
+.form-main {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+}
+
+.form-main[data-hidden='true'],
+.form-mini[data-hidden='true'] {
+  display: none;
+}
+
+.form-mini {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: center;
+  min-height: 0;
+}
+
+/* 迷你形态：外壳不再是一张卡片（条自己画描边与阴影），
+   四周留出 10px 透明边距给阴影，与主进程的 FORM_EDGE 同值。 */
+.win[data-form='mini'] {
+  padding: 10px;
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+}
+
+html[data-form='mini'] #root {
+  padding: 0;
+}
+
+html[data-form='mini'] body {
+  opacity: var(--mini-window-opacity, 1);
 }
 
 /* 标题栏以下是「侧栏 + 内容面」 */
@@ -252,13 +312,32 @@ html[data-fullscreen='true'] .win {
   object-fit: contain;
 }
 
-/* 无边框窗口：只有标题栏是拖拽区，里面的可点元素一律让开 */
+/*
+ * 无边框窗口：标题栏整条是拖拽区，里面的交互元素一律让出。
+ *
+ * ★ 这里只保留最基础的一层声明：`.titlebar` drag + 交互元素 no-drag。
+ *   空白容器上不要再补 drag、也不要铺覆盖层 —— 调试从这份基线开始。
+ */
 .titlebar {
   -webkit-app-region: drag;
 }
+
 .titlebar button,
+.titlebar button *,
 .titlebar input,
-.titlebar .no-drag {
+.titlebar input *,
+.titlebar a,
+.titlebar a *,
+.titlebar select,
+.titlebar select *,
+.titlebar textarea,
+.titlebar textarea * {
+  -webkit-app-region: no-drag;
+}
+
+/* 扩展顶栏的 ⋯ 菜单是浮层，整块都要能点 */
+.titlebar .overflow-menu,
+.titlebar .overflow-menu * {
   -webkit-app-region: no-drag;
 }
 

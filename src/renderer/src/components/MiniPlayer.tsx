@@ -83,7 +83,11 @@ export function MiniBar({
   songArtist,
   curTime,
   totalTime,
-  onRestore
+  onRestore,
+  playing: playingProp,
+  onToggle,
+  onPrev,
+  onNext
 }: {
   initialPlaying: boolean
   queueOn: boolean
@@ -93,9 +97,19 @@ export function MiniBar({
   totalTime: string
   onRestore?: () => void
   onQueue?: () => void
+  /** 传入时受控（主窗口切形态时用同一份播放状态） */
+  playing?: boolean
+  onToggle?: () => void
+  onPrev?: () => void
+  onNext?: () => void
 }) {
   const [modeIdx, setModeIdx] = useState(1)
-  const [playing, setPlaying] = useState(initialPlaying)
+  const [localPlaying, setLocalPlaying] = useState(initialPlaying)
+  const playing = playingProp ?? localPlaying
+  const togglePlay = () => {
+    if (onToggle) onToggle()
+    else setLocalPlaying((value) => !value)
+  }
 
   return (
     <div className={MINI_PLAYER}>
@@ -154,17 +168,17 @@ export function MiniBar({
             </button>
           </Tooltip>
           <Tooltip content="上一首">
-            <button className={M_BTN}>
+            <button className={M_BTN} onClick={() => onPrev?.()}>
               <Icon name="i-prev" />
             </button>
           </Tooltip>
           <Tooltip content={playing ? '暂停' : '播放'}>
-            <button className={M_BTN_PLAY} onClick={() => setPlaying((v) => !v)}>
+            <button className={M_BTN_PLAY} onClick={togglePlay}>
               <Icon name={playing ? 'i-pause' : 'i-play'} />
             </button>
           </Tooltip>
           <Tooltip content="下一首">
-            <button className={M_BTN}>
+            <button className={M_BTN} onClick={() => onNext?.()}>
               <Icon name="i-next" />
             </button>
           </Tooltip>

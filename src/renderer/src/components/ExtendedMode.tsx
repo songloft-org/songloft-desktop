@@ -210,7 +210,10 @@ export function ExtendedMode({
               常驻 > 运行中 > 异常/停用排优先级；放不下的从队尾整体收进右侧折叠菜单。
               tab 全量渲染、超出 fitCount 的只 visibility 藏显——布局宽度不随 fitCount
               变化，ResizeObserver 重测不会震荡 */}
-          <div ref={tabsRef} className="flex min-w-0 flex-1 items-center gap-1 overflow-hidden">
+          <div
+            ref={tabsRef}
+            className="tab-strip flex min-w-0 flex-1 items-center gap-1 overflow-hidden"
+          >
             {tabExts.map((e, i) => (
               <Tooltip key={e.id} content={`${e.name} · v${e.version} · ${STATUS_TIP[e.status]}`}>
                 <button

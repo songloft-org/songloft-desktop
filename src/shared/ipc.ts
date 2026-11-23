@@ -35,6 +35,12 @@ export const IPC = {
   windowToggleMaximize: 'window:toggle-maximize',
   windowClose: 'window:close',
   windowGetState: 'window:get-state',
+  /** 主窗口在「完整界面 / 迷你条」两种形态之间切换（同一个 BrowserWindow，不重载） */
+  windowSetForm: 'window:set-form',
+  /** 迷你形态下的布局（面板展开 / 高度）：只改窗口几何，不动渲染进程 */
+  windowMiniLayout: 'window:mini-layout',
+  /** 启动后做一次 1px 尺寸微调：强制 Chromium 重算窗口的拖拽/非拖拽区域 */
+  windowNudge: 'window:nudge',
   trayUpdate: 'tray:update',
   openExternal: 'shell:open-external',
   /** 弹保存框把文本写盘（导出歌单备份；渲染层没有文件系统权限） */
@@ -195,6 +201,8 @@ export interface WindowState {
  *   （面板展开的那一档本来就比它高，不必再让）。菜单里加减内容时要回来看看够不够 ——
  *   这一档是为**四根滑块**算的（整窗浓度 + 两块面板的浓度 + 歌词字号），再多一行就不够了。
  */
+export type WindowForm = 'main' | 'mini'
+
 export const MINI_BAR_HEIGHT = 64
 /** 播放条（与面板）自己的宽度 —— **窗口**比它宽，两侧多出来的那圈留给阴影，见 MINI_SHADOW_EDGE */
 export const MINI_WIDTH = 380

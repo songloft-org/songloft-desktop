@@ -66,7 +66,16 @@ interface ConfigFile {
   downloadedUpdates: Record<string, PendingClientUpdate>
 }
 
-const DEFAULT_WINDOW: WindowBounds = { width: 1440, height: 920, maximized: false }
+/**
+ * 主窗口的初始尺寸。
+ *
+ * 2026-11-23 起从 1440×920 收到 1080×660 —— 与原型设计稿的窗口比例一致；
+ * 「能缩到多小」那一档见 main/windows.ts 的 MIN_WIDTH / MIN_HEIGHT。
+ */
+const DEFAULT_WINDOW: WindowBounds = { width: 1080, height: 660, maximized: false }
+
+/** 上一版的默认尺寸：只用来认出「从来没拖过窗口」的旧记录（见 getWindowBounds） */
+const LEGACY_DEFAULT_WINDOW = { width: 1440, height: 920 }
 
 /** 与 Flutter 端 SecureStorageService.walletKey 同义：按服务器 URL 隔离凭据 */
 export function walletKeyFor(url: string): string {
@@ -380,7 +389,20 @@ export class ConfigStore {
 
   // ── window ─────────────────────────────────────────────────────────────
   getWindowBounds(): WindowBounds {
-    return { ...this.data.window }
+    const saved = { ...this.data.window }
+    /*
+     * 旧默认尺寸的一次性迁移：没拖过窗口的人，盘里存的就是旧默认 1440×920，
+     * 它会盖住新的初始尺寸。只在「恰好等于旧默认」时替换 —— 用户自己调过的尺寸一概不动。
+     * 不写回盘：窗口按新尺寸建出来之后，关窗时那条 saveWindowBounds 会自然落成新值。
+     */
+    if (
+      saved.width === LEGACY_DEFAULT_WINDOW.width &&
+      saved.height === LEGACY_DEFAULT_WINDOW.height
+    ) {
+      saved.width = DEFAULT_WINDOW.width
+      saved.height = DEFAULT_WINDOW.height
+    }
+    return saved
   }
 
   saveWindowBounds(bounds: Partial<WindowBounds>): void {

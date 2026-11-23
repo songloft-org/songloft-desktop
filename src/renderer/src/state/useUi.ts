@@ -69,6 +69,13 @@ interface UiState {
   /** 迷你窗开着没有 —— 只是主进程那一份的回声（窗口是主进程开的） */
   miniOpen: boolean
   /**
+   * 主窗口形态：完整界面 / 迷你条。
+   *
+   * ★ 同一个 BrowserWindow：切形态只改窗口尺寸与渲染哪一块，不重载页面。
+   *   miniOpen（独立迷你窗）是本地文件会话那条老路，两者不混用。
+   */
+  windowForm: 'main' | 'mini'
+  /**
    * 满窗播放：底栏封面点出来的那一层。
    *
    * ★ 刻意**不是** surface 的第三种形态：它只是原生面上的一个浮层，
@@ -92,6 +99,7 @@ interface UiState {
   setPaletteOpen: (open: boolean) => void
   setFullPlayer: (open: boolean) => void
   setMiniOpen: (open: boolean) => void
+  setWindowForm: (form: 'main' | 'mini') => void
   setAddToPlaylistTarget: (songIds: number[] | null) => void
 }
 
@@ -109,6 +117,7 @@ export const useUi = create<UiState>((set, get) => ({
   panelTab: 'now-playing',
   paletteOpen: false,
   miniOpen: false,
+  windowForm: 'main',
   fullPlayer: false,
   addToPlaylistTarget: null,
 
@@ -162,6 +171,10 @@ export const useUi = create<UiState>((set, get) => ({
   setPaletteOpen: (open) => set({ paletteOpen: open }),
   setFullPlayer: (open) => set({ fullPlayer: open }),
   setMiniOpen: (miniOpen) => set({ miniOpen }),
+  setWindowForm: (windowForm) => {
+    set({ windowForm })
+    void window.songloft.window.setForm(windowForm)
+  },
   setAddToPlaylistTarget: (songIds) => set({ addToPlaylistTarget: songIds })
 }))
 
