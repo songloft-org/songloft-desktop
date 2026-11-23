@@ -15,7 +15,17 @@ import { app } from 'electron'
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 
-import { DEFAULT_SETTINGS, type AppSettings, type ServerEntry } from '@shared/ipc'
+import {
+  DEFAULT_SETTINGS,
+  DEFAULT_UI_SETTINGS,
+  type AppSettings,
+  type ClientUiSettings,
+  type ServerEntry,
+  type SkinId,
+  UI_SETTING_RANGES,
+  UI_BOOLEAN_KEYS,
+  type UiRangeKey
+} from '@shared/ipc'
 import { EMPTY_RENDER_CACHE_STATE, type RenderCacheState } from '@shared/render-cache'
 import { PLAY_MODES } from '@shared/types'
 import type { PendingClientUpdate } from '@shared/update'
@@ -147,6 +157,44 @@ function stringMap(value: unknown): Record<string, string> {
   return result
 }
 
+function normalizeUiSettings(raw: Partial<ClientUiSettings> | undefined): ClientUiSettings {
+  const out: ClientUiSettings = {
+    ...DEFAULT_UI_SETTINGS,
+    // 两个引用类型重新拷贝，避免和 DEFAULT_UI_SETTINGS 共享数组（reset 后改一处会串到默认值）
+    excludedDirs: DEFAULT_UI_SETTINGS.excludedDirs.map((list) => [...list])
+  }
+  if (!raw || typeof raw !== 'object') return out
+
+  const num = (key: UiRangeKey): void => {
+    const value = raw[key]
+    const [min, max] = UI_SETTING_RANGES[key]
+    if (typeof value === 'number' && Number.isFinite(value)) {
+      out[key] = Math.min(max, Math.max(min, Math.round(value)))
+    }
+  }
+  Object.keys(UI_SETTING_RANGES).forEach((key) => num(key as UiRangeKey))
+
+  for (const key of UI_BOOLEAN_KEYS) {
+    if (typeof raw[key] === 'boolean') out[key] = raw[key]
+  }
+
+  const SKINS: readonly SkinId[] = ['default', 'forest', 'sun', 'sakura', 'ocean', 'graphite']
+  if (SKINS.includes(raw.theme as SkinId)) out.theme = raw.theme as SkinId
+  if (raw.themeMode === 'light' || raw.themeMode === 'dark' || raw.themeMode === 'auto') {
+    out.themeMode = raw.themeMode
+  }
+  if (Array.isArray(raw.excludedDirs) && raw.excludedDirs.length === 3) {
+    const lists = raw.excludedDirs
+    if (
+      lists.every((list) => Array.isArray(list) && list.every((item) => typeof item === 'string'))
+    ) {
+      out.excludedDirs = lists.map((list) => [...list])
+    }
+  }
+  if (typeof raw.cachePath === 'string') out.cachePath = raw.cachePath
+  return out
+}
+
 export class ConfigStore {
   private readonly file: string
   private data: ConfigFile
@@ -187,6 +235,7 @@ export class ConfigStore {
         ...DEFAULT_SETTINGS.githubDiscovery,
         ...persisted.githubDiscovery
       }
+      settings.uiSettings = normalizeUiSettings(persisted.uiSettings)
       /*
        * 迷你窗那两块面板从前**共用**一份底色浓度与高度，现在各存一份（见 AppSettings）：
        * 老配置里那两个单份的值接给两块 —— 用户拖出来的高度、调好的浓度不该因为这次拆分被打回

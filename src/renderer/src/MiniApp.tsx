@@ -1,8 +1,9 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 
 import { MINI_PANEL_DEFAULT_HEIGHT } from '@shared/ipc'
 import { MiniBar } from './components/MiniPlayer'
 import { QueuePanel, type QueueRow } from './components/QueuePanel'
+import { useSettings } from './state/useSettings'
 
 /**
  * 迷你窗的根（`#mini` / `#mini-host` 两个 hash 都挂它）。
@@ -15,6 +16,16 @@ import { QueuePanel, type QueueRow } from './components/QueuePanel'
  */
 export function MiniApp() {
   const [queueOpen, setQueueOpen] = useState(false)
+
+  // 迷你窗也要读盘并订阅别的窗口改出来的外观设置，否则换肤/透明度这里不跟着变
+  useEffect(() => {
+    void useSettings
+      .getState()
+      .load()
+      .catch(() => undefined)
+    const off = window.songloft.on.settingsChanged((app) => useSettings.getState().apply(app))
+    return off
+  }, [])
 
   const rows: QueueRow[] = [
     { idx: '01', tt: '夜航星', dur: '4:32' },
