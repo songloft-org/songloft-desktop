@@ -115,6 +115,16 @@ function exitMini(win: BrowserWindow, store: ConfigStore): void {
   win.setMinimumSize(MIN_WIDTH, MIN_HEIGHT)
   win.setResizable(true)
   win.setBounds({ x: target.x, y: target.y, width, height })
+  /*
+   * 队列浮层刚收起时，合成器手里还有一次在途的 resize；紧跟其后的 setBounds
+   * 会被它盖回去（表现为界面已回主形态、窗口却还是 320 宽的迷你条）。
+   * 补一次尺寸，位置沿用当前值，避免把用户在几十毫秒内的拖动撤销掉。
+   */
+  setTimeout(() => {
+    if (win.isDestroyed() || formOf(win) !== 'main') return
+    const current = win.getBounds()
+    win.setBounds({ x: current.x, y: current.y, width, height })
+  }, 80)
   if (main?.maximized) win.maximize()
   applyFormOnTop(win, store, 'main')
 }

@@ -636,9 +636,23 @@ function registerIpcHandlers(): void {
 
   // ── 迷你窗口（几何与转发都在 mini-window.ts 里，见那里的说明）───────────────
   ipcMain.handle(IPC.miniSetOpen, (event, open: boolean) => {
-    // 只认主窗口这一个来源：本应用只有主界面能开迷你窗，迷你窗自己不该再开一个
-    if (senderWindow(event) !== mainWindow) return
+    const sender = senderWindow(event)
+    if (!sender) return
+    const fromMain = sender === mainWindow
+    /*
+     * 「开」只认主窗口：本应用只有主界面能开迷你窗，迷你窗自己不该再开一个。
+     * 「关」必须也认迷你窗自己 —— 它那条「还原」按钮走的就是 mini.setOpen(false)，
+     * 之前只认主窗口的来源检查把这条 IPC 直接丢掉，点了还原毫无反应。
+     */
+    const fromMini = !fromMain && sender.webContents.getURL().includes('#mini')
+    if (open && !fromMain) return
+    if (!open && !fromMain && !fromMini) return
     setMiniWindowOpen(open)
+    if (!open) {
+      // 关掉浮窗后把主界面露出来并给焦点，才算真正「还原为主播放器」
+      mainWindow?.show()
+      mainWindow?.focus()
+    }
   })
   /*
    * 「迷你窗此刻开着没有」：窗口是主进程开的，这个事实只有它知道（见 IPC.miniIsOpen 的说明）。

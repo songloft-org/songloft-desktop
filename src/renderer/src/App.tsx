@@ -202,11 +202,19 @@ export function App() {
   }
 
   const restoreMainWindow = () => {
-    if (miniQueueOpen) {
-      setMiniQueueOpen(false)
-      void window.songloft.window.miniLayout({ expanded: false, panelHeight: 0, menu: false })
+    if (!miniQueueOpen) {
+      setWindowForm('main')
+      return
     }
-    setWindowForm('main')
+    /*
+     * ★ 必须等队列浮层收起完成再切形态：
+     *   miniLayout 会把窗口 min/max 锁成展开尺寸，而 setForm 用的是同一组 bounds。
+     *   两个 IPC 并发时后者会被前者的锁夹住 —— 界面已切回主形态，窗口却还是迷你尺寸。
+     */
+    setMiniQueueOpen(false)
+    void window.songloft.window
+      .miniLayout({ expanded: false, panelHeight: 0, menu: false })
+      .then(() => setWindowForm('main'))
   }
 
   return (
