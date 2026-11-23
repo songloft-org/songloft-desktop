@@ -180,6 +180,162 @@ const FOOT_CLS =
 const FOOT_BTN =
   'if-btn [&.if-btn:hover]:text-accent bg-surface-2 border-0 cursor-pointer duration-[120ms] flex-none font-medium hover:bg-accent-soft px-2 py-[2px] rounded-[5px] text-[9.5px] text-ink-2 transition-all'
 
+/**
+ * 远端分页：数据在服务端，「加载下一页」= 真请求（offset 递增），接 API 的列表用这个。
+ *
+ * 与内存版（useInfinite）共用 InfiniteState 形状与哨兵/页脚，另给一个 `refresh`：
+ * 保持已加载数量整表重取（扫描/元数据刷新结束、手动刷新按钮走它，页面不闪空）。
+ *
+ * ★ 竞态：每个请求带序号，回来时序号对不上就整包丢弃（resetKey 切换、refresh 都会作废
+ *   在途请求）。itemsRef/totalRef 是**同步**镜像 —— 追加一页后链式补载读的是它，
+ *   等异步 setState 落地再读就晚一拍，offset 会算重。
+ * ★ resetKey 必须唯一标识这次查询（数据源/子标签/排序/排序方向/会话…）：它一变就清空
+ *   重拉第一页。fetch 闭包每次渲染都是新的，只更新引用、**不**触发重取。
+ */
+export function useInfiniteRemote<T>(opts: {
+  /** 每页条数（默认 30） */
+  pageSize?: number
+  /** 查询「身份」：变化即清空重拉第一页 */
+  resetKey?: string
+  /** 拉一页。offset 从 0 起；抛错交给页脚的重试按钮 */
+  fetch: (offset: number, limit: number) => Promise<{ items: T[]; total: number }>
+}): Infinite<T> & { refresh: () => void } {
+  const pageSize = opts.pageSize ?? 30
+  const resetKey = opts.resetKey ?? ''
+  const fetchRef = useRef(opts.fetch)
+  fetchRef.current = opts.fetch
+
+  const [items, setItems] = useState<T[]>([])
+  const [total, setTotal] = useState(0)
+  const [loading, setLoading] = useState(false)
+  const [error, setError] = useState(false)
+  const [nearBottom, setNearBottom] = useState(false)
+
+  const seq = useRef(0)
+  // 同步镜像：回调 / 链式补载里读的必须是最新值（见上方竞态说明）
+  const itemsRef = useRef<T[]>([])
+  const totalRef = useRef(0)
+  const loadingRef = useRef(false)
+  const sentEl = useRef<HTMLElement | null>(null)
+  const ioRef = useRef<IntersectionObserver | null>(null)
+
+  const run = useCallback(
+    (replace: boolean) => {
+      if (loadingRef.current) return
+      const limit = replace ? Math.max(pageSize, itemsRef.current.length) : pageSize
+      const token = ++seq.current
+      loadingRef.current = true
+      setLoading(true)
+      setError(false)
+      fetchRef
+        .current(replace ? 0 : itemsRef.current.length, limit)
+        .then((page) => {
+          if (token !== seq.current) return
+          const next = replace ? page.items : [...itemsRef.current, ...page.items]
+          itemsRef.current = next
+          totalRef.current = page.total
+          setItems(next)
+          setTotal(page.total)
+        })
+        .catch(() => {
+          if (token !== seq.current) return
+          setError(true)
+        })
+        .finally(() => {
+          if (token !== seq.current) return
+          loadingRef.current = false
+          setLoading(false)
+          // 页太少没填满视口时哨兵仍在触发区：链式补载下一页（此刻 loading 已解除）
+          chainCheckRef.current?.()
+        })
+    },
+    [pageSize]
+  )
+
+  const loadMore = useCallback(() => run(false), [run])
+  /** 保持已加载数量整表重取（数据可能变少：以服务端返回为准截断） */
+  const refresh = useCallback(() => run(true), [run])
+
+  // 追加一页后，若哨兵仍在触发区（页数据太少没填满视口），链式补载下一页
+  const chainCheckRef = useRef<(() => void) | null>(null)
+  chainCheckRef.current = () => {
+    const el = sentEl.current
+    if (!el || loadingRef.current) return
+    if (itemsRef.current.length >= totalRef.current) return
+    const sp = scrollParent(el)
+    const a = el.getBoundingClientRect()
+    const near = sp
+      ? a.top - sp.getBoundingClientRect().bottom < 240
+      : a.top < window.innerHeight + 240
+    if (near) loadMore()
+  }
+
+  // 首挂拉第一页；resetKey 变化（查询身份变了）→ 作废在途请求、清空重拉
+  const booted = useRef(false)
+  useEffect(() => {
+    if (!booted.current) {
+      booted.current = true
+      run(false)
+      return
+    }
+    seq.current += 1 // 在途请求全部作废
+    loadingRef.current = false
+    itemsRef.current = []
+    totalRef.current = 0
+    setItems([])
+    setTotal(0)
+    setError(false)
+    setNearBottom(false)
+    run(false)
+  }, [resetKey, run])
+
+  // 哨兵挂载 → 建观察器：root 取运行时滚动祖先，rootMargin 提前 240px 触发
+  const sentinelRef = useCallback(
+    (el: HTMLElement | null) => {
+      if (sentEl.current === el) return
+      ioRef.current?.disconnect()
+      ioRef.current = null
+      sentEl.current = el
+      if (!el || typeof IntersectionObserver === 'undefined') return // IO 不可用 → 只剩按钮兜底
+      const root = scrollParent(el)
+      const io = new IntersectionObserver(
+        (entries) => {
+          for (const e of entries) {
+            setNearBottom(e.isIntersecting)
+            if (e.isIntersecting) loadMore()
+          }
+        },
+        { root, rootMargin: '240px 0px' }
+      )
+      io.observe(el)
+      ioRef.current = io
+    },
+    [loadMore]
+  )
+
+  // 卸载：作废在途请求 + 回收观察器
+  useEffect(
+    () => () => {
+      seq.current += 1
+      ioRef.current?.disconnect()
+    },
+    []
+  )
+
+  return {
+    items,
+    loaded: items.length,
+    total,
+    loading,
+    done: items.length >= total,
+    error,
+    nearBottom,
+    loadMore,
+    sentinelRef,
+    refresh
+  }
+}
+
 /** 列表底部状态条：加载中 / 到底 / 失败重试 / 兜底按钮；空列表不渲染（空态交给页面自己） */
 export function InfiniteFoot({ inf, extra }: { inf: InfiniteState; extra?: string }) {
   const { loading, done, error, nearBottom, total, loadMore } = inf
