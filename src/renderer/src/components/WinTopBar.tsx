@@ -26,13 +26,13 @@ export function WinTopBar({
           <button className="active">音乐</button>
           <button onClick={onGotoExtended}>扩展 →</button>
         </div>
-        <div className="topbar-mid @container/mid relative flex flex-1 items-center justify-center self-stretch min-w-0">
-          <div className="search [&_.icon]:h-[13px] [&_.icon]:w-[13px] @max-[299px]/mid:hidden items-center bg-surface-2 text-ink-3 flex gap-[7px] h-6.5 px-2.5 rounded-md w-1/2 min-w-[150px]">
+        <div className="topbar-mid relative flex flex-1 items-center justify-center self-stretch min-w-0">
+          <div className="search [&_.icon]:h-[13px] [&_.icon]:w-[13px] items-center bg-surface-2 text-ink-3 flex gap-[7px] h-6.5 px-2.5 rounded-md w-1/2 min-w-[150px]">
             <Icon name="i-search" />
             <span className="min-w-0 truncate">搜索歌曲、歌手、歌单</span>
           </div>
           <Tooltip content="搜索">
-            <button className="icon-btn [&_.icon]:h-[15px] [&_.icon]:w-[15px] text-ink-2 duration-[150ms] h-6.5 hidden hover:bg-surface-2 hover:text-ink place-items-center rounded-md transition-all w-6.5 @max-[299px]/mid:grid absolute right-0 top-1/2 -translate-y-1/2">
+            <button className="icon-btn [&_.icon]:h-[15px] [&_.icon]:w-[15px] text-ink-2 duration-[150ms] h-6.5 hidden hover:bg-surface-2 hover:text-ink place-items-center rounded-md transition-all w-6.5  absolute right-0 top-1/2 -translate-y-1/2">
               <Icon name="i-search" />
             </button>
           </Tooltip>
@@ -70,7 +70,6 @@ export function WinTopBar({
           </Tooltip>
         </div>
       </div>
-      <div aria-hidden className="titlebar-drag absolute inset-0 z-20" />
     </div>
   )
 }

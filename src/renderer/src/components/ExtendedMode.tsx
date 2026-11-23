@@ -300,7 +300,6 @@ export function ExtendedMode({
             </Tooltip>
           </div>
         </div>
-        <div aria-hidden className="titlebar-drag absolute inset-0 z-20" />
       </div>
       {/* 内容主体：侧栏沿用音乐模式 Sidebar 规格（150px / surface-2 / 右描边），随来源显隐——
           管理页恒显示；标题栏 tab / 折叠菜单选中插件时收起，画布占满标题栏下方全部区域；

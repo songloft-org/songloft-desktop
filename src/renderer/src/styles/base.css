@@ -304,18 +304,12 @@ html[data-form='mini'] body {
 }
 
 /*
- * 标题栏的拖拽底盘。
+ * 顶栏内容层让出指针：空白处穿透到 .win-topbar 自己的 drag 区域。
+ * 只有真交互控件恢复 auto —— 它们是 no-drag，点击不会被窗口拖动吞掉。
  *
- * ★ 为什么不能只靠 .titlebar 的 drag：顶栏里那些「可拖的空白」其实是容器自己的区域
- *   （.topbar-mid、.win-ctrls 的 gap、tab 带尾部……），容器一旦带上 containment /
- *   独立层（例如原型为窄窗写的 @container/mid），它的空白区就不再算进拖拽区域 ——
- *   于是只有 LOGO、标题这类叶子节点能拖，其余空白点不动。
- * ★ 做法：在顶栏里铺一层空的 drag 底（绝对定位、铺满），内容层整体 pointer-events:none，
- *   只有真正的交互控件恢复 auto。空白点必然穿透到这层，拖拽就与容器实现无关了。
+ * ★ 不要在这条顶栏上再铺一层 absolute 的 drag 覆盖层：那层矩形会盖住按钮的
+ *   no-drag 区域，整条顶栏都变成拖拽区，按钮全部点不动。
  */
-.titlebar-drag {
-  -webkit-app-region: drag;
-}
 .titlebar-content {
   pointer-events: none;
 }
@@ -326,14 +320,6 @@ html[data-form='mini'] body {
 .titlebar-content textarea {
   pointer-events: auto;
   -webkit-app-region: no-drag;
-  /* 拖拽底铺在内容层上面（z-20），真交互控件必须比它高才点得到 */
-  position: relative;
-  z-index: 30;
-}
-/* 扩展顶栏的 ⋯ 菜单：整块（按钮 + 弹层）都要压在拖拽底之上 */
-.titlebar-content .overflow-wrap {
-  position: relative;
-  z-index: 30;
 }
 
 /* ── 滚动条 ─────────────────────────────────────────────────────────────────
