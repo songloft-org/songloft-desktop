@@ -23,6 +23,7 @@ import { rowDuration } from './lib/song-row'
 import { useAuth } from './state/useAuth'
 import { primeAudio, usePlayer } from './state/usePlayer'
 import { usePlaylists } from './state/usePlaylists'
+import { useSettings } from './state/useSettings'
 import { useSettingsPane } from './state/useSettingsPane'
 import { useUi } from './state/useUi'
 
@@ -182,14 +183,26 @@ export function App() {
       .catch(() => undefined)
   }
 
-  // 播放核心的启动编排：音量/播放模式先就位，再恢复上次的队列
+  /*
+   * 播放核心的启动编排：音量/播放模式先就位，再恢复上次的队列。
+   * ★ 必须等两条异步引导线落地再跑（main.tsx 里它们都不被 await）：
+   *   · useSettings.load() —— 音量/播放模式的真源，没就位 primeAudio 写的是默认值；
+   *   · useAuth.bootstrap() —— restoreLastQueue 要拿 client 反查队列歌曲，
+   *     status 还在 booting 时 client 必为 null，恢复会静默早退（冷启动「上次队列」丢失）。
+   *   两条都就位只跑一次（bootedRef 防重入；StrictMode 双挂载也安全）。
+   */
+  const authReady = useAuth((s) => s.status !== 'booting')
+  const settingsReady = useSettings((s) => s.loaded)
+  const bootedRef = useRef(false)
   useEffect(() => {
+    if (!authReady || !settingsReady || bootedRef.current) return
+    bootedRef.current = true
     primeAudio()
     void usePlayer
       .getState()
       .restoreLastQueue()
       .catch(() => undefined)
-  }, [])
+  }, [authReady, settingsReady])
 
   const [loggedIn, setLoggedIn] = useState(true)
   // 迷你形态的队列浮层（同一窗口内的展开态；窗口高度由主进程跟着改）

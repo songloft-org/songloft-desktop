@@ -38,14 +38,20 @@ if (!mini) {
     .bootstrap()
     .catch((error: unknown) => {
       console.warn('[auth] 会话引导失败，按未登录处理', error)
+      // status 卡在 booting 会连累播放核心的启动编排（App.tsx 的 authReady 闸），
+      // 必须落一个终态 —— 引导失败就是没会话。
+      useAuth.setState({ status: 'unauthenticated' })
     })
   installLocalFileIntake()
-  // 应用设置（含最近播放 recentSongIds / 歌词偏好）：曲库与播放核心都读它
+  // 应用设置（含最近播放 recentSongIds / 歌词偏好）：曲库与播放核心都读它。
+  // ★ 失败也要把 loaded 放行 —— 播放核心的启动编排等这条线（App.tsx 的
+  //   settingsReady 闸），读不到就按 DEFAULT_SETTINGS 走，不能永远卡住。
   void useSettings
     .getState()
     .load()
     .catch((error: unknown) => {
       console.warn('[settings] 读取失败，暂用默认配置', error)
+      useSettings.setState({ loaded: true })
     })
 }
 
