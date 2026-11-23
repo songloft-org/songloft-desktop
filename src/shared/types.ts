@@ -264,7 +264,15 @@ export type SongSortField =
   | 'file_modified_at'
 
 export interface SongQuery {
-  type?: SongType | 'all'
+  /**
+   * 按类型过滤。
+   *
+   * 后端支持**逗号分隔的组合**（`local,remote` 这类），所以这里允许传数组 ——
+   * songQuery() 会 join(',') 透传。典型用法：曲库「服务器」页的「全部」档
+   * 要的是服务器曲库全集（本地 + 网络）但不含电台，即 `['local','remote']`。
+   *   * 不传 / `'all'` → 后端视为全部类型（含电台）
+   */
+  type?: SongType | SongType[] | 'all'
   keyword?: string
   path_prefix?: string
   genre?: string

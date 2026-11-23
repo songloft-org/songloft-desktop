@@ -86,9 +86,15 @@ export function getHealth(client: ApiClient): Promise<unknown> {
 
 /* ───────────────────────────── 歌曲 ───────────────────────────── */
 
-function songQuery(query: SongQuery): Record<string, string | number | undefined> {
+/** 请求参数序列化（导出仅供单测：多值 type 的逗号组合是后端契约，钉住它） */
+export function songQuery(query: SongQuery): Record<string, string | number | undefined> {
   const out: Record<string, string | number | undefined> = {}
-  if (query.type && query.type !== 'all') out.type = query.type
+  // type 支持数组组合（后端按逗号分隔解析，见 swagger /songs 的 type 参数）；
+  // 空数组与 'all' 一样视作「不过滤」
+  if (query.type && query.type !== 'all') {
+    const type = Array.isArray(query.type) ? query.type.join(',') : query.type
+    if (type) out.type = type
+  }
   if (query.keyword) out.keyword = query.keyword
   if (query.path_prefix) out.path_prefix = query.path_prefix
   if (query.genre) out.genre = query.genre
@@ -109,12 +115,33 @@ function songQuery(query: SongQuery): Record<string, string | number | undefined
 }
 
 export function getSongs(client: ApiClient, query: SongQuery): Promise<SongListResponse> {
-  return client.request<SongListResponse>('/songs', { query: songQuery(query) })
+  return client.request<SongListResponse>('/songs', {
+    query: songQuery(query),
+    timeoutMs: LIST_TIMEOUT_MS
+  })
+}
+
+/**
+ * 列表/聚合类查询的超时。这类接口后端要扫全量（type 过滤 / facets 聚合 / 排除歌单的
+ * 子查询），后端负载高时单次可能要 ~1 分钟（2026-11-24 实测 .51 上 /songs?type=local
+ * 花 58s）；默认 15s 只够点查，15s 掐掉的结果就是曲库页渲染成「空」的假象。
+ */
+const LIST_TIMEOUT_MS = 90_000
+
+/** 随机取一批歌（首页「随机播放」用）；参数与 /songs 同款（type 支持逗号组合） */
+export function getRandomSongs(client: ApiClient, query: SongQuery): Promise<SongListResponse> {
+  return client.request<SongListResponse>('/songs/random', {
+    query: songQuery(query),
+    timeoutMs: LIST_TIMEOUT_MS
+  })
 }
 
 export function getSongIds(client: ApiClient, query: SongQuery): Promise<number[]> {
   return client
-    .request<{ ids: number[]; total: number }>('/songs/ids', { query: songQuery(query) })
+    .request<{ ids: number[]; total: number }>('/songs/ids', {
+      query: songQuery(query),
+      timeoutMs: LIST_TIMEOUT_MS
+    })
     .then((res) => res.ids ?? [])
 }
 
@@ -138,7 +165,8 @@ export function getFolders(
   keyword = ''
 ): Promise<FolderListResponse> {
   return client.request<FolderListResponse>('/songs/folders', {
-    query: { path: path || undefined, keyword: keyword || undefined }
+    query: { path: path || undefined, keyword: keyword || undefined },
+    timeoutMs: LIST_TIMEOUT_MS
   })
 }
 
@@ -155,8 +183,17 @@ export function getFacets(
     offset?: number
     sort?: 'count' | 'name'
     order?: 'asc' | 'desc'
+    /** 歌曲类型过滤，支持多值组合（与 /songs 的 type 同口径） */
+    type?: SongQuery['type']
+    exclude_playlist_labels?: string
   } = {}
 ): Promise<SongFacetResponse> {
+  const type =
+    options.type && options.type !== 'all'
+      ? Array.isArray(options.type)
+        ? options.type.join(',')
+        : options.type
+      : undefined
   return client.request<SongFacetResponse>('/songs/facets', {
     query: {
       field,
@@ -164,8 +201,11 @@ export function getFacets(
       limit: options.limit,
       offset: options.offset,
       sort: options.sort,
-      order: options.order
-    }
+      order: options.order,
+      type,
+      exclude_playlist_labels: options.exclude_playlist_labels
+    },
+    timeoutMs: LIST_TIMEOUT_MS
   })
 }
 
@@ -418,7 +458,8 @@ export function getPlaylistSongs(
       sort: options.sort,
       order: options.order,
       keyword: options.keyword || undefined
-    }
+    },
+    timeoutMs: LIST_TIMEOUT_MS
   })
 }
 
@@ -429,7 +470,8 @@ export function getPlaylistSongIds(
 ): Promise<number[]> {
   return client
     .request<{ ids: number[] }>(`/playlists/${id}/song-ids`, {
-      query: { sort: options.sort, order: options.order }
+      query: { sort: options.sort, order: options.order },
+      timeoutMs: LIST_TIMEOUT_MS
     })
     .then((res) => res.ids ?? [])
 }
@@ -652,7 +694,12 @@ export function getVolumeNormalize(client: ApiClient): Promise<VolumeNormalizeSe
 
 export function setVolumeNormalize(
   client: ApiClient,
-  setting: VolumeNormalizeSetting
+  /**
+   * loudness 可省略：后端只在提供时校验并覆写（music.go 的 req.Loudness 指针语义），
+   * 省略 = 保持服务端现有响度不动。切换开关时不要带响度——那是另一个设置项，
+   * 硬编码 -16 会把用户在服务端自定义的响度悄悄重置掉。
+   */
+  setting: { enabled: boolean; loudness?: number }
 ): Promise<void> {
   return client.request<void>('/settings/volume-normalize', { method: 'PUT', body: setting })
 }
@@ -1006,7 +1053,7 @@ export function setScanAutoFingerprint(client: ApiClient, enabled: boolean): Pro
 export function getAutoScan(client: ApiClient): Promise<AutoScanSetting> {
   return client.request<Partial<AutoScanSetting>>('/settings/auto-scan').then((res) => ({
     enabled: res.enabled ?? false,
-    // 后端默认 1 小时；越界的值它自己会夹到 [60, 86400]
+    // 后端默认 1 小时；写入时它对 interval_seconds 硬校验 [60, 86400]，越界是 400 不是夹取
     interval_seconds: res.interval_seconds ?? 3600
   }))
 }

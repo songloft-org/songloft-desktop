@@ -87,13 +87,18 @@ function stopWatch(): void {
 
 /** 问一次两个后台任务的状态；在跑就记下，都停下就收工 */
 async function tick(): Promise<void> {
+  /*
+   * requireClient() 是**抛**而不是返回 null：没会话时明确收工（轮询下去也没意义）。
+   * 它必须单独一个 try 求值 —— 写成 fs.then(...).catch(...) 的话，参数求值时就同步抛了。
+   */
+  let client: ReturnType<typeof requireClient>
   try {
-    /*
-     * requireClient() 是**抛**而不是返回 null，所以这里必须是一个 async 函数体里的 try：
-     * 写成 fs.then(...).catch(...) 的话，它在求值参数时就同步抛了，catch 根本没机会接 ——
-     * 而轮询跑在定时器里，那是未捕获异常。登出之后、或后端没起时都会走到这条路。
-     */
-    const client = requireClient()
+    client = requireClient()
+  } catch {
+    stopWatch()
+    return
+  }
+  try {
     const [scan, meta] = await Promise.all([
       getScanProgress(client),
       getMetadataRefreshProgress(client)
@@ -107,8 +112,8 @@ async function tick(): Promise<void> {
     sawRunning = false
     useLibrary.getState().invalidate()
   } catch {
-    // 连不上（未登录 / 后端没起）：这次不守望了，下一次 watchTasks 再试
-    stopWatch()
+    // 网络 / 后端抖动：只跳过本轮，**不**收工 —— 收工会让守望永久停摆（直到下次起播），
+    // 扫描结束就再也等不到刷新了。下一轮 tick 自然重试。
   }
 }
 

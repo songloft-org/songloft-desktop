@@ -6,6 +6,8 @@ export type SongRow = {
   r: string
   b: string
   cv: 'g1' | 'g2' | 'g3' | 'g4'
+  /** 远程封面 URL：有值时列表/卡片渲染 <img>，渐变 cv 留作加载中/失败的品牌兜底 */
+  cvUrl?: string
   gen?: string
   lang?: string
   st?: string

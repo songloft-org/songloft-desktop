@@ -80,11 +80,14 @@ function miniHeight(layout: MiniWindowLayout): number {
 }
 
 /**
- * 形态切换时窗口该不该置顶：两种形态各读各的设置。
+ * 形态切换时窗口该不该置顶。
  *
- * 导出给 index.ts 的设置 patch 用：设置页里改的是「当前这个形态的那一份」时，
- * 主窗口要**按当前形态**重落 —— 只按 alwaysOnTop 落的话，迷你形态下改
- * 「迷你播放器置顶」就得到下次切换形态才生效。
+ * 导出给 index.ts 的设置 patch 用：设置页里改「迷你播放器置顶」时，主窗口若正停在
+ * 迷你形态，要**当场**重落——否则要等下次切换形态才生效。
+ *
+ * ★ 主窗口（非迷你形态）**恒不置顶**：大窗口是拿来跟别的窗口并排用的，浮在最上层只会
+ *   碍事（设置项已移除）。这里仍要显式 setAlwaysOnTop(false)——从迷你形态还原回来时，
+ *   得把迷你条那份置顶摘掉。
  */
 export function applyFormOnTop(win: BrowserWindow, store: ConfigStore, form?: WindowForm): void {
   const settings = store.getSettings()
@@ -98,7 +101,7 @@ export function applyFormOnTop(win: BrowserWindow, store: ConfigStore, form?: Wi
     }
     return
   }
-  win.setAlwaysOnTop(settings.alwaysOnTop)
+  win.setAlwaysOnTop(false)
   if (process.platform === 'darwin') win.setVisibleOnAllWorkspaces(false)
 }
 

@@ -77,7 +77,14 @@ import { PORTABLE_MARKER_FILE, chooseUserDataDir, portableDataDir } from '@share
 import { isNewerVersion } from '@shared/version'
 import { acceptPendingUpdate, readPendingUpdate } from './pending-update'
 import { ConfigStore } from './store'
-import { createTray, destroyTray, render as renderTray, type TrayDeps } from './tray'
+import {
+  createTray,
+  destroyTray,
+  detectTraySupport,
+  isTraySupported,
+  render as renderTray,
+  type TrayDeps
+} from './tray'
 import { createMainWindow } from './windows'
 import { applyFormOnTop, forgetWindowForm, setMiniFormLayout, setWindowForm } from './window-form'
 
@@ -155,8 +162,8 @@ if (userDataDir !== systemUserDataDir) app.setPath('userData', userDataDir)
  * Linux 下改用 X11 后端（XWayland）—— **只在显式要求时**（`SONGLOFT_OZONE=x11`），默认不动。
  *
  * 这个口子是为了「置顶」：Wayland 的 xdg-shell 里没有这个请求，GNOME 也没实现替代扩展，
- * window.setAlwaysOnTop() 在那条路上会被合成器**无声忽略**（见 windows.ts 的
- * setWindowOnTop）；走 XWayland 之后它落到 _NET_WM_STATE_ABOVE 上，窗口图标
+ * window.setAlwaysOnTop() 在那条路上会被合成器**无声忽略**（迷你条那份见 mini-window.ts）；
+ * 走 XWayland 之后它落到 _NET_WM_STATE_ABOVE 上，窗口图标
  * （_NET_WM_ICON）与 globalShortcut 的 X11 抓取也一并回到正常路径。
  *
  * ★ 但**不能默认切**：本机实测（GNOME 45 / Wayland + XWayland）一进 dev 就
@@ -491,6 +498,12 @@ function attachWindowHandlers(window: BrowserWindow): void {
   window.on('close', (event) => {
     if (isQuitting) return
     if (!store.getSettings().closeToTray) return
+    /*
+     * ★ 托盘图标画不出来的环境（GNOME 缺 AppIndicator 扩展，见 tray.ts 的探测），
+     *   藏起来就是一个找不到的幽灵进程 —— 用户从界面再也够不到退出键。这种环境下
+     *   放行关闭，走 window-all-closed → 退出；closeToTray 只在图标真的存在时生效。
+     */
+    if (!isTraySupported()) return
     event.preventDefault()
     collapseWindow(window)
   })
@@ -550,13 +563,11 @@ function registerIpcHandlers(): void {
       applyTlsPolicy(next.allowInsecureTls)
     }
     /*
-     * 置顶是**窗口状态**而不是界面状态：写入配置只是记住了偏好，还得当场落到真窗口上。
-     * 两个窗口各有一份（主窗 / 迷你窗），所以两项都要看一眼 —— 只落其中一份的话，
-     * 用户勾了「迷你窗置顶」要等下次开迷你窗才生效。
-     * ★ 主窗口按**当前形态**落（applyFormOnTop）：迷你形态下改的就是 miniAlwaysOnTop 那份，
-     *   一律按 alwaysOnTop 落等于当场吞掉这次改动。
+     * 迷你置顶是**窗口状态**而不是界面状态：写入配置只是记住了偏好，还得当场落到真窗口上。
+     * ★ 主窗口按**当前形态**落（applyFormOnTop）：迷你形态下改的就是这份设置，
+     *   不落的话要等下次切换形态才生效。主窗口那份置顶设置已移除（恒不置顶）。
      */
-    if (has(patch, 'alwaysOnTop') || has(patch, 'miniAlwaysOnTop')) {
+    if (has(patch, 'miniAlwaysOnTop')) {
       if (mainWindow && !mainWindow.isDestroyed()) applyFormOnTop(mainWindow, store)
       applyMiniWindowOnTop()
     }
@@ -566,8 +577,7 @@ function registerIpcHandlers(): void {
   ipcMain.handle(IPC.settingsReset, (event) => {
     const next = store.resetSettings()
     applyTlsPolicy(next.allowInsecureTls)
-    // 复位会把两份置顶设置一起打回默认（大窗口关、迷你开），两个窗口都得跟着回去；
-    // 主窗口仍按当前形态落（与 patch 同一条规则）
+    // 复位会把迷你置顶打回默认（开）；主窗口按当前形态落（与 patch 同一条规则）
     if (mainWindow && !mainWindow.isDestroyed()) applyFormOnTop(mainWindow, store)
     applyMiniWindowOnTop()
     broadcastSettings(next, event.sender)
@@ -906,6 +916,8 @@ if (gotTheLock) {
       attachWindowHandlers(mainWindow)
     }
 
+    // 托盘支持探测是异步的（DBus 询问），结果供 close 拦截与托盘菜单使用；不等它，越快越好
+    detectTraySupport()
     createTray(trayDeps)
     disposeMediaKeys = registerMediaKeys(broadcastMediaCommand)
 

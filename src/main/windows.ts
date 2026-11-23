@@ -24,24 +24,6 @@ import type { ConfigStore } from './store'
 export const MIN_WIDTH = 810
 export const MIN_HEIGHT = 495
 
-/**
- * 当前主窗口的「置顶」执行器。
- *
- * 放模块级单例（而不是让 createMainWindow 多返回一个值）是为了跟 index.ts 那边
- * 拿 mainWindow 的方式保持一致：本应用只有一个主窗口。
- */
-let applyMainWindowOnTop: (() => void) | null = null
-
-/**
- * 设置里那份置顶改了 —— 让真窗口跟上。
- *
- * 只处理置顶：尺寸/位置不归设置管（那是用户拖出来的），所以不复用完整的状态重落。
- * 迷你窗那份置顶在 mini-window.ts 里（两个窗口各管自己那一份设置）。
- */
-export function applyWindowOnTop(): void {
-  applyMainWindowOnTop?.()
-}
-
 /** 开发态由 electron-vite 注入；打包后为 undefined */
 export const DEV_SERVER_URL = process.env.ELECTRON_RENDERER_URL
 
@@ -185,65 +167,6 @@ export function createMainWindow(store: ConfigStore): BrowserWindow {
   window.on('focus', emitState)
   window.on('blur', emitState)
   window.webContents.on('did-finish-load', emitState)
-
-  // ── 置顶（这一份设置只归主窗口；迷你窗那份在 mini-window.ts）──────────────
-  /**
-   * 把「置顶」落到真窗口上。**分平台各做各的那一份**，因为三个平台的机制与坑都不一样：
-   *
-   * · Windows：`setAlwaysOnTop(true)` 就是 HWND_TOPMOST，一句够用（level 参数它不认，传了无害）。
-   * · macOS：level 在这里才有意义 —— 'floating' 是「浮在普通窗口之上、但在菜单栏与系统通知
-   *   之下」那一档。但只写这一句还不够：用户切到别的 Space、或别的应用进全屏时，这个窗会跟着
-   *   被盖掉/收起，所以还要 setVisibleOnAllWorkspaces。大窗口只是「浮在普通窗口之上」，
-   *   别顺手改掉它的工作区归属（跨空间 + 全屏之上是**迷你条**才要的那份，见 mini-window.ts）。
-   * · Linux / X11：走 _NET_WM_STATE_ABOVE，由窗口管理器实现，一句够用。
-   * · Linux / Wayland：**协议层就没有这个请求**（xdg-shell 里没有，GNOME 也没实现任何替代
-   *   扩展），下面这一句会被合成器**无声忽略**。所以这条路上它不是「写漏了」，而是本来就
-   *   没有可写的 API —— 想在这种会话下真的要到位顶，只能用 X11 后端启动
-   *   （`SONGLOFT_OZONE=x11`，见 index.ts 顶部；默认不开，那份代价不小）。
-   */
-  const setWindowOnTop = (on: boolean): void => {
-    window.setAlwaysOnTop(on, 'floating')
-    /*
-     * macOS 上顺手把「跨所有空间」关掉：那一条是**迷你条**才要的（见 mini-window.ts），
-     * 大窗口的置顶只该是「浮在普通窗口之上」，不该跟着用户跑到别的 Space 去。
-     * 两个窗口是各自独立的窗口，所以这里关它不会碰到迷你条那份。
-     */
-    if (process.platform === 'darwin') window.setVisibleOnAllWorkspaces(false)
-  }
-
-  /**
-   * 该不该置顶：**每次现读设置**，不缓存一份在内存里。
-   *
-   * 设置可能在任何一刻被改（右键菜单、设置页、托盘），缓存就得再维护一处「什么时候刷新」
-   * —— 而这里读的是一次内存对象拷贝，比那套同步便宜得多，也不会漏。
-   */
-  const applyWindowOnTop = (): void => {
-    if (window.isDestroyed()) return
-    setWindowOnTop(store.getSettings().alwaysOnTop)
-  }
-
-  /* 启动就落一次 */
-  applyWindowOnTop()
-  applyMainWindowOnTop = applyWindowOnTop
-
-  /**
-   * 重新落一遍置顶。平台在几个时机（退出全屏、取消最大化、从最小化回来、隐藏后再显示）
-   * 会把「窗口状态」整份摆回去，而置顶是这份状态里的一项 —— 不补的话表现是「置顶时灵时不灵」。
-   * 幂等：重复设没有副作用。
-   */
-  const reassertWindowState = (): void => {
-    if (window.isDestroyed()) return
-    applyWindowOnTop()
-  }
-
-  window.on('leave-full-screen', reassertWindowState)
-  window.on('unmaximize', reassertWindowState)
-  /* 从最小化回来（托盘 / 任务栏唤回）同样是「状态被摆回」的时机之一，一并补。 */
-  window.on('restore', reassertWindowState)
-  /* 从托盘重新显示。closeToTray 那条路在 X11 / Windows / macOS 上是 hide→show，在 Wayland 上
-     是 minimize→restore（理由见 index.ts 的 collapseWindow），两个时机都会经过这里。
-     macOS 上 setVisibleOnAllWorkspaces 也会在隐藏/显示之间被平台摆回，同样要补。 */
-  window.on('show', reassertWindowState)
 
   // ── 位置尺寸记忆（防抖：拖动窗口期间不该狂写盘）────────────────────────
   let saveTimer: NodeJS.Timeout | null = null

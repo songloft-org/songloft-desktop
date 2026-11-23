@@ -1,11 +1,44 @@
+import { useEffect, useMemo, useState } from 'react'
 import type { MouseEvent, ReactNode } from 'react'
 import type { Song } from '@/lib/data'
 import { CARD, CV, GF, GM, GS, GS_FLOW, LT, LT_FLOW, RB, ROW } from '@/lib/wbui'
+import { buildCoverUrl } from '@/lib/url'
+import { useAuth } from '@/state/useAuth'
 import { Icon } from './ui/Icon'
 import { Tooltip } from './ui/Tooltip'
 
 const HID_TAG =
   'hid-tag items-center bg-surface-2 border-line border-solid border text-ink-3 inline-flex text-[8.5px] not-italic font-medium h-3 leading-[1] ml-[5px] px-1 py-0 rounded-[3px] align-[1px]'
+
+/**
+ * 远程封面图（song.cvUrl 原始路径）：经 buildCoverUrl 解析成带 access_token 的可用地址
+ * ——封面是 `<img>` 直接请求的，走不了 fetch 封装（拿不到 Authorization 头），后端的媒体
+ * 端点专门接受 `?access_token=` 查询参数（与旧 renderer / Flutter 端同一口径）。
+ * width 走后端 `?w=` 缩略档，按显示尺寸要图，别一律拉原图。解析地址随 baseUrl/token
+ * 变化重算（token 刷新后旧地址失效，这里跟着换新）。加载失败就隐藏自己——底下的品牌
+ * 渐变（cv）自然露出来。
+ */
+function CoverImg({ raw, width }: { raw: string; width?: number }) {
+  const baseUrl = useAuth((s) => s.client?.getMediaBaseUrl() ?? s.baseUrl ?? '')
+  const accessToken = useAuth((s) => s.accessToken)
+  const [failed, setFailed] = useState(false)
+  const src = useMemo(
+    () => (raw && baseUrl ? buildCoverUrl(raw, { baseUrl, accessToken }, width) : ''),
+    [raw, baseUrl, accessToken, width]
+  )
+  useEffect(() => setFailed(false), [src])
+  if (!src || failed) return null
+  return (
+    <img
+      src={src}
+      alt=""
+      loading="lazy"
+      draggable={false}
+      className="absolute inset-0 h-full w-full object-cover"
+      onError={() => setFailed(true)}
+    />
+  )
+}
 
 export function ListHead({
   withSrc = false,
@@ -45,6 +78,7 @@ export function TrackRow({
   moreId,
   locLabel,
   onSelect,
+  onPlay,
   onFav,
   onMore,
   onRemove
@@ -61,6 +95,8 @@ export function TrackRow({
   moreId?: string
   locLabel?: string
   onSelect: (id: string) => void
+  /** 双击行起播（旧 renderer 同交互：单击只选中） */
+  onPlay?: () => void
   onFav?: (id: string) => void
   onMore?: (id: string, e: MouseEvent<HTMLElement>) => void
   onRemove?: (id: string) => void
@@ -70,12 +106,15 @@ export function TrackRow({
       className={`${ROW}${song.hid ? ' hid' : ''}${on ? ' on' : ''}`}
       data-sid={song.id}
       onClick={() => onSelect(song.id)}
+      onDoubleClick={onPlay}
       onContextMenu={(e) => {
         onMore?.(song.id, e)
       }}
     >
       <span className="c-n">{selected ? '♫' : index + 1}</span>
-      <span className={`c-a ${song.cv}`}></span>
+      <span className={`c-a ${song.cv}${song.cvUrl ? ' relative overflow-hidden' : ''}`}>
+        {song.cvUrl ? <CoverImg raw={song.cvUrl} width={96} /> : null}
+      </span>
       <span className="c-t">
         <span className="tt">{song.t}</span>
         {song.hid ? <i className={HID_TAG}>已隐藏</i> : null}
@@ -151,6 +190,7 @@ export function TrackCard({
   favOn = false,
   moreId,
   onSelect,
+  onPlay,
   onFav,
   onMore
 }: {
@@ -159,6 +199,8 @@ export function TrackCard({
   favOn?: boolean
   moreId?: string
   onSelect: (id: string) => void
+  /** 双击卡片起播（与列表行的交互一致） */
+  onPlay?: () => void
   onFav?: (id: string) => void
   onMore?: (id: string, e: MouseEvent<HTMLElement>) => void
 }) {
@@ -168,6 +210,7 @@ export function TrackCard({
         className={`${CARD}${song.hid ? ' hid' : ''}${on ? ' on' : ''}`}
         data-sid={song.id}
         onClick={() => onSelect(song.id)}
+        onDoubleClick={onPlay}
         onContextMenu={(e) => {
           onMore?.(song.id, e)
         }}
@@ -180,6 +223,7 @@ export function TrackCard({
           </Tooltip>
         ) : null}
         <div className={`${CV} ${song.cv}`}>
+          {song.cvUrl ? <CoverImg raw={song.cvUrl} width={256} /> : null}
           <span className="gs-dim"></span>
           <Icon name="i-play" className="pl-ic" />
           <span className="bottom-[4px] font-medium leading-[1.5] right-[5px] absolute tabular-nums text-[8.5px] text-[rgba(255,255,255,.97)] z-2 [text-shadow:0_1px_3px_rgba(4,2,12,.72)]">
@@ -241,6 +285,7 @@ export function LibraryList({
   locLabel,
   footer,
   onSelect,
+  onPlay,
   onFav,
   onMore,
   onRemove
@@ -263,6 +308,8 @@ export function LibraryList({
    *  的滚动容器就是列表根自己，哨兵必须在根内才能被观察；grid 下自动 col-span-full。 */
   footer?: ReactNode
   onSelect: (id: string) => void
+  /** 双击行/卡片起播（传 id；调用方自己换算队列与起点） */
+  onPlay?: (id: string) => void
   onFav?: (id: string) => void
   onMore?: (id: string, e: MouseEvent<HTMLElement>) => void
   onRemove?: (id: string) => void
@@ -285,6 +332,7 @@ export function LibraryList({
           moreId={moreId}
           locLabel={locLabel}
           onSelect={onSelect}
+          onPlay={onPlay ? () => onPlay(s.id) : undefined}
           onFav={onFav}
           onMore={onMore}
           onRemove={onRemove}
@@ -302,6 +350,7 @@ export function LibraryList({
           favOn={favs ? favs.has(s.id) : favAll}
           moreId={moreId}
           onSelect={onSelect}
+          onPlay={onPlay ? () => onPlay(s.id) : undefined}
           onFav={onFav}
           onMore={onMore}
         />

@@ -1,23 +1,37 @@
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { MouseEvent } from 'react'
-import {
-  localSongs,
-  serverLibSongs,
-  radioStations,
-  favLibSongs,
-  favRadioStations,
-  recTracks,
-  playlistCards,
-  type Song
-} from '@/lib/data'
+import type { PlaybackContext, SongSortField, Song as ServerSong } from '@shared/types'
+import { playlistCards, type Song } from '@/lib/data'
 import type { RadioRow } from '@/lib/dataset'
+import { radioToRow, songToRow } from '@/lib/song-row'
+import { formatBytes } from '@/lib/format'
+import { mapLimit } from '@/lib/concurrency'
+import { pickLocalFiles, playLocalFileAt, useLocalFiles } from '@/state/useLocalFiles'
 import { PLC, PLART, RMI, RMH } from '@/lib/wbui'
+import {
+  addRadios,
+  addSongsToPlaylist,
+  deleteSong,
+  getFacets,
+  getPlaylistSongs,
+  getSongs
+} from '@/api/endpoints'
+import { useAuth } from '@/state/useAuth'
+import { useLibrary } from '@/state/useLibrary'
+import {
+  FAVORITE_PLAYLIST_ID,
+  RADIO_FAVORITE_PLAYLIST_ID,
+  usePlaylists
+} from '@/state/usePlaylists'
+import { useSettings } from '@/state/useSettings'
+import { usePlayer } from '@/state/usePlayer'
 import { Icon } from './ui/Icon'
 import { Tooltip } from './ui/Tooltip'
 import { LibraryList } from './LibraryCore'
 import { PlaylistDetail, type Playlist } from './PlaylistDetail'
 import { DimBrowseView, FolderTreeView, RadioList, dimCount, sortSongs } from './LibraryViews'
-import { InfiniteFoot, useInfinite } from '@/lib/infinite'
+import { InfiniteFoot, useInfinite, useInfiniteRemote } from '@/lib/infinite'
+import { useDismissOnOutside } from '@/lib/use-dismiss-on-outside'
 import { menuKeys, ptRect, useRmenu } from './rmenu'
 
 /* 内容页壳：padding 统一由 .normal-body 的父规则给（pt 0 / pb 6px 圆角半高 / px 6.5），
@@ -41,6 +55,18 @@ const SEG =
 function useSelection() {
   const [current, setCurrent] = useState<string | null>(null)
   return { current, select: setCurrent }
+}
+
+/**
+ * 播放动作的两条口子（三个窗格共用；旧 renderer 同口径）：
+ * 行双击 / 菜单「播放」= 以这一批为队列从 index 起播；菜单「下一首播放 / 加入播放队列」
+ * = addToQueue 入队。真源是 usePlayer（播放核心），窗格自己不留播放状态。
+ */
+function playAt(songs: ServerSong[], index: number, context: PlaybackContext): void {
+  void usePlayer.getState().playSongs(songs, Math.max(0, index), context)
+}
+function queueSong(song: ServerSong, position: 'next' | 'end'): void {
+  usePlayer.getState().addToQueue([song], position)
 }
 
 const LIB_LNK =
@@ -97,7 +123,7 @@ function AddRadioModal({
   onClose
 }: {
   stations: RadioStation[]
-  onAdd: (r: RadioStation) => void
+  onAdd: (r: RadioStation) => Promise<void>
   onClose: () => void
 }) {
   const [url, setUrl] = useState('')
@@ -126,15 +152,20 @@ function AddRadioModal({
     if (!/^https?:\/\//i.test(u)) return fail('地址要以 http:// 或 https:// 开头')
     const dup = stations.find((r) => r.url === u)
     if (dup) return fail('这个地址已经在列表里了：' + dup.n)
-    // 格式从地址后缀推断，码率未知就不假装知道（原稿 radSubmit）
-    onAdd({
-      n: name.trim() || '未命名电台',
-      url: u,
-      fmt: radFmt(u),
-      br: 0,
-      live: true,
-      vid,
-      cv: ('g' + ((stations.length % 4) + 1)) as RadioStation['cv']
+    // 格式从地址后缀推断，码率未知就不假装知道（原稿 radSubmit）。
+    // 添加是异步真请求：失败把错误就地显示（表单保留，不用重填），成功由外面关弹窗
+    void Promise.resolve(
+      onAdd({
+        n: name.trim() || '未命名电台',
+        url: u,
+        fmt: radFmt(u),
+        br: 0,
+        live: true,
+        vid,
+        cv: ('g' + ((stations.length % 4) + 1)) as RadioStation['cv']
+      })
+    ).catch((error: unknown) => {
+      fail(error instanceof Error ? error.message : '添加失败，请稍后再试')
     })
   }
 
@@ -258,6 +289,21 @@ const SORT_SETS: Record<'local' | 'radio' | 'server', [string, string][]> = {
     ['时长', '短 → 长']
   ]
 }
+
+/**
+ * 服务端排序档位 → 服务端排序字段（真数据源走后端排序，客户端不再重排）。
+ * 档位顺序与 SORT_SETS.server 一一对应。
+ */
+const SERVER_SORTS: { field: SongSortField; order: 'asc' | 'desc' }[] = [
+  { field: 'title', order: 'asc' },
+  { field: 'artist', order: 'asc' },
+  { field: 'album', order: 'asc' },
+  { field: 'duration', order: 'asc' }
+]
+
+/** 空态块（本地列表为空 / 未连接服务器 / 服务器曲库为空共用同一套版式） */
+const LIB_EMPTY =
+  'lib-empty [&_.btn-solid]:mt-[5px] [&_.icon]:h-7 [&_.icon]:opacity-42 [&_.icon]:w-7 [&_b]:text-ink-2 [&_b]:text-[12px] [&_b]:font-semibold [&_span]:text-ink-3 [&_span]:text-[10px] items-center text-ink-3 flex flex-1 flex-col gap-[7px] justify-center'
 const DD_ITEM =
   'dd-item [&.on]:bg-accent-soft [&.on]:font-semibold [&.on]:text-accent [&.on_.ck]:opacity-100 [&.on_.hint]:opacity-72 [&.on_.hint]:text-accent [&_.ck]:flex-none [&_.ck]:h-[11px] [&_.ck]:opacity-0 [&_.ck]:text-accent [&_.ck]:w-[11px] [&_.hint]:flex-none [&_.hint]:tabular-nums [&_.hint]:text-[9px] [&_.hint]:text-ink-3 [&_.nm]:flex-1 [&_.nm]:min-w-0 [&_.nm]:overflow-hidden [&_.nm]:text-ellipsis [&_.nm]:whitespace-nowrap duration-[100ms] flex gap-1.5 hover:bg-surface-2 hover:text-ink items-center pb-[5px] pl-1.5 pr-2 pt-[5px] rounded-md text-[10.5px] text-ink-2 text-left transition-all w-full'
 const DIMS = [
@@ -268,6 +314,15 @@ const DIMS = [
   { id: 'style', label: '风格' }
 ] as const
 
+/** 分面维度 → facets API 的 field（lang 在 UI 里叫 lang，API 叫 language） */
+const DIM_FIELD = {
+  artist: 'artist',
+  album: 'album',
+  genre: 'genre',
+  lang: 'language',
+  style: 'style'
+} as const
+
 export function LibraryPane() {
   const [src, setSrc] = useState<'local' | 'radio' | 'server'>('server')
   const [sub, setSub] = useState(0)
@@ -275,15 +330,18 @@ export function LibraryPane() {
   const [showHidden, setShowHidden] = useState(false)
   const [sortOpen, setSortOpen] = useState(false)
   const [sortIdx, setSortIdx] = useState(0)
+  const sortRef = useRef<HTMLDivElement>(null)
+  const closeSort = useCallback(() => setSortOpen(false), [])
+  useDismissOnOutside(sortRef, sortOpen, closeSort)
   const [dimBrowse, setDimBrowse] = useState(false)
   const [dim, setDim] = useState<string>('')
   const [dimLast, setDimLast] = useState<string>('artist')
   const [entry, setEntry] = useState('')
   const [path, setPath] = useState<string[]>([])
   const [openFolders, setOpenFolders] = useState<Record<string, boolean>>({})
-  const [favs, setFavs] = useState<Set<string>>(new Set())
-  const [removed, setRemoved] = useState<Set<string>>(new Set())
-  const [cleared, setCleared] = useState(false)
+  // 行内红心读真实收藏集合（usePlaylists.favoriteIds；loadFavorites 在会话就绪后同步）
+  const favoriteIds = usePlaylists((s) => s.favoriteIds)
+  const favs = useMemo(() => new Set(Array.from(favoriteIds, String)), [favoriteIds])
   const [toast, setToast] = useState('')
   const [menu, setMenu] = useState<{ id: string; rect: DOMRect } | null>(null)
   const [delCtx, setDelCtx] = useState<{ id: string } | null>(null)
@@ -291,8 +349,43 @@ export function LibraryPane() {
   const menuRef = useRef<HTMLDivElement>(null)
   const delCancelRef = useRef<HTMLButtonElement>(null)
   const { current, select } = useSelection()
-  // 电台列表可变（添加电台会插到顶部）：radioStations 是 const，这里拷一份本地副本
-  const [stations, setStations] = useState<RadioStation[]>(radioStations)
+  // ── 会话与曲库数据版本（服务器/电台两个真数据源都依赖） ─────────────────
+  const auth = useAuth()
+  const libraryRevision = useLibrary((s) => s.revision)
+  const client = auth.status === 'authenticated' ? auth.client : null
+  // 收藏集合同步：进页 / 扫描结束后要一次（行内红心与「收藏」菜单都读它）
+  useEffect(() => {
+    if (client) void usePlaylists.getState().loadFavorites()
+  }, [client, libraryRevision])
+  // 电台列表：真数据源（type=radio 的歌曲一次拉全；数量级小，不分页）。
+  // 原始 Song 留一份给播放（RadioList 的行没有 id，按 url 对回原始歌）
+  const [stations, setStations] = useState<RadioStation[]>([])
+  const [stationSongs, setStationSongs] = useState<ServerSong[]>([])
+  // 请求序号闸：client 切换 / revision 连发时旧响应不得覆盖新响应（其它加载线都有闸，这里补上）
+  const stationReqRef = useRef(0)
+  const loadStations = useCallback(() => {
+    const token = ++stationReqRef.current
+    if (!client) {
+      setStations([])
+      setStationSongs([])
+      return
+    }
+    const api = client
+    getSongs(api, { type: 'radio', limit: 500 })
+      .then((res) => {
+        if (token !== stationReqRef.current) return
+        setStationSongs(res.songs)
+        setStations(res.songs.map(radioToRow))
+      })
+      .catch(() => {
+        if (token !== stationReqRef.current) return
+        setStations([])
+        setStationSongs([])
+      })
+  }, [client])
+  useEffect(() => {
+    loadStations()
+  }, [loadStations, libraryRevision])
   const [radOpen, setRadOpen] = useState(false)
   const [radNew, setRadNew] = useState('')
   // 添加成功后滚到刚加的那条，别让它悄悄跑出视野（原稿 radSubmit）
@@ -311,24 +404,119 @@ export function LibraryPane() {
     ;(notify as unknown as { t?: number }).t = window.setTimeout(() => setToast(''), 1500)
   }
 
-  const base: Song[] = (
-    src === 'local' ? localSongs : src === 'radio' ? [] : serverLibSongs
-  ).filter((s) => !removed.has(s.id))
-  const localEmpty = src === 'local' && (cleared || !base.length)
-  const subFiltered =
-    src === 'server' && sub === 1
-      ? base.filter((s) => s.src === 'loc')
-      : src === 'server' && sub === 2
-        ? base.filter((s) => s.src === 'net')
-        : base
+  // ── 服务器曲库：真数据源（getSongs 远端分页） ──────────────────────────────
+  // 子标签 → type 组合：「全部」= 本地+网络（多值逗号排掉电台），本地/网络单值
+  const subType: 'local' | 'remote' | ('local' | 'remote')[] =
+    sub === 1 ? 'local' : sub === 2 ? 'remote' : ['local', 'remote']
+  const serverSort = SERVER_SORTS[Math.min(sortIdx, SERVER_SORTS.length - 1)]
+
+  // 播放上下文：曲库按筛选条件区分（同一份筛选下播起来的算一趟，旧 renderer 同口径）
+  const serverPlayCtx: PlaybackContext = useMemo(
+    () => ({ type: 'library', key: `server:${sub}:${sortIdx}:${showHidden}` }),
+    [sub, sortIdx, showHidden]
+  )
+
+  // ★ items 存**原始 Song**（播放 / 入队要的是歌本身），显示行在下面派生
+  const {
+    refresh: refreshServer,
+    loadAll: loadAllServer,
+    ...serverInf
+  } = useInfiniteRemote<ServerSong>({
+    keyOf: (s) => s.id,
+    resetKey: `server:${sub}:${showHidden}:${sortIdx}:${auth.status}:${auth.baseUrl ?? ''}`,
+    fetch: (offset, limit) => {
+      if (!client) return Promise.resolve({ items: [], total: 0 })
+      return getSongs(client, {
+        type: subType,
+        sort: serverSort.field,
+        order: serverSort.order,
+        // 显示隐藏 = 不排除 hidden 歌单里的歌；默认由后端排除
+        exclude_playlist_labels: showHidden ? 'none' : undefined,
+        limit,
+        offset
+      }).then((res) => ({ items: res.songs, total: res.total }))
+    }
+  })
+
+  // 子标签计数：三个 limit=1 轻请求只拿 total（与老实现同口径）
+  const [counts, setCounts] = useState<[number, number, number] | null>(null)
+  useEffect(() => {
+    if (!client) {
+      setCounts(null)
+      return
+    }
+    let alive = true
+    const exclude = showHidden ? 'none' : undefined
+    Promise.all([
+      getSongs(client, { type: ['local', 'remote'], limit: 1, exclude_playlist_labels: exclude }),
+      getSongs(client, { type: 'local', limit: 1, exclude_playlist_labels: exclude }),
+      getSongs(client, { type: 'remote', limit: 1, exclude_playlist_labels: exclude })
+    ])
+      .then(([all, loc, net]) => {
+        if (alive) setCounts([all.total, loc.total, net.total])
+      })
+      .catch(() => {
+        if (alive) setCounts(null)
+      })
+    return () => {
+      alive = false
+    }
+  }, [client, showHidden, libraryRevision])
+
+  // 扫描 / 元数据刷新结束（useLibrary.revision +1）→ 保位刷新服务器列表
+  useEffect(() => {
+    if (libraryRevision > 0) refreshServer()
+  }, [libraryRevision, refreshServer])
+
+  // 分面芯片计数：每个维度一个 limit=1 的 facets 轻请求拿 total（= 不同取值数）。
+  // 只在分面浏览开着时拉；到货前芯片先用已加载页的 dimCount 顶着（渐进增强）
+  const [dimTotals, setDimTotals] = useState<Partial<Record<string, number>>>({})
+  useEffect(() => {
+    if (!client || !dimBrowse) return
+    let alive = true
+    const exclude = showHidden ? 'none' : undefined
+    Promise.all(
+      DIMS.map((d) =>
+        getFacets(client, DIM_FIELD[d.id], {
+          limit: 1,
+          type: subType,
+          exclude_playlist_labels: exclude
+        })
+          .then((r) => [d.id, r.total] as const)
+          .catch(() => [d.id, 0] as const)
+      )
+    ).then((pairs) => {
+      if (alive) setDimTotals(Object.fromEntries(pairs))
+    })
+    return () => {
+      alive = false
+    }
+  }, [client, dimBrowse, showHidden, subType, libraryRevision])
+
+  // ── 各 tab 的行集 ────────────────────────────────────────────────────────
+  // 本地：本机文件收件箱（双击关联 / 「打开文件」/ 收件线带来的路径都收在这）
+  const localFiles = useLocalFiles((s) => s.songs)
+  const localRows = useMemo(() => localFiles.map(songToRow), [localFiles])
+  const localSize = formatBytes(localFiles.reduce((sum, s) => sum + (s.file_size || 0), 0))
+  // 服务器：显示行从原始 Song 派生；播放/入队用 serverInf.items 里的原始歌
+  const serverRows = useMemo(() => serverInf.items.map(songToRow), [serverInf.items])
+  const localBase = src === 'local' ? localRows : []
+  const localEmpty = src === 'local' && !localBase.length
+  const subFiltered = src === 'server' ? serverRows : localBase
   const visible = showHidden ? subFiltered : subFiltered.filter((s) => !s.hid)
   const hiddenCount = subFiltered.filter((s) => s.hid).length
   const sortKind: 'local' | 'radio' | 'server' =
     src === 'local' ? 'local' : src === 'radio' ? 'radio' : 'server'
   const sortDefs = SORT_SETS[sortKind]
-  const songs = sortSongs(visible, sortIdx, sortKind === 'local' ? 'local' : 'server')
-  // 无限滚动分页：切片展示 + 滚近底部自动补页；数据源/子标签/隐藏切换重置，纯排序不重置
-  const inf = useInfinite(songs, { resetKey: `${src}:${sub}:${showHidden}` })
+  // mock 数据源客户端排序；服务器源已经是服务端排序，不再重排
+  const sortedMock =
+    src === 'server' ? [] : sortSongs(visible, sortIdx, src === 'local' ? 'local' : 'server')
+  const songs = src === 'server' ? serverRows : sortedMock
+  // 无限滚动分页：服务器走远端真分页，mock 数据源切片展示；数据源/子标签/隐藏切换重置
+  const mockInf = useInfinite(sortedMock, { resetKey: `${src}:${sub}:${showHidden}` })
+  const inf = src === 'server' ? serverInf : mockInf
+  // LibraryList 吃显示行：服务器源 = 派生行（已加载即全部），mock 源 = 内存切片
+  const listRows: Song[] = src === 'server' ? serverRows : mockInf.items
 
   const acts =
     src === 'local'
@@ -348,10 +536,10 @@ export function LibraryPane() {
             { icon: 'i-play', text: '播放全部', solid: true }
           ]
 
-  // 无限滚动口径：所有数字取真实数据集（页脚「共 xx 首」必须与副标题 / 徽标一致）
-  const sLoc = base.filter((s) => s.src === 'loc').length
-  const sNet = base.length - sLoc
-  const totals = [base.length, sLoc, sNet]
+  // 无限滚动口径：计数来自服务端三个轻请求（页脚「共 xx 首」必须与副标题 / 徽标一致）
+  const sLoc = counts ? counts[1] : 0
+  const sNet = counts ? counts[2] : 0
+  const totals = [counts ? counts[0] : 0, sLoc, sNet]
   const hiddenTail = hiddenCount
     ? showHidden
       ? ' · 已显示 ' + hiddenCount + ' 首隐藏歌曲（淡显并打标）'
@@ -364,69 +552,83 @@ export function LibraryPane() {
         inf.loaded +
         ' / ' +
         inf.total +
-        ' 首 · 1.8 GB · 只读本机文件系统，不上传'
+        ' 首' +
+        (localSize ? ' · ' + localSize : '') +
+        ' · 只读本机文件系统，不上传'
       : src === 'radio'
         ? '电台 · ' + stations.length + ' 个电台 · 只保存流地址（HLS / AAC / MP3）· 不需要节目单'
-        : sub === 0
-          ? '服务器 · 全部 ' +
-            totals[0] +
-            ' 首（本地 ' +
-            sLoc +
-            ' · 网络 ' +
-            sNet +
-            '）· 已加载 ' +
-            inf.loaded +
-            ' · 5 分钟前同步'
-          : sub === 1
-            ? '服务器 · 本地 ' +
+        : !client
+          ? '服务器 · 未连接'
+          : sub === 0
+            ? '服务器 · 全部 ' +
+              totals[0] +
+              ' 首（本地 ' +
               sLoc +
-              ' 首 · 已加载 ' +
-              inf.loaded +
-              ' · 服务器磁盘上的音频文件，离线可播'
-            : '服务器 · 网络 ' +
+              ' · 网络 ' +
               sNet +
-              ' 首 · 已加载 ' +
+              '）· 已加载 ' +
               inf.loaded +
-              ' · 由插件抓取的音源，离线后不可播放'
+              (inf.loading ? ' · 正在加载…' : '')
+            : sub === 1
+              ? '服务器 · 本地 ' +
+                sLoc +
+                ' 首 · 已加载 ' +
+                inf.loaded +
+                ' · 服务器磁盘上的音频文件，离线可播'
+              : '服务器 · 网络 ' +
+                sNet +
+                ' 首 · 已加载 ' +
+                inf.loaded +
+                ' · 由插件抓取的音源，离线后不可播放'
 
   const songById = (id: string) =>
-    localSongs.find((s) => s.id === id) || serverLibSongs.find((s) => s.id === id) || null
+    localRows.find((s) => s.id === id) || serverRows.find((s) => s.id === id) || null
   const menuSong = menu ? songById(menu.id) : null
   const delSong = delCtx ? songById(delCtx.id) : null
-  const delWipeable = !!(delSong && delSong.src === 'loc')
+  // 只有「服务器 · 本地」的文件才有「同时删除本地文件」（delete_files=true）；
+  // 客户端本地文件（本地 tab）移除不动磁盘，不给这个开关
+  const delWipeable = !!(delSong && delSong.src === 'loc' && src === 'server')
   // 服务器本机文件才有「同时删除本地文件」；确认框打开时焦点默认落在「取消」上，回车不会误删
   useEffect(() => {
     if (delCtx) delCancelRef.current?.focus()
   }, [delCtx?.id])
   const toggleFav = (id: string) => {
-    setFavs((m) => {
-      const n = new Set(m)
-      if (n.has(id)) {
-        n.delete(id)
-        notify('已取消收藏')
-      } else {
-        n.add(id)
-        notify('已收藏')
-      }
-      return n
-    })
+    if (!client) {
+      notify('未连接服务器')
+      return
+    }
+    const fav = !favoriteIds.has(Number(id))
+    void usePlaylists
+      .getState()
+      .setFavorite(Number(id), fav)
+      .then(() => notify(fav ? '已收藏' : '已取消收藏'))
+      .catch((error: unknown) => {
+        notify('收藏失败：' + (error instanceof Error ? error.message : '未知错误'))
+      })
   }
+  // 列表行的「移除」（本地 tab 的 actKind='del'）：只从收件箱去掉，不动磁盘文件
   const removeRow = (id: string) => {
-    setRemoved((m) => {
-      const n = new Set(m)
-      n.add(id)
-      return n
-    })
+    const row = localRows.find((s) => s.id === id)
+    if (row?.p) useLocalFiles.getState().remove([row.p])
     notify('已从列表移除')
   }
-  // ⋯ 菜单里的移除走确认框；确认后才真删（原稿 doRemove 口径）
+  // ⋯ 菜单里的移除走确认框；确认后才真删。服务器行走真删除（DELETE /songs/{id}），
+  //   成功后 invalidate → revision +1 → 列表与计数自动刷新；本地行从收件箱移除（不动磁盘）
   const doRemove = (id: string, wiped: boolean) => {
-    setRemoved((m) => {
-      const n = new Set(m)
-      n.add(id)
-      return n
-    })
-    notify(wiped ? '已移除，本地文件也删了' : '已从曲库移除')
+    if (src === 'server' && client) {
+      deleteSong(client, Number(id), wiped)
+        .then(() => {
+          notify(wiped ? '已移除，服务器上的文件也删了' : '已从曲库移除')
+          useLibrary.getState().invalidate()
+        })
+        .catch((error: unknown) => {
+          notify('移除失败：' + (error instanceof Error ? error.message : '未知错误'))
+        })
+      return
+    }
+    const row = localRows.find((s) => s.id === id)
+    if (row?.p) useLocalFiles.getState().remove([row.p])
+    notify('已从列表移除')
   }
   const openMenu = (id: string, e: MouseEvent<HTMLElement>) => {
     if (!songById(id)) return
@@ -442,6 +644,49 @@ export function LibraryPane() {
     } // 再点同一个 ⋯ = 收起
     setMenu({ id, rect: e.currentTarget.getBoundingClientRect() })
   }
+  // 菜单动作要的是歌本身：服务器行在 serverInf.items，本地行在收件箱（电台行没有菜单）
+  const rawSongById = (id: string): ServerSong | null => {
+    const local = localFiles.find((s) => String(s.id) === id)
+    if (local) return local
+    return serverInf.items.find((s) => String(s.id) === id) ?? null
+  }
+  // 行双击起播（服务器/本地两个 tab；列表视图、缩略图与分面二级共用）
+  const playRow = (id: string) => {
+    if (src === 'server') {
+      const idx = serverInf.items.findIndex((s) => String(s.id) === id)
+      if (idx < 0) return
+      select(id)
+      playAt(serverInf.items, idx, serverPlayCtx)
+      return
+    }
+    const idx = localFiles.findIndex((s) => String(s.id) === id)
+    if (idx < 0) return
+    select(id)
+    playLocalFileAt(idx)
+  }
+  // 播放全部（服务器）：先以已加载页起播，余下分页 loadAll 后台续拉、按 id 去重接进队尾
+  //（旧 renderer 同口径 —— 用户按的是「播放」，不该等整份列表就位）
+  const playAllServer = () => {
+    const raw = serverInf.items
+    if (!raw.length) {
+      notify('列表是空的')
+      return
+    }
+    const queued = new Set(raw.map((s) => s.id))
+    playAt(raw, 0, serverPlayCtx)
+    void (async () => {
+      for (let attempt = 0; attempt < 2; attempt += 1) {
+        const result = await loadAllServer((added) => {
+          const fresh = added.filter((s) => !queued.has(s.id))
+          for (const s of fresh) queued.add(s.id)
+          if (fresh.length > 0) usePlayer.getState().addToQueue(fresh)
+        })
+        if (result !== 'failed') return
+        await new Promise((resolve) => setTimeout(resolve, 400))
+      }
+      notify('剩余歌曲没有加载完，队列可能不完整 —— 可再点一次「播放全部」继续')
+    })()
+  }
   const menuAct = (k: string) => {
     if (!menu) return
     const o = songById(menu.id)
@@ -452,7 +697,20 @@ export function LibraryPane() {
       return
     }
     if (k === 'play') {
-      select(o.id)
+      const raw = rawSongById(o.id)
+      if (!raw) {
+        select(o.id)
+        return
+      }
+      if (src === 'server') {
+        const idx = serverInf.items.findIndex((s) => String(s.id) === o.id)
+        select(o.id)
+        playAt(serverInf.items, idx, serverPlayCtx)
+      } else {
+        const idx = localFiles.findIndex((s) => String(s.id) === o.id)
+        select(o.id)
+        playLocalFileAt(idx)
+      }
       return
     }
     if (k === 'del') {
@@ -461,12 +719,10 @@ export function LibraryPane() {
       setDelCtx({ id: o.id })
       return
     }
-    if (k === 'next') {
-      notify('已加入下一首播放')
-      return
-    }
-    if (k === 'queue') {
-      notify('已加入播放队列')
+    if (k === 'next' || k === 'queue') {
+      const raw = rawSongById(o.id)
+      if (raw) queueSong(raw, k === 'next' ? 'next' : 'end')
+      notify(k === 'next' ? '已加入下一首播放' : '已加入播放队列')
       return
     }
     if (k === 'playlist') {
@@ -486,26 +742,46 @@ export function LibraryPane() {
   useRmenu(menu, setMenu, menuRef)
   const actClick = (text: string) => {
     if (text === '播放全部') {
-      const first = songs[0]
-      if (first) select(first.id)
-      else notify('列表是空的')
+      if (src === 'server') {
+        playAllServer()
+      } else if (src === 'radio') {
+        if (stationSongs.length) {
+          playAt(stationSongs, 0, { type: 'radio', key: 'radio' })
+        } else {
+          notify('列表是空的')
+        }
+      } else if (localFiles.length) {
+        playLocalFileAt(0)
+      } else {
+        notify('列表是空的')
+      }
     } else if (text === '清空列表') {
-      setCleared(true)
+      useLocalFiles.getState().clear()
     } else if (text === '打开文件…') {
-      setCleared(false)
-      setRemoved(new Set())
+      void pickLocalFiles()
     } else if (text === '添加电台') {
       setRadOpen(true)
     } else if (text === '刷新') {
-      notify('已刷新')
+      if (src === 'server') {
+        refreshServer()
+        notify('已刷新')
+      } else {
+        notify('已刷新')
+      }
     }
   }
-  // 添加成功：新台插到列表顶部，关弹窗，滚到刚加的那条
+  // 添加成功：真 POST /songs/radio，重拉电台列表，关弹窗，滚到刚加的那条；
+  // 失败把错误抛回去（弹窗里就地显示，表单不清空）
   const addRadio = (r: RadioStation) => {
-    setStations((s) => [r, ...s])
-    setRadOpen(false)
-    notify('已添加电台「' + r.n + '」')
-    setRadNew(r.n)
+    if (!client) return Promise.reject(new Error('未连接服务器'))
+    return addRadios(client, [{ url: r.url, title: r.n, is_video: r.vid || undefined }]).then(
+      () => {
+        setRadOpen(false)
+        notify('已添加电台「' + r.n + '」')
+        setRadNew(r.n)
+        loadStations()
+      }
+    )
   }
 
   return (
@@ -548,7 +824,6 @@ export function LibraryPane() {
                   setDim('')
                   setDimBrowse(false)
                   setSortIdx(0)
-                  if (v !== 'local') setCleared(false)
                   if (v !== 'server' && view === 'fold') setView('list')
                 }}
               >
@@ -577,6 +852,7 @@ export function LibraryPane() {
           <div className="lib-tools items-center flex flex-none gap-0.5 ml-[auto]">
             {!localEmpty ? (
               <div
+                ref={sortRef}
                 className={`sortdd [&.open_#lib-sort]:bg-surface-2 [&.open_#lib-sort]:text-ink [&.open_#lib-sort_.caret]:[transform:rotate(180deg)] [&.open_#lib-sort_.icon]:text-accent [&.open_.dd-menu]:opacity-100 [&.open_.dd-menu]:pointer-events-auto [&.open_.dd-menu]:[transform:none] [&.open_.dd-menu]:visible flex-none relative${sortOpen ? ' open' : ''}`}
               >
                 <Tooltip content={'排序方式：' + sortDefs[sortIdx][0] + '（点击展开可选）'}>
@@ -690,7 +966,7 @@ export function LibraryPane() {
                 }}
               >
                 {d.label}
-                <em>{dimCount(songs, d.id)}</em>
+                <em>{dimTotals[d.id] ?? dimCount(songs, d.id)}</em>
               </button>
             ))}
           </div>
@@ -710,9 +986,21 @@ export function LibraryPane() {
               onSelect={select}
             />
           ) : src === 'radio' ? (
-            <RadioList stations={stations} />
+            <RadioList
+              stations={stations}
+              onPlay={(r, play) => {
+                const raw = stationSongs.find((s) => (s.source_url || s.url || '') === r.url)
+                if (!play) {
+                  // 行内钮此刻显示的是暂停图标（这个台正在播）：点击意图 = 暂停它
+                  if (raw && usePlayer.getState().playing) void usePlayer.getState().toggle()
+                  return
+                }
+                // 播 = 从队列里单播这个台
+                if (raw) playAt([raw], 0, { type: 'radio', key: r.url })
+              }}
+            />
           ) : src === 'local' && localEmpty ? (
-            <div className="lib-empty [&_.btn-solid]:mt-[5px] [&_.icon]:h-7 [&_.icon]:opacity-42 [&_.icon]:w-7 [&_b]:text-ink-2 [&_b]:text-[12px] [&_b]:font-semibold [&_span]:text-ink-3 [&_span]:text-[10px] items-center text-ink-3 flex flex-1 flex-col gap-[7px] justify-center">
+            <div className={LIB_EMPTY}>
               <Icon name="i-folder" />
               <b>列表是空的</b>
               <span>打开文件，或把文件夹直接拖进窗口</span>
@@ -723,6 +1011,37 @@ export function LibraryPane() {
                 <Icon name="i-folder" />
                 打开文件…
               </button>
+            </div>
+          ) : src === 'server' && !client ? (
+            <div className={LIB_EMPTY}>
+              <Icon name="i-disc" />
+              <b>未连接服务器</b>
+              <span>连接服务器后，这里显示服务器曲库</span>
+            </div>
+          ) : src === 'server' && serverInf.loading && !serverInf.total ? (
+            <div className={LIB_EMPTY}>
+              <Icon name="i-disc" />
+              <b>正在读取…</b>
+              <span>正在从服务器拉取曲库（后端负载高时可能要等上一会儿）</span>
+            </div>
+          ) : src === 'server' && serverInf.error && !serverInf.total ? (
+            <div className={LIB_EMPTY}>
+              <Icon name="i-disc" />
+              <b>加载失败</b>
+              <span>服务器没有按时响应（后端负载过高或网络不稳时会出现）</span>
+              <button
+                className="btn-solid [&.is-off]:opacity-42 [&.is-off]:pointer-events-none [&.is-off]:shadow-[none] [&_.icon]:h-3 [&_.icon]:w-3 items-center bg-accent border-transparent border-solid border text-white flex duration-[150ms] flex-none text-[10.5px] gap-1.5 hover:brightness-[1.07] px-3 py-[5px] rounded-[14px] shadow-[0_2px_6px_rgba(127,119,221,.3)] transition-all"
+                onClick={() => refreshServer()}
+              >
+                <Icon name="i-refresh" />
+                重试
+              </button>
+            </div>
+          ) : src === 'server' && serverInf.done && !serverInf.total ? (
+            <div className={LIB_EMPTY}>
+              <Icon name="i-library" />
+              <b>曲库是空的</b>
+              <span>在服务器上扫描音乐后，这里就会出现歌曲</span>
             </div>
           ) : dimBrowse && src === 'server' && dim ? (
             <DimBrowseView
@@ -735,12 +1054,13 @@ export function LibraryPane() {
               current={current}
               onEntry={setEntry}
               onSelect={select}
+              onPlay={playRow}
             />
           ) : (
             <>
               <LibraryList
                 flow
-                songs={inf.items}
+                songs={listRows}
                 view={view === 'grid' ? 'grid' : 'list'}
                 current={current}
                 selected={null}
@@ -756,6 +1076,7 @@ export function LibraryPane() {
                   />
                 }
                 onSelect={select}
+                onPlay={playRow}
                 onFav={toggleFav}
                 onMore={openMenu}
                 onRemove={removeRow}
@@ -1350,16 +1671,22 @@ export function LikedPane() {
   const [showHidden, setShowHidden] = useState(false)
   const [sortIdx, setSortIdx] = useState(0)
   const [sortOpen, setSortOpen] = useState(false)
+  const sortRef = useRef<HTMLDivElement>(null)
+  const closeSort = useCallback(() => setSortOpen(false), [])
+  useDismissOnOutside(sortRef, sortOpen, closeSort)
   const [dimBrowse, setDimBrowse] = useState(false)
   const [dim, setDim] = useState('artist')
   const [dimLast, setDimLast] = useState('artist')
   const [entry, setEntry] = useState('')
   const { current, select } = useSelection()
   const [toast, setToast] = useState('')
-  // 收藏电台列表可变（添加电台会插到顶部）：favRadioStations 是 const，这里拷一份本地副本
-  const [favRadios, setFavRadios] = useState<RadioStation[]>(favRadioStations)
+  // ── 会话与收藏真数据源（内置歌单 1 = 歌曲，内置歌单 2 = 电台） ─────────────
+  const auth = useAuth()
+  const libraryRevision = useLibrary((s) => s.revision)
+  const client = auth.status === 'authenticated' ? auth.client : null
   const [radOpen, setRadOpen] = useState(false)
   const [radNew, setRadNew] = useState('')
+  const [likedLoading, setLikedLoading] = useState(false)
 
   const notify = (msg: string) => {
     setToast(msg)
@@ -1375,14 +1702,82 @@ export function LikedPane() {
     el?.scrollIntoView({ block: 'nearest' })
     setRadNew('')
   }, [radNew])
-  const addRadio = (r: RadioStation) => {
-    setFavRadios((s) => [r, ...s])
-    setRadOpen(false)
-    notify('已添加电台「' + r.n + '」')
-    setRadNew(r.n)
+
+  /*
+   * 收藏是用户逐首攒出来的集合，量级有限：整表拉完再交给客户端逻辑
+   * （子标签 / 排序 / 分面浏览都是客户端行为，远端分页接进来反而切不全）。
+   * 分页兜底：每页 500，服务端报还有就接着拉。
+   */
+  const pullPlaylist = useCallback(
+    <T,>(playlistId: number, map: (song: ServerSong) => T): Promise<T[]> => {
+      if (!client) return Promise.resolve([])
+      const page = (offset: number): Promise<T[]> =>
+        getPlaylistSongs(client, playlistId, { limit: 500, offset }).then((res) => {
+          const rows = res.songs.map(map)
+          if (res.songs.length === 500 && offset + 500 < res.total) {
+            return page(offset + 500).then((rest) => [...rows, ...rest])
+          }
+          return rows
+        })
+      return page(0)
+    },
+    [client]
+  )
+
+  // 收藏歌曲（内置歌单 1）—— 存**原始 Song**（播放/入队要歌本身），显示行在下面派生
+  const [likedSongs, setLikedSongs] = useState<ServerSong[]>([])
+  const loadLiked = useCallback(() => {
+    setLikedLoading(true)
+    pullPlaylist(FAVORITE_PLAYLIST_ID, (song) => song)
+      .then((songs) => setLikedSongs(songs))
+      .catch(() => setLikedSongs([]))
+      .finally(() => setLikedLoading(false))
+  }, [pullPlaylist])
+
+  // 收藏电台（内置歌单 2）—— 原始 Song 留一份给播放（行没有 id，按 url 对回）
+  const [favRadios, setFavRadios] = useState<RadioStation[]>([])
+  const [favRadioSongs, setFavRadioSongs] = useState<ServerSong[]>([])
+  const loadLikedRadios = useCallback(() => {
+    pullPlaylist(RADIO_FAVORITE_PLAYLIST_ID, (song) => song)
+      .then((songs) => {
+        setFavRadioSongs(songs)
+        setFavRadios(songs.map(radioToRow))
+      })
+      .catch(() => {
+        setFavRadios([])
+        setFavRadioSongs([])
+      })
+  }, [pullPlaylist])
+
+  useEffect(() => {
+    loadLiked()
+    loadLikedRadios()
+  }, [loadLiked, loadLikedRadios, libraryRevision])
+
+  // 添加收藏电台：先 POST /songs/radio 建台，再绑进内置歌单 2；失败错误就地显示
+  const addRadio = (r: RadioStation): Promise<void> => {
+    if (!client) return Promise.reject(new Error('未连接服务器'))
+    return addRadios(client, [{ url: r.url, title: r.n, is_video: r.vid || undefined }])
+      .then((res) => {
+        const added = res.songs[0]
+        const bind = added
+          ? addSongsToPlaylist(client, RADIO_FAVORITE_PLAYLIST_ID, [added.id]).catch(
+              () => undefined
+            )
+          : Promise.resolve()
+        return bind.then(() => {
+          setRadOpen(false)
+          notify('已添加电台「' + r.n + '」')
+          setRadNew(r.n)
+          loadLikedRadios()
+        })
+      })
+      .catch((error: unknown) => {
+        if (error instanceof Error) throw error
+        throw new Error('添加失败，请稍后再试')
+      })
   }
-  // 收藏行级交互：列表本身就是收藏集合（favAll），取消收藏 = 移出列表（原稿 favToggle favAll 分支）
-  const [libSongs, setLibSongs] = useState<Song[]>(favLibSongs)
+  // 收藏行级交互：列表本身就是收藏集合（favAll），取消收藏 = 从内置歌单 1 移除（真接口）
   const [menu, setMenu] = useState<{ id: string; rect: DOMRect } | null>(null)
   const [delCtx, setDelCtx] = useState<{ id: string } | null>(null)
   const [wipe, setWipe] = useState(false)
@@ -1393,13 +1788,29 @@ export function LikedPane() {
     if (delCtx) delCancelRef.current?.focus() // 默认焦点落在「取消」上，回车不会误删
   }, [delCtx?.id])
 
+  const libSongs = useMemo(() => likedSongs.map(songToRow), [likedSongs])
   const songById = (id: string) => libSongs.find((s) => s.id === id) || null
+  // 菜单/双击要歌本身：原始 likedSongs 里按 id 对回
+  const rawSongById = (id: string) => likedSongs.find((s) => String(s.id) === id) ?? null
   const menuSong = menu ? songById(menu.id) : null
   const delSong = delCtx ? songById(delCtx.id) : null
-  const delWipeable = !!(delSong && delSong.src === 'loc')
+  // 从收藏移除只动收藏关系，永不删文件 —— wipe 开关在这里不出现
+  const delWipeable = false
   const unFav = (id: string) => {
-    setLibSongs((s) => s.filter((x) => x.id !== id))
-    notify('已取消收藏，并移出我的收藏')
+    if (!client) {
+      notify('未连接服务器')
+      return
+    }
+    void usePlaylists
+      .getState()
+      .setFavorite(Number(id), false)
+      .then(() => {
+        notify('已取消收藏')
+        loadLiked()
+      })
+      .catch((error: unknown) => {
+        notify('取消收藏失败：' + (error instanceof Error ? error.message : '未知错误'))
+      })
   }
   const openMenu = (id: string, e: MouseEvent<HTMLElement>) => {
     if (!songById(id)) return
@@ -1415,10 +1826,9 @@ export function LikedPane() {
     } // 再点同一个 ⋯ = 收起
     setMenu({ id, rect: e.currentTarget.getBoundingClientRect() })
   }
-  // ⋯ 菜单里的移除走确认框；确认后才真删（原稿 doRemove 口径，ctx = 收藏）
-  const doRemove = (id: string, wiped: boolean) => {
-    setLibSongs((s) => s.filter((x) => x.id !== id))
-    notify(wiped ? '已移除，本地文件也删了' : '已从收藏移除')
+  // ⋯ 菜单里的移除走确认框；确认后才真删。从收藏移除 = 取消收藏（不动任何文件）
+  const doRemove = (id: string, _wiped: boolean) => {
+    unFav(id)
   }
   const menuAct = (k: string) => {
     if (!menu) return
@@ -1426,7 +1836,7 @@ export function LikedPane() {
     setMenu(null)
     if (!o) return
     if (k === 'play') {
-      select(o.id)
+      playLikedRow(o.id)
       return
     }
     if (k === 'fav') {
@@ -1438,12 +1848,10 @@ export function LikedPane() {
       setDelCtx({ id: o.id })
       return
     }
-    if (k === 'next') {
-      notify('已加入下一首播放')
-      return
-    }
-    if (k === 'queue') {
-      notify('已加入播放队列')
+    if (k === 'next' || k === 'queue') {
+      const raw = rawSongById(o.id)
+      if (raw) queueSong(raw, k === 'next' ? 'next' : 'end')
+      notify(k === 'next' ? '已加入下一首播放' : '已加入播放队列')
       return
     }
     if (k === 'playlist') {
@@ -1471,6 +1879,35 @@ export function LikedPane() {
   const songs = sortSongs(visible, sortIdx)
   // 无限滚动分页（收藏歌曲 tab）：数据源/子标签/隐藏切换重置，纯排序不重置
   const inf = useInfinite(songs, { resetKey: `liked:${sub}:${showHidden}` })
+
+  // ── 播放接线：以展示顺序（筛选/排序后的整份收藏）为队列 ─────────────────────
+  const likedPlayCtx: PlaybackContext = { type: 'liked', key: 'favorite' }
+  const rawSorted = useMemo(() => {
+    const byId = new Map(likedSongs.map((s) => [String(s.id), s]))
+    return songs.map((r) => byId.get(r.id)).filter((s): s is ServerSong => s !== undefined)
+  }, [songs, likedSongs])
+  const playLikedRow = (id: string) => {
+    const idx = songs.findIndex((r) => r.id === id)
+    if (idx < 0) return
+    select(id)
+    playAt(rawSorted, idx, likedPlayCtx)
+  }
+  const playAllLiked = () => {
+    if (!rawSorted.length) {
+      notify('列表是空的')
+      return
+    }
+    playAt(rawSorted, 0, likedPlayCtx)
+  }
+  // 收藏电台：行没有 id，按流地址对回原始歌；单台起播；正在播的台点击 = 暂停
+  const playLikedRadio = (r: RadioRow & { vid?: boolean }, play: boolean) => {
+    const raw = favRadioSongs.find((s) => (s.source_url || s.url || '') === r.url)
+    if (!play) {
+      if (raw && usePlayer.getState().playing) void usePlayer.getState().toggle()
+      return
+    }
+    if (raw) playAt([raw], 0, { type: 'radio', key: r.url })
+  }
   // 无限滚动口径：数字取真实数据集（与页脚「共 xx 首」一致）
   const kLoc = libSongs.filter((s) => s.src === 'loc').length
   const kNet = libSongs.length - kLoc
@@ -1488,7 +1925,7 @@ export function LikedPane() {
           kNet +
           '）· 已加载 ' +
           inf.loaded +
-          ' · 只存在本机，与播放器账号无关'
+          ' · 只存在服务器，登录后随处可听'
         : sub === 1
           ? '收藏 · 本地 ' +
             kLoc +
@@ -1542,7 +1979,19 @@ export function LikedPane() {
                     ? 'btn-solid [&_.icon]:h-3 [&_.icon]:w-3 items-center bg-accent border-transparent border-solid border text-white flex duration-[150ms] flex-none text-[10.5px] gap-1.5 hover:brightness-[1.07] px-3 py-[5px] rounded-[14px] shadow-[0_2px_6px_rgba(127,119,221,.3)] transition-all'
                     : 'btn-soft [&_.icon]:h-3 [&_.icon]:w-3 items-center bg-surface border-line border-solid border text-ink-2 flex duration-[150ms] flex-none text-[10.5px] gap-1.5 hover:bg-accent-soft hover:border-accent hover:text-accent px-3 py-[5px] rounded-[14px] transition-all'
                 }
-                onClick={a.text === '添加电台' ? () => setRadOpen(true) : undefined}
+                onClick={
+                  a.text === '添加电台'
+                    ? () => setRadOpen(true)
+                    : a.text === '刷新'
+                      ? () => {
+                          loadLiked()
+                          loadLikedRadios()
+                          notify('已刷新')
+                        }
+                      : a.text === '播放全部'
+                        ? playAllLiked
+                        : undefined
+                }
               >
                 <Icon name={a.icon} />
                 {a.text}
@@ -1582,6 +2031,7 @@ export function LikedPane() {
           ) : null}
           <div className="lib-tools items-center flex flex-none gap-0.5 ml-[auto]">
             <div
+              ref={sortRef}
               className={`sortdd [&.open_.dd-menu]:opacity-100 [&.open_.dd-menu]:pointer-events-auto [&.open_.dd-menu]:[transform:none] [&.open_.dd-menu]:visible flex-none relative${sortOpen ? ' open' : ''}`}
             >
               <Tooltip content={'排序方式：' + SORTS[sortIdx] + '（点击展开可选）'}>
@@ -1690,7 +2140,19 @@ export function LikedPane() {
 
         <div className="lib-body flex grow shrink-0 flex-col">
           {tab === 'radio' ? (
-            <RadioList stations={favRadios} favAll />
+            <RadioList stations={favRadios} favAll onPlay={playLikedRadio} />
+          ) : !client ? (
+            <div className={LIB_EMPTY}>
+              <Icon name="i-heart" />
+              <b>未连接服务器</b>
+              <span>连接服务器后，收藏会同步显示在这里</span>
+            </div>
+          ) : !likedLoading && !libSongs.length ? (
+            <div className={LIB_EMPTY}>
+              <Icon name="i-heart" />
+              <b>还没有喜欢的歌</b>
+              <span>在曲库或播放条点心形图标，就会收进这里</span>
+            </div>
           ) : dimBrowse && dim ? (
             <DimBrowseView
               songs={songs}
@@ -1702,6 +2164,7 @@ export function LikedPane() {
               current={current}
               onEntry={setEntry}
               onSelect={select}
+              onPlay={playLikedRow}
             />
           ) : (
             <>
@@ -1718,6 +2181,7 @@ export function LikedPane() {
                 moreId={menu?.id}
                 footer={<InfiniteFoot inf={inf} extra={hiddenTail} />}
                 onSelect={select}
+                onPlay={playLikedRow}
                 onFav={unFav}
                 onMore={openMenu}
               />
@@ -1909,11 +2373,16 @@ export function LikedPane() {
 
 export function RecentPane() {
   const [view, setView] = useState<'list' | 'grid'>('list')
-  const { select } = useSelection()
-  const [recList, setRecList] = useState<Song[]>(recTracks)
-  // 总数即真实数据集长度（原稿写死 46 与数据对不上）
-  const [total, setTotal] = useState(recTracks.length)
-  const [favs, setFavs] = useState<Set<string>>(new Set())
+  // current 要传给 LibraryList（♫ 标记落在点过的那行）；"h0" 是 mock 时代的死值残留
+  const { current, select } = useSelection()
+  // ── 真数据源：本机偏好 recentSongIds（播放成功时写，上限 200）→ 按 id 反查 ──
+  const auth = useAuth()
+  const client = auth.status === 'authenticated' ? auth.client : null
+  const recentIds = useSettings((s) => s.settings.recentSongIds)
+  const favoriteIds = usePlaylists((s) => s.favoriteIds)
+  // 存**原始 Song**（播放/入队要歌本身），显示行在下面派生
+  const [recRaw, setRecRaw] = useState<ServerSong[]>([])
+  const [loadingRec, setLoadingRec] = useState(false)
   const [toast, setToast] = useState('')
   const [menu, setMenu] = useState<{ id: string; rect: DOMRect } | null>(null)
   const menuRef = useRef<HTMLDivElement>(null)
@@ -1925,10 +2394,44 @@ export function RecentPane() {
     ;(notify as unknown as { t?: number }).t = window.setTimeout(() => setToast(''), 1500)
   }
 
+  // idsKey（逗号串）而不是 recentIds 数组：后者每次渲染都是新的，当依赖会无限重取
+  const idsKey = recentIds.join(',')
+  useEffect(() => {
+    if (!client || !recentIds.length) {
+      setRecRaw([])
+      setLoadingRec(false)
+      return
+    }
+    let alive = true
+    setLoadingRec(true)
+    const api = client
+    // 规模有界（≤200）：并发限 8 反查详情；后端已删掉的歌静默丢弃
+    mapLimit(recentIds, 8, (id) => api.request<ServerSong>(`/songs/${id}`).catch(() => null)).then(
+      (songs) => {
+        if (!alive) return
+        setRecRaw(songs.filter((s): s is ServerSong => s !== null))
+        setLoadingRec(false)
+      }
+    )
+    return () => {
+      alive = false
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- 语义就是「可见 id 集合变了才重拉」
+  }, [idsKey, client])
+
+  const recList = useMemo(() => recRaw.map(songToRow), [recRaw])
   const songs = recList
   // 无限滚动分页：recList 是可变列表（移除 / 清空），loaded 由 hook 按 length 收敛，无需 resetKey
   const inf = useInfinite(songs)
   const empty = !songs.length
+  // 播放接线：recRaw 顺序 = recentIds 顺序（最近优先），整份为队列从双击那首起播
+  const recentPlayCtx: PlaybackContext = { type: 'recent', key: 'local' }
+  const playRecentRow = (id: string) => {
+    const idx = recRaw.findIndex((s) => String(s.id) === id)
+    if (idx < 0) return
+    select(id)
+    playAt(recRaw, idx, recentPlayCtx)
+  }
   const songById = (id: string) => recList.find((s) => s.id === id) || null
   const menuSong = menu ? songById(menu.id) : null
   const openMenu = (id: string, e: MouseEvent<HTMLElement>) => {
@@ -1945,23 +2448,28 @@ export function RecentPane() {
     } // 再点同一个 ⋯ = 收起
     setMenu({ id, rect: e.currentTarget.getBoundingClientRect() })
   }
+  // 行内红心与真实收藏集合同步（favoriteIds 只在登录后有意义）
+  const favs = useMemo(() => new Set(Array.from(favoriteIds, String)), [favoriteIds])
   const toggleFav = (id: string) => {
-    setFavs((m) => {
-      const n = new Set(m)
-      if (n.has(id)) {
-        n.delete(id)
-        notify('已取消收藏')
-      } else {
-        n.add(id)
-        notify('已收藏')
-      }
-      return n
-    })
+    if (!client) {
+      notify('未连接服务器')
+      return
+    }
+    const fav = !favoriteIds.has(Number(id))
+    void usePlaylists
+      .getState()
+      .setFavorite(Number(id), fav)
+      .then(() => notify(fav ? '已收藏' : '已取消收藏'))
+      .catch((error: unknown) => {
+        notify('收藏失败：' + (error instanceof Error ? error.message : '未知错误'))
+      })
   }
-  // 从最近播放移除是真删：行从列表里拿掉，总数一起减，不然数字当场对不上（原稿 removeRecent）
+  // 从最近播放移除 = 从本机偏好里去掉这条记录（真删，列表随后自动重取）
   const removeRecent = (id: string) => {
-    setRecList((s) => s.filter((x) => x.id !== id))
-    setTotal((t) => Math.max(0, t - 1))
+    const remove = new Set([Number(id)])
+    void useSettings.getState().patch({
+      recentSongIds: recentIds.filter((x) => !remove.has(x))
+    })
     notify('已从最近播放移除')
   }
   const menuAct = (k: string) => {
@@ -1970,8 +2478,7 @@ export function RecentPane() {
     setMenu(null)
     if (!o) return
     if (k === 'play') {
-      select(o.id)
-      notify('播放「' + o.t + '」')
+      playRecentRow(o.id)
       return
     }
     if (k === 'fav') {
@@ -1982,12 +2489,10 @@ export function RecentPane() {
       removeRecent(o.id)
       return
     }
-    if (k === 'next') {
-      notify('已加入下一首播放')
-      return
-    }
-    if (k === 'queue') {
-      notify('已加入播放队列')
+    if (k === 'next' || k === 'queue') {
+      const raw = recRaw.find((s) => String(s.id) === o.id)
+      if (raw) queueSong(raw, k === 'next' ? 'next' : 'end')
+      notify(k === 'next' ? '已加入下一首播放' : '已加入播放队列')
       return
     }
     if (k === 'playlist') {
@@ -2004,13 +2509,12 @@ export function RecentPane() {
     }
   }
   const clearRecent = () => {
-    if (!recList.length) {
+    if (!recentIds.length) {
       notify('最近播放已经是空的')
       return
     }
-    setRecList([])
-    setTotal(0)
-    notify('已清空最近播放记录 · 只删本机日志，收藏还在')
+    void useSettings.getState().patch({ recentSongIds: [] })
+    notify('已清空最近播放记录 · 只删本机记录，收藏还在')
   }
   return (
     <div className={CONTENT} data-pane="recent">
@@ -2019,8 +2523,12 @@ export function RecentPane() {
           <div>
             <div className={V_TITLE}>最近播放</div>
             <div className={V_SUB}>
-              近 7 天 · {empty ? '还没有记录' : '已加载 ' + inf.loaded + ' / ' + total + ' 首'} ·
-              记录只留在本机
+              {loadingRec
+                ? '正在读取…'
+                : empty
+                  ? '还没有记录'
+                  : '已加载 ' + inf.loaded + ' / ' + recentIds.length + ' 首'}{' '}
+              · 记录只留在本机
             </div>
           </div>
           <div className="vh-acts [&_.vsw]:ml-0 items-center flex flex-none gap-2">
@@ -2057,7 +2565,7 @@ export function RecentPane() {
                 flow
                 songs={inf.items}
                 view={view}
-                current="h0"
+                current={current}
                 selected={null}
                 withTime
                 withSrc
@@ -2071,6 +2579,7 @@ export function RecentPane() {
                   />
                 }
                 onSelect={select}
+                onPlay={playRecentRow}
                 onFav={toggleFav}
                 onMore={openMenu}
               />

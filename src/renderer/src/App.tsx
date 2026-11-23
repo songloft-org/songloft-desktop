@@ -1,7 +1,9 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 
 import { MINI_PANEL_DEFAULT_HEIGHT } from '@shared/ipc'
+import type { PlayMode, Song as ServerSong } from '@shared/types'
 
+import { getRandomSongs } from './api/endpoints'
 import { BigScreen } from './components/BigScreen'
 import { ExtendedMode } from './components/ExtendedMode'
 import type { ExtView } from './components/ExtensionsPane'
@@ -10,21 +12,108 @@ import { MiniBar } from './components/MiniPlayer'
 import { QueuePanel, type QueueRow } from './components/QueuePanel'
 import { LibraryPane, LikedPane, PlaylistsPane, RecentPane } from './components/MusicPanes'
 import { Overlay, type OverlayKind } from './components/Overlay'
-import { MODES, PlayerBar } from './components/PlayerBar'
+import { PlayerBar } from './components/PlayerBar'
 import { SettingsPane } from './components/SettingsPanel'
 import { Sidebar } from './components/Sidebar'
 import { SubtitleMode } from './components/SubtitleMode'
 import { WinTopBar } from './components/WinTopBar'
-import { recentTracks, type PaneId, type Track } from './lib/data'
+import type { PaneId, Track } from './lib/data'
+import { gradOf } from './lib/grad-of'
+import { rowDuration } from './lib/song-row'
+import { useAuth } from './state/useAuth'
+import { primeAudio, usePlayer } from './state/usePlayer'
+import { usePlaylists } from './state/usePlaylists'
+import { useSettings } from './state/useSettings'
 import { useSettingsPane } from './state/useSettingsPane'
 import { useUi } from './state/useUi'
+
+/** 后端 Song → 播放条/迷你窗/大屏吃的展示行（原型组件的 props 契约不变） */
+function trackOf(song: ServerSong): Track {
+  return {
+    title: song.title,
+    artist: song.artist ?? '',
+    album: song.album ?? '',
+    duration: rowDuration(song.duration),
+    cover: gradOf(song.title || String(song.id))
+  }
+}
+
+const EMPTY_TRACK: Track = { title: '', artist: '', album: '', duration: '--:--', cover: 'g1' }
+
+/** 迷你条时间读数 m:ss（原型口径：分钟不补零，如 1:12 / 5:32） */
+function fmtMiniTime(seconds: number): string {
+  if (!Number.isFinite(seconds) || seconds <= 0) return '0:00'
+  const m = Math.floor(seconds / 60)
+  const s = Math.floor(seconds) % 60
+  return `${m}:${String(s).padStart(2, '0')}`
+}
+
+/**
+ * 迷你形态的播放条。★ 时间读数（currentTime）只在**这一层**订阅 —— 迷你条每秒
+ * 都要刷新读数，如果让 App 根订阅，整棵树（12 个页面槽 + 侧栏 + 播放条）都得跟着
+ * 每秒重渲；包一层后每秒重渲只发生在这一小块。其余 props 由父层传（低频变化）。
+ */
+function MiniForm({
+  track,
+  playing,
+  onToggle,
+  onPrev,
+  onNext,
+  mode,
+  onMode,
+  queueOn,
+  onRestore,
+  onQueue
+}: {
+  track: Track
+  playing: boolean
+  onToggle: () => void
+  onPrev: () => void
+  onNext: () => void
+  /** 播放模式档位（0 随机 / 1 列表循环 / 2 单曲循环）：受控，与主播放条同一份状态 */
+  mode: number
+  onMode: () => void
+  queueOn: boolean
+  onRestore: () => void
+  onQueue: () => void
+}) {
+  const currentTime = usePlayer((s) => s.currentTime)
+  const duration = usePlayer((s) => s.duration)
+  // 拿不到时长（刚切歌 / 直播）时退回展示行的时长文本
+  const curTime = fmtMiniTime(currentTime)
+  const totalTime = duration > 0 ? fmtMiniTime(duration) : track.duration
+  return (
+    <MiniBar
+      initialPlaying={playing}
+      playing={playing}
+      queueOn={queueOn}
+      songTitle={track.title}
+      songArtist={track.artist}
+      curTime={curTime}
+      totalTime={totalTime}
+      onToggle={onToggle}
+      onPrev={onPrev}
+      onNext={onNext}
+      mode={mode}
+      onMode={onMode}
+      onRestore={onRestore}
+      onQueue={onQueue}
+    />
+  )
+}
+
+/**
+ * 原型播放模式按钮的档序（随机 → 列表循环 → 单曲循环）映射到后端 PlayMode
+ * （PLAY_MODES = loop/single/random）。
+ */
+const PROTO_MODES: PlayMode[] = ['random', 'loop', 'single']
 
 /**
  * 主窗口根。
  *
- * ★ 这一版是**原型的 1:1 移植**：组件与版式照抄 `songloft-ui-react`，
- *   数据全部来自 `lib/data.ts` / `lib/dataset.ts` 的 mock，不接后端。
- *   播放、登录、设置都还是原型的本地状态 —— 下一阶段才把它们换成真实 store。
+ * ★ 组件与版式照抄 `songloft-ui-react`（原型的 1:1 移植）；数据层在逐步换真源：
+ *   播放链路（播放条 / 大屏 / 迷你条 / 队列面板）已接 `usePlayer` 真状态，
+ *   曲库 / 收藏 / 最近播放三页已接后端；其余页面与设置页登录态仍是原型本地状态。
  * ★ 与原型的唯一结构差异：原型每个屏自绘一张 `.win` 卡片（设计稿画布上摆着多张），
  *   真实应用外面已经有一张 `.win`，所以这里直接铺满窗口。
  */
@@ -42,41 +131,78 @@ export function App() {
   const update = useSettingsPane((state) => state.update)
   const resetSettings = useSettingsPane((state) => state.reset)
   const [overlay, setOverlay] = useState<OverlayKind>(null)
-  const [mode, setMode] = useState(1)
-  const [playing, setPlaying] = useState(false)
-  const [liked, setLiked] = useState(true)
-  // 播放队列（mock）：初始取最近播放，当前曲 = 夜航星（与原型播放条文案一致）
-  const [queue, setQueue] = useState<Track[]>(recentTracks)
-  const [curIdx, setCurIdx] = useState(0)
-  const curTrack = queue[curIdx]
+  // ── 播放状态：真源是 usePlayer（player-core / 镜像），这里只做选择与派生 ──
+  // 刻意**不订阅** currentTime：那会让整个 App 每秒重渲。要时间读数的地方
+  // （迷你形态）由 MiniForm 自己订阅（见下）。
+  const playing = usePlayer((s) => s.playing)
+  const playMode = usePlayer((s) => s.playMode)
+  const playQueue = usePlayer((s) => s.queue)
+  const cursor = usePlayer((s) => s.cursor)
+  const playOrder = usePlayer((s) => s.order)
+  const mode = Math.max(0, PROTO_MODES.indexOf(playMode))
+  const curSong: ServerSong | null =
+    cursor >= 0 && playQueue.length ? (playQueue[playOrder[cursor] ?? cursor] ?? null) : null
+  // 原型组件吃展示行：队列行 / 当前曲都从后端模型派生
+  const queue = useMemo(() => playQueue.map(trackOf), [playQueue])
+  const curIdx = cursor >= 0 ? (playOrder[cursor] ?? cursor) : 0
+  const curTrack = curSong ? trackOf(curSong) : EMPTY_TRACK
 
-  const playIdx = (index: number) =>
-    setCurIdx(((index % queue.length) + queue.length) % queue.length)
-  const nextTrack = () => {
-    if (mode === 0 && queue.length > 1) {
-      // 随机：挑一首与当前不同的
-      setCurIdx((current) => {
-        let next = current
-        while (next === current) next = Math.floor(Math.random() * queue.length)
-        return next
+  const onToggle = () => void usePlayer.getState().toggle()
+  const onPrev = () => void usePlayer.getState().previous()
+  const onNext = () => void usePlayer.getState().next()
+  const onPlayIdx = (index: number) => void usePlayer.getState().jumpTo(playOrder[index] ?? index)
+  const onRemoveIdx = (index: number) =>
+    usePlayer.getState().removeFromQueue([playOrder[index] ?? index])
+  const onMode = () => {
+    const next = PROTO_MODES[(mode + 1) % PROTO_MODES.length]
+    void usePlayer.getState().setPlayMode(next)
+  }
+
+  // 收藏红心：读真实收藏集合（内置歌单），有会话就同步一次
+  const favoriteIds = usePlaylists((s) => s.favoriteIds)
+  const authStatus = useAuth((s) => s.status)
+  useEffect(() => {
+    if (authStatus === 'authenticated') void usePlaylists.getState().loadFavorites()
+  }, [authStatus])
+  const liked = curSong ? favoriteIds.has(curSong.id) : false
+  const onLike = () => {
+    if (!curSong) return
+    void usePlaylists.getState().setFavorite(curSong.id, !favoriteIds.has(curSong.id))
+  }
+
+  // 首页「随机播放」：/songs/random 拉一批直接起播
+  const playRandom = () => {
+    const client = useAuth.getState().client
+    if (!client) return
+    void getRandomSongs(client, { limit: 20 })
+      .then((res) => {
+        if (res.songs.length) {
+          return usePlayer.getState().playSongs(res.songs, 0, { type: 'random', key: 'random' })
+        }
       })
-      return
-    }
-    playIdx(curIdx + 1)
+      .catch(() => undefined)
   }
-  const prevTrack = () => playIdx(curIdx - 1)
-  const removeIdx = (index: number) => {
-    if (queue.length <= 1) return
-    const next = queue.filter((_, key) => key !== index)
-    setQueue(next)
-    setCurIdx((current) =>
-      index < current
-        ? current - 1
-        : index === current
-          ? Math.min(current, next.length - 1)
-          : current
-    )
-  }
+
+  /*
+   * 播放核心的启动编排：音量/播放模式先就位，再恢复上次的队列。
+   * ★ 必须等两条异步引导线落地再跑（main.tsx 里它们都不被 await）：
+   *   · useSettings.load() —— 音量/播放模式的真源，没就位 primeAudio 写的是默认值；
+   *   · useAuth.bootstrap() —— restoreLastQueue 要拿 client 反查队列歌曲，
+   *     status 还在 booting 时 client 必为 null，恢复会静默早退（冷启动「上次队列」丢失）。
+   *   两条都就位只跑一次（bootedRef 防重入；StrictMode 双挂载也安全）。
+   */
+  const authReady = useAuth((s) => s.status !== 'booting')
+  const settingsReady = useSettings((s) => s.loaded)
+  const bootedRef = useRef(false)
+  useEffect(() => {
+    if (!authReady || !settingsReady || bootedRef.current) return
+    bootedRef.current = true
+    primeAudio()
+    void usePlayer
+      .getState()
+      .restoreLastQueue()
+      .catch(() => undefined)
+  }, [authReady, settingsReady])
 
   const [loggedIn, setLoggedIn] = useState(true)
   // 迷你形态的队列浮层（同一窗口内的展开态；窗口高度由主进程跟着改）
@@ -247,7 +373,7 @@ export function App() {
               {/* 设置页是普通内容页：侧边栏常驻，齿轮只是把内容区切到设置面板 */}
               <div className="normal-body flex min-h-0 flex-1 [&_.content.on]:flex [&_.content]:mt-3 [&_.content]:hidden [&_.content]:flex-col [&_.content]:gap-3.5 [&_.content]:pb-[6px] [&_.content]:px-6.5">
                 <Sidebar active={pane} onChange={setPane} />
-                {pane === 'home' ? <HomePane onRandom={() => setPlaying(true)} /> : null}
+                {pane === 'home' ? <HomePane onRandom={playRandom} /> : null}
                 {pane === 'library' ? <LibraryPane /> : null}
                 {pane === 'playlists' ? <PlaylistsPane /> : null}
                 {pane === 'liked' ? <LikedPane /> : null}
@@ -265,19 +391,19 @@ export function App() {
               </div>
               <PlayerBar
                 mode={mode}
-                onMode={() => setMode((current) => (current + 1) % MODES.length)}
+                onMode={onMode}
                 playing={playing}
-                onToggle={() => setPlaying((current) => !current)}
+                onToggle={onToggle}
                 liked={liked}
-                onLike={() => setLiked((current) => !current)}
+                onLike={onLike}
                 onGotoBig={() => setFullPlayer(true)}
                 track={curTrack}
-                onPrev={prevTrack}
-                onNext={nextTrack}
+                onPrev={onPrev}
+                onNext={onNext}
                 queue={queue}
                 curIdx={curIdx}
-                onPlayIdx={playIdx}
-                onRemoveIdx={removeIdx}
+                onPlayIdx={onPlayIdx}
+                onRemoveIdx={onRemoveIdx}
                 subtitleOn={subtitleOpen}
                 onSubtitle={() => setSubtitleOpen((open) => !open)}
               />
@@ -317,13 +443,13 @@ export function App() {
               <BigScreen
                 track={curTrack}
                 playing={playing}
-                onToggle={() => setPlaying((current) => !current)}
-                onPrev={prevTrack}
-                onNext={nextTrack}
+                onToggle={onToggle}
+                onPrev={onPrev}
+                onNext={onNext}
                 liked={liked}
-                onLike={() => setLiked((current) => !current)}
+                onLike={onLike}
                 mode={mode}
-                onMode={() => setMode((current) => (current + 1) % MODES.length)}
+                onMode={onMode}
                 onBack={() => setFullPlayer(false)}
               />
             </div>
@@ -336,17 +462,15 @@ export function App() {
         */}
         <div className="form-mini" data-hidden={windowForm !== 'mini'}>
           <div className="mq-stage flex w-[300px] flex-col gap-1.5">
-            <MiniBar
-              initialPlaying={playing}
+            <MiniForm
+              track={curTrack}
               playing={playing}
+              onToggle={onToggle}
+              onPrev={onPrev}
+              onNext={onNext}
+              mode={mode}
+              onMode={onMode}
               queueOn={miniQueueOpen}
-              songTitle={curTrack.title}
-              songArtist={curTrack.artist}
-              curTime="1:24"
-              totalTime={curTrack.duration}
-              onToggle={() => setPlaying((current) => !current)}
-              onPrev={prevTrack}
-              onNext={nextTrack}
               onRestore={restoreMainWindow}
               onQueue={toggleMiniQueue}
             />

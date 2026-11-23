@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import type { Song } from '@/lib/data'
 import type { RadioRow } from '@/lib/dataset'
 import { CARD, CV, GS_FLOW, LT_FLOW, RB, ROW } from '@/lib/wbui'
+import { usePlayer } from '@/state/usePlayer'
 import { Icon } from './ui/Icon'
 import { Tooltip } from './ui/Tooltip'
 import { LibraryList, TrackRow } from './LibraryCore'
@@ -50,12 +51,9 @@ export function durTxt(n: number) {
   return m + ' 分钟'
 }
 
-/** 名字哈希到四张品牌渐变之一，同一条目名字在列表和缩略图里颜色一致。 */
-export function gradOf(key: string) {
-  let h = 0
-  for (let i = 0; i < key.length; i++) h = (h * 31 + key.charCodeAt(i)) % 4096
-  return 'g' + ((h % 4) + 1)
-}
+/** 名字哈希到四张品牌渐变之一 —— 实现挪进了 @/lib/grad-of（song-row 映射层同用） */
+import { gradOf } from '@/lib/grad-of'
+export { gradOf }
 
 function metaText(dirs: number, songs: number) {
   const p: string[] = []
@@ -393,14 +391,26 @@ const RAD_PLAY =
 
 export function RadioList({
   stations,
-  favAll = false
+  favAll = false,
+  onPlay
 }: {
   stations: (RadioRow & { vid?: boolean })[]
   favAll?: boolean
+  /** 点播放/暂停钮：true = 要播这个台；false = 要暂停（调用方转给播放器，这里只上报意图） */
+  onPlay?: (station: RadioRow & { vid?: boolean }, play: boolean) => void
 }) {
   const [copied, setCopied] = useState('')
-  const [playing, setPlaying] = useState('')
   const [favs, setFavs] = useState<Record<string, boolean>>({})
+
+  /*
+   * 行上的「正在播」读**真实播放器**（usePlayer）：当前曲就是这个台（流地址对上）且
+   * 在播放才算 on。不再本地记账 —— 暂停走播放条、切歌走队列时，这里的亮灭自动跟随。
+   */
+  const playing = usePlayer((s) => s.playing)
+  const currentUrl = usePlayer((s) => {
+    const song = s.currentSong()
+    return song ? song.source_url || song.url || '' : ''
+  })
 
   const copy = (r: RadioRow) => {
     try {
@@ -421,7 +431,7 @@ export function RadioList({
         }
       >
         {stations.map((r) => {
-          const on = playing === r.n
+          const on = playing && currentUrl === r.url
           const fav = favAll || !!favs[r.n] // 收藏页本身就是收藏集合 → 心形一开始就实心
           const title = on
             ? '暂停'
@@ -468,7 +478,7 @@ export function RadioList({
                   <button
                     className={RAD_PLAY}
                     onClick={() => {
-                      if (r.live) setPlaying(on ? '' : r.n)
+                      if (r.live) onPlay?.(r, !on)
                     }}
                   >
                     <Icon name={on ? 'i-pause' : 'i-play'} />
@@ -659,7 +669,8 @@ export function DimBrowseView({
   showHidden,
   current,
   onEntry,
-  onSelect
+  onSelect,
+  onPlay
 }: {
   songs: Song[]
   dim: string
@@ -670,6 +681,8 @@ export function DimBrowseView({
   current: string | null
   onEntry: (entry: string) => void
   onSelect: (id: string) => void
+  /** 双击条目起播（透传给二级列表） */
+  onPlay?: (id: string) => void
 }) {
   const dimName = DIM_NAMES[dim] || '歌手'
   const es = dimEntries(songs, dim)
@@ -716,6 +729,7 @@ export function DimBrowseView({
         withSrc
         withAct
         onSelect={onSelect}
+        onPlay={onPlay}
       />
       {footHTML(tail)}
     </>

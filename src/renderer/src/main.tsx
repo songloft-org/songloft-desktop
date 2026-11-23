@@ -4,6 +4,9 @@ import { createRoot } from 'react-dom/client'
 import { App } from './App'
 import { MiniApp } from './MiniApp'
 import { isMiniWindow } from './lib/window-role'
+import { installLocalFileIntake } from './state/useLocalFiles'
+import { useAuth } from './state/useAuth'
+import { useSettings } from './state/useSettings'
 
 import './styles/theme.css'
 import './styles/base.css'
@@ -16,12 +19,41 @@ import './styles/base.css'
  *   2. 掐掉「把文件拖进窗口就整页换成文件预览」这个浏览器行为
  *      （桌面应用里纯属破坏，拖到歌单是组件级 dragover 的事）；
  *   3. 掐掉 Chromium 自带右键菜单，统一由自绘菜单接管（输入框除外）。
+ *
+ * 主窗口额外装两条线（迷你窗不装：它走 local-session 那套，且刻意不建会话）：
+ *   · 会话引导 —— 读盘凭据 → 轻量校验 → 定 status/client。曲库等服务器页面
+ *     靠 useAuth 判断能不能发请求；
+ *   · 本地文件收件线 —— 双击关联 / 命令行 / 「打开文件」带来的路径取走即收
+ *     （见 useLocalFiles）。这一步只收列表，不主动起播。
  */
 const container = document.getElementById('root')
 if (!container) throw new Error('#root 不存在：index.html 被改坏了')
 
 const mini = isMiniWindow()
 if (mini) document.documentElement.dataset.mini = 'true'
+
+if (!mini) {
+  void useAuth
+    .getState()
+    .bootstrap()
+    .catch((error: unknown) => {
+      console.warn('[auth] 会话引导失败，按未登录处理', error)
+      // status 卡在 booting 会连累播放核心的启动编排（App.tsx 的 authReady 闸），
+      // 必须落一个终态 —— 引导失败就是没会话。
+      useAuth.setState({ status: 'unauthenticated' })
+    })
+  installLocalFileIntake()
+  // 应用设置（含最近播放 recentSongIds / 歌词偏好）：曲库与播放核心都读它。
+  // ★ 失败也要把 loaded 放行 —— 播放核心的启动编排等这条线（App.tsx 的
+  //   settingsReady 闸），读不到就按 DEFAULT_SETTINGS 走，不能永远卡住。
+  void useSettings
+    .getState()
+    .load()
+    .catch((error: unknown) => {
+      console.warn('[settings] 读取失败，暂用默认配置', error)
+      useSettings.setState({ loaded: true })
+    })
+}
 
 window.addEventListener('dragover', (event) => event.preventDefault())
 window.addEventListener('drop', (event) => event.preventDefault())

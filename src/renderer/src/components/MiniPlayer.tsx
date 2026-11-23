@@ -1,6 +1,5 @@
 import { useState } from 'react'
 import { CoverArt, Icon } from './ui/Icon'
-import { QueuePanel, type QueueRow } from './QueuePanel'
 import { Tooltip } from './ui/Tooltip'
 
 /** 播放模式轮换：随机 → 列表循环 → 单曲循环（与原稿全局 script 一致，默认列表循环） */
@@ -56,40 +55,6 @@ const MINI_PLAYER =
 const M_PROG =
   "m-prog [&_i::after]:bg-accent [&_i::after]:content-[''] [&_i::after]:h-1.5 [&_i::after]:absolute [&_i::after]:rounded-full [&_i::after]:right-[-3px] [&_i::after]:top-[-1.5px] [&_i::after]:w-1.5 [&_i]:bg-accent [&_i]:block [&_i]:h-full [&_i]:relative [&_i]:w-[44%] before:-bottom-0.5 before:content-[''] before:left-0 before:absolute before:right-0 before:-top-1 bg-line bottom-0 h-[3px] left-0 absolute right-0 z-4"
 
-const MQ_STAGE =
-  'mq-stage [&_.mini-player]:order-1 [&_.mq-compact]:order-2 [&_.mq-panel]:order-2 flex flex-col gap-1.5 w-[300px]'
-const MQ_STAGE_FLIP =
-  'mq-stage mq-flip [&_.mini-player]:order-2 [&_.mq-compact]:order-1 [&_.mq-panel]:order-1 flex flex-col gap-1.5 w-[300px] [&_.mq-head]:border-line [&_.mq-head]:border-b [&_.mq-head]:[border-top:0] [&_.mq-head]:order-1 [&_.mq-list]:order-2'
-const MQ_COMPACT =
-  'mq-compact bg-surface border-line border-solid border flex flex-col px-0 py-[3px] rounded-[9px] shadow-[0_10px_26px_rgba(40,35,80,.16)] w-[300px]'
-const CQ =
-  'cq [&.cur]:bg-[rgba(127,119,221,.1)] [&.cur]:text-accent [&.cur]:font-semibold [&_.ct]:flex-1 [&_.ct]:min-w-0 [&_.ct]:overflow-hidden [&_.ct]:text-ellipsis [&_.ct]:whitespace-nowrap [&_.dot]:bg-accent [&_.dot]:flex-none [&_.dot]:h-[3px] [&_.dot]:rounded-full [&_.dot]:w-[3px] [&_.dur]:text-ink-3 [&_.dur]:flex-none [&_.dur]:text-[9px] items-center text-ink-3 flex text-[10.5px] gap-[7px] h-[27px] px-2.5 py-0'
-
-const MINI_CAP = 'mini-cap text-ink-2 text-[11px] mb-[7px]'
-
-/** 迷你队列条目：原稿硬编码文案（时长格式 5:14 与数据集 05:14 不一致，逐字照抄故不接数据） */
-type MqRow = QueueRow
-const MQ_ROWS: MqRow[] = [
-  { idx: '01', tt: '十七岁的雨季', dur: '5:14' },
-  { idx: '02', tt: '祝你一路顺风', dur: '4:35' },
-  { idx: '03', tt: '今年夏天', dur: '4:58' },
-  { idx: '', tt: '不是每个恋曲都有美好回忆', dur: '5:32', cur: true },
-  { idx: '05', tt: '为什么受伤的总是我', dur: '4:41' },
-  { idx: '06', tt: '牵挂你的我', dur: '4:12' },
-  { idx: '07', tt: '戏梦', dur: '3:58' },
-  { idx: '08', tt: '稻草人', dur: '4:26' },
-  { idx: '09', tt: '用心良苦', dur: '4:47' },
-  { idx: '10', tt: '别了夏天', dur: '5:03' },
-  { idx: '11', tt: '海阔天空', dur: '5:26' },
-  { idx: '12', tt: '千千阙歌', dur: '4:59' }
-]
-
-const COMPACT_ROWS: MqRow[] = [
-  { idx: '', tt: '今年夏天', dur: '4:58' },
-  { idx: '', tt: '不是每个恋曲都有美好回忆', dur: '5:32', cur: true },
-  { idx: '', tt: '为什么受伤的总是我', dur: '4:41' }
-]
-
 /** 单个迷你播放器条（原稿五个实例的公共结构；hover 换面全靠 class 串里的 CSS 变体，无需 JS） */
 export function MiniBar({
   initialPlaying,
@@ -101,6 +66,8 @@ export function MiniBar({
   totalTime,
   onRestore,
   playing: playingProp,
+  mode,
+  onMode,
   onToggle,
   onPrev,
   onNext
@@ -115,16 +82,27 @@ export function MiniBar({
   onQueue?: () => void
   /** 传入时受控（主窗口切形态时用同一份播放状态） */
   playing?: boolean
+  /**
+   * 播放模式档位（0 随机 / 1 列表循环 / 2 单曲循环，与 MODES 对齐）。
+   * 传入 = 受控：档位读真实播放器、由 onMode 轮换；不传 = 原型演示的本地状态。
+   */
+  mode?: number
+  onMode?: () => void
   onToggle?: () => void
   onPrev?: () => void
   onNext?: () => void
 }) {
-  const [modeIdx, setModeIdx] = useState(1)
+  const [localModeIdx, setLocalModeIdx] = useState(1)
   const [localPlaying, setLocalPlaying] = useState(initialPlaying)
   const playing = playingProp ?? localPlaying
+  const modeIdx = mode ?? localModeIdx
   const togglePlay = () => {
     if (onToggle) onToggle()
     else setLocalPlaying((value) => !value)
+  }
+  const cycleMode = () => {
+    if (onMode) onMode()
+    else setLocalModeIdx((v) => (v + 1) % MODES.length)
   }
 
   return (
@@ -168,10 +146,7 @@ export function MiniBar({
         </div>
         <div className="m-transport items-center flex flex-none gap-[3px]">
           <Tooltip content={MODES[modeIdx].title}>
-            <button
-              className={M_BTN_MODE}
-              onClick={() => setModeIdx((v) => (v + 1) % MODES.length)}
-            >
+            <button className={M_BTN_MODE} onClick={cycleMode}>
               <Icon name={MODES[modeIdx].icon} />
             </button>
           </Tooltip>
@@ -217,108 +192,5 @@ export function MiniBar({
         <i></i>
       </div>
     </div>
-  )
-}
-
-/** 迷你队列浮层（方案 A / 翻转态共用；翻转态差异由 .mq-flip 的后代选择器接管） */
-function MQueuePanel({ small }: { small?: boolean }) {
-  const rows = small ? MQ_ROWS.slice(0, 5) : MQ_ROWS
-  // 原稿收起钮是静态占位（无行为），传空函数保持视觉一致
-  return <QueuePanel rows={rows} small={small} onClose={() => {}} />
-}
-
-export function MiniPlayer({ onRestoreMain }: { onRestoreMain?: () => void }) {
-  return (
-    <>
-      <div className="mini-stage items-start flex flex-wrap gap-10 px-0.5 py-2.5">
-        <div>
-          <div className={MINI_CAP}>实例一 — 鼠标移到中间按钮区看悬停态；移到边缘不触发</div>
-          <MiniBar
-            initialPlaying={false}
-            queueOn={false}
-            songTitle="十七岁的雨季"
-            songArtist="林志颖"
-            curTime="3:49"
-            totalTime="5:14"
-            onRestore={onRestoreMain}
-          />
-        </div>
-        <div>
-          <div className={MINI_CAP}>实例二 — 独立验证悬停</div>
-          <MiniBar
-            initialPlaying={false}
-            queueOn={false}
-            songTitle="十七岁的雨季"
-            songArtist="林志颖"
-            curTime="3:49"
-            totalTime="5:14"
-            onRestore={onRestoreMain}
-          />
-        </div>
-      </div>
-
-      {/* 播放队列方案：迷你条只有 300×48px，队列必须以浮层形式脱离窗口 */}
-      <div className="mq-schemes items-start flex flex-wrap gap-10 mt-6.5 px-0.5 py-1.5">
-        <div>
-          <div className={MINI_CAP}>
-            方案 A（推荐）— 默认向下展开 · 与迷你条同宽 · 标题栏在浮层底部 · 列表内部滚动
-          </div>
-          <div className={MQ_STAGE}>
-            <MQueuePanel />
-            <MiniBar
-              initialPlaying={true}
-              queueOn={true}
-              songTitle="不是每个恋曲都有美好回忆"
-              songArtist="林志颖"
-              curTime="1:12"
-              totalTime="5:32"
-              onRestore={onRestoreMain}
-            />
-          </div>
-        </div>
-        <div>
-          <div className={MINI_CAP}>
-            方案 B — 极简三行：上一首 / 当前 / 下一首，无标题栏（同样向下展开）
-          </div>
-          <div className={MQ_STAGE}>
-            <div className={MQ_COMPACT}>
-              {COMPACT_ROWS.map((row, i) => (
-                <div key={i} className={`cq${row.cur ? ' cur' : ''} ${CQ}`}>
-                  {row.cur ? <span className="dot"></span> : null}
-                  <span className="ct">{row.tt}</span>
-                  <span className="dur">{row.dur}</span>
-                </div>
-              ))}
-            </div>
-            <MiniBar
-              initialPlaying={true}
-              queueOn={true}
-              songTitle="不是每个恋曲都有美好回忆"
-              songArtist="林志颖"
-              curTime="1:12"
-              totalTime="5:32"
-              onRestore={onRestoreMain}
-            />
-          </div>
-        </div>
-        <div>
-          <div className={MINI_CAP}>
-            翻转态 — 迷你条贴近屏幕底边、下方空间不足时才改为向上展开（标题栏随之回到上方）
-          </div>
-          <div className={MQ_STAGE_FLIP}>
-            <MQueuePanel small />
-            <MiniBar
-              initialPlaying={true}
-              queueOn={true}
-              songTitle="不是每个恋曲都有美好回忆"
-              songArtist="林志颖"
-              curTime="1:12"
-              totalTime="5:32"
-              onRestore={onRestoreMain}
-            />
-          </div>
-        </div>
-      </div>
-    </>
   )
 }
