@@ -262,6 +262,31 @@ html[data-fullscreen='true'] .win {
   -webkit-app-region: no-drag;
 }
 
+/*
+ * 标题栏的拖拽底盘。
+ *
+ * ★ 为什么不能只靠 .titlebar 的 drag：顶栏里那些「可拖的空白」其实是容器自己的区域
+ *   （.topbar-mid、.win-ctrls 的 gap、tab 带尾部……），容器一旦带上 containment /
+ *   独立层（例如原型为窄窗写的 @container/mid），它的空白区就不再算进拖拽区域 ——
+ *   于是只有 LOGO、标题这类叶子节点能拖，其余空白点不动。
+ * ★ 做法：在顶栏里铺一层空的 drag 底（绝对定位、铺满），内容层整体 pointer-events:none，
+ *   只有真正的交互控件恢复 auto。空白点必然穿透到这层，拖拽就与容器实现无关了。
+ */
+.titlebar-drag {
+  -webkit-app-region: drag;
+}
+.titlebar-content {
+  pointer-events: none;
+}
+.titlebar-content button,
+.titlebar-content input,
+.titlebar-content a,
+.titlebar-content select,
+.titlebar-content textarea {
+  pointer-events: auto;
+  -webkit-app-region: no-drag;
+}
+
 /* ── 滚动条 ─────────────────────────────────────────────────────────────────
    默认近乎隐形，悬停才显现（设计稿口径）。.ext-scroll / .lib-outer 有各自一份
    更细的规则（见 theme.css），这里只兜住普通容器。 */
