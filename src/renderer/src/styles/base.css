@@ -127,10 +127,16 @@ html[data-fullscreen='true'] .win {
   display: flex;
   flex-direction: column;
   min-height: 0;
+  /* 不透明底：活动面必须完整盖住下面那张，否则两层会叠影 */
+  background: var(--color-surface);
+  z-index: 1;
 }
 
+/* 隐藏面留在 DOM 里、继续跟着窗口尺寸布局与栅格化（只沉到下层并让出指针）。
+   ★ 不要用 visibility/display 藏：那会把它的栅格缓存丢掉，切回来第一帧得重画，
+     用户看到的就是「新界面闪一下才长全」。 */
 .surface[data-hidden='true'] {
-  visibility: hidden;
+  z-index: 0;
   pointer-events: none;
 }
 

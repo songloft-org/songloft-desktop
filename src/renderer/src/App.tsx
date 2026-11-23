@@ -154,17 +154,20 @@ export function App() {
         data-auth={loggedIn ? 'authenticated' : 'guest'}
         data-fullplayer={fullPlayer}
       >
-        {surface === 'extensions' ? null : (
-          <WinTopBar
-            onTheme={() => setOverlay('theme')}
-            onSettings={openSettings}
-            onGotoMini={() => void window.songloft.mini.setOpen(true)}
-            onGotoExtended={() => showSurface('extensions')}
-          />
-        )}
-
         <div className="surface-host">
-          <div className="surface" data-hidden={surface !== 'native'}>
+          {/*
+            ★ 两个内容面都常驻，并且**各自把自己的顶栏画在面内**（原型就是这么画的）。
+              顶栏以前挂在 surface-host 外面，扩展态不渲染它 —— 切面时 surface-host 的高度
+              会从 H-44 变成 H，整窗重新布局 + 重栅格，于是第一帧画不全（看起来「闪一下」）。
+              放进面里之后，切面只是一次合成层切换，不再有尺寸变化。
+          */}
+          <div className="surface" data-hidden={surface !== 'native'} inert={surface !== 'native'}>
+            <WinTopBar
+              onTheme={() => setOverlay('theme')}
+              onSettings={openSettings}
+              onGotoMini={() => void window.songloft.mini.setOpen(true)}
+              onGotoExtended={() => showSurface('extensions')}
+            />
             {/* 设置页是普通内容页：侧边栏常驻，齿轮只是把内容区切到设置面板 */}
             <div className="normal-body flex min-h-0 flex-1 [&_.content.on]:flex [&_.content]:mt-3 [&_.content]:hidden [&_.content]:flex-col [&_.content]:gap-3.5 [&_.content]:pb-[6px] [&_.content]:px-6.5">
               <Sidebar active={pane} onChange={setPane} />
@@ -204,7 +207,11 @@ export function App() {
             />
           </div>
 
-          <div className="surface" data-hidden={surface !== 'extensions'}>
+          <div
+            className="surface"
+            data-hidden={surface !== 'extensions'}
+            inert={surface !== 'extensions'}
+          >
             <ExtendedMode
               onGotoNormal={() => showSurface('native')}
               view={extensionView}
