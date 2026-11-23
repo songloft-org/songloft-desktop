@@ -178,127 +178,122 @@ export function ExtendedMode({
     //   真实应用外面已经有一层 .win，所以只留「铺满内容面」的职责。
     <div className="bg-surface flex min-h-0 flex-1 flex-col overflow-hidden">
       <div className="win-topbar titlebar items-center bg-surface border-line border-b flex gap-3.5 h-11 relative px-3.5 py-0">
-        <div className="titlebar-content relative flex min-w-0 flex-1 items-center gap-3.5">
-          <div className="brand-mark bg-[image:var(--logo-url)] bg-center bg-no-repeat bg-contain flex-none h-5 w-5"></div>
-          <div className="win-logo items-center flex text-[12px] font-semibold gap-2 whitespace-nowrap">
-            SONGLOFT
-          </div>
-          {/* 形态切换：标题栏左侧 */}
-          <div className="segment [&_button.active]:bg-surface [&_button.active]:text-accent [&_button.active]:font-semibold [&_button.active]:shadow-[0_1px_3px_rgba(0,0,0,.08)] [&_button:not(.active):hover]:text-accent [&_button]:text-ink-3 [&_button]:text-[11px] [&_button]:px-2.5 [&_button]:py-[3px] [&_button]:rounded-[5px] [&_button]:whitespace-nowrap items-center bg-surface-2 border-line border-solid border flex gap-0.5 p-0.5 rounded-[7px]">
-            <button onClick={() => onGotoNormal?.()}>← 音乐</button>
-            <button className="active">扩展</button>
-          </div>
-          {/* 扩展管理入口 + 扩展 tab 带：同组呈现（gap-1），紧跟 segment 右侧。
+        <div className="brand-mark bg-[image:var(--logo-url)] bg-center bg-no-repeat bg-contain flex-none h-5 w-5"></div>
+        <div className="win-logo items-center flex text-[12px] font-semibold gap-2 whitespace-nowrap">
+          SONGLOFT
+        </div>
+        {/* 形态切换：标题栏左侧 */}
+        <div className="segment [&_button.active]:bg-surface [&_button.active]:text-accent [&_button.active]:font-semibold [&_button.active]:shadow-[0_1px_3px_rgba(0,0,0,.08)] [&_button:not(.active):hover]:text-accent [&_button]:text-ink-3 [&_button]:text-[11px] [&_button]:px-2.5 [&_button]:py-[3px] [&_button]:rounded-[5px] [&_button]:whitespace-nowrap items-center bg-surface-2 border-line border-solid border flex gap-0.5 p-0.5 rounded-[7px]">
+          <button onClick={() => onGotoNormal?.()}>← 音乐</button>
+          <button className="active">扩展</button>
+        </div>
+        {/* 扩展管理入口 + 扩展 tab 带：同组呈现（gap-1），紧跟 segment 右侧。
             管理入口用与其他扩展 tab 同款的 NAV_TAB（18px 图标盒 + 名称）；
             不挂 data-tab，不参与溢出收纳量测，始终可见 */}
-          <div className="flex min-w-0 flex-1 items-center gap-1">
-            <Tooltip content="扩展管理">
-              <button
-                className={`${NAV_TAB}${manageTabActive ? ' active' : ''}`}
-                aria-label="扩展管理"
-                onClick={() => {
-                  setMenuOpen(false)
-                  selectManage()
-                }}
-              >
-                <span className="bg-surface-2 flex-none grid h-[18px] w-[18px] place-items-center rounded-[5px] text-ink-2">
-                  <Icon name="i-puzzle" className="h-[12px] w-[12px]" />
-                </span>
-                <span className="truncate">扩展管理</span>
-              </button>
-            </Tooltip>
-            {/* 扩展 tab 带：勾了「显示在导航栏」的扩展直接进标题栏（含图标），按
+        <div className="flex min-w-0 flex-1 items-center gap-1">
+          <Tooltip content="扩展管理">
+            <button
+              className={`${NAV_TAB}${manageTabActive ? ' active' : ''}`}
+              aria-label="扩展管理"
+              onClick={() => {
+                setMenuOpen(false)
+                selectManage()
+              }}
+            >
+              <span className="bg-surface-2 flex-none grid h-[18px] w-[18px] place-items-center rounded-[5px] text-ink-2">
+                <Icon name="i-puzzle" className="h-[12px] w-[12px]" />
+              </span>
+              <span className="truncate">扩展管理</span>
+            </button>
+          </Tooltip>
+          {/* 扩展 tab 带：勾了「显示在导航栏」的扩展直接进标题栏（含图标），按
               常驻 > 运行中 > 异常/停用排优先级；放不下的从队尾整体收进右侧折叠菜单。
               tab 全量渲染、超出 fitCount 的只 visibility 藏显——布局宽度不随 fitCount
               变化，ResizeObserver 重测不会震荡 */}
-            <div ref={tabsRef} className="flex min-w-0 flex-1 items-center gap-1 overflow-hidden">
-              {tabExts.map((e, i) => (
+          <div ref={tabsRef} className="flex min-w-0 flex-1 items-center gap-1 overflow-hidden">
+            {tabExts.map((e, i) => (
+              <Tooltip key={e.id} content={`${e.name} · v${e.version} · ${STATUS_TIP[e.status]}`}>
+                <button
+                  data-tab
+                  className={`${NAV_TAB}${extTabActive(e.id) ? ' active' : ''}`}
+                  style={fitCount != null && i >= fitCount ? { visibility: 'hidden' } : undefined}
+                  onClick={() => selectExt(e.id, 'topbar')}
+                >
+                  <span
+                    className={`${e.tone} flex-none grid h-[18px] w-[18px] place-items-center rounded-[5px] text-[9px] font-bold text-white`}
+                  >
+                    {e.name.slice(0, 1)}
+                  </span>
+                  <span className="truncate">{e.name}</span>
+                </button>
+              </Tooltip>
+            ))}
+          </div>
+        </div>
+        {/* 更多按钮：ghost 三横（i-menu），无底无边框；规格沿用音乐模式 icon 钮
+            （26×26、rounded-md、15px 图标、hover surface-2 + ink），间距吃顶栏原生 gap-3.5 */}
+        <div className="overflow-wrap relative">
+          <Tooltip content="更多扩展">
+            <button
+              ref={ovBtnRef}
+              className="overflow-btn flex h-6.5 w-6.5 items-center justify-center rounded-md text-ink-2 hover:bg-surface-2 hover:text-ink"
+              onClick={(e) => {
+                e.stopPropagation()
+                toggleMenu()
+              }}
+            >
+              <Icon name="i-menu" className="h-[15px] w-[15px]" />
+            </button>
+          </Tooltip>
+          {/* 折叠菜单：只收标题栏放不下的扩展（图标 + 名称）；扩展管理入口已提升为
+              segment 右侧的独立图标按钮 */}
+          <div
+            ref={menuRef}
+            className="overflow-menu bg-surface border-line border-solid border flex flex-col p-2.5 absolute rounded-[10px] right-0 shadow-[var(--shadow)] top-8.5 w-[250px] z-20"
+            style={{ display: menuOpen ? undefined : 'none' }}
+          >
+            <div className="plug-list flex flex-1 flex-col gap-0.5 min-h-0 overflow-x-hidden overflow-y-auto [&::-webkit-scrollbar-button]:hidden [&::-webkit-scrollbar-button]:h-0 [&::-webkit-scrollbar-button]:w-0 [&::-webkit-scrollbar-thumb]:bg-line [&::-webkit-scrollbar-thumb]:rounded-[3px] [&::-webkit-scrollbar]:w-[5px]">
+              {menuExts.map((e) => (
                 <Tooltip key={e.id} content={`${e.name} · v${e.version} · ${STATUS_TIP[e.status]}`}>
                   <button
-                    data-tab
-                    className={`${NAV_TAB}${extTabActive(e.id) ? ' active' : ''}`}
-                    style={fitCount != null && i >= fitCount ? { visibility: 'hidden' } : undefined}
-                    onClick={() => selectExt(e.id, 'topbar')}
+                    className={`${MENU_ROW}${extTabActive(e.id) ? ' active' : ''}`}
+                    onClick={() => {
+                      setMenuOpen(false)
+                      selectExt(e.id, 'topbar')
+                    }}
                   >
                     <span
                       className={`${e.tone} flex-none grid h-[18px] w-[18px] place-items-center rounded-[5px] text-[9px] font-bold text-white`}
                     >
                       {e.name.slice(0, 1)}
                     </span>
-                    <span className="truncate">{e.name}</span>
+                    <span className="min-w-0 flex-1 truncate">{e.name}</span>
                   </button>
                 </Tooltip>
               ))}
+              {menuExts.length === 0 ? (
+                <div className="text-ink-3 px-1.5 py-2 text-[10.5px]">扩展都已显示在标题栏</div>
+              ) : null}
             </div>
           </div>
-          {/* 更多按钮：ghost 三横（i-menu），无底无边框；规格沿用音乐模式 icon 钮
-            （26×26、rounded-md、15px 图标、hover surface-2 + ink），间距吃顶栏原生 gap-3.5 */}
-          <div className="overflow-wrap relative">
-            <Tooltip content="更多扩展">
-              <button
-                ref={ovBtnRef}
-                className="overflow-btn flex h-6.5 w-6.5 items-center justify-center rounded-md text-ink-2 hover:bg-surface-2 hover:text-ink"
-                onClick={(e) => {
-                  e.stopPropagation()
-                  toggleMenu()
-                }}
-              >
-                <Icon name="i-menu" className="h-[15px] w-[15px]" />
-              </button>
-            </Tooltip>
-            {/* 折叠菜单：只收标题栏放不下的扩展（图标 + 名称）；扩展管理入口已提升为
-              segment 右侧的独立图标按钮 */}
-            <div
-              ref={menuRef}
-              className="overflow-menu bg-surface border-line border-solid border flex flex-col p-2.5 absolute rounded-[10px] right-0 shadow-[var(--shadow)] top-8.5 w-[250px] z-20"
-              style={{ display: menuOpen ? undefined : 'none' }}
-            >
-              <div className="plug-list flex flex-1 flex-col gap-0.5 min-h-0 overflow-x-hidden overflow-y-auto [&::-webkit-scrollbar-button]:hidden [&::-webkit-scrollbar-button]:h-0 [&::-webkit-scrollbar-button]:w-0 [&::-webkit-scrollbar-thumb]:bg-line [&::-webkit-scrollbar-thumb]:rounded-[3px] [&::-webkit-scrollbar]:w-[5px]">
-                {menuExts.map((e) => (
-                  <Tooltip
-                    key={e.id}
-                    content={`${e.name} · v${e.version} · ${STATUS_TIP[e.status]}`}
-                  >
-                    <button
-                      className={`${MENU_ROW}${extTabActive(e.id) ? ' active' : ''}`}
-                      onClick={() => {
-                        setMenuOpen(false)
-                        selectExt(e.id, 'topbar')
-                      }}
-                    >
-                      <span
-                        className={`${e.tone} flex-none grid h-[18px] w-[18px] place-items-center rounded-[5px] text-[9px] font-bold text-white`}
-                      >
-                        {e.name.slice(0, 1)}
-                      </span>
-                      <span className="min-w-0 flex-1 truncate">{e.name}</span>
-                    </button>
-                  </Tooltip>
-                ))}
-                {menuExts.length === 0 ? (
-                  <div className="text-ink-3 px-1.5 py-2 text-[10.5px]">扩展都已显示在标题栏</div>
-                ) : null}
-              </div>
-            </div>
-          </div>
-          {/* 扩展模式：搜索栏 / 换肤 / 设置 / 迷你播放器均不显示，顶栏只留扩展 tab 带 + 窗口按钮 */}
-          <div className="win-ctrls [&_.icon]:h-[13px] [&_.icon]:w-[13px] [&_button.close:hover]:bg-[#E5534B] [&_button.close:hover]:text-white [&_button:hover]:bg-surface-2 [&_button]:text-ink-2 [&_button]:grid [&_button]:h-6 [&_button]:place-items-center [&_button]:rounded-[5px] [&_button]:w-6 items-center flex gap-0.5 ml-0.5">
-            <Tooltip content="最小化">
-              <button onClick={() => void window.songloft.window.minimize()}>
-                <Icon name="i-min" />
-              </button>
-            </Tooltip>
-            <Tooltip content="最大化">
-              <button onClick={() => void window.songloft.window.toggleMaximize()}>
-                <Icon name="i-max" />
-              </button>
-            </Tooltip>
-            <Tooltip content="关闭">
-              <button className="close" onClick={() => void window.songloft.window.close()}>
-                <Icon name="i-close" />
-              </button>
-            </Tooltip>
-          </div>
+        </div>
+        {/* 扩展模式：搜索栏 / 换肤 / 设置 / 迷你播放器均不显示，顶栏只留扩展 tab 带 + 窗口按钮 */}
+        <div className="win-ctrls [&_.icon]:h-[13px] [&_.icon]:w-[13px] [&_button.close:hover]:bg-[#E5534B] [&_button.close:hover]:text-white [&_button:hover]:bg-surface-2 [&_button]:text-ink-2 [&_button]:grid [&_button]:h-6 [&_button]:place-items-center [&_button]:rounded-[5px] [&_button]:w-6 items-center flex gap-0.5 ml-0.5">
+          <Tooltip content="最小化">
+            <button onClick={() => void window.songloft.window.minimize()}>
+              <Icon name="i-min" />
+            </button>
+          </Tooltip>
+          <Tooltip content="最大化">
+            <button onClick={() => void window.songloft.window.toggleMaximize()}>
+              <Icon name="i-max" />
+            </button>
+          </Tooltip>
+          <Tooltip content="关闭">
+            <button className="close" onClick={() => void window.songloft.window.close()}>
+              <Icon name="i-close" />
+            </button>
+          </Tooltip>
         </div>
       </div>
       {/* 内容主体：侧栏沿用音乐模式 Sidebar 规格（150px / surface-2 / 右描边），随来源显隐——
