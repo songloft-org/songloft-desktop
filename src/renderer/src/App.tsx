@@ -1,5 +1,6 @@
 import { useEffect, useState, type ReactNode } from 'react'
 
+import { CommandPalette } from './components/CommandPalette'
 import { ConfirmDialogHost } from './components/ConfirmDialogHost'
 import { DlnaDialog } from './components/DlnaDialog'
 import { ExtensionFrame } from './components/ExtensionFrame'
@@ -181,6 +182,20 @@ export function App() {
     }
   }, [])
 
+  // Ctrl/⌘ + K 叫出命令面板（输入框里让开：那里是「全选这段文字」的地盘）
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      const mod = event.ctrlKey || event.metaKey
+      if (!mod || event.key.toLowerCase() !== 'k') return
+      const target = event.target
+      if (target instanceof HTMLElement && target.closest('input, textarea, select')) return
+      event.preventDefault()
+      useUi.getState().setPaletteOpen(!useUi.getState().paletteOpen)
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [])
+
   // Esc 收起满窗播放（与标题栏那颗收起钮同一条出口）
   useEffect(() => {
     if (!fullPlayer) return
@@ -249,6 +264,7 @@ export function App() {
       <ConfirmDialogHost />
       <DlnaDialog />
       <PendingUpdateModal />
+      <CommandPalette />
     </>
   )
 }

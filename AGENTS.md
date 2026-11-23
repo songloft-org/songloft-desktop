@@ -35,13 +35,31 @@ Songloft 音乐播放器的 **Electron 桌面客户端**。
 | 界面 | React + TypeScript | `19.3.0` / `6.0.3` |
 | 状态 | zustand | `5.0.15` |
 | 音频 | hls.js（**只给电台 HLS 用，动态加载**） | `1.7.4` |
+| 样式 | Tailwind CSS 4 + `@tailwindcss/vite`（只接渲染层） | `4.3.5` |
+| 组件 | `@headlessui/react`（换肤面板那几颗控件用） | `2.2.10` |
 | 测试 | vitest | `5.0.4` |
 | 打包 | electron-builder | `26.15.3` |
 | 规范 | ESLint（flat config）/ Prettier | `10.12.0` / `3.9.10` |
 
-**运行期依赖只有 `zustand` 与 `hls.js` 两个** —— 其余全在 `devDependencies`。
+**运行期依赖只有 `zustand`、`hls.js` 与 `@headlessui/react` 三个** —— 其余全在 `devDependencies`。
 hls.js 只为「Chromium 桌面版不支持 `<audio>` 直接播 HLS」而存在（见 §5.3），
 且走**动态 import**：普通歌曲一个字节都不加载它。加新依赖前先问自己能不能不加。
+
+> **2026-11-23：渲染层按 `~/Code/tmp/songloft-ui-react` 的设计稿整体重建过一遍。**
+> 旧渲染层（117 文件 / 38.2k 行）已移出仓库，备份在项目的 `.Trash-0/renderer-ui2-20261123/`
+> （只供翻阅，不要从这里 import 任何东西）。
+>
+> 现在这套渲染层的事实：
+> * 样式是 **Tailwind 4 原子类 + `styles/theme.css` 的 token 层**（六皮肤 × 明暗）。
+>   没有旧的 `components.css`；要改观感先改 token，而不是在组件里堆任意值。
+> * 外壳是「标题栏 / 两个内容面（原生 + 扩展）/ 播放条」；原生面里 12 个页面槽**常驻**，
+>   只换 `visibility`（`.page-slot[data-hidden]`）—— 页面组件不许自己读路由，参数由页面槽传。
+> * 逻辑层（`api/`、`state/`、`hooks/`、`lib/`）沿用旧实现的行为语义，播放核心仍是
+>   模块级单例媒体元素 + `usePlayer` 的宿主 / 镜像分流。
+> * **e2e 暂停**：`scripts/e2e/drive.mjs` 仍绑着旧 DOM 的语义类名，重建期间不跑
+>   （`pnpm run check` 不含 e2e，不受影响）；等界面稳定后按新 DOM 一次性重写。
+> * 尚未搬回旧版的能力：歌曲拖拽排序、曲库分面侧栏、排除目录编辑器、
+>   GitHub 发现页、加入歌单对话框。加这些之前先看 `.Trash-0` 里对应的旧实现。
 
 ---
 
@@ -53,7 +71,7 @@ pnpm dev                  # 开发（渲染层 HMR）
 
 pnpm run check            # ★ 提交前必跑：typecheck + lint + format:check + test
 pnpm run build            # 产出 out/（main + preload + renderer）
-pnpm run e2e              # 端到端 UI 巡检（起 mock 后端 + 截图 + 断言）
+pnpm run e2e              # ⚠ 重建期间暂停：drive.mjs 仍绑旧 DOM，等界面稳定后重写
 pnpm run shots            # 把巡检截图整理成文档用图（docs/screenshots + docs/e2e-walkthrough.png）
 pnpm run pack:linux       # 打 deb / AppImage / tar.gz 到 release/
 pnpm run pack:win         # 打 NSIS 安装包与免安装 zip（要在 Windows 上跑；Linux/macOS 上跑不动）
@@ -100,6 +118,13 @@ pnpm run release          # ★ 发版：升版本 + 提交 + 打 v* 标签 + �
 ---
 
 ## 4. 目录职责
+
+> ⚠ 本节以下描述的是**重建前**的渲染层结构，逐条对应关系已变。现在按目录看：
+> `src/renderer/src/{api,state,hooks,lib,pages,components,styles}`，其中
+> `state/` 是「谁拥有事实」（auth / settings / ui / playlists / player / local-files…），
+> `pages/` 只做版式与交互编排，`components/` 里 `ui/` 是纯展示原语。
+> 阅读顺序建议：`App.tsx` → `state/useUi.ts` → 一个页面（如 `pages/LibraryPage.tsx`）
+> → `components/SongTable.tsx`。
 
 ```
 src/
