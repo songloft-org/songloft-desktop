@@ -178,7 +178,6 @@ export function ExtendedMode({
     //   真实应用外面已经有一层 .win，所以只留「铺满内容面」的职责。
     <div className="bg-surface flex min-h-0 flex-1 flex-col overflow-hidden">
       <div className="win-topbar titlebar items-center bg-surface border-line border-b flex gap-3.5 h-11 relative px-3.5 py-0">
-        <div aria-hidden className="titlebar-drag absolute inset-0" />
         <div className="titlebar-content relative flex min-w-0 flex-1 items-center gap-3.5">
           <div className="brand-mark bg-[image:var(--logo-url)] bg-center bg-no-repeat bg-contain flex-none h-5 w-5"></div>
           <div className="win-logo items-center flex text-[12px] font-semibold gap-2 whitespace-nowrap">
@@ -301,6 +300,7 @@ export function ExtendedMode({
             </Tooltip>
           </div>
         </div>
+        <div aria-hidden className="titlebar-drag absolute inset-0 z-20" />
       </div>
       {/* 内容主体：侧栏沿用音乐模式 Sidebar 规格（150px / surface-2 / 右描边），随来源显隐——
           管理页恒显示；标题栏 tab / 折叠菜单选中插件时收起，画布占满标题栏下方全部区域；

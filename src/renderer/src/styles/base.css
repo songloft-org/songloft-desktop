@@ -285,6 +285,14 @@ html[data-fullscreen='true'] .win {
 .titlebar-content textarea {
   pointer-events: auto;
   -webkit-app-region: no-drag;
+  /* 拖拽底铺在内容层上面（z-20），真交互控件必须比它高才点得到 */
+  position: relative;
+  z-index: 30;
+}
+/* 扩展顶栏的 ⋯ 菜单：整块（按钮 + 弹层）都要压在拖拽底之上 */
+.titlebar-content .overflow-wrap {
+  position: relative;
+  z-index: 30;
 }
 
 /* ── 滚动条 ─────────────────────────────────────────────────────────────────
