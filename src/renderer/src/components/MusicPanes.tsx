@@ -31,6 +31,7 @@ import { LibraryList } from './LibraryCore'
 import { PlaylistDetail, type Playlist } from './PlaylistDetail'
 import { DimBrowseView, FolderTreeView, RadioList, dimCount, sortSongs } from './LibraryViews'
 import { InfiniteFoot, useInfinite, useInfiniteRemote } from '@/lib/infinite'
+import { useDismissOnOutside } from '@/lib/use-dismiss-on-outside'
 import { menuKeys, ptRect, useRmenu } from './rmenu'
 
 /* 内容页壳：padding 统一由 .normal-body 的父规则给（pt 0 / pb 6px 圆角半高 / px 6.5），
@@ -329,6 +330,9 @@ export function LibraryPane() {
   const [showHidden, setShowHidden] = useState(false)
   const [sortOpen, setSortOpen] = useState(false)
   const [sortIdx, setSortIdx] = useState(0)
+  const sortRef = useRef<HTMLDivElement>(null)
+  const closeSort = useCallback(() => setSortOpen(false), [])
+  useDismissOnOutside(sortRef, sortOpen, closeSort)
   const [dimBrowse, setDimBrowse] = useState(false)
   const [dim, setDim] = useState<string>('')
   const [dimLast, setDimLast] = useState<string>('artist')
@@ -843,6 +847,7 @@ export function LibraryPane() {
           <div className="lib-tools items-center flex flex-none gap-0.5 ml-[auto]">
             {!localEmpty ? (
               <div
+                ref={sortRef}
                 className={`sortdd [&.open_#lib-sort]:bg-surface-2 [&.open_#lib-sort]:text-ink [&.open_#lib-sort_.caret]:[transform:rotate(180deg)] [&.open_#lib-sort_.icon]:text-accent [&.open_.dd-menu]:opacity-100 [&.open_.dd-menu]:pointer-events-auto [&.open_.dd-menu]:[transform:none] [&.open_.dd-menu]:visible flex-none relative${sortOpen ? ' open' : ''}`}
               >
                 <Tooltip content={'排序方式：' + sortDefs[sortIdx][0] + '（点击展开可选）'}>
@@ -1657,6 +1662,9 @@ export function LikedPane() {
   const [showHidden, setShowHidden] = useState(false)
   const [sortIdx, setSortIdx] = useState(0)
   const [sortOpen, setSortOpen] = useState(false)
+  const sortRef = useRef<HTMLDivElement>(null)
+  const closeSort = useCallback(() => setSortOpen(false), [])
+  useDismissOnOutside(sortRef, sortOpen, closeSort)
   const [dimBrowse, setDimBrowse] = useState(false)
   const [dim, setDim] = useState('artist')
   const [dimLast, setDimLast] = useState('artist')
@@ -2011,6 +2019,7 @@ export function LikedPane() {
           ) : null}
           <div className="lib-tools items-center flex flex-none gap-0.5 ml-[auto]">
             <div
+              ref={sortRef}
               className={`sortdd [&.open_.dd-menu]:opacity-100 [&.open_.dd-menu]:pointer-events-auto [&.open_.dd-menu]:[transform:none] [&.open_.dd-menu]:visible flex-none relative${sortOpen ? ' open' : ''}`}
             >
               <Tooltip content={'排序方式：' + SORTS[sortIdx] + '（点击展开可选）'}>

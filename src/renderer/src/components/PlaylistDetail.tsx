@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type MouseEvent } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent } from 'react'
 import type { Song } from '@/lib/data'
 import { LibraryList } from './LibraryCore'
 import { RMI, RMH } from '@/lib/wbui'
@@ -6,6 +6,7 @@ import { Icon } from './ui/Icon'
 import { Tooltip } from './ui/Tooltip'
 import { menuKeys, ptRect, useRmenu } from './rmenu'
 import { InfiniteFoot, useInfinite } from '@/lib/infinite'
+import { useDismissOnOutside } from '@/lib/use-dismiss-on-outside'
 
 export type Playlist = {
   key: string
@@ -192,6 +193,9 @@ export function PlaylistDetail({
   const [view, setView] = useState<'list' | 'grid'>('list')
   const [sortIdx, setSortIdx] = useState(0)
   const [sortOpen, setSortOpen] = useState(false)
+  const sortRef = useRef<HTMLDivElement>(null)
+  const closeSort = useCallback(() => setSortOpen(false), [])
+  useDismissOnOutside(sortRef, sortOpen, closeSort)
   const [dim, setDim] = useState('')
   const [showHidden, setShowHidden] = useState(false)
   const [playId, setPlayId] = useState('')
@@ -539,7 +543,7 @@ export function PlaylistDetail({
           />
         </label>
         <div className="pd-tools items-center flex flex-none gap-0.5 ml-[auto]">
-          <div className={`sortdd flex-none relative${sortOpen ? ' open' : ''}`}>
+          <div ref={sortRef} className={`sortdd flex-none relative${sortOpen ? ' open' : ''}`}>
             <Tooltip content="排序方式">
               <button
                 className={LNK}
