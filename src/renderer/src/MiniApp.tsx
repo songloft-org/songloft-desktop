@@ -9,7 +9,7 @@ import { useSettings } from './state/useSettings'
  * 迷你窗的根（`#mini` / `#mini-host` 两个 hash 都挂它）。
  *
  * ★ 版式照原型 s-mini 的「方案 A」：迷你条在上、队列浮层向下展开、与条同宽，
- *   标题栏在浮层底部、列表内部滚动（见 MiniPlayer 里那组 MQ_STAGE 类）。
+ *   标题栏在浮层底部、列表内部滚动（mq-stage 结构，类串见本文件的 MQ_STAGE）。
  * ★ 主进程按 `mini.resize` 报上来的尺寸摆窗口，`mini.ready()` 之后才显示 ——
  *   展开/收起都走同一句 resize，窗口只会向下长，位置不动。
  * ★ 这一轮状态仍是 mock；接 API 时把文案换成快照里的真实曲目即可，版式不用动。
