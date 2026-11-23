@@ -984,9 +984,13 @@ export function LibraryPane() {
             <RadioList
               stations={stations}
               onPlay={(r, play) => {
-                // 暂停不在这管（播放条的暂停键统一负责）；播 = 从队列里单播这个台
-                if (!play) return
                 const raw = stationSongs.find((s) => (s.source_url || s.url || '') === r.url)
+                if (!play) {
+                  // 行内钮此刻显示的是暂停图标（这个台正在播）：点击意图 = 暂停它
+                  if (raw && usePlayer.getState().playing) void usePlayer.getState().toggle()
+                  return
+                }
+                // 播 = 从队列里单播这个台
                 if (raw) playAt([raw], 0, { type: 'radio', key: r.url })
               }}
             />
@@ -1890,10 +1894,13 @@ export function LikedPane() {
     }
     playAt(rawSorted, 0, likedPlayCtx)
   }
-  // 收藏电台：行没有 id，按流地址对回原始歌；单台起播
+  // 收藏电台：行没有 id，按流地址对回原始歌；单台起播；正在播的台点击 = 暂停
   const playLikedRadio = (r: RadioRow & { vid?: boolean }, play: boolean) => {
-    if (!play) return
     const raw = favRadioSongs.find((s) => (s.source_url || s.url || '') === r.url)
+    if (!play) {
+      if (raw && usePlayer.getState().playing) void usePlayer.getState().toggle()
+      return
+    }
     if (raw) playAt([raw], 0, { type: 'radio', key: r.url })
   }
   // 无限滚动口径：数字取真实数据集（与页脚「共 xx 首」一致）
