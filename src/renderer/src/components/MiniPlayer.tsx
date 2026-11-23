@@ -20,14 +20,16 @@ const M_COVER =
 const M_TOP =
   'm-top [&_.icon]:h-2.5 [&_.icon]:stroke-[2] [&_.icon]:w-2.5 [&_button:hover]:text-ink [&_button]:text-ink-3 [&_button]:grid [&_button]:h-[13px] [&_button]:place-items-center [&_button]:w-3.5 items-center flex gap-1.5 h-[13px] justify-end left-[45px] pr-1.5 absolute right-0 top-0 z-2'
 const M_BODY =
-  'm-body [&:hover_.m-d]:hidden [&:hover_.m-fade]:opacity-100 [&:hover_.m-h]:flex [&:hover_.m-transient]:grid items-center flex gap-1 h-[45px] left-[45px] absolute px-2 py-0 right-0 top-0'
-const M_D = 'm-d items-center flex gap-[3px] h-full w-full'
+  'm-body [&:hover_.m-transient]:grid items-center flex gap-1 h-[45px] left-[45px] absolute px-2 py-0 right-0 top-0'
+const M_D = 'm-d items-center gap-[3px] h-full w-full'
 const M_SONG =
   'm-song [&_b]:text-ink [&_b]:text-[11px] [&_b]:font-semibold [&_b]:overflow-hidden [&_b]:text-ellipsis [&_b]:whitespace-nowrap [&_span]:text-ink-3 [&_span]:text-[9px] [&_span]:overflow-hidden [&_span]:text-ellipsis [&_span]:whitespace-nowrap flex flex-1 flex-col justify-center leading-[1.25] min-w-0'
 const M_TIME =
   'm-time [&_b]:text-ink-2 [&_b]:font-semibold text-ink-3 flex-none text-[10px] whitespace-nowrap'
-const M_H = 'm-h items-center hidden gap-[3px] h-full w-full'
-const M_BTN_LIKE = `m-btn m-fade ${MBTN_CORE} duration-[150ms] opacity-0 transition-[opacity]`
+const M_H = 'm-h items-center gap-[3px] h-full w-full'
+const M_BTN_LIKE = `m-btn m-fade ${MBTN_CORE} duration-[150ms] transition-[opacity]`
+/* 歌曲信息上的透明热区：与下方 icon 等高（h-4.5），悬停即切到按钮态 */
+const M_MASK = 'm-info-mask absolute inset-x-0 top-1/2 z-3 h-4.5 -translate-y-1/2'
 const M_BTN_MODE = `m-btn mode-on m-transient text-ink-2 ${MBTN_CORE_HIDDEN}`
 const M_BTN_CAST = `m-btn m-transient ${MBTN_CORE_HIDDEN}`
 const M_BTN = `m-btn ${MBTN_CORE}`
@@ -109,6 +111,7 @@ export function MiniBar({
 }) {
   const [modeIdx, setModeIdx] = useState(1)
   const [localPlaying, setLocalPlaying] = useState(initialPlaying)
+  const [infoHover, setInfoHover] = useState(false)
   const playing = playingProp ?? localPlaying
   const togglePlay = () => {
     if (onToggle) onToggle()
@@ -128,8 +131,11 @@ export function MiniBar({
         </Tooltip>
       </div>
       <div className={M_BODY}>
-        <div className="m-info flex-1 h-full min-w-0">
-          <div className={M_D}>
+        <div
+          className="m-info relative flex-1 h-full min-w-0"
+          onMouseLeave={() => setInfoHover(false)}
+        >
+          <div className={`${M_D} ${infoHover ? 'hidden' : 'flex'}`}>
             <div className={M_SONG}>
               <b>{songTitle}</b>
               <span>{songArtist}</span>
@@ -138,9 +144,9 @@ export function MiniBar({
               <b>{curTime}</b>/{totalTime}
             </div>
           </div>
-          <div className={M_H}>
+          <div className={`${M_H} ${infoHover ? 'flex' : 'hidden'}`}>
             <Tooltip content="喜欢">
-              <button className={M_BTN_LIKE}>
+              <button className={`${M_BTN_LIKE} ${infoHover ? 'opacity-100' : 'opacity-0'}`}>
                 <Icon name="i-heart" />
               </button>
             </Tooltip>
@@ -151,6 +157,10 @@ export function MiniBar({
               </div>
             </div>
           </div>
+          {/* 盖在歌曲信息上的透明蒙版：进来就隐藏自身与歌曲信息，露出下方按钮 */}
+          {!infoHover ? (
+            <div className={M_MASK} onMouseEnter={() => setInfoHover(true)}></div>
+          ) : null}
         </div>
         <div className="m-transport items-center flex flex-none gap-[3px]">
           <Tooltip content={MODES[modeIdx].title}>
