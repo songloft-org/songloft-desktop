@@ -74,6 +74,7 @@ export function songToRow(song: BackendSong): LibraryRow {
 /** 电台（type=radio 的 Song）→ RadioList 行 */
 export function radioToRow(song: BackendSong): RadioRow & { vid?: boolean } {
   return {
+    songId: song.id,
     n: song.title || '未命名电台',
     url: song.source_url || song.url || '',
     fmt: song.format || '',

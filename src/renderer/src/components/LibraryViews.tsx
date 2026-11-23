@@ -3,6 +3,7 @@ import type { Song } from '@/lib/data'
 import type { RadioRow } from '@/lib/dataset'
 import { CARD, CV, GS_FLOW, LT_FLOW, RB, ROW } from '@/lib/wbui'
 import { usePlayer } from '@/state/usePlayer'
+import { usePlaylists } from '@/state/usePlaylists'
 import { Icon } from './ui/Icon'
 import { Tooltip } from './ui/Tooltip'
 import { LibraryList, TrackRow } from './LibraryCore'
@@ -385,7 +386,10 @@ export function RadioList({
   onPlay?: (station: RadioRow & { vid?: boolean }, play: boolean) => void
 }) {
   const [copied, setCopied] = useState('')
-  const [favs, setFavs] = useState<Record<string, boolean>>({})
+  // mock 行（无 songId）仍走本地记账；真数据行读真实收藏集合（内置歌单 2，loadFavorites 同步）
+  const [localFavs, setLocalFavs] = useState<Record<string, boolean>>({})
+  const favoriteIds = usePlaylists((s) => s.favoriteIds)
+  const setFavorite = usePlaylists((s) => s.setFavorite)
 
   /*
    * 行上的「正在播」读**真实播放器**（usePlayer）：当前曲就是这个台（流地址对上）且
@@ -417,7 +421,7 @@ export function RadioList({
       >
         {stations.map((r) => {
           const on = playing && currentUrl === r.url
-          const fav = favAll || !!favs[r.n] // 收藏页本身就是收藏集合 → 心形一开始就实心
+          const fav = favAll || (r.songId != null ? favoriteIds.has(r.songId) : !!localFavs[r.n])
           const title = on
             ? '暂停'
             : r.live
@@ -427,7 +431,7 @@ export function RadioList({
               : '地址失效，先刷新'
           return (
             <div
-              key={r.n}
+              key={r.songId ?? r.n}
               data-rad={r.n}
               className={`${RAD}${r.live ? '' : ' off'}${on ? ' on' : ''}`}
             >
@@ -473,7 +477,11 @@ export function RadioList({
                   <button
                     className={`rowbtn fav ${RB}${fav ? ' on' : ''}`}
                     aria-pressed={fav ? 'true' : 'false'}
-                    onClick={() => setFavs((m) => ({ ...m, [r.n]: !m[r.n] }))}
+                    onClick={() => {
+                      // 真数据行 → 内置歌单 2（电台收藏）；mock 行退回本地记账
+                      if (r.songId != null) void setFavorite(r.songId, !fav, { radio: true })
+                      else setLocalFavs((m) => ({ ...m, [r.n]: !m[r.n] }))
+                    }}
                   >
                     <Icon name="i-heart" />
                   </button>
