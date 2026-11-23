@@ -1,4 +1,5 @@
-import { BrowserWindow, screen } from 'electron'
+import { screen } from 'electron'
+import type { BrowserWindow } from 'electron'
 
 /**
  * 渲染层驱动的窗口拖拽。
