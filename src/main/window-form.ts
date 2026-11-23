@@ -14,13 +14,13 @@ import { MIN_HEIGHT, MIN_WIDTH } from './windows'
  *   · 播放状态天然连续：渲染进程、React 树、`<audio>` 单例、模块级 store 全都没被动过；
  *   · 不需要快照桥：没有第二个渲染层，也就不存在两份状态漂移的问题。
  *
- * ★ 尺寸口径必须与渲染层的迷你条一致（300×48 的 `.mini-player` + 每边 10px 阴影边距）。
- *   这组数字与 shared/ipc 里旧的迷你窗常量（380×64）不同：UI 换成原型之后，
- *   迷你条本身变成了 300×48，窗口跟着它走，否则条会在窗口里缩成一小块。
+ * ★ 尺寸口径与渲染层的迷你条一致：300×48 的 `.mini-player` + 每边 10px 阴影边距 = 320×68。
+ *   原生 Wayland 不允许客户端定位窗口，缩窄时左边缘不动、右边缘左移，
+ *   所以迷你条落在主窗口左上角（放弃右上角对齐），隐藏宽度随窗口一起真正消失。
  */
 
 /** 迷你条本体（与原型 `.mini-player` 的 w-[300px] h-12 一致） */
-const FORM_WIDTH = 300
+const FORM_BAR_WIDTH = 300
 const FORM_BAR = 48
 /** 四周留给窗口阴影的透明边距（与 styles/base.css 的 --win-edge 同值） */
 const FORM_EDGE = 10
@@ -32,6 +32,38 @@ type MainBounds = { x: number; y: number; width: number; height: number; maximiz
 const savedMain = new Map<number, MainBounds>()
 const currentForm = new Map<number, WindowForm>()
 const lastLayout = new Map<number, MiniWindowLayout>()
+/** 迷你态挂的「最大化即还原」兜底监听：还原成主界面时按 id 摘掉 */
+const antiMaxHandlers = new Map<number, () => void>()
+
+/**
+ * 迷你形态强制非最大化：**一切**最大化途径都要堵死。
+ *
+ *   · 系统窗口菜单的最大化项 / 双击标题栏（drag 区）/ 拖到屏幕边缘的吸附 / Win+上 ——
+ *     都走 `setMaximizable(false)`：Windows 上这几条全部由它一并禁掉；
+ *   · Wayland 下部分合成器（如 Mutter 的边缘平铺）不一定尊重 maximizable —— 兜底监听
+ *     `maximize` 事件，一进来就还原（min=max 已锁死尺寸，吸附本身也进不来，这是双保险）；
+ *   · `setFullScreenable(false)` 堵住「全屏」这一旁路（macOS 长按绿灯 / 部分 WM 的平铺）。
+ * ★ 代价与还原：maximizable 是窗口级开关，还原成主界面时要把两把都开回去
+ *   （exitMini 里按 savedMain.maximized 恢复最大化才能正常工作）。
+ */
+function enforceNonMaximized(win: BrowserWindow): void {
+  win.setMaximizable(false)
+  win.setFullScreenable(false)
+  const block = (): void => {
+    if (!win.isDestroyed() && win.isMaximized()) win.unmaximize()
+  }
+  win.on('maximize', block)
+  antiMaxHandlers.set(win.id, block)
+}
+
+/** 还原成主界面：摘掉兜底监听，把最大化能力交还给主窗口 */
+function releaseMaximize(win: BrowserWindow): void {
+  const block = antiMaxHandlers.get(win.id)
+  if (block) win.removeListener('maximize', block)
+  antiMaxHandlers.delete(win.id)
+  win.setMaximizable(true)
+  win.setFullScreenable(true)
+}
 
 function formOf(win: BrowserWindow): WindowForm {
   return currentForm.get(win.id) ?? 'main'
@@ -47,22 +79,17 @@ function miniHeight(layout: MiniWindowLayout): number {
   return FORM_BAR + panel + PAD
 }
 
-/** 右上角对齐后再夹进工作区：越界时先保住「右上」这条边，再退而求其次 */
-function clampRightTop(x: number, y: number, width: number, height: number) {
-  const { workArea } = screen.getDisplayNearestPoint({ x, y })
-  const maxX = workArea.x + workArea.width - width
-  const maxY = workArea.y + workArea.height - height
-  // 只在真的越界时才夹回来：对齐关系优先，不额外加边距
-  return {
-    x: Math.min(Math.max(x, workArea.x), Math.max(workArea.x, maxX)),
-    y: Math.min(Math.max(y, workArea.y), Math.max(workArea.y, maxY))
-  }
-}
-
-/** 形态切换时窗口该不该置顶：两种形态各读各的设置 */
-function applyFormOnTop(win: BrowserWindow, store: ConfigStore, form: WindowForm): void {
+/**
+ * 形态切换时窗口该不该置顶：两种形态各读各的设置。
+ *
+ * 导出给 index.ts 的设置 patch 用：设置页里改的是「当前这个形态的那一份」时，
+ * 主窗口要**按当前形态**重落 —— 只按 alwaysOnTop 落的话，迷你形态下改
+ * 「迷你播放器置顶」就得到下次切换形态才生效。
+ */
+export function applyFormOnTop(win: BrowserWindow, store: ConfigStore, form?: WindowForm): void {
   const settings = store.getSettings()
-  if (form === 'mini') {
+  const target = form ?? formOf(win)
+  if (target === 'mini') {
     win.setAlwaysOnTop(settings.miniAlwaysOnTop, 'floating')
     if (process.platform === 'darwin') {
       win.setVisibleOnAllWorkspaces(settings.miniAlwaysOnTop, {
@@ -83,46 +110,60 @@ function lockSize(win: BrowserWindow, width: number, height: number): void {
 }
 
 /**
- * 进迷你形态。
- *
- * 对齐：**右上角** —— 迷你窗的右边贴住主窗口的右边，顶边贴住主窗口的顶边。
- * 这样从主界面切过去时，迷你条正好落在主窗口标题栏右端那一带，视觉上像「收起来」，
- * 而不是跳到屏幕某个角落。
+ * 进迷你形态：窗口缩成条本身大小（320×68），左上角不动。
+ * 原生 Wayland 不能定位窗口，所以条落在主窗口左上角，而不是右上角。
  */
 function enterMini(win: BrowserWindow, store: ConfigStore): void {
+  /*
+   * ★ 先取 bounds 再 unmaximize：最大化时 unmaximize 之后 getBounds 拿到的是
+   *   「还原尺寸」，拿它算出来的右上角会落在还原后的窗口上，而不是用户眼前的
+   *   那块最大化窗口 —— 迷你条于是出现在屏幕中间某处，看起来完全没对齐。
+   */
+  /*
+   * ★ savedMain 存的必须是「主界面自己的尺寸」，不是最大化那一刻的屏幕尺寸：
+   *   最大化状态下 getBounds 拿到的是 3440×1392，直接存的话迷你条会变成 3440 宽、
+   *   还原时主窗口也回不到用户原本的大小 —— 表现就是「还原按钮恢复不了主播放器」。
+   * ★ 顺序：先 unmaximize 再取 bounds。Wayland 下 unmaximize 是异步的，紧接着读
+   *   可能仍拿着最大化尺寸 —— 所以最大化进入时**沿用上一次记录的非最大化尺寸**
+   *   （exitMini 每次都存的是非最大化尺寸），没有记录（启动即最大化）才退回默认。
+   */
   const maximized = win.isMaximized()
+  const prev = savedMain.get(win.id)
   if (maximized) win.unmaximize()
   const bounds = win.getBounds()
-  savedMain.set(win.id, { ...bounds, maximized })
+  const fromPrev = maximized && prev
+  savedMain.set(win.id, {
+    x: fromPrev ? prev.x : bounds.x,
+    y: fromPrev ? prev.y : bounds.y,
+    width: fromPrev ? prev.width : bounds.width,
+    height: fromPrev ? prev.height : bounds.height,
+    maximized
+  })
 
   const height = miniHeight(layoutOf(win))
-  const target = clampRightTop(
-    bounds.x + bounds.width - (FORM_WIDTH + PAD),
-    bounds.y,
-    FORM_WIDTH + PAD,
-    height
-  )
-
-  win.setMinimumSize(FORM_WIDTH + PAD, FORM_BAR + PAD)
-  win.setMaximumSize(FORM_WIDTH + PAD, height)
-  win.setBounds({ x: target.x, y: target.y, width: FORM_WIDTH + PAD, height })
-  lockSize(win, FORM_WIDTH + PAD, height)
+  /*
+   * ★ 窗口真的缩到条的大小，隐藏宽度彻底消除。
+   *   Wayland 下 x 请求会被忽略，左边缘不动、右边缘左移 —— 条落在主窗口左上角。
+   */
+  const width = FORM_BAR_WIDTH + PAD
+  win.setMinimumSize(width, FORM_BAR + PAD)
+  win.setMaximumSize(width, height)
+  win.setBounds({ x: bounds.x, y: bounds.y, width, height })
+  lockSize(win, width, height)
+  enforceNonMaximized(win)
   applyFormOnTop(win, store, 'mini')
 }
 
 /**
- * 还原成主界面。
- *
- * 宽高取进入迷你前的值（没记录过就用当前默认尺寸），位置按**右上角**反算：
- * 主窗口的右边 = 迷你窗的右边，顶边 = 迷你窗的顶边。于是来回切两次，
- * 窗口在屏幕上的右上角位置是稳定的，不会越切越往左上漂。
+ * 还原成主界面：宽高取进入迷你前的值，位置沿用迷你态。
  */
 function exitMini(win: BrowserWindow, store: ConfigStore): void {
   const miniBounds = win.getBounds()
   const main = savedMain.get(win.id)
   const width = main?.width ?? 1080
   const height = main?.height ?? 660
-  const target = clampRightTop(miniBounds.x + miniBounds.width - width, miniBounds.y, width, height)
+  /* 迷你态没有改过 x/y，直接沿用即可 */
+  const target = { x: miniBounds.x, y: miniBounds.y }
 
   // 顺序：先松上限、再松下限，最后摆尺寸 —— 反过来会被旧的 min/max 卡住
   const { workArea } = screen.getDisplayNearestPoint({ x: target.x, y: target.y })
@@ -130,6 +171,16 @@ function exitMini(win: BrowserWindow, store: ConfigStore): void {
   win.setMinimumSize(MIN_WIDTH, MIN_HEIGHT)
   win.setResizable(true)
   win.setBounds({ x: target.x, y: target.y, width, height })
+  /*
+   * 队列浮层刚收起时，合成器手里还有一次在途的 resize；紧跟其后的 setBounds
+   * 会被它盖回去（表现为界面已回主形态、窗口却还是 320 宽的迷你条）。
+   * 补一次尺寸，位置沿用当前值，避免把用户在几十毫秒内的拖动撤销掉。
+   */
+  setTimeout(() => {
+    if (win.isDestroyed() || formOf(win) !== 'main') return
+    const current = win.getBounds()
+    win.setBounds({ x: current.x, y: current.y, width, height })
+  }, 80)
   if (main?.maximized) win.maximize()
   applyFormOnTop(win, store, 'main')
 }
@@ -143,17 +194,17 @@ export function setWindowForm(win: BrowserWindow, store: ConfigStore, form: Wind
   else exitMini(win, store)
 }
 
-/** 迷你形态下面板展开 / 收起：只改窗口高度，位置与右上角对齐关系不变 */
+/** 迷你形态下面板展开 / 收起：只改窗口高度，位置不变 */
 export function setMiniFormLayout(win: BrowserWindow, layout: MiniWindowLayout): void {
   if (win.isDestroyed() || formOf(win) !== 'mini') return
   lastLayout.set(win.id, layout)
   const height = miniHeight(layout)
   const bounds = win.getBounds()
   // 先松上限才能长大；缩小时先松下限（与旧迷你窗同一顺序）
-  win.setMinimumSize(FORM_WIDTH + PAD, FORM_BAR + PAD)
-  win.setMaximumSize(FORM_WIDTH + PAD, height)
-  win.setBounds({ x: bounds.x, y: bounds.y, width: FORM_WIDTH + PAD, height })
-  lockSize(win, FORM_WIDTH + PAD, height)
+  win.setMinimumSize(bounds.width, FORM_BAR + PAD)
+  win.setMaximumSize(bounds.width, height)
+  win.setBounds({ x: bounds.x, y: bounds.y, width: bounds.width, height })
+  lockSize(win, bounds.width, height)
 }
 
 /** 窗口销毁时清掉记账，避免 id 复用后串形态 */
@@ -161,4 +212,6 @@ export function forgetWindowForm(win: BrowserWindow): void {
   savedMain.delete(win.id)
   currentForm.delete(win.id)
   lastLayout.delete(win.id)
+  if (!win.isDestroyed()) releaseMaximize(win)
+  antiMaxHandlers.delete(win.id)
 }

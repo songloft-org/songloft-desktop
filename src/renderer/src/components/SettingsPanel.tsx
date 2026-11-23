@@ -4,7 +4,7 @@ import { Switch } from '@headlessui/react'
 import { Icon } from './ui/Icon'
 import { Select, type SelectOption } from './ui/Select'
 import { Tooltip } from './ui/Tooltip'
-import type { Settings } from '@/lib/settings'
+import { DEFAULT_SETTINGS, type Settings } from '@/lib/settings'
 
 // 设置页是单页长滚动：导航项不再是切页 Tab，而是锚点——点一下滚到对应 section；
 // 内容较多的分区再挂子锚点（sub）定位到具体分组，子级展开/收起跟随父级高亮（scroll-spy 驱动）。
@@ -168,12 +168,6 @@ const EX_PLACEHOLDERS = [
   '输入相对音乐根目录的路径，例如 Albums/Singles',
   '输入目录名称，例如 downloads'
 ]
-/* 三个页签各自的已排除列表：名称排除按目录名、路径排除按相对路径、歌单排除按目录名 */
-const EX_TAGS_INIT: string[][] = [
-  ['@eaDir', 'tmp'],
-  ['music/#recycle', 'music/@eaDir', 'music/故事'],
-  ['downloads']
-]
 /* 路径排除的目录树（mock 数据）：勾选 = 把该目录的相对路径加入/移出路径排除列表 */
 const EX_TREE: { name: string; path: string; children?: { name: string; path: string }[] }[] = [
   { name: 'downloads', path: 'music/downloads' },
@@ -271,6 +265,10 @@ const LOG_LEVEL_OPTS = [
   { value: 3, label: '调试' }
 ] as const satisfies readonly SelectOption[]
 
+function errText(error: unknown): string {
+  return error instanceof Error ? error.message : String(error)
+}
+
 export function SettingsPane({
   settings,
   update,
@@ -280,8 +278,9 @@ export function SettingsPane({
   onLogout
 }: {
   settings: Settings
-  update: (patch: Partial<Settings>) => void
-  onReset: () => void
+  /** 立即校验 → 乐观生效 → 落盘；失败抛错，由这里回滚并提示 */
+  update: (patch: Partial<Settings>) => Promise<void>
+  onReset: () => Promise<void>
   /** 登录态（mock）：true 显示账号信息 + 切换/退出动作，false 显示本地模式 + 登录入口 */
   loggedIn: boolean
   onLogin: () => void
@@ -293,16 +292,22 @@ export function SettingsPane({
   const [resetOpen, setResetOpen] = useState(false)
   const [toast, setToast] = useState('')
   // 三个页签各自的排除列表（EX_TAGS_INIT），增删都只动当前页签那份
-  const [exTags, setExTags] = useState<string[][]>(EX_TAGS_INIT)
+  const [exTags, setExTags] = useState<string[][]>(() =>
+    settings.excludedDirs.map((list) => [...list])
+  )
   // 已保存基线：exTags 与它不一致即 dirty，此时折叠被锁住，必须撤销或保存才能收起
-  const [exSaved, setExSaved] = useState<string[][]>(EX_TAGS_INIT)
+  const [exSaved, setExSaved] = useState<string[][]>(() =>
+    settings.excludedDirs.map((list) => [...list])
+  )
+  const exSavedRef = useRef(exSaved)
+  exSavedRef.current = exSaved
   const [exInput, setExInput] = useState('')
   // 路径排除的目录树：勾选联动路径列表；展开状态独立记录
   const [exTreeOpen, setExTreeOpen] = useState<string[]>([])
   // 排除目录默认折叠：整行头部点击展开/收起（右侧只留「收起/展开」指示）
   const [exOpen, setExOpen] = useState(false)
   // 缓存目录：'' = 后端默认（data/music_cache）；草稿只在弹窗里改，保存才落值
-  const [cachePath, setCachePath] = useState('')
+  const [cachePath, setCachePath] = useState(settings.cachePath)
   const [cacheDlgOpen, setCacheDlgOpen] = useState(false)
   const [cachePathDraft, setCachePathDraft] = useState('')
   // 检测重复的下拉菜单：portal 到 body fixed 定位（.set-main 滚动会裁 absolute 浮层）
@@ -315,6 +320,16 @@ export function SettingsPane({
   // 点击锚点后的平滑滚动途中不跑 spy，否则高亮会跟着滚动位置闪一路
   const spyLock = useRef(false)
   const lockTimer = useRef<number | undefined>(undefined)
+
+  // 配置从磁盘载入或被别的窗口改过之后，同步草稿基线（用户正在编辑的输入不受影响）
+  useEffect(() => {
+    const saved = settings.excludedDirs.map((list) => [...list])
+    setExTags((draft) =>
+      JSON.stringify(draft) === JSON.stringify(exSavedRef.current) ? saved : draft
+    )
+    setExSaved(saved)
+  }, [settings.excludedDirs])
+  useEffect(() => setCachePath(settings.cachePath), [settings.cachePath])
 
   useEffect(
     () => () => {
@@ -363,8 +378,13 @@ export function SettingsPane({
   // 排除配置草稿：有修改（dirty）时头部点击不收起，只能走撤销/保存
   const exDirty = JSON.stringify(exTags) !== JSON.stringify(exSaved)
   const saveEx = () => {
-    setExSaved(exTags.map((l) => [...l]))
-    notify('排除配置已保存')
+    const saved = exTags.map((l) => [...l])
+    void update({ excludedDirs: saved })
+      .then(() => {
+        setExSaved(saved)
+        notify('排除配置已保存')
+      })
+      .catch((error: unknown) => notify('保存失败：' + errText(error)))
   }
   const revertEx = () => {
     setExTags(exSaved.map((l) => [...l]))
@@ -412,17 +432,27 @@ export function SettingsPane({
   // 缓存目录保存：留空 = 回后端默认；行内 sub 跟着 cachePath 走
   const saveCachePath = () => {
     const v = cachePathDraft.trim()
-    setCachePath(v)
-    setCacheDlgOpen(false)
-    notify(
-      v ? '缓存目录已保存 · 新目录从下次落盘开始使用' : '已保存 · 使用后端默认目录 data/music_cache'
-    )
+    void update({ cachePath: v })
+      .then(() => {
+        setCachePath(v)
+        setCacheDlgOpen(false)
+        notify(
+          v
+            ? '缓存目录已保存 · 新目录从下次落盘开始使用'
+            : '已保存 · 使用后端默认目录 data/music_cache'
+        )
+      })
+      .catch((error: unknown) => notify('保存失败：' + errText(error)))
   }
 
   const set =
     <K extends keyof Settings>(key: K) =>
-    (value: Settings[K]) =>
-      update({ [key]: value } as Partial<Settings>)
+    (value: Settings[K]) => {
+      // 乐观更新由 update 内部做；这里只负责把失败反馈给用户（值已经被回滚）
+      void update({ [key]: value } as Partial<Settings>).catch((error: unknown) =>
+        notify('保存失败：' + errText(error))
+      )
+    }
 
   // 吸顶标题行右端的「当前子分类」：spy 的 activeSub 反查 label，仅当前分区显示
   const secNow = (id: string) => {
@@ -641,6 +671,15 @@ export function SettingsPane({
             </Row>
             <Row title="显示托盘图标" sub="托盘里保留入口与媒体控制，主窗口关掉也还在">
               <Toggle on={settings.trayIcon} onChange={set('trayIcon')} />
+            </Row>
+            <Row
+              title="迷你播放器置顶"
+              sub="切成迷你条时浮在其他窗口上层；Wayland 原生会话不支持置顶，需以 X11 后端启动"
+            >
+              <Toggle on={settings.miniAlwaysOnTop} onChange={set('miniAlwaysOnTop')} />
+            </Row>
+            <Row title="主窗口置顶" sub="完整界面浮在其他窗口上层；与迷你条那份互不影响">
+              <Toggle on={settings.alwaysOnTop} onChange={set('alwaysOnTop')} />
             </Row>
             <div className="set-danger">
               <div>
@@ -1415,15 +1454,16 @@ export function SettingsPane({
                   className="btn-danger solid"
                   onClick={() => {
                     setResetOpen(false)
-                    setExTags(EX_TAGS_INIT.map((list) => [...list]))
-                    setExSaved(EX_TAGS_INIT)
+                    setExTags(DEFAULT_SETTINGS.excludedDirs.map((list) => [...list]))
+                    setExSaved(DEFAULT_SETTINGS.excludedDirs.map((list) => [...list]))
                     setExTreeOpen([])
                     setExInput('')
                     setActive('sec-general')
                     setActiveSub('')
                     mainRef.current?.scrollTo({ top: 0 })
-                    onReset()
-                    notify('已恢复默认设置 · 主题回到暮紫')
+                    void onReset()
+                      .then(() => notify('已恢复默认设置 · 主题回到暮紫'))
+                      .catch((error: unknown) => notify('恢复默认失败：' + errText(error)))
                   }}
                 >
                   恢复默认

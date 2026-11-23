@@ -520,6 +520,123 @@ export type ExtensionSidebarState = 'expanded' | 'collapsed' | 'hidden'
  */
 export type SkinId = 'default' | 'forest' | 'sun' | 'sakura' | 'ocean' | 'graphite'
 
+/**
+ * 设置页（原型 1:1 那一屏）的偏好。
+ *
+ * ★ 为什么单独存一份：设置页的 24 个控件用的是**档位**（0/1/2…）而不是 AppSettings 的
+ *   字符串枚举，而且还有 AppSettings 根本没有的项（启动行为、记忆进度、排除目录…）。
+ *   只做映射的话这些项关掉窗口就丢；整份存下来，界面状态才能精确还原。
+ *   其中语义与 AppSettings 重合的字段（音量/播放模式/音质/皮肤/明暗等）在保存时
+ *   **同时**写进顶层那一份，保证播放器、窗口等真实模块立即生效。
+ */
+export interface ClientUiSettings {
+  theme: SkinId
+  themeMode: 'light' | 'dark' | 'auto'
+  startup: number
+  rememberProgress: boolean
+  autoNext: boolean
+  trayIcon: boolean
+  /**
+   * 两个形态各自的窗口置顶（与 AppSettings 的同名顶层字段语义重合，保存时同时写两份）。
+   * 原型设置面板没有这两项，是后来补的：miniAlwaysOnTop 默认开（迷你条浮在别的东西旁边
+   * 才有意义），大窗口默认关（见 AppSettings 那两个字段的说明）。
+   */
+  alwaysOnTop: boolean
+  miniAlwaysOnTop: boolean
+  volume: number
+  playMode: number
+  quality: number
+  normalize: boolean
+  autoPlaylist: number
+  titleSource: number
+  scanInterval: number
+  fingerprint: boolean
+  writeTags: boolean
+  useTagTitle: boolean
+  exTab: number
+  cacheMax: number
+  cacheFormat: number
+  clientCacheMax: number
+  hlsProxy: boolean
+  skipTlsVerify: boolean
+  updateMode: number
+  logLevel: number
+  /** 三个页签各自的排除列表：名称 / 路径 / 歌单 */
+  excludedDirs: string[][]
+  /** 客户端缓存目录，空串 = 用后端默认 */
+  cachePath: string
+}
+
+/** 设置页档位白名单：主进程读盘归一与渲染层提交前校验共用，避免两边规则漂移 */
+export const UI_SETTING_RANGES = {
+  startup: [0, 1],
+  volume: [0, 100],
+  playMode: [0, 2],
+  quality: [0, 3],
+  autoPlaylist: [0, 3],
+  titleSource: [0, 1],
+  scanInterval: [0, 7],
+  exTab: [0, 2],
+  cacheMax: [0, 8],
+  cacheFormat: [0, 3],
+  clientCacheMax: [0, 3],
+  updateMode: [0, 2],
+  logLevel: [0, 3]
+} as const satisfies Record<string, readonly [number, number]>
+
+export type UiRangeKey = keyof typeof UI_SETTING_RANGES
+
+export const UI_BOOLEAN_KEYS = [
+  'rememberProgress',
+  'autoNext',
+  'trayIcon',
+  'alwaysOnTop',
+  'miniAlwaysOnTop',
+  'normalize',
+  'fingerprint',
+  'writeTags',
+  'useTagTitle',
+  'hlsProxy',
+  'skipTlsVerify'
+] as const satisfies readonly (keyof ClientUiSettings)[]
+
+export const DEFAULT_UI_SETTINGS: ClientUiSettings = {
+  theme: 'default',
+  themeMode: 'light',
+  startup: 0,
+  rememberProgress: true,
+  autoNext: true,
+  trayIcon: true,
+  // 与 AppSettings 顶层那两份同名字段同值起步（大窗口关、迷你条开），保存时双写保证不漂移
+  alwaysOnTop: false,
+  miniAlwaysOnTop: true,
+  volume: 100,
+  playMode: 0,
+  quality: 0,
+  normalize: false,
+  autoPlaylist: 0,
+  titleSource: 0,
+  scanInterval: 3,
+  fingerprint: true,
+  writeTags: false,
+  useTagTitle: true,
+  exTab: 0,
+  cacheMax: 4,
+  cacheFormat: 0,
+  clientCacheMax: 2,
+  hlsProxy: false,
+  skipTlsVerify: false,
+  updateMode: 0,
+  logLevel: 0,
+  // 原型出厂的三份示例排除项（名称 / 路径 / 歌单），照抄保证界面 1:1
+  excludedDirs: [
+    ['@eaDir', 'tmp'],
+    ['music/#recycle', 'music/@eaDir', 'music/故事'],
+    ['downloads']
+  ],
+  cachePath: ''
+}
+
 /** 桌面端偏好设置（纯本地，不属于后端 configs） */
 export interface AppSettings {
   /** 上次使用的服务器（按 URL 定位） */
@@ -703,6 +820,8 @@ export interface AppSettings {
    *   **凭据仍在服务端**（`/settings/github-discovery-token`），同一台服务器上的客户端共用。
    */
   githubDiscovery: GithubDiscoverySource
+  /** 设置页新版面的偏好（档位原样存；语义重合项另写顶层字段，见 ClientUiSettings 说明） */
+  uiSettings: ClientUiSettings
 }
 
 /**
@@ -780,7 +899,8 @@ export const DEFAULT_SETTINGS: AppSettings = {
   // 没装过任何 GitHub 插件时是空的；老配置读回来由 { ...DEFAULT_SETTINGS, ...persisted } 补齐
   githubInstalls: {},
   // 默认开启：与改造之前的行为一致（那时它无条件参与聚合搜索）
-  githubDiscovery: { enabled: true }
+  githubDiscovery: { enabled: true },
+  uiSettings: DEFAULT_UI_SETTINGS
 }
 
 export interface ServerEntry {

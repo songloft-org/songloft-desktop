@@ -228,6 +228,8 @@ export function openMiniWindow(role: MiniRole = 'mini'): void {
      */
     resizable: true,
     maximizable: false,
+    // 「全屏」是最大化的旁路（部分 WM 的平铺 / macOS 绿灯长按），一并关死
+    fullscreenable: false,
     autoHideMenuBar: true,
     webPreferences: {
       preload: join(__dirname, '../preload/index.cjs'),

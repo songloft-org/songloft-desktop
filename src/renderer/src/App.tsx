@@ -16,7 +16,7 @@ import { Sidebar } from './components/Sidebar'
 import { SubtitleMode } from './components/SubtitleMode'
 import { WinTopBar } from './components/WinTopBar'
 import { recentTracks, type PaneId, type Track } from './lib/data'
-import { DEFAULT_SETTINGS, type Settings } from './lib/settings'
+import { useSettingsPane } from './state/useSettingsPane'
 import { useUi } from './state/useUi'
 
 /**
@@ -37,7 +37,10 @@ export function App() {
   const setFullPlayer = useUi((state) => state.setFullPlayer)
 
   const [pane, setPane] = useState<PaneId>('home')
-  const [settings, setSettings] = useState<Settings>(DEFAULT_SETTINGS)
+  // 设置页的状态源 = 主进程 config.json；改完立即回写并刷新（见 useSettingsPane）
+  const settings = useSettingsPane((state) => state.settings)
+  const update = useSettingsPane((state) => state.update)
+  const resetSettings = useSettingsPane((state) => state.reset)
   const [overlay, setOverlay] = useState<OverlayKind>(null)
   const [mode, setMode] = useState(1)
   const [playing, setPlaying] = useState(false)
@@ -159,6 +162,18 @@ export function App() {
     }
   }, [])
 
+  // 启动时读盘（服务端项在后台对齐），并接住别的窗口改出来的配置
+  useEffect(() => {
+    void useSettingsPane
+      .getState()
+      .load()
+      .catch((error: unknown) => {
+        console.warn('[settings] 载入失败，暂用默认配置', error)
+      })
+    const off = window.songloft.on.settingsChanged((app) => useSettingsPane.getState().apply(app))
+    return off
+  }, [])
+
   // Esc 收起满窗播放
   useEffect(() => {
     if (!fullPlayer) return
@@ -168,8 +183,6 @@ export function App() {
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
   }, [fullPlayer, setFullPlayer])
-
-  const update = (patch: Partial<Settings>) => setSettings((current) => ({ ...current, ...patch }))
 
   const miniRows: QueueRow[] = queue.map((track, index) => ({
     idx: String(index + 1).padStart(2, '0'),
@@ -189,11 +202,19 @@ export function App() {
   }
 
   const restoreMainWindow = () => {
-    if (miniQueueOpen) {
-      setMiniQueueOpen(false)
-      void window.songloft.window.miniLayout({ expanded: false, panelHeight: 0, menu: false })
+    if (!miniQueueOpen) {
+      setWindowForm('main')
+      return
     }
-    setWindowForm('main')
+    /*
+     * ★ 必须等队列浮层收起完成再切形态：
+     *   miniLayout 会把窗口 min/max 锁成展开尺寸，而 setForm 用的是同一组 bounds。
+     *   两个 IPC 并发时后者会被前者的锁夹住 —— 界面已切回主形态，窗口却还是迷你尺寸。
+     */
+    setMiniQueueOpen(false)
+    void window.songloft.window
+      .miniLayout({ expanded: false, panelHeight: 0, menu: false })
+      .then(() => setWindowForm('main'))
   }
 
   return (
@@ -235,7 +256,7 @@ export function App() {
                   <SettingsPane
                     settings={settings}
                     update={update}
-                    onReset={() => setSettings(DEFAULT_SETTINGS)}
+                    onReset={resetSettings}
                     loggedIn={loggedIn}
                     onLogin={() => setLoggedIn(true)}
                     onLogout={() => setLoggedIn(false)}

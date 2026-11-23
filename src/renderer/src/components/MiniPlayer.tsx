@@ -19,15 +19,27 @@ const M_COVER =
   'm-cover [&_svg]:h-full [&_svg]:w-full h-[45px] left-0 overflow-hidden absolute rounded-[8px_0_0_0] top-0 w-[45px]'
 const M_TOP =
   'm-top [&_.icon]:h-2.5 [&_.icon]:stroke-[2] [&_.icon]:w-2.5 [&_button:hover]:text-ink [&_button]:text-ink-3 [&_button]:grid [&_button]:h-[13px] [&_button]:place-items-center [&_button]:w-3.5 items-center flex gap-1.5 h-[13px] justify-end left-[45px] pr-1.5 absolute right-0 top-0 z-2'
+/*
+ * 交互带：中栏 + 播放控件整行，整块退出拖拽区（旧版 .mini-stage 的「能操作的洞」同款）——
+ * 悬停换层与点钮都只在这一行里成立；带上下的空带、封面仍是拖拽区。
+ */
 const M_BODY =
-  'm-body [&:hover_.m-d]:hidden [&:hover_.m-fade]:opacity-100 [&:hover_.m-h]:flex [&:hover_.m-transient]:grid items-center flex gap-1 h-[45px] left-[45px] absolute px-2 py-0 right-0 top-0'
+  'm-body [&:hover_.m-transient]:grid items-center flex gap-1 h-[45px] left-[45px] absolute px-2 py-0 right-0 top-0 [-webkit-app-region:no-drag]'
+/* 常态两行：换面时由 base.css 的判据把 opacity 压到 0（元素常驻，不是 display 切换） */
 const M_D = 'm-d items-center flex gap-[3px] h-full w-full'
 const M_SONG =
   'm-song [&_b]:text-ink [&_b]:text-[11px] [&_b]:font-semibold [&_b]:overflow-hidden [&_b]:text-ellipsis [&_b]:whitespace-nowrap [&_span]:text-ink-3 [&_span]:text-[9px] [&_span]:overflow-hidden [&_span]:text-ellipsis [&_span]:whitespace-nowrap flex flex-1 flex-col justify-center leading-[1.25] min-w-0'
 const M_TIME =
   'm-time [&_b]:text-ink-2 [&_b]:font-semibold text-ink-3 flex-none text-[10px] whitespace-nowrap'
-const M_H = 'm-h items-center hidden gap-[3px] h-full w-full'
-const M_BTN_LIKE = `m-btn m-fade ${MBTN_CORE} duration-[150ms] opacity-0 transition-[opacity]`
+/*
+ * 盖在常态两行上面的控制层（旧版 renderer-ui2 的 .mini-info-hover 同款结构）：
+ * absolute inset-0 铺满中栏，默认 opacity:0 且不拦事件；判据命中时淡入并交还指针。
+ * ★ 与旧版一致用 **opacity 淡入**而不是 display 切换 —— 两层都常驻布局，没有元素
+ *   增删，Chromium 的 hover 链不会因换面被重算，也就没有闪烁问题。
+ */
+const M_H =
+  'm-h absolute inset-0 z-2 flex items-center gap-[3px] opacity-0 pointer-events-none transition-opacity duration-150'
+const M_BTN_LIKE = `m-btn m-fade ${MBTN_CORE}`
 const M_BTN_MODE = `m-btn mode-on m-transient text-ink-2 ${MBTN_CORE_HIDDEN}`
 const M_BTN_CAST = `m-btn m-transient ${MBTN_CORE_HIDDEN}`
 const M_BTN = `m-btn ${MBTN_CORE}`
@@ -35,8 +47,12 @@ const M_BTN_PLAY = `m-btn play ${MBTN_CORE}`
 const M_VOL =
   'm-vol [&_.icon]:text-ink-2 [&_.icon]:flex-none [&_.icon]:h-3.5 [&_.icon]:w-3.5 items-center flex flex-1 gap-[5px] min-w-0'
 
+/*
+ * 整条都是窗口拖拽区（封面 + 按钮之外的空白都能拖窗口）；
+ * 里面的 button 由 base.css 的 `.titlebar button` 规则统一 no-drag，保证可点。
+ */
 const MINI_PLAYER =
-  'mini-player bg-surface border-line border-solid border h-12 overflow-hidden relative rounded-[9px] shadow-[var(--shadow)] w-[300px]'
+  'mini-player titlebar bg-surface border-line border-solid border h-12 overflow-hidden relative rounded-[9px] shadow-[var(--shadow)] w-[300px]'
 const M_PROG =
   "m-prog [&_i::after]:bg-accent [&_i::after]:content-[''] [&_i::after]:h-1.5 [&_i::after]:absolute [&_i::after]:rounded-full [&_i::after]:right-[-3px] [&_i::after]:top-[-1.5px] [&_i::after]:w-1.5 [&_i]:bg-accent [&_i]:block [&_i]:h-full [&_i]:relative [&_i]:w-[44%] before:-bottom-0.5 before:content-[''] before:left-0 before:absolute before:right-0 before:-top-1 bg-line bottom-0 h-[3px] left-0 absolute right-0 z-4"
 
@@ -122,14 +138,11 @@ export function MiniBar({
             <Icon name="i-restore" />
           </button>
         </Tooltip>
-        <Tooltip content="关闭">
-          <button>
-            <Icon name="i-close" />
-          </button>
-        </Tooltip>
       </div>
       <div className={M_BODY}>
-        <div className="m-info flex-1 h-full min-w-0">
+        {/* 中栏：文本层与控制层**两层并存**（旧版 renderer-ui2 的 .mini-info 同款结构）；
+            换层判据在交互带（.m-body）的框上，见 base.css。 */}
+        <div className="m-info relative flex-1 h-full min-w-0">
           <div className={M_D}>
             <div className={M_SONG}>
               <b>{songTitle}</b>

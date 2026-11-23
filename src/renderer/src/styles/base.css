@@ -178,6 +178,7 @@ html[data-fullscreen='true'] .win {
   display: flex;
   flex: 1;
   flex-direction: column;
+  /* 迷你窗口宽度就是条宽 + 阴影边距，居中即可 */
   align-items: center;
   min-height: 0;
 }
@@ -320,6 +321,27 @@ html[data-form='mini'] body {
  */
 .titlebar {
   -webkit-app-region: drag;
+}
+
+/*
+ * 迷你条信息区的悬停换面：**纯 CSS**，写法与旧版 renderer-ui2 的
+ * `.mini-stage:hover .mini-info-hover` 一致 —— 判据挂在**交互带**（.m-body，
+ * 中栏 + 播放控件整行）的框上，控制层以 opacity 淡入、文本层随之淡出，
+ * 两层都常驻布局（无 display 切换、无元素增删，hover 链不会被换面动作重算）。
+ * ★ 判据范围 = 整带：鼠标落在中栏、播放控件、「播放顺序 / DLNA」上都必须换面 ——
+ *   这几样是一组（收藏 / 音量 / 播放顺序 / DLNA 一起显形），只认中栏的话
+ *   指到右侧控件上时中栏不换，组就散了。
+ * ★ 历史教训（旧版样式表记了五轮）沿用到这里：drag 区内 :hover 不生效，
+ *   所以整带标 no-drag（见 MiniPlayer.tsx 的 .m-body）；带上下的空带、封面
+ *   都不算 —— 它们在带的框外，也仍是拖拽区（按住拖窗口、右键归系统）。
+ */
+.mini-player .m-body:hover .m-h {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.mini-player .m-body:hover .m-d {
+  opacity: 0;
 }
 
 .titlebar button,
