@@ -115,17 +115,33 @@ export function songQuery(query: SongQuery): Record<string, string | number | un
 }
 
 export function getSongs(client: ApiClient, query: SongQuery): Promise<SongListResponse> {
-  return client.request<SongListResponse>('/songs', { query: songQuery(query) })
+  return client.request<SongListResponse>('/songs', {
+    query: songQuery(query),
+    timeoutMs: LIST_TIMEOUT_MS
+  })
 }
+
+/**
+ * 列表/聚合类查询的超时。这类接口后端要扫全量（type 过滤 / facets 聚合 / 排除歌单的
+ * 子查询），后端负载高时单次可能要 ~1 分钟（2026-11-24 实测 .51 上 /songs?type=local
+ * 花 58s）；默认 15s 只够点查，15s 掐掉的结果就是曲库页渲染成「空」的假象。
+ */
+const LIST_TIMEOUT_MS = 90_000
 
 /** 随机取一批歌（首页「随机播放」用）；参数与 /songs 同款（type 支持逗号组合） */
 export function getRandomSongs(client: ApiClient, query: SongQuery): Promise<SongListResponse> {
-  return client.request<SongListResponse>('/songs/random', { query: songQuery(query) })
+  return client.request<SongListResponse>('/songs/random', {
+    query: songQuery(query),
+    timeoutMs: LIST_TIMEOUT_MS
+  })
 }
 
 export function getSongIds(client: ApiClient, query: SongQuery): Promise<number[]> {
   return client
-    .request<{ ids: number[]; total: number }>('/songs/ids', { query: songQuery(query) })
+    .request<{ ids: number[]; total: number }>('/songs/ids', {
+      query: songQuery(query),
+      timeoutMs: LIST_TIMEOUT_MS
+    })
     .then((res) => res.ids ?? [])
 }
 
@@ -149,7 +165,8 @@ export function getFolders(
   keyword = ''
 ): Promise<FolderListResponse> {
   return client.request<FolderListResponse>('/songs/folders', {
-    query: { path: path || undefined, keyword: keyword || undefined }
+    query: { path: path || undefined, keyword: keyword || undefined },
+    timeoutMs: LIST_TIMEOUT_MS
   })
 }
 
@@ -187,7 +204,8 @@ export function getFacets(
       order: options.order,
       type,
       exclude_playlist_labels: options.exclude_playlist_labels
-    }
+    },
+    timeoutMs: LIST_TIMEOUT_MS
   })
 }
 
@@ -440,7 +458,8 @@ export function getPlaylistSongs(
       sort: options.sort,
       order: options.order,
       keyword: options.keyword || undefined
-    }
+    },
+    timeoutMs: LIST_TIMEOUT_MS
   })
 }
 
@@ -451,7 +470,8 @@ export function getPlaylistSongIds(
 ): Promise<number[]> {
   return client
     .request<{ ids: number[] }>(`/playlists/${id}/song-ids`, {
-      query: { sort: options.sort, order: options.order }
+      query: { sort: options.sort, order: options.order },
+      timeoutMs: LIST_TIMEOUT_MS
     })
     .then((res) => res.ids ?? [])
 }

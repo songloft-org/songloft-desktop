@@ -1004,6 +1004,25 @@ export function LibraryPane() {
               <b>未连接服务器</b>
               <span>连接服务器后，这里显示服务器曲库</span>
             </div>
+          ) : src === 'server' && serverInf.loading && !serverInf.total ? (
+            <div className={LIB_EMPTY}>
+              <Icon name="i-disc" />
+              <b>正在读取…</b>
+              <span>正在从服务器拉取曲库（后端负载高时可能要等上一会儿）</span>
+            </div>
+          ) : src === 'server' && serverInf.error && !serverInf.total ? (
+            <div className={LIB_EMPTY}>
+              <Icon name="i-disc" />
+              <b>加载失败</b>
+              <span>服务器没有按时响应（后端负载过高或网络不稳时会出现）</span>
+              <button
+                className="btn-solid [&.is-off]:opacity-42 [&.is-off]:pointer-events-none [&.is-off]:shadow-[none] [&_.icon]:h-3 [&_.icon]:w-3 items-center bg-accent border-transparent border-solid border text-white flex duration-[150ms] flex-none text-[10.5px] gap-1.5 hover:brightness-[1.07] px-3 py-[5px] rounded-[14px] shadow-[0_2px_6px_rgba(127,119,221,.3)] transition-all"
+                onClick={() => refreshServer()}
+              >
+                <Icon name="i-refresh" />
+                重试
+              </button>
+            </div>
           ) : src === 'server' && serverInf.done && !serverInf.total ? (
             <div className={LIB_EMPTY}>
               <Icon name="i-library" />
