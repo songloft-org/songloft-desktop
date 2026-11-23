@@ -1,0 +1,98 @@
+import { Icon } from './ui/Icon'
+import { Tooltip } from './ui/Tooltip'
+
+/** 队列浮层行数据：idx 缺省由调用方决定（迷你队列原稿当前曲 idx 为空） */
+export type QueueRow = { idx?: string; tt: string; dur: string; cur?: boolean }
+
+/* ---- 队列浮层视觉（与迷你播放器方案 A 同一套）----
+   类串从 MiniPlayer.tsx 上移到此共享：主播放器队列浮层与迷你队列共用，
+   改一处两处生效。面板 300 宽 / max-h 300 / 内部滚动。 */
+export const MQ_PANEL =
+  'mq-panel bg-surface border-line border-solid border flex flex-col max-h-[300px] overflow-hidden rounded-[10px] shadow-[0_14px_36px_rgba(40,35,80,.18)] w-[300px]'
+export const MQ_PANEL_SM =
+  'mq-panel mq-panel-sm bg-surface border-line border-solid border flex flex-col max-h-[none] overflow-hidden rounded-[10px] shadow-[0_14px_36px_rgba(40,35,80,.18)] w-[300px]'
+export const MQ_HEAD =
+  'mq-head [&_.icon]:h-[11px] [&_.icon]:w-[11px] [&_b]:text-ink [&_b]:flex-1 [&_b]:text-[11px] [&_b]:font-semibold [&_button:hover]:text-ink [&_button]:text-ink-3 [&_button]:grid [&_button]:h-4 [&_button]:place-items-center [&_button]:w-4 [&_span]:text-ink-3 [&_span]:text-[10px] items-center border-line border-t flex flex-none gap-1.5 order-2 px-[9px] py-[7px]'
+export const MQ_LIST =
+  'mq-list [&::-webkit-scrollbar-button]:hidden [&::-webkit-scrollbar-button]:h-0 [&::-webkit-scrollbar-button]:w-0 [&::-webkit-scrollbar-corner]:bg-transparent [&::-webkit-scrollbar-thumb]:bg-clip-padding-box [&::-webkit-scrollbar-thumb]:bg-ink-3 [&::-webkit-scrollbar-thumb]:border-transparent [&::-webkit-scrollbar-thumb]:border-solid [&::-webkit-scrollbar-thumb]:border-[2.5px] [&::-webkit-scrollbar-thumb]:duration-[180ms] [&::-webkit-scrollbar-thumb]:opacity-14 [&::-webkit-scrollbar-thumb]:rounded [&::-webkit-scrollbar-thumb]:transition-[opacity] [&::-webkit-scrollbar-track]:bg-transparent [&::-webkit-scrollbar-track]:duration-[180ms] [&::-webkit-scrollbar-track]:rounded [&::-webkit-scrollbar-track]:transition-[background] [&::-webkit-scrollbar]:w-2 flex-1 hover:[&::-webkit-scrollbar-thumb]:opacity-100 hover:[&::-webkit-scrollbar-track]:bg-[rgba(120,115,140,.12)] hover:[scrollbar-color:rgba(120,115,140,.75)_rgba(120,115,140,.12)] min-h-0 order-1 overflow-x-hidden overflow-y-auto px-0 py-1 [scrollbar-color:rgba(120,115,140,.16)_transparent] [scrollbar-width:thin]'
+export const MQ_ROW =
+  "mq-row [&.cur::before]:bg-accent [&.cur::before]:bottom-0 [&.cur::before]:content-[''] [&.cur::before]:left-0 [&.cur::before]:absolute [&.cur::before]:top-0 [&.cur::before]:w-0.5 [&.cur]:bg-[rgba(127,119,221,.12)] [&.cur_.idx]:items-end [&.cur_.idx]:flex [&.cur_.idx]:gap-[1.5px] [&.cur_.idx]:h-[11px] [&.cur_.idx]:justify-end [&.cur_.idx_i:nth-child(1)]:delay-[0s] [&.cur_.idx_i:nth-child(1)]:h-[5px] [&.cur_.idx_i:nth-child(2)]:delay-[.2s] [&.cur_.idx_i:nth-child(2)]:h-[11px] [&.cur_.idx_i:nth-child(3)]:delay-[.45s] [&.cur_.idx_i:nth-child(3)]:h-[7px] [&.cur_.idx_i]:animate-eq [&.cur_.idx_i]:bg-accent [&.cur_.idx_i]:origin-bottom [&.cur_.idx_i]:rounded-[1px] [&.cur_.idx_i]:w-0.5 [&.cur_.tt]:text-accent [&.cur_.tt]:font-semibold [&_.dur]:text-ink-3 [&_.dur]:flex-none [&_.dur]:text-[9.5px] [&_.idx]:text-ink-3 [&_.idx]:flex-none [&_.idx]:text-[9.5px] [&_.idx]:text-right [&_.idx]:w-3.5 [&_.tt]:text-ink-2 [&_.tt]:flex-1 [&_.tt]:min-w-0 [&_.tt]:overflow-hidden [&_.tt]:text-ellipsis [&_.tt]:whitespace-nowrap items-center flex text-[10.5px] gap-[7px] h-8 hover:bg-surface-2 relative px-[9px] py-0"
+
+/**
+ * 播放队列浮层：迷你队列与主播放器共用。
+ * headTop：迷你方案 A 的标题栏在浮层底部（order-2 + 上边线）；主播放器浮层习惯标题在上，
+ * 传 headTop 后由面板级任意变体以更高特异性改写顺序与边线。
+ * 传 onRowClick 后整行可点（点行切歌）；传 onRemove 后行 hover 出「移除」钮
+ * （hover 态样式在 theme.css 的 .mq-row .rm）。
+ */
+export function QueuePanel({
+  rows,
+  small,
+  headTop,
+  onClose,
+  onRowClick,
+  onRemove
+}: {
+  rows: QueueRow[]
+  small?: boolean
+  headTop?: boolean
+  onClose?: () => void
+  onRowClick?: (i: number) => void
+  onRemove?: (i: number) => void
+}) {
+  return (
+    <div
+      className={`${small ? MQ_PANEL_SM : MQ_PANEL}${
+        headTop
+          ? ' [&_.mq-head]:order-1 [&_.mq-head]:border-b [&_.mq-head]:border-t-0 [&_.mq-list]:order-2'
+          : ''
+      }`}
+    >
+      <div className={MQ_HEAD}>
+        <b>播放队列</b>
+        <span>{rows.length} 首</span>
+        {onClose ? (
+          <Tooltip content="收起队列">
+            <button onClick={onClose}>
+              <Icon name="i-close" />
+            </button>
+          </Tooltip>
+        ) : null}
+      </div>
+      <div className={MQ_LIST}>
+        {rows.map((row, i) => (
+          <div
+            key={`${row.tt}-${i}`}
+            className={`mq-row${row.cur ? ' cur' : ''}${onRowClick ? ' clickable' : ''} ${MQ_ROW}`}
+            onClick={onRowClick ? () => onRowClick(i) : undefined}
+          >
+            {row.cur ? (
+              <span className="idx">
+                <i></i>
+                <i></i>
+                <i></i>
+              </span>
+            ) : (
+              <span className="idx">{row.idx ?? ''}</span>
+            )}
+            <span className="tt">{row.tt}</span>
+            <span className="dur">{row.dur}</span>
+            {onRemove ? (
+              <Tooltip content="从队列移除">
+                <button
+                  className="rm"
+                  onClick={(e) => {
+                    e.stopPropagation()
+                    onRemove(i)
+                  }}
+                >
+                  <Icon name="i-close" />
+                </button>
+              </Tooltip>
+            ) : null}
+          </div>
+        ))}
+      </div>
+    </div>
+  )
+}

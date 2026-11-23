@@ -1,0 +1,1558 @@
+import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react'
+import { createPortal } from 'react-dom'
+import { Switch } from '@headlessui/react'
+import { Icon } from './ui/Icon'
+import { Select, type SelectOption } from './ui/Select'
+import { Tooltip } from './ui/Tooltip'
+import type { Settings } from '@/lib/settings'
+
+// 设置页是单页长滚动：导航项不再是切页 Tab，而是锚点——点一下滚到对应 section；
+// 内容较多的分区再挂子锚点（sub）定位到具体分组，子级展开/收起跟随父级高亮（scroll-spy 驱动）。
+const NAV = [
+  { id: 'sec-general', label: '常规', icon: 'i-gear' },
+  { id: 'sec-play', label: '播放', icon: 'i-play' },
+  {
+    id: 'sec-library',
+    label: '音乐库',
+    icon: 'i-library',
+    sub: [
+      { id: 'lib-scan', label: '扫描' },
+      { id: 'lib-meta', label: '元数据维护' },
+      { id: 'lib-maint', label: '曲库维护' },
+      { id: 'lib-backup', label: '歌单备份' }
+    ]
+  },
+  {
+    id: 'sec-cache',
+    label: '缓存',
+    icon: 'i-db',
+    sub: [
+      { id: 'cache-server', label: '服务器缓存' },
+      { id: 'cache-client', label: '客户端缓存' }
+    ]
+  },
+  {
+    id: 'sec-network',
+    label: '网络',
+    icon: 'i-wifi',
+    sub: [
+      { id: 'net-proxy', label: '代理' },
+      { id: 'net-security', label: '安全' }
+    ]
+  },
+  { id: 'sec-keys', label: '快捷键', icon: 'i-keyboard' },
+  {
+    id: 'sec-about',
+    label: '关于',
+    icon: 'i-compass',
+    sub: [
+      { id: 'about-version', label: '版本与更新' },
+      { id: 'about-log', label: '日志' },
+      { id: 'about-license', label: '许可与构建' }
+    ]
+  }
+] as const
+
+function Toggle({ on, onChange }: { on: boolean; onChange: (v: boolean) => void }) {
+  return <Switch checked={on} onChange={onChange} className={`switch${on ? ' on' : ''}`} />
+}
+
+function ServiceTag() {
+  return <i className="sr-tag">服务端</i>
+}
+
+/** 吸顶的分区标题：当前子分类名（now）显示在行右端，随滚动联动变化 */
+function SecTitle({ label, now }: { label: string; now?: string }) {
+  return (
+    <h4>
+      {label}
+      {now ? <span className="sec-now">{now}</span> : null}
+    </h4>
+  )
+}
+
+function Row({
+  title,
+  sub,
+  children,
+  extra,
+  tag = false,
+  /** 传入后整行头部（标题行 + 副标题）可点击，用于折叠类行 */
+  onHeaderClick
+}: {
+  title: string
+  sub?: ReactNode
+  children?: ReactNode
+  /** 需要铺在整行下方的附加内容（统计块 / 进度条 / 按钮组等），渲染在 sub 之后 */
+  extra?: ReactNode
+  tag?: boolean
+  onHeaderClick?: () => void
+}) {
+  const clickable = typeof onHeaderClick === 'function'
+  const headProps = clickable
+    ? {
+        role: 'button' as const,
+        tabIndex: 0,
+        onClick: onHeaderClick,
+        onKeyDown: (e: React.KeyboardEvent) => {
+          if (e.key === 'Enter' || e.key === ' ') {
+            e.preventDefault()
+            onHeaderClick()
+          }
+        }
+      }
+    : {}
+  return (
+    <div className={`set-row${clickable ? ' clickable' : ''}`}>
+      <div className="sr-head" {...headProps}>
+        <b>
+          {title}
+          {tag ? <ServiceTag /> : null}
+        </b>
+        {children}
+      </div>
+      {sub ? (
+        <span className="sr-sub" {...(clickable ? { onClick: onHeaderClick } : {})}>
+          {sub}
+        </span>
+      ) : null}
+      {extra}
+    </div>
+  )
+}
+
+/** 键帽串：组合键用 + 串联，如 [Ctrl/Cmd, F] → Ctrl/Cmd + F */
+function Keys({ keys }: { keys: readonly string[] }) {
+  return (
+    <div className="sr-ctl">
+      {keys.map((k, i) => (
+        <Fragment key={k}>
+          {i > 0 ? <span className="kbd-plus">+</span> : null}
+          <kbd className="kbd">{k}</kbd>
+        </Fragment>
+      ))}
+    </div>
+  )
+}
+
+/** 全局快捷键清单：动作在左、键帽在右（数据驱动，后续接真实绑定表只改这里） */
+const SHORTCUTS = [
+  { keys: ['空格'], title: '播放 / 暂停', sub: '在任意页面生效；输入框聚焦时不抢按键' },
+  {
+    keys: ['Ctrl/Cmd', '←/→'],
+    title: '上一首 / 下一首',
+    sub: '按播放队列顺序切歌，随机模式下同样有效'
+  },
+  { keys: ['Esc'], title: '取消满屏播放', sub: '退出大屏播放与歌词满屏状态' },
+  { keys: ['Ctrl/Cmd', 'F'], title: '聚焦到搜索框', sub: '光标直接落入顶栏搜索框并选中已有关键词' },
+  {
+    keys: ['Alt', '←'],
+    title: '返回上一页',
+    sub: '与左栏「返回」同效，歌单详情等层级页也可逐级后退'
+  },
+  {
+    keys: ['Ctrl/Cmd', 'A'],
+    title: '全选 / 扩展筛选',
+    sub: '按一次全选当前，再按一次将范围扩到整份筛选（3 秒内有效）'
+  }
+] as const
+
+/* 排除目录三种页签：提示语与输入框 placeholder 各不相同（设计稿口径） */
+const EX_TIPS = [
+  '路径中任何一层出现同名目录名都会被排除，扫描时跳过整棵子树',
+  '排除某个具体路径以及它下面的所有内容（可配合下方的目录树点选）',
+  '这些目录不会被自动创建成歌单，但歌曲仍会被扫描入库'
+]
+const EX_PLACEHOLDERS = [
+  '输入目录名称，例如 Covers',
+  '输入相对音乐根目录的路径，例如 Albums/Singles',
+  '输入目录名称，例如 downloads'
+]
+/* 三个页签各自的已排除列表：名称排除按目录名、路径排除按相对路径、歌单排除按目录名 */
+const EX_TAGS_INIT: string[][] = [
+  ['@eaDir', 'tmp'],
+  ['music/#recycle', 'music/@eaDir', 'music/故事'],
+  ['downloads']
+]
+/* 路径排除的目录树（mock 数据）：勾选 = 把该目录的相对路径加入/移出路径排除列表 */
+const EX_TREE: { name: string; path: string; children?: { name: string; path: string }[] }[] = [
+  { name: 'downloads', path: 'music/downloads' },
+  {
+    name: 'favorite',
+    path: 'music/favorite',
+    children: [
+      { name: '华语', path: 'music/favorite/华语' },
+      { name: '粤语', path: 'music/favorite/粤语' }
+    ]
+  },
+  { name: 'music', path: 'music/music' },
+  {
+    name: '故事',
+    path: 'music/故事',
+    children: [{ name: '夜航星', path: 'music/故事/夜航星' }]
+  }
+]
+
+/* 全部下拉的选项表：数值档位与 Settings 的 number 字段一一对应，
+   新增选项在这里补一行即可（弹层文案与 Row 副标题同源，不会两边漂移）。
+   之前原生 <select> 不写 value 时选项值是文案，Number(文案) 得 NaN——
+   换成 Select 组件后由 value 显式给出，这个隐患一并消除。 */
+const STARTUP_OPTS = [
+  { value: 0, label: '恢复上次播放' },
+  { value: 1, label: '打开首页' }
+] as const satisfies readonly SelectOption[]
+const PLAY_MODE_OPTS = [
+  { value: 0, label: '随机播放' },
+  { value: 1, label: '列表循环' },
+  { value: 2, label: '单曲循环' }
+] as const satisfies readonly SelectOption[]
+const QUALITY_OPTS = [
+  { value: 0, label: '原始' },
+  { value: 1, label: '较高 320k' },
+  { value: 2, label: '标准 192k' },
+  { value: 3, label: '节省流量 128k' }
+] as const satisfies readonly SelectOption[]
+/* 扫描后自动创建歌单：四档口径来自设计稿，desc 同时用作 Row 副标题 */
+const AUTO_PLAYLIST_OPTS = [
+  { value: 0, label: '关闭', desc: '扫描后不自动生成歌单' },
+  { value: 1, label: '按文件夹', desc: '每个文件夹创建独立歌单' },
+  { value: 2, label: '按顶层文件夹', desc: '子文件夹的曲目合并到一级文件夹歌单' },
+  { value: 3, label: '包含子目录', desc: '歌曲同时出现在所有上级文件夹歌单' }
+] as const satisfies readonly SelectOption[]
+/* 标题来源：双行选项口径来自设计稿 */
+const TITLE_SOURCE_OPTS = [
+  { value: 0, label: '歌曲元数据', desc: '优先读音频文件里的标题 / 歌手标签' },
+  { value: 1, label: '文件名', desc: '直接拿文件名（去掉扩展名）当标题，适合文件名已编号的情况' }
+] as const satisfies readonly SelectOption[]
+/* 自动扫描间隔：关闭置顶 + 间隔按长短升序，口径来自设计稿（8 档，无描述行）；
+   每 1 小时 = 3，默认值见 settings.ts（DEFAULT_SETTINGS.scanInterval 同步改） */
+const SCAN_INTERVAL_OPTS = [
+  { value: 0, label: '关闭' },
+  { value: 1, label: '每 10 分钟' },
+  { value: 2, label: '每 30 分钟' },
+  { value: 3, label: '每 1 小时' },
+  { value: 4, label: '每 3 小时' },
+  { value: 5, label: '每 6 小时' },
+  { value: 6, label: '每 12 小时' },
+  { value: 7, label: '每 24 小时' }
+] as const satisfies readonly SelectOption[]
+const CACHE_MAX_OPTS = [
+  { value: 0, label: '不限' },
+  { value: 1, label: '512 MB' },
+  { value: 2, label: '1 GB' },
+  { value: 3, label: '2 GB' },
+  { value: 4, label: '5 GB' },
+  { value: 5, label: '10 GB' },
+  { value: 6, label: '20 GB' },
+  { value: 7, label: '50 GB' },
+  { value: 8, label: '100 GB' }
+] as const satisfies readonly SelectOption[]
+const CACHE_FORMAT_OPTS = [
+  { value: 0, label: '原始（不转码）' },
+  { value: 1, label: 'MP3 320k' },
+  { value: 2, label: 'AAC 256k' },
+  { value: 3, label: 'Opus 160k' }
+] as const satisfies readonly SelectOption[]
+const CLIENT_CACHE_MAX_OPTS = [
+  { value: 0, label: '不限制' },
+  { value: 1, label: '1 GB' },
+  { value: 2, label: '5 GB' },
+  { value: 3, label: '10 GB' }
+] as const satisfies readonly SelectOption[]
+const UPDATE_MODE_OPTS = [
+  { value: 0, label: '仅检查更新' },
+  { value: 1, label: '关闭更新' },
+  { value: 2, label: '自动下载更新' }
+] as const satisfies readonly SelectOption[]
+const LOG_LEVEL_OPTS = [
+  { value: 0, label: '警告' },
+  { value: 1, label: '错误' },
+  { value: 2, label: '信息' },
+  { value: 3, label: '调试' }
+] as const satisfies readonly SelectOption[]
+
+export function SettingsPane({
+  settings,
+  update,
+  onReset,
+  loggedIn,
+  onLogin,
+  onLogout
+}: {
+  settings: Settings
+  update: (patch: Partial<Settings>) => void
+  onReset: () => void
+  /** 登录态（mock）：true 显示账号信息 + 切换/退出动作，false 显示本地模式 + 登录入口 */
+  loggedIn: boolean
+  onLogin: () => void
+  onLogout: () => void
+}) {
+  // active 跟着滚动走（scroll-spy），activeSub 在挂了子锚点的分区里指向当前子块
+  const [active, setActive] = useState<string>('sec-general')
+  const [activeSub, setActiveSub] = useState<string>('')
+  const [resetOpen, setResetOpen] = useState(false)
+  const [toast, setToast] = useState('')
+  // 三个页签各自的排除列表（EX_TAGS_INIT），增删都只动当前页签那份
+  const [exTags, setExTags] = useState<string[][]>(EX_TAGS_INIT)
+  // 已保存基线：exTags 与它不一致即 dirty，此时折叠被锁住，必须撤销或保存才能收起
+  const [exSaved, setExSaved] = useState<string[][]>(EX_TAGS_INIT)
+  const [exInput, setExInput] = useState('')
+  // 路径排除的目录树：勾选联动路径列表；展开状态独立记录
+  const [exTreeOpen, setExTreeOpen] = useState<string[]>([])
+  // 排除目录默认折叠：整行头部点击展开/收起（右侧只留「收起/展开」指示）
+  const [exOpen, setExOpen] = useState(false)
+  // 缓存目录：'' = 后端默认（data/music_cache）；草稿只在弹窗里改，保存才落值
+  const [cachePath, setCachePath] = useState('')
+  const [cacheDlgOpen, setCacheDlgOpen] = useState(false)
+  const [cachePathDraft, setCachePathDraft] = useState('')
+  // 检测重复的下拉菜单：portal 到 body fixed 定位（.set-main 滚动会裁 absolute 浮层）
+  const [dupMenu, setDupMenu] = useState<{ x: number; y: number } | null>(null)
+  const dupCaretRef = useRef<HTMLButtonElement | null>(null)
+  const mainRef = useRef<HTMLDivElement | null>(null)
+  // 吸顶面包屑：分区顶越过内容区顶时记录该分区 id（null = 没有分区被吸住）
+  const [stuckId, setStuckId] = useState<string | null>(null)
+  const timer = useRef<number | undefined>(undefined)
+  // 点击锚点后的平滑滚动途中不跑 spy，否则高亮会跟着滚动位置闪一路
+  const spyLock = useRef(false)
+  const lockTimer = useRef<number | undefined>(undefined)
+
+  useEffect(
+    () => () => {
+      window.clearTimeout(timer.current)
+      window.clearTimeout(lockTimer.current)
+    },
+    []
+  )
+
+  // 排除目录：空值/重复拦截，添加与移除都提示「记得点保存」（原稿 addEx/bindDel 口径）
+  const addEx = () => {
+    const v = exInput.trim()
+    if (!v) {
+      notify('先输入目录名称')
+      return
+    }
+    if (exTags[settings.exTab].includes(v)) {
+      notify('「' + v + '」已经在列表里')
+      return
+    }
+    setExTags((tabs) => tabs.map((list, i) => (i === settings.exTab ? [...list, v] : list)))
+    setExInput('')
+    notify('已添加「' + v + '」· 记得点保存')
+  }
+  const delEx = (t: string) => {
+    setExTags((tabs) =>
+      tabs.map((list, i) => (i === settings.exTab ? list.filter((x) => x !== t) : list))
+    )
+    notify('已移除「' + t + '」· 记得点保存')
+  }
+  // 目录树勾选：勾上 = 加入路径排除，取消 = 移出；与手动输入共用同一份列表
+  const toggleTreeNode = (path: string) => {
+    const has = exTags[1].includes(path)
+    setExTags((tabs) =>
+      tabs.map((list, i) =>
+        i === 1 ? (has ? list.filter((x) => x !== path) : [...list, path]) : list
+      )
+    )
+    notify(has ? '已移出「' + path + '」· 记得点保存' : '已加入排除「' + path + '」· 记得点保存')
+  }
+  const toggleTreeOpen = (path: string) =>
+    setExTreeOpen((open) =>
+      open.includes(path) ? open.filter((p) => p !== path) : [...open, path]
+    )
+
+  // 排除配置草稿：有修改（dirty）时头部点击不收起，只能走撤销/保存
+  const exDirty = JSON.stringify(exTags) !== JSON.stringify(exSaved)
+  const saveEx = () => {
+    setExSaved(exTags.map((l) => [...l]))
+    notify('排除配置已保存')
+  }
+  const revertEx = () => {
+    setExTags(exSaved.map((l) => [...l]))
+    notify('已撤销未保存的修改')
+  }
+
+  useEffect(() => {
+    if (!resetOpen && !cacheDlgOpen && !dupMenu) return
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setResetOpen(false)
+        setCacheDlgOpen(false)
+        setDupMenu(null)
+      }
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [resetOpen, cacheDlgOpen, dupMenu])
+
+  // 检测重复菜单：点外/任意滚动收起（fixed 定位不跟随滚动容器）
+  useEffect(() => {
+    if (!dupMenu) return
+    const onDown = (e: MouseEvent) => {
+      if (
+        !dupCaretRef.current?.contains(e.target as Node) &&
+        !document.querySelector('.dup-pop')?.contains(e.target as Node)
+      )
+        setDupMenu(null)
+    }
+    const onScroll = () => setDupMenu(null)
+    window.addEventListener('mousedown', onDown)
+    window.addEventListener('scroll', onScroll, true)
+    return () => {
+      window.removeEventListener('mousedown', onDown)
+      window.removeEventListener('scroll', onScroll, true)
+    }
+  }, [dupMenu])
+
+  const notify = (msg: string) => {
+    setToast(msg)
+    window.clearTimeout(timer.current)
+    timer.current = window.setTimeout(() => setToast(''), 1800)
+  }
+
+  // 缓存目录保存：留空 = 回后端默认；行内 sub 跟着 cachePath 走
+  const saveCachePath = () => {
+    const v = cachePathDraft.trim()
+    setCachePath(v)
+    setCacheDlgOpen(false)
+    notify(
+      v ? '缓存目录已保存 · 新目录从下次落盘开始使用' : '已保存 · 使用后端默认目录 data/music_cache'
+    )
+  }
+
+  const set =
+    <K extends keyof Settings>(key: K) =>
+    (value: Settings[K]) =>
+      update({ [key]: value } as Partial<Settings>)
+
+  // 吸顶标题行右端的「当前子分类」：spy 的 activeSub 反查 label，仅当前分区显示
+  const secNow = (id: string) => {
+    if (active !== id) return undefined
+    const n = NAV.find((x) => x.id === id)
+    if (!n || !('sub' in n)) return undefined
+    return n.sub.find((s) => s.id === activeSub)?.label
+  }
+
+  // 面包屑条的内容源：吸住的主分区 + 它自己的当前子分类
+  //（activeSub 必须能在该分区的 sub 里反查到才显示，避免滚动换页瞬间串到别的分区的子级）
+  const stuckNav = stuckId ? NAV.find((n) => n.id === stuckId) : undefined
+  const crumbSub =
+    stuckNav && 'sub' in stuckNav ? stuckNav.sub.find((s) => s.id === activeSub)?.label : undefined
+
+  // 锚点导航：高亮立即到位，再平滑滚动（滚的是 .set-main 自己，算矩形差值最可靠）；
+  // 子锚点从 NAV 反查所属父分区，命中即视为点了子项
+  const go = (id: string) => {
+    const parent = NAV.find((n) => 'sub' in n && n.sub.some((s) => s.id === id))
+    setActive(parent ? parent.id : id)
+    setActiveSub(parent ? id : '')
+    spyLock.current = true
+    window.clearTimeout(lockTimer.current)
+    lockTimer.current = window.setTimeout(() => {
+      spyLock.current = false
+    }, 800)
+    const main = mainRef.current
+    const el = document.getElementById(id)
+    if (main && el) {
+      main.scrollTo({
+        top: main.scrollTop + el.getBoundingClientRect().top - main.getBoundingClientRect().top,
+        behavior: 'smooth'
+      })
+    }
+  }
+
+  // 滚动联动：吸顶判定与高亮联动解耦——分区顶越过内容区顶即算吸住（1px 阈值防抖），
+  // 点锚点平滑滚动途中（spyLock）也实时更新，面包屑条不滞后；探针落在滚动区顶部
+  // 往下 72px 处，取最后一个已越线的 section 得出高亮；命中的分区若挂了子锚点，
+  // 再对子块求一遍，得出子锚点高亮
+  const spy = () => {
+    const main = mainRef.current
+    if (!main) return
+    const mainTop = main.getBoundingClientRect().top
+    let stuck: string | null = null
+    for (const n of NAV) {
+      const el = document.getElementById(n.id)
+      if (el && el.getBoundingClientRect().top - mainTop < -1) stuck = n.id
+    }
+    setStuckId(stuck)
+    if (spyLock.current) return
+    const probe = mainTop + 72
+    let cur: string = NAV[0].id
+    let sub = ''
+    for (const n of NAV) {
+      const el = document.getElementById(n.id)
+      if (el && el.getBoundingClientRect().top <= probe) cur = n.id
+    }
+    const curNav = NAV.find((n) => n.id === cur)
+    if (curNav && 'sub' in curNav) {
+      for (const s of curNav.sub) {
+        const el = document.getElementById(s.id)
+        if (el && el.getBoundingClientRect().top <= probe) sub = s.id
+      }
+    }
+    setActive(cur)
+    setActiveSub(sub)
+  }
+
+  return (
+    <div
+      className="content on flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden relative"
+      data-pane="settings"
+    >
+      {/* 设置页嵌入内容区：与首页同一套「页头 + 内容体」结构（外层 .content 包装类提供内边距与段距）；
+          左导航不滚、右栏内部滚动（.set-main 规则见 theme.css）。
+          登录状态已移到顶栏头像菜单（WinTopBar），页头只剩标题 */}
+      <div className="set-head flex flex-none items-center">
+        <div className="text-ink text-[16px] font-bold tracking-[.2px]">设置</div>
+      </div>
+      <div id="page-settings" className="set-page relative flex min-h-0 flex-1 overflow-hidden">
+        {/* 轻量导航：不再复刻播放器侧边栏的底色和边框（那根是它的），只在右栏画分隔线；
+            主项 11px/中粗 + 图标，子项 10px/常规 + 树形引导线，层级一眼可分 */}
+        <div className="set-nav [&_.n.sub]:font-normal [&_.n.sub]:text-[10px] [&_.n.sub]:text-ink-2 [&_.n.active]:bg-accent-soft [&_.n.active]:text-accent [&_.n.active]:font-semibold [&_.n:not(.active):hover]:bg-surface-2 [&_.n:not(.active):hover]:text-ink [&_.n]:font-medium [&_.n]:transition-colors [&_.n]:duration-[120ms] [&_.n]:items-center [&_.n]:text-ink [&_.n]:flex [&_.n]:text-[11px] [&_.n]:gap-2 [&_.n]:px-2.5 [&_.n]:py-[7px] [&_.n]:rounded-md [&_.n_.icon]:h-3.5 [&_.n_.icon]:w-3.5 flex flex-col flex-none pr-2 w-[124px]">
+          {/* 子锚点变多后导航可能超高：锚点列表自己滚（细滚动条） */}
+          <nav
+            className="mt-1 flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto [scrollbar-width:thin]"
+            aria-label="设置分区"
+          >
+            {NAV.map((n) => (
+              <Fragment key={n.id}>
+                <button
+                  className={`n${active === n.id ? ' active' : ''}`}
+                  aria-current={active === n.id ? 'true' : undefined}
+                  aria-expanded={'sub' in n ? active === n.id : undefined}
+                  onClick={() => go(n.id)}
+                >
+                  <Icon name={n.icon} />
+                  {n.label}
+                </button>
+                {'sub' in n && n.sub ? (
+                  /* 子锚点跟随父级高亮展开：滚动联动进入该分区才展开，滚走即收起 */
+                  <div className={`nav-sub${active === n.id ? ' open' : ''}`}>
+                    <div>
+                      {n.sub.map((s) => (
+                        <button
+                          key={s.id}
+                          className={`n sub${activeSub === s.id ? ' active' : ''}`}
+                          aria-current={activeSub === s.id ? 'true' : undefined}
+                          onClick={() => go(s.id)}
+                        >
+                          {s.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                ) : null}
+              </Fragment>
+            ))}
+          </nav>
+        </div>
+
+        {/* 单页长滚动：七个分区常驻堆叠，左栏锚点定位；h4 样式沿用容器级任意变体。
+            border-l 是导航与内容之间唯一的分隔（导航自身不再带底色和边框） */}
+        {/* h4 下间距走 theme.css 的 padding-bottom；吸顶已移交给 .set-bar 面包屑条，
+            标题本身不再 sticky，滚动时跟着内容滚走 */}
+        <div
+          ref={mainRef}
+          onScroll={spy}
+          className="set-main border-line border-l [&_h4]:text-ink [&_h4]:text-[14px] [&_h4]:font-bold [&_h4]:tracking-[.2px] min-w-0 flex-1 pl-4 pr-1.5 pb-0.5"
+        >
+          <section id="sec-general" className="set-pane on mb-8" aria-label="常规">
+            <SecTitle label="常规" />
+            {/* 登录状态（常规第一项）：身份信息在左、账号操作在右；
+                不用 Row 组件——标题位是身份卡而非纯文字，但沿用 .set-row 的节奏 */}
+            <div className="set-row">
+              <div className="sr-head">
+                {loggedIn ? (
+                  <>
+                    <span className="acct-id">
+                      <span className="ua-av">E</span>
+                      <span className="ua-tx">
+                        <b>Edwin</b>
+                        <i>edwin@songloft.local</i>
+                      </span>
+                      <i className="ua-tag">已登录</i>
+                    </span>
+                    <span className="sr-ctl">
+                      <button
+                        className="btn-soft sm"
+                        onClick={() => {
+                          onLogout()
+                          notify('已清空本机凭证，回到登录页重新输入令牌')
+                        }}
+                      >
+                        切换账号
+                      </button>
+                      <button
+                        className="btn-danger sm"
+                        onClick={() => {
+                          onLogout()
+                          notify('已退出登录 · 本机令牌已作废')
+                        }}
+                      >
+                        退出登录
+                      </button>
+                    </span>
+                  </>
+                ) : (
+                  <>
+                    <span className="acct-id">
+                      <span className="ua-av mute">
+                        <Icon name="i-user" className="h-3 w-3" />
+                      </span>
+                      <span className="ua-tx">
+                        <b>本地模式</b>
+                        <i>未登录 · 仅播放本机曲库</i>
+                      </span>
+                      <i className="ua-tag mute">未登录</i>
+                    </span>
+                    <span className="sr-ctl">
+                      <button
+                        className="lib-primary sm"
+                        onClick={() => {
+                          onLogin()
+                          notify('已登录 · Edwin')
+                        }}
+                      >
+                        登录
+                      </button>
+                    </span>
+                  </>
+                )}
+              </div>
+              <span className="sr-sub">
+                {loggedIn
+                  ? '已用访问令牌登录 · 曲库、歌单与缓存跟随这个账号'
+                  : '登录后曲库与歌单跟随账号；本地模式下与账号无关的设置照常生效'}
+              </span>
+            </div>
+            <Row title="启动时" sub="打开应用时停在哪一页">
+              <div className="sr-ctl">
+                <Select
+                  label="启动时"
+                  value={settings.startup}
+                  options={STARTUP_OPTS}
+                  onChange={set('startup')}
+                />
+              </div>
+            </Row>
+            <Row title="记忆播放进度" sub="从上次听到的位置继续，不从头开始">
+              <Toggle on={settings.rememberProgress} onChange={set('rememberProgress')} />
+            </Row>
+            <Row title="自动播放下一首" sub="当前曲目结束后接着播队列里的下一首">
+              <Toggle on={settings.autoNext} onChange={set('autoNext')} />
+            </Row>
+            <Row title="显示托盘图标" sub="托盘里保留入口与媒体控制，主窗口关掉也还在">
+              <Toggle on={settings.trayIcon} onChange={set('trayIcon')} />
+            </Row>
+            <div className="set-danger">
+              <div>
+                <b>恢复默认设置</b>
+                <span>
+                  所有页面的选项回到初始值
+                  <br />
+                  不影响登录、令牌、曲库与歌单
+                </span>
+              </div>
+              <button className="btn-danger sm" onClick={() => setResetOpen(true)}>
+                恢复默认
+              </button>
+            </div>
+          </section>
+
+          <section id="sec-play" className="set-pane on mb-8" aria-label="播放">
+            <SecTitle label="播放" />
+            <Row title="默认音量" sub={`新会话的初始音量：${settings.volume}%`}>
+              <div className="sr-ctl">
+                <input
+                  type="range"
+                  min="0"
+                  max="100"
+                  value={settings.volume}
+                  onChange={(e) => set('volume')(Number(e.target.value))}
+                />
+                <span className="sr-val">{settings.volume}%</span>
+              </div>
+            </Row>
+            <Row title="播放模式" sub="关掉窗口重开后沿用">
+              <div className="sr-ctl">
+                <Select
+                  label="播放模式"
+                  value={settings.playMode}
+                  options={PLAY_MODE_OPTS}
+                  onChange={set('playMode')}
+                />
+              </div>
+            </Row>
+            <Row title="音质上限" sub="只有后端配了对应转码等级才有效；「原始」表示不做任何处理">
+              <div className="sr-ctl">
+                <Select
+                  label="音质上限"
+                  value={settings.quality}
+                  options={QUALITY_OPTS}
+                  onChange={set('quality')}
+                />
+              </div>
+            </Row>
+            <Row
+              title="音量均衡"
+              tag
+              sub="启用 EBU R128 响度均衡，消除不同音源之间的音量差异。需要 ffmpeg，会增加 CPU 和首次播放延迟"
+            >
+              <Toggle on={settings.normalize} onChange={set('normalize')} />
+            </Row>
+          </section>
+
+          <section id="sec-library" className="set-pane on mb-8" aria-label="音乐库">
+            <SecTitle label="音乐库" now={secNow('sec-library')} />
+            <div id="lib-scan" className="set-sec">
+              <div className="sec-head">
+                <h5>扫描</h5>
+              </div>
+              {/* 副标题跟着选中档走：弹层里的 desc 与行内说明同源，选什么显示什么 */}
+              <Row
+                title="扫描后自动创建歌单"
+                tag
+                sub={AUTO_PLAYLIST_OPTS.find((o) => o.value === settings.autoPlaylist)?.desc}
+              >
+                <div className="sr-ctl">
+                  <Select
+                    label="扫描后自动创建歌单"
+                    value={settings.autoPlaylist}
+                    options={AUTO_PLAYLIST_OPTS}
+                    onChange={set('autoPlaylist')}
+                  />
+                </div>
+              </Row>
+              <Row
+                title="标题来源"
+                tag
+                sub="改完要用「全量扫描」再扫一次才生效（那一档会重读已入库文件的元数据）"
+              >
+                <div className="sr-ctl">
+                  <Select
+                    label="标题来源"
+                    value={settings.titleSource}
+                    options={TITLE_SOURCE_OPTS}
+                    onChange={set('titleSource')}
+                  />
+                </div>
+              </Row>
+              <Row
+                title="自动扫描间隔"
+                tag
+                sub="每隔这么久自动扫一次新文件；选「关闭」就只在手动点「重新扫描」时扫"
+              >
+                <div className="sr-ctl">
+                  <Select
+                    label="自动扫描间隔"
+                    value={settings.scanInterval}
+                    options={SCAN_INTERVAL_OPTS}
+                    onChange={set('scanInterval')}
+                  />
+                </div>
+              </Row>
+              <Row
+                title="扫描后自动计算音频指纹"
+                tag
+                sub="指纹只用于重复歌曲检测，大批量开启后会长时间占用 CPU；关着也能在「曲库维护」里手动算"
+              >
+                <Toggle on={settings.fingerprint} onChange={set('fingerprint')} />
+              </Row>
+              <Row
+                title="编辑元数据时回写音频文件"
+                tag
+                sub="关闭后只改数据库，本地文件的标签保持不变"
+              >
+                <Toggle on={settings.writeTags} onChange={set('writeTags')} />
+              </Row>
+              <Row
+                title="排除目录"
+                tag
+                sub="扫描时跳过这些目录；三种排除的作用范围不同，切页查看说明"
+                onHeaderClick={() => {
+                  if (exDirty) {
+                    notify('先保存或撤销排除配置的修改，再收起')
+                    return
+                  }
+                  setExOpen((v) => !v)
+                }}
+                extra={
+                  /* 折叠容器：grid 0fr→1fr 过渡（与导航子锚点 .nav-sub 同一手法），
+                     收起时 visibility 保证 Tab 穿不进去 */
+                  <div className={`ex-body${exOpen ? ' open' : ''}`}>
+                    <div>
+                      {/* 页签行：保存按钮已移到头部（有修改时出现「撤销/保存」对） */}
+                      <div className="ex-bar">
+                        <div className="ex-tabs" role="tablist">
+                          {['名称排除', '路径排除', '歌单排除'].map((label, i) => (
+                            <button
+                              key={label}
+                              className={settings.exTab === i ? 'active' : ''}
+                              role="tab"
+                              aria-selected={settings.exTab === i}
+                              onClick={() => set('exTab')(i)}
+                            >
+                              {label}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                      <span className="ex-tip">{EX_TIPS[settings.exTab]}</span>
+                      <div className="ex-input">
+                        <input
+                          type="text"
+                          placeholder={EX_PLACEHOLDERS[settings.exTab]}
+                          autoComplete="off"
+                          spellCheck={false}
+                          value={exInput}
+                          onChange={(e) => setExInput(e.target.value)}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter') {
+                              e.preventDefault()
+                              addEx()
+                            }
+                          }}
+                        />
+                        <button onClick={addEx}>
+                          <Icon name="i-plus" className="h-3 w-3" />
+                          添加
+                        </button>
+                      </div>
+                      <div className="ex-tags">
+                        {exTags[settings.exTab].map((t) => (
+                          <span key={t} className="ex-tag">
+                            {t}
+                            <Tooltip content="移除">
+                              <button aria-label={`移除 ${t}`} onClick={() => delEx(t)}>
+                                <Icon name="i-close" className="h-[11px] w-[11px]" />
+                              </button>
+                            </Tooltip>
+                          </span>
+                        ))}
+                      </div>
+                      {/* 路径排除独有：目录树点选，勾选即加入/移出上方的路径列表 */}
+                      {settings.exTab === 1 ? (
+                        <div className="ex-tree">
+                          <div className="ex-tree-head">点文件夹加入/移出排除：music</div>
+                          {EX_TREE.map((node) => (
+                            <Fragment key={node.path}>
+                              <div className="ex-tree-node">
+                                {node.children ? (
+                                  <button
+                                    className={`ex-tree-caret${exTreeOpen.includes(node.path) ? ' open' : ''}`}
+                                    aria-label={
+                                      exTreeOpen.includes(node.path)
+                                        ? `收起 ${node.name}`
+                                        : `展开 ${node.name}`
+                                    }
+                                    onClick={() => toggleTreeOpen(node.path)}
+                                  >
+                                    <Icon name="i-chev-down" className="h-3 w-3" />
+                                  </button>
+                                ) : (
+                                  <span className="ex-tree-caret" />
+                                )}
+                                <label className="ex-tree-label">
+                                  <input
+                                    type="checkbox"
+                                    checked={exTags[1].includes(node.path)}
+                                    onChange={() => toggleTreeNode(node.path)}
+                                  />
+                                  {node.name}
+                                </label>
+                              </div>
+                              {node.children && exTreeOpen.includes(node.path)
+                                ? node.children.map((c) => (
+                                    <div key={c.path} className="ex-tree-node is-child">
+                                      <span className="ex-tree-caret" />
+                                      <label className="ex-tree-label">
+                                        <input
+                                          type="checkbox"
+                                          checked={exTags[1].includes(c.path)}
+                                          onChange={() => toggleTreeNode(c.path)}
+                                        />
+                                        {c.name}
+                                      </label>
+                                    </div>
+                                  ))
+                                : null}
+                            </Fragment>
+                          ))}
+                        </div>
+                      ) : null}
+                    </div>
+                  </div>
+                }
+              >
+                {/* 头部右侧：无修改=「收起/展开」指示（整行头部可点）；
+                    有未保存修改=换成「撤销/保存」对（阻止冒泡），点完才能收起 */}
+                {exDirty ? (
+                  <span className="ex-head-acts" onClick={(e) => e.stopPropagation()}>
+                    <Tooltip content="放弃未保存的修改">
+                      <button className="btn-soft sm" onClick={revertEx}>
+                        撤销
+                      </button>
+                    </Tooltip>
+                    <Tooltip content="保存排除配置">
+                      <button className="lib-primary sm" onClick={saveEx}>
+                        <Icon name="i-check" className="h-3 w-3" />
+                        保存
+                      </button>
+                    </Tooltip>
+                  </span>
+                ) : (
+                  <span className={`ex-toggle${exOpen ? ' open' : ''}`} aria-hidden="true">
+                    {exOpen ? '收起' : '展开'}
+                    <Icon name="i-chev-down" className="h-[11px] w-[11px]" />
+                  </span>
+                )}
+              </Row>
+              <Row
+                title="扫描进度"
+                tag
+                sub="completed: 1541/1541 · 导入 0 / 跳过 1541 / 失败 0"
+                extra={
+                  <>
+                    <div
+                      className="lib-prog"
+                      role="progressbar"
+                      aria-valuenow={100}
+                      aria-valuemin={0}
+                      aria-valuemax={100}
+                    >
+                      <i style={{ width: '100%' }}></i>
+                    </div>
+                    <div className="lib-btns">
+                      <Tooltip content="扫描尚未入库的新文件（已在库里的按修改时间跳过）">
+                        <button
+                          className="lib-primary"
+                          onClick={() => notify('已提交重新扫描 · 只扫新文件')}
+                        >
+                          <Icon name="i-refresh" className="h-3 w-3" />
+                          重新扫描
+                        </button>
+                      </Tooltip>
+                      <Tooltip content="忽略缓存：已入库的文件也重新读一遍元数据（改了「标题来源」就该跑它），慢">
+                        <button
+                          className="btn-soft"
+                          onClick={() => notify('已提交全量扫描 · 会重读已入库文件的元数据')}
+                        >
+                          全量扫描
+                        </button>
+                      </Tooltip>
+                    </div>
+                  </>
+                }
+              />
+            </div>
+
+            <div id="lib-meta" className="set-sec">
+              <div className="sec-head">
+                <h5>元数据维护</h5>
+              </div>
+              <Row title="使用标签覆盖标题" tag sub="网络歌曲元数据刷新时用音频标签覆盖标题">
+                <Toggle on={settings.useTagTitle} onChange={set('useTagTitle')} />
+              </Row>
+              <Row
+                title="刷新进度"
+                tag
+                sub="上次刷新已完成：成功 601 首，失败 312 首"
+                extra={
+                  <button
+                    className="lib-primary wide"
+                    onClick={() => notify('已提交元数据刷新 · 用音频标签覆盖标题')}
+                  >
+                    <Icon name="i-refresh" className="h-3 w-3" />
+                    刷新元数据
+                  </button>
+                }
+              />
+            </div>
+
+            <div id="lib-maint" className="set-sec">
+              <div className="sec-head">
+                <h5>曲库维护</h5>
+              </div>
+              <Row
+                title="清理失效歌曲"
+                tag
+                sub="把数据库里文件已经不存在的记录清掉（不动任何文件）"
+              >
+                <button
+                  className="btn-soft sm"
+                  onClick={() => notify('已开始清理失效歌曲 · 只删索引不动文件')}
+                >
+                  <Icon name="i-trash" className="h-3 w-3" />
+                  开始清理
+                </button>
+              </Row>
+              <Row
+                title="重复歌曲检测"
+                tag
+                sub="同一段音频的不同副本指纹相同，靠它才能认出改过名的重复。指纹没算完时检测结果不完整。"
+                extra={
+                  <>
+                    {/* 全宽变体：四项统计一行排开，与下方全宽按钮组对齐 */}
+                    <div className="lib-stat wide">
+                      <div>
+                        <span>本地歌曲</span>
+                        <b>1541</b>
+                      </div>
+                      <div>
+                        <span>已算指纹</span>
+                        <b>1540</b>
+                      </div>
+                      <div>
+                        <span>待计算</span>
+                        <b>0</b>
+                      </div>
+                      <div>
+                        <span>失败</span>
+                        <b className="bad">1</b>
+                      </div>
+                    </div>
+                    <div className="lib-btns split">
+                      <button
+                        className="lib-primary join"
+                        onClick={() => notify('已开始检测重复歌曲 · 按音频指纹比对')}
+                      >
+                        <Icon name="i-fingerprint" className="h-3 w-3" />
+                        检测重复
+                      </button>
+                      <Tooltip content="更多检测选项">
+                        <button
+                          ref={dupCaretRef}
+                          className={`lib-caret${dupMenu ? ' open' : ''}`}
+                          aria-label="更多检测选项"
+                          aria-expanded={!!dupMenu}
+                          onClick={() => {
+                            if (dupMenu) {
+                              setDupMenu(null)
+                              return
+                            }
+                            const r = dupCaretRef.current!.getBoundingClientRect()
+                            setDupMenu({ x: r.right, y: r.bottom + 4 })
+                          }}
+                        >
+                          <Icon name="i-chev-down" className="h-3 w-3" />
+                        </button>
+                      </Tooltip>
+                    </div>
+                  </>
+                }
+              />
+            </div>
+
+            <div id="lib-backup" className="set-sec">
+              <div className="sec-head">
+                <h5>歌单备份</h5>
+              </div>
+              <Row title="导出歌单" tag sub="把全部歌单（含曲目顺序）打包成一个 JSON 文件存到本地">
+                <button
+                  className="lib-primary sm"
+                  onClick={() => notify('已开始导出歌单 · 曲目顺序一并写入')}
+                >
+                  <Icon name="i-download" className="h-3 w-3" />
+                  导出
+                </button>
+              </Row>
+              <Row
+                title="导入歌单"
+                tag
+                sub="从导出的 JSON 文件恢复；同名歌单默认合并，不覆盖已有条目"
+              >
+                <button
+                  className="btn-soft sm"
+                  onClick={() => notify('已读取备份文件 · 同名歌单按合并策略处理')}
+                >
+                  <Icon name="i-upload" className="h-3 w-3" />
+                  导入
+                </button>
+              </Row>
+            </div>
+          </section>
+
+          <section id="sec-cache" className="set-pane on mb-8" aria-label="缓存">
+            <SecTitle label="缓存" now={secNow('sec-cache')} />
+            <div id="cache-server" className="set-sec">
+              <div className="sec-head">
+                <h5>服务器缓存</h5>
+                <button className="btn-soft sm ml-auto" onClick={() => notify('缓存统计已刷新')}>
+                  <Icon name="i-refresh" className="h-3 w-3" />
+                  刷新
+                </button>
+              </div>
+              <Row
+                title="占用"
+                tag
+                sub="536 个文件，已用 73%"
+                extra={
+                  <>
+                    <div className="lib-stat tall">
+                      <div>
+                        <span>已用</span>
+                        <b>3.65 GB</b>
+                      </div>
+                      <div>
+                        <span>上限</span>
+                        <b>5 GB</b>
+                      </div>
+                      <div>
+                        <span>文件数</span>
+                        <b>536</b>
+                      </div>
+                    </div>
+                    <div
+                      className="lib-prog"
+                      role="progressbar"
+                      aria-valuenow={73}
+                      aria-valuemin={0}
+                      aria-valuemax={100}
+                    >
+                      <i style={{ width: '73%' }}></i>
+                    </div>
+                  </>
+                }
+              />
+              <Row
+                title="最大缓存大小"
+                tag
+                sub="超出后按最近最少使用淘汰旧文件；选「不限」缓存会一直长下去"
+              >
+                <div className="sr-ctl">
+                  {/* 选项值在选项表里显式给出：原生 select 时代靠 value 属性绕过文案取值，现已统一 */}
+                  <Select
+                    label="最大缓存大小"
+                    value={settings.cacheMax}
+                    options={CACHE_MAX_OPTS}
+                    onChange={set('cacheMax')}
+                  />
+                </div>
+              </Row>
+              <Row title="缓存目录" tag sub={cachePath || 'data/music_cache（默认）'}>
+                <div className="sr-ctl">
+                  {/* 验证 / 恢复默认 / 保存都收进弹窗，行内只留一个入口 */}
+                  <button
+                    className="lib-primary sm"
+                    onClick={() => {
+                      setCachePathDraft(cachePath)
+                      setCacheDlgOpen(true)
+                    }}
+                  >
+                    <Icon name="i-pencil" className="h-3 w-3" />
+                    修改
+                  </button>
+                </div>
+              </Row>
+              <Row
+                title="缓存转码格式"
+                tag
+                sub="网络歌曲落盘时统一转成这个格式；「原始」按上游原格式存。转码需要后端有 ffmpeg"
+              >
+                <div className="sr-ctl">
+                  <Select
+                    label="缓存转码格式"
+                    value={settings.cacheFormat}
+                    options={CACHE_FORMAT_OPTS}
+                    onChange={set('cacheFormat')}
+                  />
+                </div>
+              </Row>
+              <Row
+                title="清理缓存"
+                tag
+                sub="删除已落盘的缓存文件；曲库、歌单与播放记录都不受影响，下次播放重新拉取"
+              >
+                <button
+                  className="btn-danger sm"
+                  onClick={() => notify('已提交缓存清理 · 曲库、歌单与播放记录不受影响')}
+                >
+                  <Icon name="i-trash" className="h-3 w-3" />
+                  清理
+                </button>
+              </Row>
+            </div>
+            <div id="cache-client" className="set-sec">
+              <div className="sec-head">
+                <h5>客户端缓存</h5>
+                <button className="btn-soft sm ml-auto" onClick={() => notify('缓存统计已刷新')}>
+                  <Icon name="i-refresh" className="h-3 w-3" />
+                  刷新
+                </button>
+              </div>
+              <Row
+                title="占用"
+                sub="已用 10%。封面图与接口响应缓存在本机磁盘上（Chromium 的会话缓存）"
+                extra={
+                  <>
+                    <div className="lib-stat tall">
+                      <div>
+                        <span>已用</span>
+                        <b>536 MB</b>
+                      </div>
+                      <div>
+                        <span>上限</span>
+                        <b>5 GB</b>
+                      </div>
+                    </div>
+                    <div
+                      className="lib-prog"
+                      role="progressbar"
+                      aria-valuenow={10}
+                      aria-valuemin={0}
+                      aria-valuemax={100}
+                    >
+                      <i style={{ width: '10%' }}></i>
+                    </div>
+                  </>
+                }
+              />
+              <Row title="最大缓存大小" sub="超出上限后 Chromium 按最近最少使用淘汰文件">
+                <div className="sr-ctl">
+                  <Select
+                    label="最大缓存大小"
+                    value={settings.clientCacheMax}
+                    options={CLIENT_CACHE_MAX_OPTS}
+                    onChange={set('clientCacheMax')}
+                  />
+                </div>
+              </Row>
+              <Row
+                title="清理缓存"
+                sub="封面图与接口响应会被清掉，下次用到时重新从服务器拉取；曲库数据、登录状态与设置都不受影响"
+              >
+                <button
+                  className="btn-danger sm"
+                  onClick={() => notify('已清理缓存 · 曲库数据、登录状态与设置不受影响')}
+                >
+                  <Icon name="i-trash" className="h-3 w-3" />
+                  清理
+                </button>
+              </Row>
+            </div>
+          </section>
+
+          <section id="sec-network" className="set-pane on mb-8" aria-label="网络">
+            <SecTitle label="网络" now={secNow('sec-network')} />
+            <div id="net-proxy" className="set-sec">
+              <div className="sec-head">
+                <h5>代理</h5>
+              </div>
+              <Row
+                title="HTTP 代理"
+                tag
+                sub="未设置（直连）。填了之后后端访问外链（如导入歌单、抓取封面）都走它"
+              >
+                <button
+                  className="btn-soft sm"
+                  onClick={() => notify('HTTP 代理设置已保存 · 后端外链访问走新地址')}
+                >
+                  <Icon name="i-pencil" className="h-3 w-3" />
+                  修改
+                </button>
+              </Row>
+              <Row title="GitHub 加速代理" tag sub="未设置。只在检查服务器更新时用到">
+                <button
+                  className="btn-soft sm"
+                  onClick={() => notify('GitHub 加速代理设置已保存 · 仅检查更新时使用')}
+                >
+                  <Icon name="i-pencil" className="h-3 w-3" />
+                  修改
+                </button>
+              </Row>
+              <Row
+                title="私网代理白名单"
+                tag
+                sub="未设置。后端默认拒绝纯代理私网/回环地址（这是 SSRF 防护），要代理内网资源才需要在这里放行"
+              >
+                <button
+                  className="btn-soft sm"
+                  onClick={() => notify('私网代理白名单已保存 · 仅放行列出的内网地址')}
+                >
+                  <Icon name="i-pencil" className="h-3 w-3" />
+                  修改
+                </button>
+              </Row>
+              <Row title="HLS 代理" tag sub="播放 m3u8 时由服务端代理切片，解决跨域与防盗链">
+                <Toggle on={settings.hlsProxy} onChange={set('hlsProxy')} />
+              </Row>
+            </div>
+            <div id="net-security" className="set-sec">
+              <div className="sec-head">
+                <h5>安全</h5>
+              </div>
+              <Row
+                title="忽略 SSL 证书校验"
+                sub="自签证书或内网证书才需要打开。开启后任何证书都会被接受，中间人能读到与服务器之间的全部内容"
+              >
+                <Toggle on={settings.skipTlsVerify} onChange={set('skipTlsVerify')} />
+              </Row>
+            </div>
+          </section>
+
+          <section id="sec-keys" className="set-pane on mb-8" aria-label="快捷键">
+            <SecTitle label="快捷键" />
+            {SHORTCUTS.map((s) => (
+              <Row key={s.title} title={s.title} sub={s.sub}>
+                <Keys keys={s.keys} />
+              </Row>
+            ))}
+          </section>
+
+          <section id="sec-about" className="set-pane on" aria-label="关于">
+            <SecTitle label="关于" now={secNow('sec-about')} />
+            <div id="about-version" className="set-sec">
+              <div className="sec-head">
+                <h5>版本与更新</h5>
+              </div>
+              <Row title="服务器版本" sub="后端服务的版本与更新提示，升级方式随版本说明给出">
+                <div className="sr-ctl">
+                  <span className="sr-val">1.4.2</span>
+                  <button className="btn-soft sm">检查更新</button>
+                </div>
+              </Row>
+              <Row title="客户端版本" sub="桌面端版本与更新状态">
+                <div className="sr-ctl">
+                  <span className="sr-val">1.4.2</span>
+                  <button className="btn-soft sm">检查更新</button>
+                </div>
+              </Row>
+              <Row
+                title="客户端更新方式"
+                sub="关闭更新 = 不再联网检查；自动下载 = 后台下好，退出时安装"
+              >
+                <div className="sr-ctl">
+                  <Select
+                    label="客户端更新方式"
+                    value={settings.updateMode}
+                    options={UPDATE_MODE_OPTS}
+                    onChange={set('updateMode')}
+                  />
+                </div>
+              </Row>
+            </div>
+            <div id="about-log" className="set-sec">
+              <div className="sec-head">
+                <h5>日志</h5>
+              </div>
+              <Row title="日志等级" sub="决定导出的日志里记多细；调高一档会多占磁盘">
+                <div className="sr-ctl">
+                  <Select
+                    label="日志等级"
+                    value={settings.logLevel}
+                    options={LOG_LEVEL_OPTS}
+                    onChange={set('logLevel')}
+                  />
+                </div>
+              </Row>
+              <Row
+                title="导出日志"
+                sub={
+                  <>
+                    打包成压缩包，只含日志与配置，不含音频内容
+                    <br />
+                    报障时连同上面的版本号一起发过来
+                  </>
+                }
+              >
+                <div className="sr-ctl">
+                  <button className="btn-soft sm">
+                    <Icon name="i-download" className="h-3 w-3" />
+                    导出日志
+                  </button>
+                </div>
+              </Row>
+            </div>
+            <div id="about-license" className="set-sec">
+              <div className="sec-head">
+                <h5>许可与构建</h5>
+              </div>
+              <Row
+                title="开源许可"
+                sub="SONGLOFT 1.4.2 · 构建于 2026-11-21 · 图标来自 Lucide（ISC）"
+              >
+                <div className="sr-ctl">
+                  <span className="sr-val">MIT</span>
+                </div>
+              </Row>
+            </div>
+          </section>
+        </div>
+
+        {/* 滚动吸顶面包屑（.set-bar）：分区标题滚过内容区顶才出现；absolute 不占文档流。
+            aria-hidden：分区与子分类信息左栏导航高亮已有，读屏不必念两遍 */}
+        {stuckNav ? (
+          <div className="set-bar" aria-hidden="true">
+            <span className="crumb">{stuckNav.label}</span>
+            {crumbSub ? (
+              <>
+                <span className="crumb-sep">›</span>
+                <span className="crumb-cur">{crumbSub}</span>
+              </>
+            ) : null}
+          </div>
+        ) : null}
+
+        {resetOpen ? (
+          <div className="set-mask open">
+            <div className="set-dlg" role="dialog" aria-modal="true" aria-labelledby="sr-title">
+              <div className="sd-h">
+                <b id="sr-title">恢复默认设置？</b>
+                <Tooltip content="关闭">
+                  <button className="sd-x" onClick={() => setResetOpen(false)} aria-label="关闭">
+                    <Icon name="i-close" className="h-[13px] w-[13px]" />
+                  </button>
+                </Tooltip>
+              </div>
+              <p className="sd-p">
+                常规 / 播放 / 音乐库 / 缓存 / 网络 / 快捷键六页的选项都会回到初始值，主题回到暮紫。
+                <br />
+                登录状态、访问令牌、曲库与歌单不受影响。
+              </p>
+              <div className="sd-f">
+                <button className="btn-soft" onClick={() => setResetOpen(false)}>
+                  取消
+                </button>
+                <button
+                  className="btn-danger solid"
+                  onClick={() => {
+                    setResetOpen(false)
+                    setExTags(EX_TAGS_INIT.map((list) => [...list]))
+                    setExSaved(EX_TAGS_INIT)
+                    setExTreeOpen([])
+                    setExInput('')
+                    setActive('sec-general')
+                    setActiveSub('')
+                    mainRef.current?.scrollTo({ top: 0 })
+                    onReset()
+                    notify('已恢复默认设置 · 主题回到暮紫')
+                  }}
+                >
+                  恢复默认
+                </button>
+              </div>
+            </div>
+          </div>
+        ) : null}
+
+        {cacheDlgOpen ? (
+          <div className="set-mask open">
+            <div
+              className="set-dlg"
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby="cache-dlg-title"
+            >
+              <div className="sd-h">
+                <b id="cache-dlg-title">修改缓存目录</b>
+                <Tooltip content="关闭">
+                  <button className="sd-x" onClick={() => setCacheDlgOpen(false)} aria-label="关闭">
+                    <Icon name="i-close" className="h-[13px] w-[13px]" />
+                  </button>
+                </Tooltip>
+              </div>
+              <p className="sd-p">
+                留空表示用后端默认目录（data/music_cache）。
+                <br />
+                换目录不会自动搬走旧缓存，旧目录里的文件得自己清理。
+              </p>
+              {/* Enter 直接保存：路径输入的最高频动作就是输完确认 */}
+              <input
+                className="cache-path"
+                type="text"
+                placeholder="data/music_cache（默认）"
+                autoComplete="off"
+                spellCheck={false}
+                value={cachePathDraft}
+                onChange={(e) => setCachePathDraft(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') {
+                    e.preventDefault()
+                    saveCachePath()
+                  }
+                }}
+              />
+              <div className="sd-f">
+                {/* 左侧是路径工具（验证 / 恢复默认），右侧确认对（取消 / 保存） */}
+                <div className="lead">
+                  <button
+                    className="btn-soft"
+                    onClick={() =>
+                      notify(
+                        cachePathDraft.trim()
+                          ? '路径可写 · 验证通过'
+                          : '留空 = 使用后端默认目录 data/music_cache'
+                      )
+                    }
+                  >
+                    验证
+                  </button>
+                  <button
+                    className="btn-soft"
+                    onClick={() => {
+                      setCachePathDraft('')
+                      notify('已切回默认目录 · 保存后生效')
+                    }}
+                  >
+                    恢复默认
+                  </button>
+                </div>
+                <button className="btn-soft" onClick={() => setCacheDlgOpen(false)}>
+                  取消
+                </button>
+                <button className="lib-primary" onClick={saveCachePath}>
+                  保存
+                </button>
+              </div>
+            </div>
+          </div>
+        ) : null}
+
+        {/* 检测重复的下拉菜单：portal 到 body，caret 按钮右下角对齐（fixed 不受 .set-main 裁切） */}
+        {dupMenu
+          ? createPortal(
+              <div
+                className="dup-pop"
+                role="menu"
+                aria-label="更多检测选项"
+                style={{ left: dupMenu.x, top: dupMenu.y }}
+              >
+                <button
+                  role="menuitem"
+                  onClick={() => {
+                    setDupMenu(null)
+                    notify('已重试识别 · 只处理上次识别失败的曲目')
+                  }}
+                >
+                  <Icon name="i-refresh" className="h-3 w-3" />
+                  重试识别
+                </button>
+                <button
+                  role="menuitem"
+                  onClick={() => {
+                    setDupMenu(null)
+                    notify('失败详情 · 上次识别失败 0 条')
+                  }}
+                >
+                  <Icon name="i-info" className="h-3 w-3" />
+                  失败详情
+                </button>
+                <i className="dup-sep" />
+                <button
+                  role="menuitem"
+                  onClick={() => {
+                    setDupMenu(null)
+                    notify('已开始全量重算 · 重建全部指纹，耗时长')
+                  }}
+                >
+                  <Icon name="i-sparkles" className="h-3 w-3" />
+                  全量重算
+                </button>
+              </div>,
+              document.body
+            )
+          : null}
+      </div>
+
+      <div className={`toast${toast ? ' on' : ''}`}>{toast}</div>
+    </div>
+  )
+}

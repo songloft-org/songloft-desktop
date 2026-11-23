@@ -1,0 +1,209 @@
+import { useCallback, useEffect, useRef, useState } from 'react'
+
+/**
+ * 无限滚动分页：数据集整体已在内存（曲库 / 收藏 / 最近播放 / 歌单详情），
+ * 「加载下一页」= 对全量数组做切片 + 模拟异步延迟，页面行为与真实接口一致
+ * （滚近底部自动取下一页、可失败可重试），后续接真接口只需把 setTimeout 换成 fetch。
+ */
+
+export type InfiniteState = {
+  /** 已加载数（受数据集长度收敛：数据被删时不会超过全量） */
+  loaded: number
+  total: number
+  loading: boolean
+  /** 全部加载完毕（空列表视为已完成，由 InfiniteFoot 决定空态不渲染页脚） */
+  done: boolean
+  /** 加载失败：页脚出现「点击重试」按钮，点 loadMore 重试 */
+  error: boolean
+  /** 滚动接近底部（IntersectionObserver 探测） */
+  nearBottom: boolean
+  /** 手动加载下一页：兜底按钮 / 失败重试共用 */
+  loadMore: () => void
+  /** 哨兵元素 ref：渲染在列表底部，IO 以它为探测目标 */
+  sentinelRef: (el: HTMLElement | null) => void
+}
+
+export type Infinite<T> = InfiniteState & { items: T[] }
+
+/** 从哨兵向上找最近的可滚动祖先（外滚页面 = .lib-outer；内滚列表 = .lt/.gs 根自身） */
+function scrollParent(el: HTMLElement): HTMLElement | null {
+  let p = el.parentElement
+  while (p) {
+    const oy = getComputedStyle(p).overflowY
+    if (oy === 'auto' || oy === 'scroll') return p
+    p = p.parentElement
+  }
+  return null
+}
+
+export function useInfinite<T>(
+  all: T[],
+  opts?: {
+    /** 每页条数（默认 30） */
+    pageSize?: number
+    /** 模拟网络延迟 ms（默认 500） */
+    delay?: number
+    /** 数据集「身份」变化时重置回第一页（数据源 / 子标签切换）。排序等纯重排不要传 */
+    resetKey?: string
+    /** 每成功加载 N 次模拟失败 1 次（0 = 从不失败），用于验证失败兜底 UI */
+    failEvery?: number
+  }
+): Infinite<T> {
+  const pageSize = opts?.pageSize ?? 30
+  const delay = opts?.delay ?? 500
+  const failEvery = opts?.failEvery ?? 0
+
+  const [count, setCount] = useState(() => Math.min(pageSize, all.length))
+  const [loading, setLoading] = useState(false)
+  const [error, setError] = useState(false)
+  const [nearBottom, setNearBottom] = useState(false)
+
+  // 命令式镜像：IO 回调 / 定时器里读到的必须是最新值（all 每次渲染都是新数组）
+  const allRef = useRef(all)
+  allRef.current = all
+  const countRef = useRef(count)
+  const loadingRef = useRef(false)
+  const failSeq = useRef(0)
+  const timer = useRef<number | null>(null)
+  const sentEl = useRef<HTMLElement | null>(null)
+  const ioRef = useRef<IntersectionObserver | null>(null)
+
+  const bump = useCallback((n: number) => {
+    countRef.current = n
+    setCount(n)
+  }, [])
+
+  const total = all.length
+  const loaded = Math.min(count, total)
+  const done = loaded >= total
+
+  const loadMore = useCallback(() => {
+    if (loadingRef.current) return // 重复加载防护
+    const cur = Math.min(countRef.current, allRef.current.length)
+    if (cur >= allRef.current.length) return // 已到底
+    loadingRef.current = true
+    setLoading(true)
+    setError(false)
+    timer.current = window.setTimeout(() => {
+      timer.current = null
+      loadingRef.current = false
+      failSeq.current += 1
+      if (failEvery && failSeq.current % failEvery === 0) {
+        setLoading(false)
+        setError(true) // 失败：交给页脚重试按钮
+        return
+      }
+      bump(Math.min(countRef.current + pageSize, allRef.current.length))
+      setLoading(false)
+      chainCheckRef.current?.()
+    }, delay)
+  }, [bump, delay, failEvery, pageSize])
+
+  // 追加一页后，若哨兵仍在触发区（页数据太少没填满视口），链式补载下一页
+  const chainCheckRef = useRef<(() => void) | null>(null)
+  chainCheckRef.current = () => {
+    const el = sentEl.current
+    if (!el) return
+    const sp = scrollParent(el)
+    const a = el.getBoundingClientRect()
+    const near = sp
+      ? a.top - sp.getBoundingClientRect().bottom < 240
+      : a.top < window.innerHeight + 240
+    if (near) loadMore()
+  }
+
+  // resetKey 变化（数据源 / 子标签切换）→ 重置回第一页
+  const resetKey = opts?.resetKey ?? ''
+  const firstKey = useRef(resetKey)
+  useEffect(() => {
+    if (firstKey.current === resetKey) return // 首次挂载不重置（useState 初值已就位）
+    firstKey.current = resetKey
+    if (timer.current) {
+      window.clearTimeout(timer.current)
+      timer.current = null
+    }
+    loadingRef.current = false
+    failSeq.current = 0
+    setError(false)
+    setNearBottom(false)
+    bump(Math.min(pageSize, allRef.current.length))
+  }, [resetKey, bump, pageSize])
+
+  // 哨兵挂载 → 建观察器：root 取运行时滚动祖先，rootMargin 提前 240px 触发
+  const sentinelRef = useCallback(
+    (el: HTMLElement | null) => {
+      if (sentEl.current === el) return
+      ioRef.current?.disconnect()
+      ioRef.current = null
+      sentEl.current = el
+      if (!el || typeof IntersectionObserver === 'undefined') return // IO 不可用 → 只剩按钮兜底
+      const root = scrollParent(el)
+      const io = new IntersectionObserver(
+        (entries) => {
+          for (const e of entries) {
+            setNearBottom(e.isIntersecting)
+            if (e.isIntersecting) loadMore() // 自动加载；done / loading 由 loadMore 自行拦截
+          }
+        },
+        { root, rootMargin: '240px 0px' }
+      )
+      io.observe(el)
+      ioRef.current = io
+    },
+    [loadMore]
+  )
+
+  // 卸载清理：挂起的定时器与观察器一并回收
+  useEffect(
+    () => () => {
+      if (timer.current) window.clearTimeout(timer.current)
+      ioRef.current?.disconnect()
+    },
+    []
+  )
+
+  return {
+    items: all.slice(0, loaded),
+    loaded,
+    total,
+    loading,
+    done,
+    error,
+    nearBottom,
+    loadMore,
+    sentinelRef
+  }
+}
+
+const FOOT_CLS =
+  'lt-foot border-line border-t col-span-full text-center text-ink-3 flex-none text-[9.5px] mt-1 pb-0 pt-1.5 px-1.5'
+const FOOT_BTN =
+  'if-btn [&.if-btn:hover]:text-accent bg-surface-2 border-0 cursor-pointer duration-[120ms] flex-none font-medium hover:bg-accent-soft px-2 py-[2px] rounded-[5px] text-[9.5px] text-ink-2 transition-all'
+
+/** 列表底部状态条：加载中 / 到底 / 失败重试 / 兜底按钮；空列表不渲染（空态交给页面自己） */
+export function InfiniteFoot({ inf, extra }: { inf: InfiniteState; extra?: string }) {
+  const { loading, done, error, nearBottom, total, loadMore } = inf
+  if (!total) return null
+  return (
+    <div className={FOOT_CLS} data-inf-foot>
+      {loading ? (
+        <span className="if-loading animate-pulse" aria-live="polite">
+          正在加载更多 ...
+        </span>
+      ) : error ? (
+        <button className={FOOT_BTN} onClick={loadMore}>
+          加载失败，点击重试
+        </button>
+      ) : done ? (
+        <span>
+          已经到底了 · 共 {total} 首{extra ? ' · ' + extra : ''}
+        </span>
+      ) : nearBottom ? (
+        <button className={FOOT_BTN} onClick={loadMore}>
+          加载更多
+        </button>
+      ) : null}
+      {!done ? <div ref={inf.sentinelRef} className="h-px" data-inf-sentinel></div> : null}
+    </div>
+  )
+}

@@ -103,7 +103,9 @@ function enterGuestIfNeeded(): void {
   const auth = useAuth.getState()
   if (auth.status === 'authenticated' || auth.guest) return
   auth.closeLogin()
-  useUi.getState().navigate({ name: 'local' })
+  // ★ 原型没有「本机磁盘文件」这一页（本地只是曲库的一个筛选档），严格 1:1 下不再跳页：
+  //   打开本地文件只负责「起播」，界面留在原处（迷你宿主窗那条路更是不经这里）。
+  useUi.getState().showSurface('native')
 }
 
 /** 收件箱的入口：一切「要放这些本地文件」都从这里进 */

@@ -1,5 +1,6 @@
 import { resolve } from 'node:path'
 import { defineConfig, externalizeDepsPlugin } from 'electron-vite'
+import tailwindcss from '@tailwindcss/vite'
 import react from '@vitejs/plugin-react'
 
 const shared = resolve(__dirname, 'src/shared')
@@ -37,7 +38,9 @@ export default defineConfig({
         '@': resolve(__dirname, 'src/renderer/src')
       }
     },
-    plugins: [react()],
+    // Tailwind 4 只接在渲染层：主进程 / preload 是 Node 侧，不需要也不该扫原子类。
+    // ★ 不照搬原型的 server.host = true —— 那会把开发服务器暴露到局域网。
+    plugins: [react(), tailwindcss()],
     server: {
       port: 5273
     },
