@@ -27,20 +27,24 @@ const ROW =
  */
 export function QueuePanel({
   rows,
+  small = false,
   headTop,
   onClose,
   onRowClick,
   onRemove
 }: {
   rows: readonly QueueRow[]
+  /** 迷你窗那一块：宽高都交给外面（窗口本身只有 300px 宽） */
+  small?: boolean
   /** 标题栏在上（底栏浮层）还是在下（迷你窗方案 A） */
   headTop?: boolean
   onClose?: () => void
   onRowClick?: (index: number) => void
   onRemove?: (index: number) => void
 }) {
+  const shell = small ? 'bg-surface flex flex-col h-full w-full overflow-hidden' : PANEL
   return (
-    <div className={`${PANEL}${headTop ? ' [&_.mq-head]:order-1 [&_.mq-list]:order-2' : ''}`}>
+    <div className={`${shell}${headTop ? ' [&_.mq-head]:order-1 [&_.mq-list]:order-2' : ''}`}>
       <div className="mq-head items-center flex flex-none gap-1.5 border-line border-t px-[9px] py-[7px] order-2 [&.order-1]:border-b [&.order-1]:border-t-0">
         <b className="flex-1 text-[11px] font-semibold text-ink">播放队列</b>
         <span className="text-[10px] text-ink-3">{rows.length} 首</span>

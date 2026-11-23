@@ -21,3 +21,13 @@ export function windowRole(): WindowRole {
 export function isMiniWindow(): boolean {
   return windowRole() !== 'main'
 }
+
+/**
+ * 这一窗是不是**播放器宿主**（主窗口，或本地文件会话里的迷你宿主窗）。
+ *
+ * 判据是「不是跟随者」而不是「是主窗口」：双击音频文件那一趟里没有主窗口，
+ * 迷你窗自己就是播放器（见 state/usePlayer 的分流）。
+ */
+export function isMiniHost(): boolean {
+  return windowRole() !== 'mini'
+}
