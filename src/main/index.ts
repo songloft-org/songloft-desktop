@@ -25,6 +25,7 @@ import {
   type MiniPlayerSnapshot,
   type MiniWindowLayout,
   type ServerEntry,
+  type WindowForm,
   type TraySnapshot
 } from '@shared/ipc'
 import type { PendingClientUpdate } from '@shared/update'
@@ -78,6 +79,7 @@ import { acceptPendingUpdate, readPendingUpdate } from './pending-update'
 import { ConfigStore } from './store'
 import { createTray, destroyTray, render as renderTray, type TrayDeps } from './tray'
 import { applyWindowOnTop, createMainWindow } from './windows'
+import { forgetWindowForm, setMiniFormLayout, setWindowForm } from './window-form'
 
 /**
  * ★ Linux 桌面集成身份（Wayland 的 app_id / X11 的 WM_CLASS）。
@@ -474,6 +476,7 @@ function toggleWindowVisibility(): void {
  */
 function attachWindowHandlers(window: BrowserWindow): void {
   window.on('closed', () => {
+    forgetWindowForm(window)
     // 只清理「当前这一个」：旧窗口延迟到达的 closed 不该抹掉新窗口的引用
     if (mainWindow !== window) return
     mainWindow = null
@@ -595,6 +598,19 @@ function registerIpcHandlers(): void {
     return win.isMaximized()
   })
   ipcMain.handle(IPC.windowClose, (event) => senderWindow(event)?.close())
+  /*
+   * 形态切换：同一个 BrowserWindow 在「完整界面 / 迷你条」之间换尺寸与外形。
+   * 迷你形态只对主窗口（本进程启动的那个普通窗口）成立；本地文件会话的宿主窗本来就是迷你条，
+   * 那个窗口走的是 mini:* 那组通道（mini.resize / ready），不在这里换形态。
+   */
+  ipcMain.handle(IPC.windowSetForm, (event, form: WindowForm) => {
+    const win = senderWindow(event)
+    if (win) setWindowForm(win, store, form)
+  })
+  ipcMain.handle(IPC.windowMiniLayout, (event, layout: MiniWindowLayout) => {
+    const win = senderWindow(event)
+    if (win) setMiniFormLayout(win, layout)
+  })
   ipcMain.handle(IPC.windowGetState, (event) => {
     const win = senderWindow(event)
     return {

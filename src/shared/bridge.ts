@@ -24,6 +24,7 @@ import type {
   ServerEntry,
   ServerProbeResult,
   TraySnapshot,
+  WindowForm,
   WindowState
 } from './ipc'
 import type { StoredCredentials } from './bridge-types'
@@ -68,6 +69,13 @@ export interface SongloftBridge {
     toggleMaximize(): Promise<boolean>
     close(): Promise<void>
     getState(): Promise<WindowState>
+    /**
+     * 切换窗口形态：`mini` = 同一窗口缩成迷你条，`main` = 还原。
+     * 不是开关两个窗口 —— 主窗口与迷你条共用同一个 BrowserWindow。
+     */
+    setForm(form: WindowForm): Promise<void>
+    /** 迷你形态下面板展开 / 高度变化：只调窗口几何 */
+    miniLayout(layout: MiniWindowLayout): Promise<void>
   }
   /**
    * 迷你窗口（独立 BrowserWindow，见 main/mini-window.ts）。

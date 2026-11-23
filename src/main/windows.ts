@@ -21,8 +21,8 @@ import type { ConfigStore } from './store'
  * ★ 初始尺寸（store 的 DEFAULT_WINDOW）已经压到 1080×660，所以「能缩到多小」这一档
  *   跟着往下让：不然一个 1080 宽的窗口配 1080 的最小宽，等于不能缩。
  */
-const MIN_WIDTH = 810
-const MIN_HEIGHT = 495
+export const MIN_WIDTH = 810
+export const MIN_HEIGHT = 495
 
 /**
  * 当前主窗口的「置顶」执行器。

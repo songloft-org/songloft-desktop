@@ -1,9 +1,13 @@
 import { useEffect, useRef, useState } from 'react'
 
+import { MINI_PANEL_DEFAULT_HEIGHT } from '@shared/ipc'
+
 import { BigScreen } from './components/BigScreen'
 import { ExtendedMode } from './components/ExtendedMode'
 import type { ExtView } from './components/ExtensionsPane'
 import { HomePane } from './components/HomePane'
+import { MiniBar } from './components/MiniPlayer'
+import { QueuePanel, type QueueRow } from './components/QueuePanel'
 import { LibraryPane, LikedPane, PlaylistsPane, RecentPane } from './components/MusicPanes'
 import { Overlay, type OverlayKind } from './components/Overlay'
 import { MODES, PlayerBar } from './components/PlayerBar'
@@ -26,6 +30,8 @@ import { useUi } from './state/useUi'
  */
 export function App() {
   const surface = useUi((state) => state.surface)
+  const windowForm = useUi((state) => state.windowForm)
+  const setWindowForm = useUi((state) => state.setWindowForm)
   const showSurface = useUi((state) => state.showSurface)
   const fullPlayer = useUi((state) => state.fullPlayer)
   const setFullPlayer = useUi((state) => state.setFullPlayer)
@@ -70,6 +76,8 @@ export function App() {
   }
 
   const [loggedIn, setLoggedIn] = useState(true)
+  // 迷你形态的队列浮层（同一窗口内的展开态；窗口高度由主进程跟着改）
+  const [miniQueueOpen, setMiniQueueOpen] = useState(false)
   // 桌面歌词：原型是独立的一屏（悬浮歌词条 + 字幕设置面板）。
   // ★ 主进程还没有字幕窗口，这一轮先以窗口内浮层呈现同一套 UI 供审核；
   //   接 API 的阶段再换成真正的置顶悬浮窗。
@@ -118,6 +126,10 @@ export function App() {
     return () => media.removeEventListener('change', apply)
   }, [settings.themeMode])
 
+  useEffect(() => {
+    document.documentElement.dataset.form = windowForm
+  }, [windowForm])
+
   // 最大化 / 全屏时把窗口阴影那圈边距收掉（否则四周会露出桌面）
   useEffect(() => {
     let alive = true
@@ -147,108 +159,167 @@ export function App() {
 
   const update = (patch: Partial<Settings>) => setSettings((current) => ({ ...current, ...patch }))
 
+  const miniRows: QueueRow[] = queue.map((track, index) => ({
+    idx: String(index + 1).padStart(2, '0'),
+    tt: track.title,
+    dur: track.duration.replace(/^0/, ''),
+    cur: index === curIdx
+  }))
+
+  const toggleMiniQueue = () => {
+    const next = !miniQueueOpen
+    setMiniQueueOpen(next)
+    void window.songloft.window.miniLayout({
+      expanded: next,
+      panelHeight: MINI_PANEL_DEFAULT_HEIGHT,
+      menu: false
+    })
+  }
+
+  const restoreMainWindow = () => {
+    if (miniQueueOpen) {
+      setMiniQueueOpen(false)
+      void window.songloft.window.miniLayout({ expanded: false, panelHeight: 0, menu: false })
+    }
+    setWindowForm('main')
+  }
+
   return (
     <>
       <div
         className="win"
+        data-form={windowForm}
         data-auth={loggedIn ? 'authenticated' : 'guest'}
         data-fullplayer={fullPlayer}
       >
-        <div className="surface-host">
-          {/*
+        <div className="form-main" data-hidden={windowForm !== 'main'}>
+          <div className="surface-host">
+            {/*
             ★ 两个内容面都常驻，并且**各自把自己的顶栏画在面内**（原型就是这么画的）。
               顶栏以前挂在 surface-host 外面，扩展态不渲染它 —— 切面时 surface-host 的高度
               会从 H-44 变成 H，整窗重新布局 + 重栅格，于是第一帧画不全（看起来「闪一下」）。
               放进面里之后，切面只是一次合成层切换，不再有尺寸变化。
           */}
-          <div className="surface" data-hidden={surface !== 'native'} inert={surface !== 'native'}>
-            <WinTopBar
-              onTheme={() => setOverlay('theme')}
-              onSettings={openSettings}
-              onGotoMini={() => void window.songloft.mini.setOpen(true)}
-              onGotoExtended={() => showSurface('extensions')}
-            />
-            {/* 设置页是普通内容页：侧边栏常驻，齿轮只是把内容区切到设置面板 */}
-            <div className="normal-body flex min-h-0 flex-1 [&_.content.on]:flex [&_.content]:mt-3 [&_.content]:hidden [&_.content]:flex-col [&_.content]:gap-3.5 [&_.content]:pb-[6px] [&_.content]:px-6.5">
-              <Sidebar active={pane} onChange={setPane} />
-              {pane === 'home' ? <HomePane onRandom={() => setPlaying(true)} /> : null}
-              {pane === 'library' ? <LibraryPane /> : null}
-              {pane === 'playlists' ? <PlaylistsPane /> : null}
-              {pane === 'liked' ? <LikedPane /> : null}
-              {pane === 'recent' ? <RecentPane /> : null}
-              {pane === 'settings' ? (
-                <SettingsPane
-                  settings={settings}
-                  update={update}
-                  onReset={() => setSettings(DEFAULT_SETTINGS)}
-                  loggedIn={loggedIn}
-                  onLogin={() => setLoggedIn(true)}
-                  onLogout={() => setLoggedIn(false)}
-                />
-              ) : null}
+            <div
+              className="surface"
+              data-hidden={surface !== 'native'}
+              inert={surface !== 'native'}
+            >
+              <WinTopBar
+                onTheme={() => setOverlay('theme')}
+                onSettings={openSettings}
+                onGotoMini={() => setWindowForm('mini')}
+                onGotoExtended={() => showSurface('extensions')}
+              />
+              {/* 设置页是普通内容页：侧边栏常驻，齿轮只是把内容区切到设置面板 */}
+              <div className="normal-body flex min-h-0 flex-1 [&_.content.on]:flex [&_.content]:mt-3 [&_.content]:hidden [&_.content]:flex-col [&_.content]:gap-3.5 [&_.content]:pb-[6px] [&_.content]:px-6.5">
+                <Sidebar active={pane} onChange={setPane} />
+                {pane === 'home' ? <HomePane onRandom={() => setPlaying(true)} /> : null}
+                {pane === 'library' ? <LibraryPane /> : null}
+                {pane === 'playlists' ? <PlaylistsPane /> : null}
+                {pane === 'liked' ? <LikedPane /> : null}
+                {pane === 'recent' ? <RecentPane /> : null}
+                {pane === 'settings' ? (
+                  <SettingsPane
+                    settings={settings}
+                    update={update}
+                    onReset={() => setSettings(DEFAULT_SETTINGS)}
+                    loggedIn={loggedIn}
+                    onLogin={() => setLoggedIn(true)}
+                    onLogout={() => setLoggedIn(false)}
+                  />
+                ) : null}
+              </div>
+              <PlayerBar
+                mode={mode}
+                onMode={() => setMode((current) => (current + 1) % MODES.length)}
+                playing={playing}
+                onToggle={() => setPlaying((current) => !current)}
+                liked={liked}
+                onLike={() => setLiked((current) => !current)}
+                onGotoBig={() => setFullPlayer(true)}
+                track={curTrack}
+                onPrev={prevTrack}
+                onNext={nextTrack}
+                queue={queue}
+                curIdx={curIdx}
+                onPlayIdx={playIdx}
+                onRemoveIdx={removeIdx}
+                subtitleOn={subtitleOpen}
+                onSubtitle={() => setSubtitleOpen((open) => !open)}
+              />
             </div>
-            <PlayerBar
-              mode={mode}
-              onMode={() => setMode((current) => (current + 1) % MODES.length)}
-              playing={playing}
-              onToggle={() => setPlaying((current) => !current)}
-              liked={liked}
-              onLike={() => setLiked((current) => !current)}
-              onGotoBig={() => setFullPlayer(true)}
-              track={curTrack}
-              onPrev={prevTrack}
-              onNext={nextTrack}
-              queue={queue}
-              curIdx={curIdx}
-              onPlayIdx={playIdx}
-              onRemoveIdx={removeIdx}
-              subtitleOn={subtitleOpen}
-              onSubtitle={() => setSubtitleOpen((open) => !open)}
-            />
+
+            <div
+              className="surface"
+              data-hidden={surface !== 'extensions'}
+              inert={surface !== 'extensions'}
+            >
+              <ExtendedMode
+                onGotoNormal={() => showSurface('native')}
+                view={extensionView}
+                onView={setExtensionView}
+              />
+            </div>
           </div>
 
-          <div
-            className="surface"
-            data-hidden={surface !== 'extensions'}
-            inert={surface !== 'extensions'}
-          >
-            <ExtendedMode
-              onGotoNormal={() => showSurface('native')}
-              view={extensionView}
-              onView={setExtensionView}
-            />
-          </div>
+          {subtitleOpen ? (
+            <div
+              className="absolute inset-0 z-[60] flex items-center justify-center bg-[rgba(0,0,0,.18)] p-6"
+              onClick={(event) => {
+                if (event.target === event.currentTarget) setSubtitleOpen(false)
+              }}
+            >
+              <div
+                className="max-h-full overflow-auto"
+                onClick={(event) => event.stopPropagation()}
+              >
+                <SubtitleMode mode={dark ? 'dark' : 'light'} />
+              </div>
+            </div>
+          ) : null}
+
+          {fullPlayer ? (
+            <div className="absolute inset-0 z-50">
+              <BigScreen
+                track={curTrack}
+                playing={playing}
+                onToggle={() => setPlaying((current) => !current)}
+                onPrev={prevTrack}
+                onNext={nextTrack}
+                liked={liked}
+                onLike={() => setLiked((current) => !current)}
+                mode={mode}
+                onMode={() => setMode((current) => (current + 1) % MODES.length)}
+                onBack={() => setFullPlayer(false)}
+              />
+            </div>
+          ) : null}
         </div>
 
-        {subtitleOpen ? (
-          <div
-            className="absolute inset-0 z-[60] flex items-center justify-center bg-[rgba(0,0,0,.18)] p-6"
-            onClick={(event) => {
-              if (event.target === event.currentTarget) setSubtitleOpen(false)
-            }}
-          >
-            <div className="max-h-full overflow-auto" onClick={(event) => event.stopPropagation()}>
-              <SubtitleMode mode={dark ? 'dark' : 'light'} />
-            </div>
-          </div>
-        ) : null}
-
-        {fullPlayer ? (
-          <div className="absolute inset-0 z-50">
-            <BigScreen
-              track={curTrack}
+        {/*
+          迷你形态：同一个窗口、同一棵 React 树，只换 JSX 与窗口几何。
+          所以播放状态（队列 / 当前曲 / 播放中）原地连续，不存在两份状态要对齐。
+        */}
+        <div className="form-mini" data-hidden={windowForm !== 'mini'}>
+          <div className="mq-stage flex w-[300px] flex-col gap-1.5">
+            <MiniBar
+              initialPlaying={playing}
               playing={playing}
+              queueOn={miniQueueOpen}
+              songTitle={curTrack.title}
+              songArtist={curTrack.artist}
+              curTime="1:24"
+              totalTime={curTrack.duration}
               onToggle={() => setPlaying((current) => !current)}
               onPrev={prevTrack}
               onNext={nextTrack}
-              liked={liked}
-              onLike={() => setLiked((current) => !current)}
-              mode={mode}
-              onMode={() => setMode((current) => (current + 1) % MODES.length)}
-              onBack={() => setFullPlayer(false)}
+              onRestore={restoreMainWindow}
+              onQueue={toggleMiniQueue}
             />
+            {miniQueueOpen ? <QueuePanel rows={miniRows} onClose={toggleMiniQueue} /> : null}
           </div>
-        ) : null}
+        </div>
       </div>
 
       <Overlay
