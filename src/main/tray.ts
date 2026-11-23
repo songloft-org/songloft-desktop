@@ -5,6 +5,8 @@
  * 所以整体包在 try/catch 里，失败只记一行日志。
  */
 
+import { execFile } from 'node:child_process'
+
 import { Menu, Tray, app, nativeImage } from 'electron'
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
@@ -12,6 +14,48 @@ import { join } from 'node:path'
 import type { MediaCommand, TraySnapshot } from '@shared/ipc'
 
 let tray: Tray | null = null
+
+/**
+ * 这个环境里托盘图标**真的画得出来吗**。
+ *
+ * ★ 为什么不能拿 `tray !== null` 当判据：Electron 在 Linux 上 `new Tray()` 只是往 DBus
+ *   注册一个 StatusNotifierItem —— GNOME 没装 AppIndicator 扩展时注册照样成功（不抛错），
+ *   只是图标永远不显示。判据必须是「org.kde.StatusNotifierWatcher 有没有 owner」：
+ *   那是桌面 shell 接收托盘图标的入口，GNOME 要靠 AppIndicator 扩展提供。
+ * ★ 非 Linux（Windows / macOS）托盘总是可用；Linux 检测是异步的，完成之前一律按
+ *   「不可用」算 —— 启动瞬间就点关闭的那一下会直接退出，这是更安全的落点。
+ */
+let traySupported = process.platform !== 'linux'
+
+export function isTraySupported(): boolean {
+  return traySupported
+}
+
+/** 只在 Linux 跑一次（app ready 后调用）：探测结果进 `traySupported`，失败按不可用计 */
+export function detectTraySupport(): void {
+  if (process.platform !== 'linux') return
+  execFile(
+    'dbus-send',
+    [
+      '--session',
+      '--print-reply',
+      '--dest=org.freedesktop.DBus',
+      '/org/freedesktop/DBus',
+      'org.freedesktop.DBus.NameHasOwner',
+      'string:org.kde.StatusNotifierWatcher'
+    ],
+    { timeout: 3000 },
+    (error, stdout) => {
+      traySupported = !error && stdout.includes('boolean true')
+      if (!traySupported) {
+        console.warn(
+          '[tray] 本环境没有 StatusNotifierWatcher（GNOME 缺 AppIndicator 扩展？），托盘图标画不出来' +
+            '—— closeToTray 失效：关窗即退出，不再藏出找不到的幽灵进程'
+        )
+      }
+    }
+  )
+}
 
 /**
  * 托盘图标的候选路径。

@@ -77,7 +77,14 @@ import { PORTABLE_MARKER_FILE, chooseUserDataDir, portableDataDir } from '@share
 import { isNewerVersion } from '@shared/version'
 import { acceptPendingUpdate, readPendingUpdate } from './pending-update'
 import { ConfigStore } from './store'
-import { createTray, destroyTray, render as renderTray, type TrayDeps } from './tray'
+import {
+  createTray,
+  destroyTray,
+  detectTraySupport,
+  isTraySupported,
+  render as renderTray,
+  type TrayDeps
+} from './tray'
 import { createMainWindow } from './windows'
 import { applyFormOnTop, forgetWindowForm, setMiniFormLayout, setWindowForm } from './window-form'
 
@@ -491,6 +498,12 @@ function attachWindowHandlers(window: BrowserWindow): void {
   window.on('close', (event) => {
     if (isQuitting) return
     if (!store.getSettings().closeToTray) return
+    /*
+     * ★ 托盘图标画不出来的环境（GNOME 缺 AppIndicator 扩展，见 tray.ts 的探测），
+     *   藏起来就是一个找不到的幽灵进程 —— 用户从界面再也够不到退出键。这种环境下
+     *   放行关闭，走 window-all-closed → 退出；closeToTray 只在图标真的存在时生效。
+     */
+    if (!isTraySupported()) return
     event.preventDefault()
     collapseWindow(window)
   })
@@ -906,6 +919,8 @@ if (gotTheLock) {
       attachWindowHandlers(mainWindow)
     }
 
+    // 托盘支持探测是异步的（DBus 询问），结果供 close 拦截与托盘菜单使用；不等它，越快越好
+    detectTraySupport()
     createTray(trayDeps)
     disposeMediaKeys = registerMediaKeys(broadcastMediaCommand)
 
