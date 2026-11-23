@@ -1,6 +1,7 @@
 import type { CSSProperties } from 'react'
 
 import { Icon } from './ui/Icon'
+import { flashTip } from './ui/Tooltip'
 import { Tooltip } from './ui/Tooltip'
 
 /** 内联兜底：不依赖样式表是否已更新（dev 缓存/热更失效时 CSS 可能落后于 JSX） */
@@ -18,6 +19,18 @@ const ICON_BTN =
  *   命中的是它的容器而不是标题栏，窗口就拖不动了（`-webkit-app-region` 只按元素矩形算）。
  *   中间段只占自己内容宽，两侧空白直接属于 `.win-topbar` 的 drag 区域。
  */
+/**
+ * 【临时诊断】把顶栏上每次 pointerdown 的命中对象直接显示出来。
+ * 若点击后**没有任何提示**，说明按下事件根本没进渲染层（被拖拽区在浏览器进程里消费）。
+ */
+function reportHit(event: React.PointerEvent): void {
+  const target = event.target as HTMLElement
+  const cls = (target.getAttribute('class') || '').split(' ')[0] || '-'
+  const region =
+    (getComputedStyle(target) as unknown as { webkitAppRegion?: string }).webkitAppRegion ?? '-'
+  flashTip(`命中 ${target.tagName}.${cls} · ${region}`, 2500)
+}
+
 export function WinTopBar({
   onTheme,
   onSettings,
@@ -30,7 +43,10 @@ export function WinTopBar({
   onGotoExtended: () => void
 }) {
   return (
-    <div className="win-topbar titlebar items-center bg-surface border-line border-b flex gap-3.5 h-11 relative px-3.5 py-0">
+    <div
+      className="win-topbar titlebar items-center bg-surface border-line border-b flex gap-3.5 h-11 relative px-3.5 py-0"
+      onPointerDownCapture={reportHit}
+    >
       <div className="items-center flex flex-none gap-3.5">
         <div className="brand-mark bg-[image:var(--logo-url)] bg-center bg-no-repeat bg-contain flex-none h-5 w-5"></div>
         <div className="win-logo items-center flex text-[12px] font-semibold gap-2 whitespace-nowrap">
