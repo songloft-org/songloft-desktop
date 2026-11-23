@@ -101,6 +101,8 @@ export function MiniBar({
   totalTime,
   onRestore,
   playing: playingProp,
+  mode,
+  onMode,
   onToggle,
   onPrev,
   onNext
@@ -115,16 +117,27 @@ export function MiniBar({
   onQueue?: () => void
   /** 传入时受控（主窗口切形态时用同一份播放状态） */
   playing?: boolean
+  /**
+   * 播放模式档位（0 随机 / 1 列表循环 / 2 单曲循环，与 MODES 对齐）。
+   * 传入 = 受控：档位读真实播放器、由 onMode 轮换；不传 = 原型演示的本地状态。
+   */
+  mode?: number
+  onMode?: () => void
   onToggle?: () => void
   onPrev?: () => void
   onNext?: () => void
 }) {
-  const [modeIdx, setModeIdx] = useState(1)
+  const [localModeIdx, setLocalModeIdx] = useState(1)
   const [localPlaying, setLocalPlaying] = useState(initialPlaying)
   const playing = playingProp ?? localPlaying
+  const modeIdx = mode ?? localModeIdx
   const togglePlay = () => {
     if (onToggle) onToggle()
     else setLocalPlaying((value) => !value)
+  }
+  const cycleMode = () => {
+    if (onMode) onMode()
+    else setLocalModeIdx((v) => (v + 1) % MODES.length)
   }
 
   return (
@@ -168,10 +181,7 @@ export function MiniBar({
         </div>
         <div className="m-transport items-center flex flex-none gap-[3px]">
           <Tooltip content={MODES[modeIdx].title}>
-            <button
-              className={M_BTN_MODE}
-              onClick={() => setModeIdx((v) => (v + 1) % MODES.length)}
-            >
+            <button className={M_BTN_MODE} onClick={cycleMode}>
               <Icon name={MODES[modeIdx].icon} />
             </button>
           </Tooltip>

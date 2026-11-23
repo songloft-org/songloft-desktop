@@ -58,6 +58,8 @@ function MiniForm({
   onToggle,
   onPrev,
   onNext,
+  mode,
+  onMode,
   queueOn,
   onRestore,
   onQueue
@@ -67,6 +69,9 @@ function MiniForm({
   onToggle: () => void
   onPrev: () => void
   onNext: () => void
+  /** 播放模式档位（0 随机 / 1 列表循环 / 2 单曲循环）：受控，与主播放条同一份状态 */
+  mode: number
+  onMode: () => void
   queueOn: boolean
   onRestore: () => void
   onQueue: () => void
@@ -88,6 +93,8 @@ function MiniForm({
       onToggle={onToggle}
       onPrev={onPrev}
       onNext={onNext}
+      mode={mode}
+      onMode={onMode}
       onRestore={onRestore}
       onQueue={onQueue}
     />
@@ -448,6 +455,8 @@ export function App() {
               onToggle={onToggle}
               onPrev={onPrev}
               onNext={onNext}
+              mode={mode}
+              onMode={onMode}
               queueOn={miniQueueOpen}
               onRestore={restoreMainWindow}
               onQueue={toggleMiniQueue}

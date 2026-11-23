@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import type { Song } from '@/lib/data'
 import type { RadioRow } from '@/lib/dataset'
 import { CARD, CV, GS_FLOW, LT_FLOW, RB, ROW } from '@/lib/wbui'
+import { usePlayer } from '@/state/usePlayer'
 import { Icon } from './ui/Icon'
 import { Tooltip } from './ui/Tooltip'
 import { LibraryList, TrackRow } from './LibraryCore'
@@ -395,12 +396,21 @@ export function RadioList({
 }: {
   stations: (RadioRow & { vid?: boolean })[]
   favAll?: boolean
-  /** 点播放/暂停钮：true = 要播这个台。on 态视觉仍由本组件本地记账（乐观置位） */
+  /** 点播放/暂停钮：true = 要播这个台；false = 要暂停（调用方转给播放器，这里只上报意图） */
   onPlay?: (station: RadioRow & { vid?: boolean }, play: boolean) => void
 }) {
   const [copied, setCopied] = useState('')
-  const [playing, setPlaying] = useState('')
   const [favs, setFavs] = useState<Record<string, boolean>>({})
+
+  /*
+   * 行上的「正在播」读**真实播放器**（usePlayer）：当前曲就是这个台（流地址对上）且
+   * 在播放才算 on。不再本地记账 —— 暂停走播放条、切歌走队列时，这里的亮灭自动跟随。
+   */
+  const playing = usePlayer((s) => s.playing)
+  const currentUrl = usePlayer((s) => {
+    const song = s.currentSong()
+    return song ? song.source_url || song.url || '' : ''
+  })
 
   const copy = (r: RadioRow) => {
     try {
@@ -421,7 +431,7 @@ export function RadioList({
         }
       >
         {stations.map((r) => {
-          const on = playing === r.n
+          const on = playing && currentUrl === r.url
           const fav = favAll || !!favs[r.n] // 收藏页本身就是收藏集合 → 心形一开始就实心
           const title = on
             ? '暂停'
@@ -468,11 +478,7 @@ export function RadioList({
                   <button
                     className={RAD_PLAY}
                     onClick={() => {
-                      if (r.live) {
-                        const next = !on
-                        setPlaying(next ? r.n : '')
-                        onPlay?.(r, next)
-                      }
+                      if (r.live) onPlay?.(r, !on)
                     }}
                   >
                     <Icon name={on ? 'i-pause' : 'i-play'} />
