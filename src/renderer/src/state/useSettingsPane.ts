@@ -118,7 +118,8 @@ function toAppPatch(settings: Settings): Partial<AppSettings> {
 async function pushServer(client: ApiClient, patch: Partial<Settings>): Promise<void> {
   const jobs: Promise<unknown>[] = []
   if (patch.normalize !== undefined) {
-    jobs.push(setVolumeNormalize(client, { enabled: patch.normalize, loudness: -16 }))
+    // 只切开关、不带响度：响度是服务端独立配置（-40~-5），硬编码会把自定义值重置掉
+    jobs.push(setVolumeNormalize(client, { enabled: patch.normalize }))
   }
   if (patch.autoPlaylist !== undefined) {
     jobs.push(setScanAutoCreatePlaylists(client, patch.autoPlaylist !== 0))

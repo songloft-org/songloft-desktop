@@ -694,7 +694,12 @@ export function getVolumeNormalize(client: ApiClient): Promise<VolumeNormalizeSe
 
 export function setVolumeNormalize(
   client: ApiClient,
-  setting: VolumeNormalizeSetting
+  /**
+   * loudness 可省略：后端只在提供时校验并覆写（music.go 的 req.Loudness 指针语义），
+   * 省略 = 保持服务端现有响度不动。切换开关时不要带响度——那是另一个设置项，
+   * 硬编码 -16 会把用户在服务端自定义的响度悄悄重置掉。
+   */
+  setting: { enabled: boolean; loudness?: number }
 ): Promise<void> {
   return client.request<void>('/settings/volume-normalize', { method: 'PUT', body: setting })
 }
