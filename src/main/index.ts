@@ -593,6 +593,11 @@ function registerIpcHandlers(): void {
   ipcMain.handle(IPC.windowToggleMaximize, (event) => {
     const win = senderWindow(event)
     if (!win) return false
+    /*
+     * 迷你形态把 maximizable 关掉了（见 window-form.ts 的 enforceNonMaximized）：
+     * 程序化调用这条路也要堵 —— 不可最大化的窗口对这条 IPC 一律不动。
+     */
+    if (!win.isMaximizable()) return win.isMaximized()
     if (win.isMaximized()) win.unmaximize()
     else win.maximize()
     return win.isMaximized()

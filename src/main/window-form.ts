@@ -32,6 +32,38 @@ type MainBounds = { x: number; y: number; width: number; height: number; maximiz
 const savedMain = new Map<number, MainBounds>()
 const currentForm = new Map<number, WindowForm>()
 const lastLayout = new Map<number, MiniWindowLayout>()
+/** 迷你态挂的「最大化即还原」兜底监听：还原成主界面时按 id 摘掉 */
+const antiMaxHandlers = new Map<number, () => void>()
+
+/**
+ * 迷你形态强制非最大化：**一切**最大化途径都要堵死。
+ *
+ *   · 系统窗口菜单的最大化项 / 双击标题栏（drag 区）/ 拖到屏幕边缘的吸附 / Win+上 ——
+ *     都走 `setMaximizable(false)`：Windows 上这几条全部由它一并禁掉；
+ *   · Wayland 下部分合成器（如 Mutter 的边缘平铺）不一定尊重 maximizable —— 兜底监听
+ *     `maximize` 事件，一进来就还原（min=max 已锁死尺寸，吸附本身也进不来，这是双保险）；
+ *   · `setFullScreenable(false)` 堵住「全屏」这一旁路（macOS 长按绿灯 / 部分 WM 的平铺）。
+ * ★ 代价与还原：maximizable 是窗口级开关，还原成主界面时要把两把都开回去
+ *   （exitMini 里按 savedMain.maximized 恢复最大化才能正常工作）。
+ */
+function enforceNonMaximized(win: BrowserWindow): void {
+  win.setMaximizable(false)
+  win.setFullScreenable(false)
+  const block = (): void => {
+    if (!win.isDestroyed() && win.isMaximized()) win.unmaximize()
+  }
+  win.on('maximize', block)
+  antiMaxHandlers.set(win.id, block)
+}
+
+/** 还原成主界面：摘掉兜底监听，把最大化能力交还给主窗口 */
+function releaseMaximize(win: BrowserWindow): void {
+  const block = antiMaxHandlers.get(win.id)
+  if (block) win.removeListener('maximize', block)
+  antiMaxHandlers.delete(win.id)
+  win.setMaximizable(true)
+  win.setFullScreenable(true)
+}
 
 function formOf(win: BrowserWindow): WindowForm {
   return currentForm.get(win.id) ?? 'main'
@@ -95,6 +127,7 @@ function enterMini(win: BrowserWindow, store: ConfigStore): void {
   win.setMaximumSize(width, height)
   win.setBounds({ x: bounds.x, y: bounds.y, width, height })
   lockSize(win, width, height)
+  enforceNonMaximized(win)
   applyFormOnTop(win, store, 'mini')
 }
 
@@ -156,4 +189,6 @@ export function forgetWindowForm(win: BrowserWindow): void {
   savedMain.delete(win.id)
   currentForm.delete(win.id)
   lastLayout.delete(win.id)
+  if (!win.isDestroyed()) releaseMaximize(win)
+  antiMaxHandlers.delete(win.id)
 }
