@@ -32,9 +32,12 @@ const mini = isMiniWindow()
 if (mini) document.documentElement.dataset.mini = 'true'
 
 if (!mini) {
-  void useAuth.getState().bootstrap().catch((error: unknown) => {
-    console.warn('[auth] 会话引导失败，按未登录处理', error)
-  })
+  void useAuth
+    .getState()
+    .bootstrap()
+    .catch((error: unknown) => {
+      console.warn('[auth] 会话引导失败，按未登录处理', error)
+    })
   installLocalFileIntake()
 }
 
