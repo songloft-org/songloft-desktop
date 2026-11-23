@@ -35,8 +35,12 @@ const M_BTN_PLAY = `m-btn play ${MBTN_CORE}`
 const M_VOL =
   'm-vol [&_.icon]:text-ink-2 [&_.icon]:flex-none [&_.icon]:h-3.5 [&_.icon]:w-3.5 items-center flex flex-1 gap-[5px] min-w-0'
 
+/*
+ * 整条都是窗口拖拽区（封面 + 按钮之外的空白都能拖窗口）；
+ * 里面的 button 由 base.css 的 `.titlebar button` 规则统一 no-drag，保证可点。
+ */
 const MINI_PLAYER =
-  'mini-player bg-surface border-line border-solid border h-12 overflow-hidden relative rounded-[9px] shadow-[var(--shadow)] w-[300px]'
+  'mini-player titlebar bg-surface border-line border-solid border h-12 overflow-hidden relative rounded-[9px] shadow-[var(--shadow)] w-[300px]'
 const M_PROG =
   "m-prog [&_i::after]:bg-accent [&_i::after]:content-[''] [&_i::after]:h-1.5 [&_i::after]:absolute [&_i::after]:rounded-full [&_i::after]:right-[-3px] [&_i::after]:top-[-1.5px] [&_i::after]:w-1.5 [&_i]:bg-accent [&_i]:block [&_i]:h-full [&_i]:relative [&_i]:w-[44%] before:-bottom-0.5 before:content-[''] before:left-0 before:absolute before:right-0 before:-top-1 bg-line bottom-0 h-[3px] left-0 absolute right-0 z-4"
 
