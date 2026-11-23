@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { MouseEvent } from 'react'
 import type { SongSortField, Song as ServerSong } from '@shared/types'
-import { recTracks, playlistCards, type Song } from '@/lib/data'
+import { playlistCards, type Song } from '@/lib/data'
 import type { RadioRow } from '@/lib/dataset'
 import { radioToRow, songToRow } from '@/lib/song-row'
 import { formatBytes } from '@/lib/format'
+import { mapLimit } from '@/lib/concurrency'
 import { pickLocalFiles, useLocalFiles } from '@/state/useLocalFiles'
 import { PLC, PLART, RMI, RMH } from '@/lib/wbui'
 import {
@@ -22,6 +23,7 @@ import {
   RADIO_FAVORITE_PLAYLIST_ID,
   usePlaylists
 } from '@/state/usePlaylists'
+import { useSettings } from '@/state/useSettings'
 import { Icon } from './ui/Icon'
 import { Tooltip } from './ui/Tooltip'
 import { LibraryList } from './LibraryCore'
@@ -320,7 +322,9 @@ export function LibraryPane() {
   const [entry, setEntry] = useState('')
   const [path, setPath] = useState<string[]>([])
   const [openFolders, setOpenFolders] = useState<Record<string, boolean>>({})
-  const [favs, setFavs] = useState<Set<string>>(new Set())
+  // 行内红心读真实收藏集合（usePlaylists.favoriteIds；loadFavorites 在会话就绪后同步）
+  const favoriteIds = usePlaylists((s) => s.favoriteIds)
+  const favs = useMemo(() => new Set(Array.from(favoriteIds, String)), [favoriteIds])
   const [toast, setToast] = useState('')
   const [menu, setMenu] = useState<{ id: string; rect: DOMRect } | null>(null)
   const [delCtx, setDelCtx] = useState<{ id: string } | null>(null)
@@ -332,6 +336,10 @@ export function LibraryPane() {
   const auth = useAuth()
   const libraryRevision = useLibrary((s) => s.revision)
   const client = auth.status === 'authenticated' ? auth.client : null
+  // 收藏集合同步：进页 / 扫描结束后要一次（行内红心与「收藏」菜单都读它）
+  useEffect(() => {
+    if (client) void usePlaylists.getState().loadFavorites()
+  }, [client, libraryRevision])
   // 电台列表：真数据源（type=radio 的歌曲一次拉全；数量级小，不分页）
   const [stations, setStations] = useState<RadioStation[]>([])
   const loadStations = useCallback(() => {
@@ -540,17 +548,18 @@ export function LibraryPane() {
     if (delCtx) delCancelRef.current?.focus()
   }, [delCtx?.id])
   const toggleFav = (id: string) => {
-    setFavs((m) => {
-      const n = new Set(m)
-      if (n.has(id)) {
-        n.delete(id)
-        notify('已取消收藏')
-      } else {
-        n.add(id)
-        notify('已收藏')
-      }
-      return n
-    })
+    if (!client) {
+      notify('未连接服务器')
+      return
+    }
+    const fav = !favoriteIds.has(Number(id))
+    void usePlaylists
+      .getState()
+      .setFavorite(Number(id), fav)
+      .then(() => notify(fav ? '已收藏' : '已取消收藏'))
+      .catch((error: unknown) => {
+        notify('收藏失败：' + (error instanceof Error ? error.message : '未知错误'))
+      })
   }
   // 列表行的「移除」（本地 tab 的 actKind='del'）：只从收件箱去掉，不动磁盘文件
   const removeRow = (id: string) => {
@@ -2178,10 +2187,13 @@ export function LikedPane() {
 export function RecentPane() {
   const [view, setView] = useState<'list' | 'grid'>('list')
   const { select } = useSelection()
-  const [recList, setRecList] = useState<Song[]>(recTracks)
-  // 总数即真实数据集长度（原稿写死 46 与数据对不上）
-  const [total, setTotal] = useState(recTracks.length)
-  const [favs, setFavs] = useState<Set<string>>(new Set())
+  // ── 真数据源：本机偏好 recentSongIds（播放成功时写，上限 200）→ 按 id 反查 ──
+  const auth = useAuth()
+  const client = auth.status === 'authenticated' ? auth.client : null
+  const recentIds = useSettings((s) => s.settings.recentSongIds)
+  const favoriteIds = usePlaylists((s) => s.favoriteIds)
+  const [recList, setRecList] = useState<Song[]>([])
+  const [loadingRec, setLoadingRec] = useState(false)
   const [toast, setToast] = useState('')
   const [menu, setMenu] = useState<{ id: string; rect: DOMRect } | null>(null)
   const menuRef = useRef<HTMLDivElement>(null)
@@ -2192,6 +2204,34 @@ export function RecentPane() {
     window.clearTimeout((notify as unknown as { t?: number }).t)
     ;(notify as unknown as { t?: number }).t = window.setTimeout(() => setToast(''), 1500)
   }
+
+  // idsKey（逗号串）而不是 recentIds 数组：后者每次渲染都是新的，当依赖会无限重取
+  const idsKey = recentIds.join(',')
+  useEffect(() => {
+    if (!client || !recentIds.length) {
+      setRecList([])
+      setLoadingRec(false)
+      return
+    }
+    let alive = true
+    setLoadingRec(true)
+    const api = client
+    // 规模有界（≤200）：并发限 8 反查详情；后端已删掉的歌静默丢弃
+    mapLimit(recentIds, 8, (id) =>
+      api
+        .request<ServerSong>(`/songs/${id}`)
+        .then(songToRow)
+        .catch(() => null)
+    ).then((rows) => {
+      if (!alive) return
+      setRecList(rows.filter((s): s is Song => s !== null))
+      setLoadingRec(false)
+    })
+    return () => {
+      alive = false
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- 语义就是「可见 id 集合变了才重拉」
+  }, [idsKey, client])
 
   const songs = recList
   // 无限滚动分页：recList 是可变列表（移除 / 清空），loaded 由 hook 按 length 收敛，无需 resetKey
@@ -2213,23 +2253,28 @@ export function RecentPane() {
     } // 再点同一个 ⋯ = 收起
     setMenu({ id, rect: e.currentTarget.getBoundingClientRect() })
   }
+  // 行内红心与真实收藏集合同步（favoriteIds 只在登录后有意义）
+  const favs = useMemo(() => new Set(Array.from(favoriteIds, String)), [favoriteIds])
   const toggleFav = (id: string) => {
-    setFavs((m) => {
-      const n = new Set(m)
-      if (n.has(id)) {
-        n.delete(id)
-        notify('已取消收藏')
-      } else {
-        n.add(id)
-        notify('已收藏')
-      }
-      return n
-    })
+    if (!client) {
+      notify('未连接服务器')
+      return
+    }
+    const fav = !favoriteIds.has(Number(id))
+    void usePlaylists
+      .getState()
+      .setFavorite(Number(id), fav)
+      .then(() => notify(fav ? '已收藏' : '已取消收藏'))
+      .catch((error: unknown) => {
+        notify('收藏失败：' + (error instanceof Error ? error.message : '未知错误'))
+      })
   }
-  // 从最近播放移除是真删：行从列表里拿掉，总数一起减，不然数字当场对不上（原稿 removeRecent）
+  // 从最近播放移除 = 从本机偏好里去掉这条记录（真删，列表随后自动重取）
   const removeRecent = (id: string) => {
-    setRecList((s) => s.filter((x) => x.id !== id))
-    setTotal((t) => Math.max(0, t - 1))
+    const remove = new Set([Number(id)])
+    void useSettings.getState().patch({
+      recentSongIds: recentIds.filter((x) => !remove.has(x))
+    })
     notify('已从最近播放移除')
   }
   const menuAct = (k: string) => {
@@ -2272,13 +2317,12 @@ export function RecentPane() {
     }
   }
   const clearRecent = () => {
-    if (!recList.length) {
+    if (!recentIds.length) {
       notify('最近播放已经是空的')
       return
     }
-    setRecList([])
-    setTotal(0)
-    notify('已清空最近播放记录 · 只删本机日志，收藏还在')
+    void useSettings.getState().patch({ recentSongIds: [] })
+    notify('已清空最近播放记录 · 只删本机记录，收藏还在')
   }
   return (
     <div className={CONTENT} data-pane="recent">
@@ -2287,8 +2331,12 @@ export function RecentPane() {
           <div>
             <div className={V_TITLE}>最近播放</div>
             <div className={V_SUB}>
-              近 7 天 · {empty ? '还没有记录' : '已加载 ' + inf.loaded + ' / ' + total + ' 首'} ·
-              记录只留在本机
+              {loadingRec
+                ? '正在读取…'
+                : empty
+                  ? '还没有记录'
+                  : '已加载 ' + inf.loaded + ' / ' + recentIds.length + ' 首'}{' '}
+              · 记录只留在本机
             </div>
           </div>
           <div className="vh-acts [&_.vsw]:ml-0 items-center flex flex-none gap-2">

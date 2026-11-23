@@ -6,6 +6,7 @@ import { MiniApp } from './MiniApp'
 import { isMiniWindow } from './lib/window-role'
 import { installLocalFileIntake } from './state/useLocalFiles'
 import { useAuth } from './state/useAuth'
+import { useSettings } from './state/useSettings'
 
 import './styles/theme.css'
 import './styles/base.css'
@@ -39,6 +40,13 @@ if (!mini) {
       console.warn('[auth] 会话引导失败，按未登录处理', error)
     })
   installLocalFileIntake()
+  // 应用设置（含最近播放 recentSongIds / 歌词偏好）：曲库与播放核心都读它
+  void useSettings
+    .getState()
+    .load()
+    .catch((error: unknown) => {
+      console.warn('[settings] 读取失败，暂用默认配置', error)
+    })
 }
 
 window.addEventListener('dragover', (event) => event.preventDefault())
