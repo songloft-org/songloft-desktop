@@ -536,6 +536,13 @@ export interface ClientUiSettings {
   rememberProgress: boolean
   autoNext: boolean
   trayIcon: boolean
+  /**
+   * 两个形态各自的窗口置顶（与 AppSettings 的同名顶层字段语义重合，保存时同时写两份）。
+   * 原型设置面板没有这两项，是后来补的：miniAlwaysOnTop 默认开（迷你条浮在别的东西旁边
+   * 才有意义），大窗口默认关（见 AppSettings 那两个字段的说明）。
+   */
+  alwaysOnTop: boolean
+  miniAlwaysOnTop: boolean
   volume: number
   playMode: number
   quality: number
@@ -583,6 +590,8 @@ export const UI_BOOLEAN_KEYS = [
   'rememberProgress',
   'autoNext',
   'trayIcon',
+  'alwaysOnTop',
+  'miniAlwaysOnTop',
   'normalize',
   'fingerprint',
   'writeTags',
@@ -598,6 +607,9 @@ export const DEFAULT_UI_SETTINGS: ClientUiSettings = {
   rememberProgress: true,
   autoNext: true,
   trayIcon: true,
+  // 与 AppSettings 顶层那两份同名字段同值起步（大窗口关、迷你条开），保存时双写保证不漂移
+  alwaysOnTop: false,
+  miniAlwaysOnTop: true,
   volume: 100,
   playMode: 0,
   quality: 0,

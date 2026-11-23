@@ -108,7 +108,10 @@ function toAppPatch(settings: Settings): Partial<AppSettings> {
     allowInsecureTls: settings.skipTlsVerify,
     localCacheMaxSize: CACHE_BYTES[settings.clientCacheMax],
     updateMode: UPDATE_MODES[settings.updateMode],
-    closeToTray: settings.trayIcon
+    closeToTray: settings.trayIcon,
+    // 置顶两份同名直传：主进程的窗口形态切换（window-form.ts）只读顶层那两份
+    alwaysOnTop: settings.alwaysOnTop,
+    miniAlwaysOnTop: settings.miniAlwaysOnTop
   }
 }
 

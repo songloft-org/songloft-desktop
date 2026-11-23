@@ -672,6 +672,15 @@ export function SettingsPane({
             <Row title="显示托盘图标" sub="托盘里保留入口与媒体控制，主窗口关掉也还在">
               <Toggle on={settings.trayIcon} onChange={set('trayIcon')} />
             </Row>
+            <Row
+              title="迷你播放器置顶"
+              sub="切成迷你条时浮在其他窗口上层；Wayland 原生会话不支持置顶，需以 X11 后端启动"
+            >
+              <Toggle on={settings.miniAlwaysOnTop} onChange={set('miniAlwaysOnTop')} />
+            </Row>
+            <Row title="主窗口置顶" sub="完整界面浮在其他窗口上层；与迷你条那份互不影响">
+              <Toggle on={settings.alwaysOnTop} onChange={set('alwaysOnTop')} />
+            </Row>
             <div className="set-danger">
               <div>
                 <b>恢复默认设置</b>
