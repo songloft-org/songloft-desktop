@@ -1,155 +1,393 @@
-import { useCallback } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 
-import { isDisplayable, pluginDisplayName, pluginTipText, type JSPlugin } from '@shared/plugin'
-import { EmptyState } from '@/components/EmptyState'
-import { PageHeader } from '@/components/PageHeader'
+import {
+  checkPluginUpdate,
+  cleanupPluginStorage,
+  getPluginKeepAlive,
+  setPluginKeepAlive,
+  uploadPlugin
+} from '@/api/plugins'
+import { ExtDetailModal } from '@/components/ExtDetailModal'
 import { Icon } from '@/components/ui/Icon'
 import { Tooltip } from '@/components/ui/Tooltip'
+import { toExtView, toneStyle, type ExtView } from '@/lib/extension-view'
 import { togglePlugin, uninstallPlugin } from '@/lib/plugin-actions'
+import { requireClient } from '@/state/useAuth'
+import { confirmDialog } from '@/state/useConfirm'
 import { orderOfInstalled, useOrderedPlugins, usePlugins } from '@/state/usePlugins'
-import { useExtensionRuntime } from '@/state/usePlugins'
+import { toast } from '@/state/useToasts'
 import { useUi } from '@/state/useUi'
 
-/** 一行已装插件：名称 / 版本 / 状态 / 启停 / 打开 / 上移下移 / 卸载 */
-function PluginRow({ plugin, index, total }: { plugin: JSPlugin; index: number; total: number }) {
-  const navigate = useUi((state) => state.navigate)
-  const setOrder = usePlugins((state) => state.setOrder)
-  const runtime = useExtensionRuntime(plugin.entryPath)
-  const enabled = plugin.status === 'active'
-  const displayable = isDisplayable(plugin)
-
-  const move = (delta: number) => {
-    const ordered = usePlugins.getState().plugins
-    const order = orderOfInstalled(ordered)
-    const from = order.indexOf(plugin.entryPath)
-    const to = from + delta
-    if (from < 0 || to < 0 || to >= order.length) return
-    const next = [...order]
-    const [moved] = next.splice(from, 1)
-    next.splice(to, 0, moved)
-    void setOrder(next)
-  }
-
-  return (
-    <div className="ext-row group flex items-center gap-2 rounded-lg px-2.5 py-2 hover:bg-surface-2">
-      <div className="relative grid h-[30px] w-[30px] flex-none place-items-center rounded-[7px] bg-accent-soft text-accent">
-        <Icon name="i-puzzle" className="h-3.5 w-3.5" />
-        {runtime.playing ? (
-          <span className="absolute -bottom-0.5 -right-0.5 h-2 w-2 rounded-full border border-solid border-surface bg-accent" />
-        ) : null}
-      </div>
-
-      <div className="flex min-w-0 flex-1 flex-col">
-        <span className="truncate text-[11.5px] font-semibold text-ink">
-          {pluginDisplayName(plugin)}
-        </span>
-        <span className="truncate text-[10px] text-ink-3">
-          v{plugin.version} · {plugin.entryPath}
-          {plugin.status === 'error' ? ' · 加载出错' : ''}
-        </span>
-      </div>
-
-      {!displayable ? (
-        <Tooltip content={pluginTipText(plugin)}>
-          <span className="ext-badge warn shrink-0">不可显示</span>
-        </Tooltip>
-      ) : null}
-
-      <button className="btn-soft sm" onClick={() => move(-1)} disabled={index === 0}>
-        上移
-      </button>
-      <button className="btn-soft sm" onClick={() => move(1)} disabled={index === total - 1}>
-        下移
-      </button>
-
-      <button
-        className={`rsm-sw shrink-0 ${enabled ? 'on' : ''}`}
-        role="switch"
-        aria-checked={enabled}
-        aria-label={enabled ? '停用' : '启用'}
-        onClick={() => togglePlugin(plugin, !enabled)}
-      />
-
-      <button
-        className="btn-soft sm"
-        disabled={!enabled || !displayable}
-        onClick={() => navigate({ name: 'plugin', entryPath: plugin.entryPath })}
-      >
-        打开
-      </button>
-      <button className="btn-danger sm" onClick={() => void uninstallPlugin(plugin)}>
-        卸载
-      </button>
-    </div>
-  )
-}
-
 /**
- * 插件管理：已装插件的启停、顺序、打开与卸载。
+ * 扩展管理（原型 ExtensionsManage 的 1:1 版式）。
  *
- * ★ 顺序就是扩展侧栏那一份（同一个 order 键 = entryPath），在这里上下移，
- *   左侧那排图标立刻跟着换位置 —— 两边读的是同一份事实。
- * ★ 商店只能从这里右上角进（侧栏与标题栏都没有入口）：它是「管理」下面的一层。
+ * 一行 = 抓手 + 首字母头像 + 名称/徽标 + 描述次行 + 来源·作者·主页第三行 + 启用开关 + ⋯。
+ * 点行开详情、整行可拖拽排序、右键出同一个菜单（fixed 在鼠标坐标）。
+ * 页头右上角是扩展商店的唯一入口；工具栏左「喂进来的」（上传 / 全部更新），
+ * 右「收尾用的」（刷新 / 清理残留 —— 破坏性动作殿后）。
  */
 export function ExtensionsPage() {
   const plugins = useOrderedPlugins()
-  const loading = usePlugins((state) => state.loading)
-  const error = usePlugins((state) => state.error)
   const load = usePlugins((state) => state.load)
+  const setOrder = usePlugins((state) => state.setOrder)
   const navigate = useUi((state) => state.navigate)
 
-  const reload = useCallback(() => void load(), [load])
+  const exts = plugins.map(toExtView)
+  const enabledCount = exts.filter((ext) => ext.enabled).length
+
+  const [dragIdx, setDragIdx] = useState<number | null>(null)
+  const [overIdx, setOverIdx] = useState<number | null>(null)
+  const [openMenu, setOpenMenu] = useState<{
+    id: string
+    atMore?: boolean
+    x: number
+    y: number
+  } | null>(null)
+  const [detailId, setDetailId] = useState<string | null>(null)
+  const [keepAlive, setKeepAlive] = useState<string[]>([])
+  const [busy, setBusy] = useState(false)
+  const fileRef = useRef<HTMLInputElement>(null)
+  const menuRef = useRef<HTMLDivElement>(null)
+
+  const detail = exts.find((ext) => ext.id === detailId) ?? null
+
+  // 常驻名单在服务端（/settings/plugin-keep-alive），不是插件自身字段
+  useEffect(() => {
+    void getPluginKeepAlive(requireClient())
+      .then(setKeepAlive)
+      .catch(() => setKeepAlive([]))
+  }, [])
+
+  // 右键菜单防出屏：渲染后量一次自身尺寸，越界就夹回来
+  useLayoutEffect(() => {
+    if (!openMenu || openMenu.atMore) return
+    const el = menuRef.current
+    if (!el) return
+    const rect = el.getBoundingClientRect()
+    const x = Math.max(8, Math.min(openMenu.x, window.innerWidth - rect.width - 8))
+    const y = Math.max(8, Math.min(openMenu.y, window.innerHeight - rect.height - 8))
+    if (x !== openMenu.x || y !== openMenu.y) setOpenMenu({ ...openMenu, x, y })
+  }, [openMenu])
+
+  useEffect(() => {
+    if (!openMenu) return
+    const close = (event: MouseEvent) => {
+      if (menuRef.current?.contains(event.target as Node)) return
+      setOpenMenu(null)
+    }
+    const esc = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setOpenMenu(null)
+    }
+    document.addEventListener('mousedown', close)
+    document.addEventListener('keydown', esc)
+    return () => {
+      document.removeEventListener('mousedown', close)
+      document.removeEventListener('keydown', esc)
+    }
+  }, [openMenu])
+
+  const dropAt = (to: number) => {
+    const from = dragIdx
+    setDragIdx(null)
+    setOverIdx(null)
+    if (from === null || from === to) return
+    const next = [...plugins]
+    const [moved] = next.splice(from, 1)
+    next.splice(to, 0, moved)
+    void setOrder(orderOfInstalled(next))
+  }
+
+  const toggleKeepAlive = async (ext: ExtView) => {
+    const next = keepAlive.includes(ext.entryPath)
+      ? keepAlive.filter((entry) => entry !== ext.entryPath)
+      : [...keepAlive, ext.entryPath]
+    try {
+      setKeepAlive(await setPluginKeepAlive(requireClient(), next))
+      toast(
+        next.includes(ext.entryPath)
+          ? `「${ext.name}」已设为常驻运行`
+          : `「${ext.name}」已取消常驻`,
+        'success'
+      )
+    } catch (error) {
+      toast('设置常驻失败', 'error', error instanceof Error ? error.message : undefined)
+    }
+  }
+
+  const checkUpdate = async (ext: ExtView) => {
+    try {
+      const result = await checkPluginUpdate(requireClient(), ext.plugin.id)
+      toast(
+        result.hasUpdate
+          ? `「${ext.name}」有新版本 v${result.remoteVersion}`
+          : `「${ext.name}」已是最新`,
+        result.hasUpdate ? 'info' : 'success'
+      )
+    } catch (error) {
+      toast('检查更新失败', 'error', error instanceof Error ? error.message : undefined)
+    }
+  }
+
+  const upload = async (file: File) => {
+    setBusy(true)
+    try {
+      const result = await uploadPlugin(requireClient(), file)
+      toast(
+        result.results.length > 0 ? `已上传 ${result.results.length} 个插件` : '上传完成',
+        'success'
+      )
+      await load()
+    } catch (error) {
+      toast('上传失败', 'error', error instanceof Error ? error.message : undefined)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const cleanup = useCallback(async () => {
+    const ok = await confirmDialog({
+      title: '清理卸载残留',
+      message: '请确认是否清理已卸载扩展残留的数据？清理后无法恢复。',
+      confirmLabel: '清理',
+      danger: true
+    })
+    if (!ok) return
+    try {
+      const result = await cleanupPluginStorage(requireClient())
+      toast(result.message || '已清理卸载残留', 'success')
+    } catch (error) {
+      toast('清理失败', 'error', error instanceof Error ? error.message : undefined)
+    }
+  }, [])
 
   return (
-    <div className="flex min-h-full flex-col gap-3 px-5 pb-4 pt-4">
-      <PageHeader
-        title="插件管理"
-        subtitle={`${plugins.length} 个已装扩展 · 顺序即左侧扩展栏的顺序`}
-        actions={
-          <>
-            <button className="btn-soft" onClick={reload}>
-              <Icon name="i-refresh" className="h-3 w-3" />
-              刷新
-            </button>
-            <button
-              className="btn-solid"
-              onClick={() => navigate({ name: 'extensions', pane: 'store' })}
-            >
-              <Icon name="i-store" className="h-3 w-3" />
-              插件商店
-            </button>
-          </>
-        }
-      />
+    <div className="flex flex-1 flex-col gap-3 pb-2.5 pt-3">
+      <div className="flex flex-none items-start justify-between gap-3">
+        <div>
+          <div className="text-[16px] font-bold tracking-[.2px] text-ink">扩展管理</div>
+          <div className="mt-0.5 text-[11px] text-ink-3">
+            {exts.length > 0
+              ? `${exts.length} 个已安装 · ${enabledCount} 个启用中 · 拖动可调整顺序`
+              : '还没有安装扩展'}
+          </div>
+        </div>
+        <button
+          className="ext-btn primary"
+          onClick={() => navigate({ name: 'extensions', pane: 'store' })}
+        >
+          <Icon name="i-store" />
+          扩展商店
+        </button>
+      </div>
 
-      {error ? <div className="text-[10px] text-danger">{error}</div> : null}
-
-      {plugins.length === 0 ? (
-        <EmptyState
-          icon="i-puzzle"
-          title={loading ? '正在读取已装插件…' : '还没有安装任何插件'}
-          description="插件装在后端上，按 entryPath 挂在 /api/v1/jsplugin/ 下。去插件商店看看，或者在后端手动上传一个。"
-          action={
-            <button
-              className="btn-soft mt-2"
-              onClick={() => navigate({ name: 'extensions', pane: 'store' })}
-            >
-              打开插件商店
-            </button>
-          }
+      <div className="flex flex-none items-center gap-1.5">
+        <button className="ext-btn" disabled={busy} onClick={() => fileRef.current?.click()}>
+          <Icon name="i-upload" />
+          {busy ? '正在上传…' : '上传插件'}
+        </button>
+        <Tooltip content="没有可用的更新">
+          <button className="ext-btn" disabled>
+            <Icon name="i-refresh" />
+            全部更新
+          </button>
+        </Tooltip>
+        <span className="flex-1" />
+        <Tooltip content="重新读取已安装列表">
+          <button className="ext-btn" onClick={() => void load()}>
+            <Icon name="i-refresh" />
+            刷新
+          </button>
+        </Tooltip>
+        <Tooltip content="移除已卸载扩展遗留的数据">
+          <button className="ext-btn" onClick={() => void cleanup()}>
+            <Icon name="i-trash" />
+            清理卸载残留
+          </button>
+        </Tooltip>
+        <input
+          ref={fileRef}
+          type="file"
+          hidden
+          accept=".zip"
+          onChange={(event) => {
+            const file = event.target.files?.[0]
+            event.target.value = ''
+            if (file) void upload(file)
+          }}
         />
+      </div>
+
+      {exts.length === 0 ? (
+        <div className="text-ink-3 flex flex-1 flex-col items-center justify-center gap-1.5 text-center">
+          <Icon name="i-puzzle" className="h-6 w-6 text-ink-3" />
+          <div className="text-[11.5px]">还没有安装扩展</div>
+          <div className="text-[10.5px]">右上角「扩展商店」里能直接装，也可以上传本地插件包</div>
+        </div>
       ) : (
-        <div className="ext-list rounded-[10px] border border-solid border-line p-0.5">
-          {plugins.map((plugin, index) => (
-            <PluginRow
-              key={plugin.entryPath}
-              plugin={plugin}
-              index={index}
-              total={plugins.length}
-            />
+        <div className="ext-list flex-1">
+          {exts.map((ext, index) => (
+            <div
+              key={ext.id}
+              className={`ext-row${dragIdx === index ? ' dragging' : ''}${
+                overIdx === index && dragIdx !== null && dragIdx !== index ? ' over' : ''
+              }`}
+              draggable
+              onClick={(event) => {
+                if ((event.target as HTMLElement).closest('button, a, .ext-menu')) return
+                setDetailId(ext.id)
+              }}
+              onDragStart={() => setDragIdx(index)}
+              onDragOver={(event) => {
+                event.preventDefault()
+                setOverIdx(index)
+              }}
+              onDrop={(event) => {
+                event.preventDefault()
+                dropAt(index)
+              }}
+              onDragEnd={() => {
+                setDragIdx(null)
+                setOverIdx(null)
+              }}
+              onContextMenu={(event) => {
+                event.preventDefault()
+                if ((event.target as HTMLElement).closest('.ext-menu')) return
+                setOpenMenu({ id: ext.id, x: event.clientX, y: event.clientY })
+              }}
+            >
+              <Icon name="i-grip" className="ext-grip" />
+              <span className="ext-av" style={toneStyle(ext.hue)}>
+                {ext.name.slice(0, 1)}
+              </span>
+              <div className="min-w-0 flex-1">
+                <div className="flex items-center gap-1.5">
+                  <Tooltip content={`${ext.name} · ${ext.entryPath}`}>
+                    <span className="ext-name">{ext.name}</span>
+                  </Tooltip>
+                  <span className="ext-badge">v{ext.version}</span>
+                  {ext.plugin.renderEngine ? (
+                    <Tooltip content={`渲染引擎 ${ext.plugin.renderEngine}`}>
+                      <span className="ext-badge">{ext.plugin.renderEngine}</span>
+                    </Tooltip>
+                  ) : null}
+                  {ext.permissions.length > 0 ? (
+                    <span className="ext-badge perm" onClick={() => setDetailId(ext.id)}>
+                      权限 {ext.permissions.length}
+                    </span>
+                  ) : null}
+                  {ext.status === 'error' ? (
+                    <Tooltip content="入口暂不可用，正在自动重试">
+                      <span className="ext-badge warn">运行异常</span>
+                    </Tooltip>
+                  ) : null}
+                  {keepAlive.includes(ext.entryPath) ? (
+                    <span className="ext-badge accent">常驻</span>
+                  ) : null}
+                </div>
+                <div className="ext-meta">{ext.plugin.description || '这个扩展没有写描述。'}</div>
+                <div className="ext-meta">
+                  {(() => {
+                    const meta = [ext.plugin.author].filter(Boolean).join(' · ')
+                    return (
+                      <>
+                        {meta ? <span className="dim">{meta}</span> : null}
+                        {ext.plugin.homepage ? (
+                          <>
+                            {meta ? <span className="dim"> · </span> : null}
+                            <Tooltip content={ext.plugin.homepage}>
+                              <a
+                                className="link"
+                                href={ext.plugin.homepage}
+                                target="_blank"
+                                rel="noreferrer"
+                              >
+                                主页 ↗
+                              </a>
+                            </Tooltip>
+                          </>
+                        ) : null}
+                      </>
+                    )
+                  })()}
+                </div>
+              </div>
+
+              <button
+                className={`switch${ext.enabled ? ' on' : ''}`}
+                aria-label={`启用 ${ext.name}`}
+                aria-pressed={ext.enabled}
+                onClick={() => togglePlugin(ext.plugin, !ext.enabled)}
+              />
+              <Tooltip content="更多操作">
+                <button
+                  className={`ext-icobtn ext-more${openMenu?.id === ext.id && openMenu.atMore ? ' on' : ''}`}
+                  aria-expanded={openMenu?.id === ext.id && openMenu.atMore}
+                  onClick={() =>
+                    setOpenMenu(
+                      openMenu?.id === ext.id && openMenu.atMore
+                        ? null
+                        : { id: ext.id, atMore: true, x: 0, y: 0 }
+                    )
+                  }
+                >
+                  <Icon name="i-more" />
+                </button>
+              </Tooltip>
+
+              {openMenu?.id === ext.id ? (
+                <div
+                  ref={openMenu.atMore ? undefined : menuRef}
+                  className="ext-menu"
+                  style={
+                    openMenu.atMore
+                      ? undefined
+                      : { position: 'fixed', left: openMenu.x, top: openMenu.y, right: 'auto' }
+                  }
+                >
+                  <button onClick={() => void toggleKeepAlive(ext)}>
+                    <Icon name="i-pin" />
+                    常驻运行
+                    {keepAlive.includes(ext.entryPath) ? (
+                      <Icon name="i-check" className="chk" />
+                    ) : null}
+                  </button>
+                  <div className="sep" />
+                  <button
+                    onClick={() => {
+                      setOpenMenu(null)
+                      setDetailId(ext.id)
+                    }}
+                  >
+                    <Icon name="i-info" />
+                    详情
+                  </button>
+                  <button
+                    onClick={() => {
+                      setOpenMenu(null)
+                      void checkUpdate(ext)
+                    }}
+                  >
+                    <Icon name="i-refresh" />
+                    检查更新
+                  </button>
+                  <button
+                    className="danger"
+                    onClick={() => {
+                      setOpenMenu(null)
+                      void uninstallPlugin(ext.plugin)
+                    }}
+                  >
+                    <Icon name="i-trash" />
+                    卸载
+                  </button>
+                </div>
+              ) : null}
+            </div>
           ))}
         </div>
       )}
+
+      {detail ? <ExtDetailModal plugin={detail.plugin} onClose={() => setDetailId(null)} /> : null}
     </div>
   )
 }

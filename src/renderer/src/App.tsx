@@ -2,6 +2,7 @@ import { useEffect, useState, type ReactNode } from 'react'
 
 import { ConfirmDialogHost } from './components/ConfirmDialogHost'
 import { ExtensionFrame } from './components/ExtensionFrame'
+import { ExtensionTopBar } from './components/ExtensionTopBar'
 import { FullPlayer } from './components/FullPlayer'
 import { PlayerBar } from './components/PlayerBar'
 import { Sidebar } from './components/Sidebar'
@@ -199,14 +200,24 @@ export function App() {
   return (
     <>
       <div className="win" data-auth={authStatus} data-fullplayer={fullPlayer}>
-        <TitleBar
-          query={query}
-          onQuery={setQuery}
-          onSearch={(value) => {
-            // 原型只有顶栏那颗搜索框，没有搜索结果页 —— 按「严格 1:1」暂不实现
-            if (value.trim()) flashTip('原型没有搜索结果页，这一版暂不实现搜索')
-          }}
-        />
+        {/*
+          两个内容面各有自己的顶栏组合（原型就是这么分的）：
+          音乐面是「品牌 + 分段 + 搜索 + 换肤 + 设置 + 迷你 + 窗口钮」，
+          扩展面是「品牌 + 分段 + 扩展管理 + 扩展 tab 带 + 折叠菜单 + 窗口钮」。
+          后者没有搜索 / 换肤 / 设置 / 迷你 —— 所以不能复用同一个 TitleBar。
+        */}
+        {surface === 'extensions' ? (
+          <ExtensionTopBar />
+        ) : (
+          <TitleBar
+            query={query}
+            onQuery={setQuery}
+            onSearch={(value) => {
+              // 原型只有顶栏那颗搜索框，没有搜索结果页 —— 按「严格 1:1」暂不实现
+              if (value.trim()) flashTip('原型没有搜索结果页，这一版暂不实现搜索')
+            }}
+          />
+        )}
 
         <div className="surface-host">
           <div className="surface" data-hidden={surface !== 'native'}>
