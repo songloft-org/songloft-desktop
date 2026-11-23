@@ -293,34 +293,16 @@ html[data-form='mini'] body {
   object-fit: contain;
 }
 
-/* 无边框窗口的拖拽由渲染层驱动（lib/use-window-drag + main/window-drag）。
-   ★ 不用 -webkit-app-region：它在容器/空白节点上反复失效（只有 LOGO 与文字这类
-     有绘制内容的叶子生效），行为不可控；保留 no-drag 语义只防有人再加区域。 */
-.titlebar button,
-.titlebar input,
-.titlebar .no-drag {
-  -webkit-app-region: no-drag;
-}
-
 /*
- * 标题栏拖拽区。
+ * 无边框窗口：标题栏整条是拖拽区，里面的交互元素一律让出。
  *
- * ★ Chromium 按**元素自身声明**的 app-region 判定拖拽（继承来的值不算），
- *   所以光在 .win-topbar 上写 drag 不够：空白处命中的往往是它内部的容器，
- *   那些容器没有声明 → 拖不动。
- * ★ 正确写法是「拖拽容器 + 其内部交互元素 no-drag」：把承载空白的容器逐个声明 drag，
- *   按钮等交互元素作为它们的子元素声明 no-drag —— no-drag 只对**后代**挖洞，
- *   所以不能用「覆盖层 + 兄弟按钮」的做法（那样按钮会被整块吞掉）。
+ * ★ 这里只保留最基础的一层声明：`.titlebar` drag + 交互元素 no-drag。
+ *   空白容器上不要再补 drag、也不要铺覆盖层 —— 调试从这份基线开始。
  */
-/* 顶栏内**所有**元素默认都是拖拽区：不管空白处命中的是哪个容器/装饰节点，
-   都不会出现「上下能拖、中间那条不能」的情况。 */
-.titlebar * {
+.titlebar {
   -webkit-app-region: drag;
 }
 
-/* 交互元素连同它们的子树（svg / span / use）一律 no-drag ——
-   ★ 只给 button 本身写 no-drag 不够：点图标时命中的是里面的 <svg>，
-     它会退回 drag，按钮就永远收不到点击（主题/设置按钮点不动的根因）。 */
 .titlebar button,
 .titlebar button *,
 .titlebar input,

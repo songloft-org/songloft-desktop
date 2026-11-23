@@ -1,5 +1,4 @@
 import { Icon } from './ui/Icon'
-import { useWindowDrag } from '@/lib/use-window-drag'
 import { Tooltip } from './ui/Tooltip'
 
 const ICON_BTN =
@@ -25,10 +24,7 @@ export function WinTopBar({
   onGotoExtended: () => void
 }) {
   return (
-    <div
-      className="win-topbar titlebar items-center bg-surface border-line border-b flex gap-3.5 h-11 relative px-3.5 py-0"
-      onPointerDownCapture={useWindowDrag()}
-    >
+    <div className="win-topbar titlebar items-center bg-surface border-line border-b flex gap-3.5 h-11 relative px-3.5 py-0">
       <div className="items-center flex flex-none gap-3.5">
         <div className="brand-mark bg-[image:var(--logo-url)] bg-center bg-no-repeat bg-contain flex-none h-5 w-5"></div>
         <div className="win-logo items-center flex text-[12px] font-semibold gap-2 whitespace-nowrap">

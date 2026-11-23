@@ -79,7 +79,6 @@ import { acceptPendingUpdate, readPendingUpdate } from './pending-update'
 import { ConfigStore } from './store'
 import { createTray, destroyTray, render as renderTray, type TrayDeps } from './tray'
 import { applyWindowOnTop, createMainWindow } from './windows'
-import { startWindowDrag, stopWindowDrag } from './window-drag'
 import { forgetWindowForm, setMiniFormLayout, setWindowForm } from './window-form'
 
 /**
@@ -617,14 +616,6 @@ function registerIpcHandlers(): void {
    * `no-drag` 的按钮一并算成拖拽区（按钮点不动、按下变拖窗口）。
    * 任何一次尺寸变化都会让它重算，所以这里做一次 1px 往返 —— 用户看不见。
    */
-  ipcMain.handle(IPC.windowDragStart, (event) => {
-    const win = senderWindow(event)
-    if (win) startWindowDrag(win)
-  })
-  ipcMain.handle(IPC.windowDragEnd, (event) => {
-    const win = senderWindow(event)
-    if (win) stopWindowDrag(win)
-  })
   ipcMain.handle(IPC.windowNudge, (event) => {
     const win = senderWindow(event)
     if (!win || win.isDestroyed() || win.isMaximized() || win.isFullScreen()) return

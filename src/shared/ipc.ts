@@ -41,9 +41,6 @@ export const IPC = {
   windowMiniLayout: 'window:mini-layout',
   /** 启动后做一次 1px 尺寸微调：强制 Chromium 重算窗口的拖拽/非拖拽区域 */
   windowNudge: 'window:nudge',
-  /** 渲染层驱动的窗口拖拽（不用 -webkit-app-region）：主进程轮询光标移动窗口 */
-  windowDragStart: 'window:drag-start',
-  windowDragEnd: 'window:drag-end',
   trayUpdate: 'tray:update',
   openExternal: 'shell:open-external',
   /** 弹保存框把文本写盘（导出歌单备份；渲染层没有文件系统权限） */
