@@ -139,3 +139,10 @@ export function latencyLevel(ms: number): LatencyLevel {
   if (ms <= 500) return { label: '偏慢', tone: 'poor' }
   return { label: '很慢', tone: 'bad' }
 }
+
+/** 行时长文案 `03:00` / `1:04:32` → 秒数（支持时位；解析不了回 NaN）；客户端排序用 */
+export function sec(text: string): number {
+  const a = text.split(':').map(Number)
+  if (a.length === 0 || a.some(Number.isNaN)) return Number.NaN
+  return a.reduce((acc, n) => acc * 60 + n, 0)
+}

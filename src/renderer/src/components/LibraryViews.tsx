@@ -23,25 +23,9 @@ export function footHTML(text: string) {
   return <div className={FOOT}>{text}</div>
 }
 
-export function sortSongs(songs: Song[], idx: number, kind: 'server' | 'local' = 'server'): Song[] {
-  const sorted = songs.slice()
-  if (kind === 'local') {
-    if (idx === 1) sorted.sort((a, b) => sec(a.d) - sec(b.d))
-    else if (idx === 2) sorted.sort((a, b) => (a.f || '').localeCompare(b.f || ''))
-    else sorted.sort((a, b) => (a.t || '').localeCompare(b.t || '', 'zh'))
-  } else {
-    if (idx === 1) sorted.sort((a, b) => (a.r || '').localeCompare(b.r || '', 'zh'))
-    else if (idx === 2) sorted.sort((a, b) => (a.b || '').localeCompare(b.b || '', 'zh'))
-    else if (idx === 3) sorted.sort((a, b) => sec(a.d) - sec(b.d))
-    else sorted.sort((a, b) => (a.t || '').localeCompare(b.t || '', 'zh'))
-  }
-  return sorted
-}
-
-export function sec(text: string) {
-  const a = text.split(':')
-  return Number(a[0]) * 60 + Number(a[1])
-}
+/* 客户端排序挪进了 @/lib/row-sort（收藏列表同用）；re-export 兼容原 import 点 */
+import { sortSongs } from '@/lib/row-sort'
+export { sortSongs }
 
 export function durTxt(n: number) {
   const h = Math.floor(n / 3600)
@@ -53,6 +37,7 @@ export function durTxt(n: number) {
 
 /** 名字哈希到四张品牌渐变之一 —— 实现挪进了 @/lib/grad-of（song-row 映射层同用） */
 import { gradOf } from '@/lib/grad-of'
+import { sec } from '@/lib/format'
 export { gradOf }
 
 function metaText(dirs: number, songs: number) {

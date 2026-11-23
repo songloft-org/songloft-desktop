@@ -16,6 +16,10 @@ export type SongRow = {
   d: string
   p?: string
   hid?: boolean
+  /** 加入时间（ISO 原始值，pt 只是它的展示文案）：客户端排序用，mock 行可缺省 */
+  adAt?: string
+  /** 年份（原始数值）：客户端排序用，mock 行可缺省 */
+  yr?: number
 }
 
 export type RadioRow = {
