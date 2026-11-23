@@ -25,19 +25,14 @@ const M_BODY =
  * 歌曲信息层自己声明为窗口拖拽区（用户要求 drag 落在这一层）：
  * hover 换面靠蒙版热区（no-drag，从拖拽区里挖掉）收事件，两者互不干扰。
  */
-const M_D = 'm-d items-center gap-[3px] h-full w-full [-webkit-app-region:drag]'
+const M_D = 'm-d items-center flex gap-[3px] h-full w-full [-webkit-app-region:drag]'
 const M_SONG =
   'm-song [&_b]:text-ink [&_b]:text-[11px] [&_b]:font-semibold [&_b]:overflow-hidden [&_b]:text-ellipsis [&_b]:whitespace-nowrap [&_span]:text-ink-3 [&_span]:text-[9px] [&_span]:overflow-hidden [&_span]:text-ellipsis [&_span]:whitespace-nowrap flex flex-1 flex-col justify-center leading-[1.25] min-w-0'
 const M_TIME =
   'm-time [&_b]:text-ink-2 [&_b]:font-semibold text-ink-3 flex-none text-[10px] whitespace-nowrap'
-const M_H = 'm-h items-center gap-[3px] h-full w-full'
-const M_BTN_LIKE = `m-btn m-fade ${MBTN_CORE} duration-[150ms] transition-[opacity]`
-/*
- * 歌曲信息上的透明热区：与下方 icon 等高（h-4.5），悬停即切到按钮态。
- * ★ 常驻 DOM、不随 state 卸载 —— 卸载悬停中的元素会让 Chromium 重算 hover
- *   并派发 leave/enter，状态来回翻转（表现为按钮闪烁）。换成 pointer-events-none：
- *   挂载态收 mouseenter；换面后不再拦截，按钮直接可点。
- */
+const M_H = 'm-h items-center hidden gap-[3px] h-full w-full'
+const M_BTN_LIKE = `m-btn m-fade ${MBTN_CORE} duration-[150ms] opacity-0 transition-[opacity]`
+/* 歌曲信息上的透明热区：与下方 icon 等高（h-4.5）；悬停换面由 base.css 的 :has 规则驱动 */
 const M_MASK =
   'm-info-mask absolute inset-x-0 top-1/2 z-3 h-4.5 -translate-y-1/2 [-webkit-app-region:no-drag]'
 const M_BTN_MODE = `m-btn mode-on m-transient text-ink-2 ${MBTN_CORE_HIDDEN}`
@@ -121,7 +116,6 @@ export function MiniBar({
 }) {
   const [modeIdx, setModeIdx] = useState(1)
   const [localPlaying, setLocalPlaying] = useState(initialPlaying)
-  const [infoHover, setInfoHover] = useState(false)
   const playing = playingProp ?? localPlaying
   const togglePlay = () => {
     if (onToggle) onToggle()
@@ -141,15 +135,12 @@ export function MiniBar({
         </Tooltip>
       </div>
       <div className={M_BODY}>
-        <div
-          className="m-info relative flex-1 h-full min-w-0 [-webkit-app-region:no-drag]"
-          onMouseLeave={() => setInfoHover(false)}
-        >
-          {/* 盖在歌曲信息上的透明蒙版：进来就隐藏自身与歌曲信息，露出下方按钮 */}
-          {!infoHover ? (
-            <div className={M_MASK} onMouseEnter={() => setInfoHover(true)}></div>
-          ) : null}
-          <div className={`${M_D} ${infoHover ? 'hidden' : 'flex'}`}>
+        <div className="m-info relative flex-1 h-full min-w-0 [-webkit-app-region:no-drag]">
+          {/* 盖在歌曲信息上的透明蒙版：纯 CSS 悬停换面的热区（规则见 base.css）。
+              放在 m-info 的**第一个子元素**：绝对定位 + z-3 已保证盖在内容之上，
+              DOM 顺序靠前也让「它是这层交互的入口」这一点在结构上更直观 */}
+          <div className={M_MASK}></div>
+          <div className={M_D}>
             <div className={M_SONG}>
               <b>{songTitle}</b>
               <span>{songArtist}</span>
@@ -158,9 +149,9 @@ export function MiniBar({
               <b>{curTime}</b>/{totalTime}
             </div>
           </div>
-          <div className={`${M_H} ${infoHover ? 'flex' : 'hidden'}`}>
+          <div className={M_H}>
             <Tooltip content="喜欢">
-              <button className={`${M_BTN_LIKE} ${infoHover ? 'opacity-100' : 'opacity-0'}`}>
+              <button className={M_BTN_LIKE}>
                 <Icon name="i-heart" />
               </button>
             </Tooltip>

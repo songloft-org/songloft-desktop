@@ -323,6 +323,32 @@ html[data-form='mini'] body {
   -webkit-app-region: drag;
 }
 
+/*
+ * 迷你条信息区的悬停换面：**纯 CSS**，不经 JS 状态。
+ *
+ * 触发 = 蒙版热区（18px，与 icon 等高）被悬停；维持 = 换面后指针落在
+ * `.m-h`（占满信息区）上继续命中。两个条件用 :has 列出，换面瞬间
+ * 蒙版转 pointer-events:none 与 `.m-h:hover` 生效发生在同一次 hover
+ * 重算里，状态无缝接棒 —— 这也是不闪烁的关键：全程不卸载任何元素。
+ * 交互组件留在 mini-player（titlebar）内，故 m-info/mask 各自 no-drag，
+ * 歌曲信息层（.m-d）显式 drag，指针在歌名上下空白处仍可拖动窗口。
+ */
+.mini-player .m-info:has(.m-info-mask:hover, .m-h:hover) .m-d {
+  display: none;
+}
+
+.mini-player .m-info:has(.m-info-mask:hover, .m-h:hover) .m-h {
+  display: flex;
+}
+
+.mini-player .m-info:has(.m-info-mask:hover, .m-h:hover) .m-info-mask {
+  pointer-events: none;
+}
+
+.mini-player .m-info:has(.m-info-mask:hover, .m-h:hover) .m-fade {
+  opacity: 1;
+}
+
 .titlebar button,
 .titlebar button *,
 .titlebar input,
