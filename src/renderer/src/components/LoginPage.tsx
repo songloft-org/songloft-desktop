@@ -52,11 +52,9 @@ const BTN_SOFT =
   'bg-surface border-line border border-solid cursor-pointer duration-[120ms] flex-none h-9 hover:border-accent hover:text-accent items-center text-ink-2 inline-flex text-[12.5px] gap-1.5 px-3 rounded-md transition-all'
 const PROBE_RESULT =
   'border border-solid flex gap-2 items-center leading-[1.6] px-3 py-2 rounded-md text-[12px]'
-/** 登录主钮（原稿 data-variant=primary data-size=lg）：比工具条钮大一档 */
+/** 登录主钮（原稿 data-variant=primary data-size=lg）：与「本地使用」同排，吃掉全部剩余宽度 */
 const BTN_PRIMARY =
-  'bg-accent border-0 cursor-pointer duration-[150ms] h-8 hover:brightness-[1.07] items-center disabled:cursor-default disabled:opacity-60 text-white inline-flex justify-center text-[12.5px] gap-1.5 px-4 rounded-[14px] shadow-[0_2px_6px_rgba(127,119,221,.3)] transition-all w-full'
-/** 免登录进入：与登录主钮同宽的次级入口（BTN_SOFT 的全宽居中变体） */
-const BTN_GUEST = `${BTN_SOFT} w-full justify-center`
+  'bg-accent border-0 cursor-pointer duration-[150ms] flex-1 h-8 hover:brightness-[1.07] items-center disabled:cursor-default disabled:opacity-60 text-white inline-flex justify-center text-[12.5px] gap-1.5 px-4 rounded-[14px] shadow-[0_2px_6px_rgba(127,119,221,.3)] transition-all'
 
 export function LoginPage() {
   const servers = useAuth((s) => s.servers)
@@ -404,25 +402,28 @@ export function LoginPage() {
             </div>
           ) : null}
 
-          <button type="submit" className={BTN_PRIMARY} disabled={busy}>
-            {busy ? <Icon name="i-refresh" className="animate-spin" /> : null}
-            {busy ? '正在登录…' : '登录'}
-          </button>
-
-          {/* 免登录进入：把「不连服务器也能用」从隐藏事实（返回钮 / guest 位）变成显式入口。
-              动作与左上角「返回」完全同源（closeLogin），只是给了它一个看得见的位置 */}
-          <button
-            type="button"
-            className={BTN_GUEST}
-            disabled={busy}
-            onClick={() => {
-              setLocalError(null)
-              closeLogin()
-            }}
-          >
-            <Icon name="i-play" className="flex-none" />
-            免登录进入
-          </button>
+          {/* 登录 + 本地使用同一行：登录 flex-1 吃满剩余宽度，「本地使用」（BTN_SOFT
+              自带 flex-none）只占内容的最小宽。本地使用把「不连服务器也能用」从隐藏
+              事实（返回钮 / guest 位）变成显式入口——动作与左上角「返回」同源
+              （closeLogin），只是给了它一个看得见的位置 */}
+          <div className="flex gap-2.5">
+            <button type="submit" className={BTN_PRIMARY} disabled={busy}>
+              {busy ? <Icon name="i-refresh" className="animate-spin" /> : null}
+              {busy ? '正在登录…' : '登录'}
+            </button>
+            <button
+              type="button"
+              className={BTN_SOFT}
+              disabled={busy}
+              onClick={() => {
+                setLocalError(null)
+                closeLogin()
+              }}
+            >
+              <Icon name="i-play" className="flex-none" />
+              本地使用
+            </button>
+          </div>
 
           {savedLogins.length > 0 ? (
             <>
