@@ -8,6 +8,7 @@ import { Tooltip } from './ui/Tooltip'
 import { formatDuration, sec } from '@/lib/format'
 import { buildCoverUrl } from '@/lib/url'
 import { useAuth } from '@/state/useAuth'
+import { useDlna } from '@/state/dlna'
 import { usePlayer } from '@/state/usePlayer'
 import type { Track } from '@/lib/data'
 
@@ -71,6 +72,11 @@ export function BigScreen({
   const toggleMute = usePlayer((s) => s.toggleMute)
   const flushVolume = usePlayer((s) => s.flushVolume)
   const muteIcon = muted || volume === 0 ? 'i-volume-x' : 'i-volume'
+
+  /* 投送（DLNA）：与播放条同一颗语义 —— 点它只开选择框，投送中高亮并提示当前设备 */
+  const dlnaCasting = useDlna((s) => s.casting)
+  const dlnaDeviceName = useDlna((s) => s.activeDevice?.name ?? '音箱')
+  const openDlnaDialog = useDlna((s) => s.openDialog)
 
   /*
    * 背景：同一张封面糊成的大色块（旧 renderer `.fullplayer-bg` 的同款做法，见
@@ -315,8 +321,11 @@ export function BigScreen({
                   <Icon name="i-next" />
                 </button>
               </Tooltip>
-              <Tooltip content="DLNA">
-                <button className={`${ICON_BTN} @max-[640px]/big:hidden`}>
+              <Tooltip content={dlnaCasting ? `正在投送到「${dlnaDeviceName}」，点击更换` : 'DLNA'}>
+                <button
+                  className={`${ICON_BTN} @max-[640px]/big:hidden${dlnaCasting ? ' on text-accent' : ''}`}
+                  onClick={openDlnaDialog}
+                >
                   <Icon name="i-cast" />
                 </button>
               </Tooltip>

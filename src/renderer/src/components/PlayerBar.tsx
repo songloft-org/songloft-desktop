@@ -6,6 +6,7 @@ import { QueuePanel } from './QueuePanel'
 import { Tooltip } from './ui/Tooltip'
 import { Slider } from './ui/Slider'
 import { formatDuration, sec } from '@/lib/format'
+import { useDlna } from '@/state/dlna'
 import { usePlayer } from '@/state/usePlayer'
 import type { Track } from '@/lib/data'
 
@@ -77,7 +78,29 @@ export function PlayerBar({
   const setVolume = usePlayer((s) => s.setVolume)
   const toggleMute = usePlayer((s) => s.toggleMute)
   const flushVolume = usePlayer((s) => s.flushVolume)
-  const muteIcon = muted || volume === 0 ? 'i-volume-x' : 'i-volume'
+
+  /*
+   * 投送（DLNA）：那颗投送钮无论投送与否都只是打开选择框（切换/取消出口全在框里点，
+   * 见 DlnaDialog）。投送期间「音量」这个概念的所指已换成设备音量（state/dlna 的
+   * applyStatus 把它写进 player.volume，滑条不必分流），但「静音」要分流 ——
+   * 音箱是另一台设备，本机的 muted 对它无效，只能把音量真的设到最小再还原。
+   * volume < 0 = 这台设备没有 RenderingControl，那还是本机语义。
+   */
+  const dlnaCasting = useDlna((s) => s.casting)
+  const dlnaDeviceName = useDlna((s) => s.activeDevice?.name ?? '音箱')
+  const dlnaVolume = useDlna((s) => s.status?.volume ?? -1)
+  const dlnaMuted = useDlna((s) => s.mutedOnDevice)
+  const toggleDeviceMute = useDlna((s) => s.toggleDeviceMute)
+  const openDlnaDialog = useDlna((s) => s.openDialog)
+  const volumeOnDevice = dlnaCasting && dlnaVolume >= 0
+  const muteIcon = volumeOnDevice
+    ? // 设备上：是否静音由我们这边记着（小爱会把 0 收成 1，回读值判不出静音）
+      dlnaMuted
+      ? 'i-volume-x'
+      : 'i-volume'
+    : muted || volume === 0
+      ? 'i-volume-x'
+      : 'i-volume'
 
   useEffect(() => {
     if (!queueOpen) return
@@ -168,8 +191,13 @@ export function PlayerBar({
               <Icon name="i-next" />
             </button>
           </Tooltip>
-          <Tooltip content="DLNA 投放">
-            <button className={ICON_BTN}>
+          <Tooltip
+            content={dlnaCasting ? `正在投送到「${dlnaDeviceName}」，点击更换` : 'DLNA 投放'}
+          >
+            <button
+              className={`icon-btn dlna ${ICON_BTN}${dlnaCasting ? ' on text-accent' : ''}`}
+              onClick={openDlnaDialog}
+            >
               <Icon name="i-cast" />
             </button>
           </Tooltip>
@@ -195,10 +223,23 @@ export function PlayerBar({
                 <Icon name="i-queue" />
               </button>
             </Tooltip>
-            <Tooltip content={muted ? '取消静音' : '静音'}>
+            <Tooltip
+              content={
+                volumeOnDevice
+                  ? dlnaMuted
+                    ? '取消音箱静音'
+                    : '音箱静音'
+                  : muted
+                    ? '取消静音'
+                    : '静音'
+              }
+            >
               <button
-                className={`icon-btn mute ${ICON_BTN}${muted ? ' on' : ''}`}
-                onClick={toggleMute}
+                className={`icon-btn mute ${ICON_BTN}${muted || dlnaMuted ? ' on' : ''}`}
+                onClick={() => {
+                  if (volumeOnDevice) toggleDeviceMute()
+                  else toggleMute()
+                }}
               >
                 <Icon name={muteIcon} />
               </button>
