@@ -4,6 +4,7 @@ import { CoverImg } from './ui/CoverImg'
 import { PlayerProgress } from './PlayerProgress'
 import { QueuePanel } from './QueuePanel'
 import { Tooltip } from './ui/Tooltip'
+import { Slider } from './ui/Slider'
 import { formatDuration, sec } from '@/lib/format'
 import { usePlayer } from '@/state/usePlayer'
 import type { Track } from '@/lib/data'
@@ -69,6 +70,14 @@ export function PlayerBar({
   const duration =
     playerDuration > 0 ? playerDuration : Number.isNaN(metaDuration) ? 0 : metaDuration
   const position = scrub ?? currentTime
+
+  /* 音量（接真播放状态）：静音或音量为 0 都显示静音图标；Slider 0-100，落盘在松手时 */
+  const volume = usePlayer((s) => s.volume)
+  const muted = usePlayer((s) => s.muted)
+  const setVolume = usePlayer((s) => s.setVolume)
+  const toggleMute = usePlayer((s) => s.toggleMute)
+  const flushVolume = usePlayer((s) => s.flushVolume)
+  const muteIcon = muted || volume === 0 ? 'i-volume-x' : 'i-volume'
 
   useEffect(() => {
     if (!queueOpen) return
@@ -186,10 +195,24 @@ export function PlayerBar({
                 <Icon name="i-queue" />
               </button>
             </Tooltip>
-            <Icon name="i-volume" className="h-4 w-4" />
-            <div className="volbar [&_i]:bg-accent [&_i]:block [&_i]:h-full [&_i]:w-[60%] bg-line h-[3px] ml-0.5 overflow-hidden rounded-xs w-13">
-              <i></i>
-            </div>
+            <Tooltip content={muted ? '取消静音' : '静音'}>
+              <button
+                className={`icon-btn mute ${ICON_BTN}${muted ? ' on' : ''}`}
+                onClick={toggleMute}
+              >
+                <Icon name={muteIcon} />
+              </button>
+            </Tooltip>
+            <Slider
+              value={muted ? 0 : volume * 100}
+              max={100}
+              onChange={(v) => setVolume(v / 100)}
+              onCommit={(v) => {
+                setVolume(v / 100)
+                flushVolume()
+              }}
+              ariaLabel="音量"
+            />
           </div>
         </div>
       </div>
