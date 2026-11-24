@@ -17,13 +17,7 @@
 import { BrowserWindow, screen, shell } from 'electron'
 import { join } from 'node:path'
 
-import {
-  IPC,
-  SUBTITLE_SHADOW_EDGE,
-  SUBTITLE_WIDTH,
-  type SubtitleLayout,
-  type SubtitleLyricState
-} from '@shared/ipc'
+import { IPC, SUBTITLE_WIDTH, type SubtitleLayout, type SubtitleLyricState } from '@shared/ipc'
 import { hashForRole } from '@shared/window-role'
 import { loadAppIcon } from './app-icon'
 import { DEV_SERVER_URL } from './windows'
@@ -159,7 +153,11 @@ export function openSubtitleWindow(): void {
   rendererReady = false
 
   const { workArea } = screen.getPrimaryDisplay()
-  const width = SUBTITLE_WIDTH + SUBTITLE_SHADOW_EDGE * 2
+  /*
+   * 窗口矩形 = 可见面（阴影已交系统，见 base.css 的 .win 注释；迷你窗那圈透明边距是
+   * 它自己版式的遗留，歌词窗不走那套）：宽度就是 SUBTITLE_WIDTH，没有额外余量。
+   */
+  const width = SUBTITLE_WIDTH
   const win = new BrowserWindow({
     x: workArea.x + Math.round((workArea.width - width) / 2),
     y: workArea.y + workArea.height - INITIAL_HEIGHT - MARGIN,

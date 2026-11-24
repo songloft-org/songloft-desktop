@@ -408,14 +408,6 @@ export type MiniPanel = 'lyrics' | 'queue'
  *   长句折行也要折得体面 —— 太窄每行两三个字，太宽浮在屏幕上像条横幅。
  */
 export const SUBTITLE_WIDTH = 520
-/**
- * 歌词窗四周留给**窗口阴影**的透明边距（每边这么多）。
- *
- * 与 MINI_SHADOW_EDGE 是同一个道理：窗口是透明的（frame:false + transparent），
- * box-shadow 画在元素框外面会被窗口边界裁掉，可见面必须缩进这一圈。
- * 与样式表里歌词窗自己的 `--win-edge` 必须是同一个数。
- */
-export const SUBTITLE_SHADOW_EDGE = 10
 /** 歌词窗背景不透明度的下限（%）：透到没字可看就没有意义了 */
 export const SUBTITLE_BG_OPACITY_MIN = 30
 /** 歌词字号范围（px）。下限是「桌面上隔着一步还能读」的下限，上限受窗口宽度约束（同 miniLyricFontSize 的思路） */
