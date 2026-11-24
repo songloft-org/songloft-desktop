@@ -400,7 +400,7 @@ export function App() {
                     className="page-keep flex min-h-0 flex-1 flex-col"
                     data-hidden={pane !== 'library' ? 'true' : undefined}
                   >
-                    <LibraryPane />
+                    <LibraryPane active={pane === 'library'} />
                   </div>
                 ) : null}
                 {visitedPanes.has('playlists') ? (
@@ -408,7 +408,7 @@ export function App() {
                     className="page-keep flex min-h-0 flex-1 flex-col"
                     data-hidden={pane !== 'playlists' ? 'true' : undefined}
                   >
-                    <PlaylistsPane />
+                    <PlaylistsPane active={pane === 'playlists'} />
                   </div>
                 ) : null}
                 {visitedPanes.has('liked') ? (
@@ -416,7 +416,7 @@ export function App() {
                     className="page-keep flex min-h-0 flex-1 flex-col"
                     data-hidden={pane !== 'liked' ? 'true' : undefined}
                   >
-                    <LikedPane />
+                    <LikedPane active={pane === 'liked'} />
                   </div>
                 ) : null}
                 {visitedPanes.has('recent') ? (

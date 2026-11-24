@@ -35,6 +35,7 @@ import { PlaylistDetail } from './PlaylistDetail'
 import { DimBrowseView, FolderTreeView, RadioList, dimCount, sortSongs } from './LibraryViews'
 import { InfiniteFoot, useInfinite, useInfiniteRemote } from '@/lib/infinite'
 import { useDismissOnOutside } from '@/lib/use-dismiss-on-outside'
+import { markFresh, useStaleReload } from '@/lib/stale'
 import { menuKeys, ptRect, useRmenu } from './rmenu'
 
 /* 内容页壳：padding 统一由 .normal-body 的父规则给（pt 0 / pb 6px 圆角半高 / px 6.5），
@@ -311,7 +312,7 @@ const DIM_FIELD = {
   style: 'style'
 } as const
 
-export function LibraryPane() {
+export function LibraryPane({ active = true }: { active?: boolean }) {
   const [src, setSrc] = useState<'local' | 'radio' | 'server'>('server')
   const [sub, setSub] = useState(0)
   const [view, setView] = useState<'list' | 'grid' | 'fold'>('list')
@@ -362,6 +363,7 @@ export function LibraryPane() {
     getSongs(api, { type: 'radio', limit: 500 })
       .then((res) => {
         if (token !== stationReqRef.current) return
+        markFresh('library:stations')
         setStationSongs(res.songs)
         setStations(res.songs.map(radioToRow))
       })
@@ -422,9 +424,19 @@ export function LibraryPane() {
         exclude_playlist_labels: showHidden ? 'none' : undefined,
         limit,
         offset
-      }).then((res) => ({ items: res.songs, total: res.total }))
+      }).then((res) => {
+        markFresh('library:server')
+        return { items: res.songs, total: res.total }
+      })
     }
   })
+
+  // 页面保活后的切回：列表过期才静默重拉（refreshServer 保持已加载数量整表重取，页面不闪空）。
+  // 首跑跳过 —— 延迟挂载下挂载那一趟 hook 自己拉第一页。收藏集合走 store 的 TTL（loadFavorites）
+  useStaleReload(active, [
+    { key: 'library:server', reload: () => refreshServer() },
+    { key: 'library:stations', reload: () => loadStations() }
+  ])
 
   // 子标签计数：三个 limit=1 轻请求只拿 total（与老实现同口径）
   const [counts, setCounts] = useState<[number, number, number] | null>(null)
@@ -1253,7 +1265,7 @@ export function LibraryPane() {
   )
 }
 
-export function PlaylistsPane() {
+export function PlaylistsPane({ active = true }: { active?: boolean }) {
   const authStatus = useAuth((s) => s.status)
   // 真数据：usePlaylists（/playlists CRUD）。store 动作自带 toast 与乐观更新，
   // 这里只管「调它 + 用 playlists 渲染」。
@@ -1475,6 +1487,7 @@ export function PlaylistsPane() {
         onTogglePin={() => void usePlaylists.getState().setPinned(detail.pl.id, !detail.pinned)}
         onDelete={() => setDelReq([detail.pl.id])} // 详情组件即将卸载，toast 由父级出（原稿 4685）
         onCover={() => pickCover(detail.pl.id)}
+        active={active}
       />
     )
   }
@@ -1899,7 +1912,7 @@ export function PlaylistsPane() {
     </div>
   )
 }
-export function LikedPane() {
+export function LikedPane({ active = true }: { active?: boolean }) {
   const [tab, setTab] = useState<'server' | 'radio'>('server')
   const [sub, setSub] = useState(0)
   const [view, setView] = useState<'list' | 'grid'>('list')
@@ -1964,7 +1977,10 @@ export function LikedPane() {
   const loadLiked = useCallback(() => {
     setLikedLoading(true)
     pullPlaylist(FAVORITE_PLAYLIST_ID, (song) => song)
-      .then((songs) => setLikedSongs(songs))
+      .then((songs) => {
+        markFresh('liked:songs')
+        setLikedSongs(songs)
+      })
       .catch(() => setLikedSongs([]))
       .finally(() => setLikedLoading(false))
   }, [pullPlaylist])
@@ -1975,6 +1991,7 @@ export function LikedPane() {
   const loadLikedRadios = useCallback(() => {
     pullPlaylist(RADIO_FAVORITE_PLAYLIST_ID, (song) => song)
       .then((songs) => {
+        markFresh('liked:radios')
         setFavRadioSongs(songs)
         setFavRadios(songs.map(radioToRow))
       })
@@ -1988,6 +2005,12 @@ export function LikedPane() {
     loadLiked()
     loadLikedRadios()
   }, [loadLiked, loadLikedRadios, libraryRevision])
+
+  // 页面保活后的切回：收藏集合过期才静默重拉（首跑跳过，挂载那一趟上面的 effect 已拉）
+  useStaleReload(active, [
+    { key: 'liked:songs', reload: () => loadLiked() },
+    { key: 'liked:radios', reload: () => loadLikedRadios() }
+  ])
 
   // 添加收藏电台：先 POST /songs/radio 建台，再绑进内置歌单 2；失败错误就地显示
   const addRadio = (r: RadioStation): Promise<void> => {

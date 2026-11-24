@@ -1,3 +1,5 @@
+import { useEffect, useRef } from 'react'
+
 /**
  * 页面数据新鲜度登记表（stale-while-revalidate 的轻量版）。
  *
@@ -36,4 +38,28 @@ export function markStale(key: string): void {
 /** 便于测试与登出场景整体清空。 */
 export function markAllStale(): void {
   freshAt.clear()
+}
+
+/**
+ * 页面保活后的「切回来」重拉裁决：active 变 true 且登记已过期才调用 reload。
+ *
+ * ★ 首跑跳过：延迟挂载保证「首次访问才挂载」，挂载那一趟页面自己会拉数据
+ *   （useInfiniteRemote 首挂第一页 / mount effect），这里再来一遍就是重复请求。
+ * ★ jobs 走 ref：闭包里读到的永远是最新渲染的那份（client / 加载函数随时会换），
+ *   而 effect 只盯 active 一个依赖。
+ */
+export function useStaleReload(active: boolean, jobs: { key: string; reload: () => void }[]): void {
+  const everActive = useRef(false)
+  const jobsRef = useRef(jobs)
+  jobsRef.current = jobs
+  useEffect(() => {
+    if (!active) return
+    if (!everActive.current) {
+      everActive.current = true
+      return
+    }
+    for (const job of jobsRef.current) {
+      if (isStale(job.key)) job.reload()
+    }
+  }, [active])
 }
