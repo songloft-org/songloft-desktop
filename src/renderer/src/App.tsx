@@ -386,7 +386,7 @@ export function App() {
                   onGotoExtended={() => showSurface('extensions')}
                 />
                 {/* 设置页是普通内容页：侧边栏常驻，齿轮只是把内容区切到设置面板 */}
-                <div className="normal-body flex min-h-0 flex-1 [&_.content.on]:flex [&_.content]:mt-3 [&_.content]:hidden [&_.content]:flex-col [&_.content]:gap-3.5 [&_.content]:pb-[6px] [&_.content]:px-6.5">
+                <div className="normal-body flex min-h-0 flex-1 [&_.content.on]:flex [&_.content:not([data-pane='pl-detail'])]:mt-3 [&_.content]:hidden [&_.content]:flex-col [&_.content]:gap-3.5 [&_.content]:pb-[6px] [&_.content]:px-6.5">
                   <Sidebar active={pane} onChange={setPane} />
                   {/*
                 ★ 页面保活：访问过的 pane 常驻挂载，切走只 display:none —— 分页进度 / 滚动
