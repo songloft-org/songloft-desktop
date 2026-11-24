@@ -3089,7 +3089,7 @@ export function SettingsPane({
               <div className="sec-head">
                 <h5>日志</h5>
               </div>
-              <Row title="日志等级" sub="决定导出的日志里记多细；调高一档会多占磁盘">
+              <Row title="日志等级" sub="决定导出的日志里记多细；调高一档会多占磁盘" tag>
                 <div className="sr-ctl">
                   <Select
                     label="日志等级"
