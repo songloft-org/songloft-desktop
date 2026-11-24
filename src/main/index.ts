@@ -25,6 +25,8 @@ import {
   type MiniPlayerSnapshot,
   type MiniWindowLayout,
   type ServerEntry,
+  type SubtitleLayout,
+  type SubtitleLyricState,
   type WindowForm,
   type TraySnapshot
 } from '@shared/ipc'
@@ -52,6 +54,18 @@ import {
 import { installHlsRelayProtocol } from './hls-relay'
 import { registerMediaSchemes, installLocalFileProtocol } from './media-protocol'
 import { registerMediaKeys } from './media-keys'
+import {
+  closeSubtitleWindow,
+  disposeSubtitleWindow,
+  handleSubtitleLayout,
+  handleSubtitleReady,
+  installSubtitleWindow,
+  isSubtitleWindowOpen,
+  sendSubtitleState,
+  setSubtitleWindowOpen,
+  showSubtitleWindow,
+  toggleSubtitlePin
+} from './subtitle-window'
 import {
   applyMiniWindowOnTop,
   closeMiniWindow,
@@ -749,6 +763,35 @@ function registerIpcHandlers(): void {
     sendToRenderer(IPC.onMiniCommand, command)
   })
 
+  // ── 桌面歌词窗（几何与转发都在 subtitle-window.ts 里，见那里的说明）────────────
+  /*
+   * 「开 / 关」只认主窗口：歌词窗上没有任何能再开一个歌词窗的入口（它比迷你窗还哑，
+   * 连「还原」这种反向按钮都没有），来源检查于是可以比 miniSetOpen 更紧。
+   */
+  ipcMain.handle(IPC.subtitleSetOpen, (event, open: boolean) => {
+    if (senderWindow(event) !== mainWindow) return
+    setSubtitleWindowOpen(open)
+  })
+  /* 「歌词窗此刻开着没有」：与 miniIsOpen 同一条理由（窗口是主进程开的，事实只有它知道）。 */
+  ipcMain.handle(IPC.subtitleIsOpen, () => isSubtitleWindowOpen())
+  ipcMain.handle(IPC.subtitleLayout, (_event, layout: SubtitleLayout) =>
+    handleSubtitleLayout(layout)
+  )
+  ipcMain.handle(IPC.subtitleReady, () => handleSubtitleReady())
+  ipcMain.handle(IPC.subtitlePush, (_event, state: SubtitleLyricState) => sendSubtitleState(state))
+  /* 关闭自己：只认歌词窗的 webContents（#subtitle 那一窗），别的主窗口发来的不算数 */
+  ipcMain.handle(IPC.subtitleClose, (event) => {
+    const sender = senderWindow(event)
+    if (!sender || !sender.webContents.getURL().includes('#subtitle')) return
+    closeSubtitleWindow()
+  })
+  /* 切置顶：同样只认歌词窗自己 */
+  ipcMain.handle(IPC.subtitlePin, (event) => {
+    const sender = senderWindow(event)
+    if (!sender || !sender.webContents.getURL().includes('#subtitle')) return false
+    return toggleSubtitlePin()
+  })
+
   /*
    * 投送到局域网音箱（DLNA）。整组都在主进程：SSDP 要 UDP 组播，渲染层开不了 socket。
    * 状态由 dlnaController 推回渲染层（下面 onUpdate 那一句），渲染层不再自己轮询。
@@ -965,6 +1008,19 @@ if (gotTheLock) {
     })
 
     /*
+     * 歌词窗的接线：它要的两样东西是「通知主窗口开/关」「向主窗口要一份歌词快照」——
+     * 全是转发（主进程不持有任何歌词状态）。同样必须早于窗口创建：歌词窗报到 ready
+     * 当场就会要快照，接线晚一步那一份就落空、只能等 1.5 秒兜底。
+     */
+    installSubtitleWindow({
+      onOpenChanged: (open) => sendToRenderer(IPC.onSubtitleOpen, open),
+      onRequestSnapshot: () => {
+        if (mainWindow) sendToRenderer(IPC.onSubtitleRequest, null)
+        else showSubtitleWindow()
+      }
+    })
+
+    /*
      * 两个窗口只会有**一个**：
      *   · 普通启动 → 主窗口（完整界面），迷你窗按需由它开出来（跟随者身份）；
      *   · 本地文件会话 → **只有**迷你窗，而且是宿主身份 —— 它自己就是播放器（音频、队列、
@@ -1020,6 +1076,7 @@ if (gotTheLock) {
     disposeMediaKeys = null
     destroyTray()
     disposeMiniWindow()
+    disposeSubtitleWindow()
   })
 
   app.on('window-all-closed', () => {

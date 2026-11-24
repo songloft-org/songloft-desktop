@@ -1,0 +1,318 @@
+/**
+ * 桌面歌词窗：**独立的一个 BrowserWindow**，把歌词浮在桌面上。
+ *
+ * ★ 为什么是独立窗口：桌面歌词的意义就在「跨应用」—— 音乐在后台放、人在干别的，
+ *   歌词要一直浮在屏幕上。主窗口里的任何一块 overlay 都做不到这一点（窗口被遮挡它就被遮挡），
+ *   只有独立窗口 + 置顶才有「桌面歌词」的语义。
+ *
+ * ★ 它是**纯显示**窗口（见 @shared/window-role 的 subtitle 角色）：比迷你窗的跟随者还轻 ——
+ *   连播放状态都不持有，只收主窗口算好的**三行**歌词快照（SubtitleLyricState）画出来。
+ *   不回发任何命令：歌词窗上没有能触发播放动作的东西，凭空加通道等于多一份要维护的语义。
+ *   于是主进程在这里只做「转发 + 窗口几何」，一个歌词状态都不持有。
+ *
+ * ★ 几何（尺寸渲染层量好报上来）为什么在主进程：窗口尺寸只有这里改得动，屏幕工作区的
+ *   钳制也只有这里做得到。渲染层只报 SubtitleLayout（字号变化 / 设置面板开合都会改变所需尺寸）。
+ */
+
+import { BrowserWindow, screen, shell } from 'electron'
+import { join } from 'node:path'
+
+import {
+  IPC,
+  SUBTITLE_SHADOW_EDGE,
+  SUBTITLE_WIDTH,
+  type SubtitleLayout,
+  type SubtitleLyricState
+} from '@shared/ipc'
+import { hashForRole } from '@shared/window-role'
+import { loadAppIcon } from './app-icon'
+import { DEV_SERVER_URL } from './windows'
+
+/** 歌词窗与屏幕边缘留的缝（默认摆在屏幕底部居中） */
+const MARGIN = 16
+
+/**
+ * 渲染层报来第一份布局之前的**初始**窗口高度。
+ *
+ * 只在开窗那一瞬间用（马上就会被渲染层的布局报告覆盖）：按「标题栏 + 三行 28px 歌词 +
+ * 阴影边距」估的一档。估得差不多的意义只是首帧不至于闪一个夸张的尺寸。
+ */
+const INITIAL_HEIGHT = 200
+
+/**
+ * ready 之后等这么久还没等到第一份快照，就先把窗口显示出来。
+ * 与 mini-window.ts 同一个理由：正常路上永远不会被用到。
+ */
+const SHOW_FALLBACK_MS = 1500
+
+/** 「渲染层迟迟不报 ready」的兜底时限（同 mini-window.ts 的 LOAD_FALLBACK_MS） */
+const LOAD_FALLBACK_MS = 8000
+
+export interface SubtitleWindowBridge {
+  /** 歌词窗开 / 关了：告诉主窗口（按钮高亮、要不要继续推快照都看它） */
+  onOpenChanged: (open: boolean) => void
+  /** 歌词窗在要快照：转问主窗口 */
+  onRequestSnapshot: () => void
+}
+
+let bridge: SubtitleWindowBridge | null = null
+let subtitleWindow: BrowserWindow | null = null
+
+/**
+ * 歌词窗那边的界面挂好没有（它 invoke 过 ready）。
+ *
+ * 与迷你窗同一条理由：只有这时候推过去的快照才会被接住，也只有这时候才谈得上
+ * 「让窗口跟着第一份快照露面」。
+ */
+let rendererReady = false
+
+/**
+ * 歌词窗置不置顶。**默认开**：桌面歌词不浮在别的窗口上面就失去意义了。
+ * 这是运行期状态（不进设置）：关掉应用再开，歌词窗新开一份、默认照旧浮着。
+ */
+let pinned = true
+
+/** 「渲染层迟迟没报 ready」那个兜底定时器 */
+let loadFallback: NodeJS.Timeout | null = null
+
+function clearLoadFallback(): void {
+  if (!loadFallback) return
+  clearTimeout(loadFallback)
+  loadFallback = null
+}
+
+/** 歌词窗开着没有（主窗口那颗按钮的高亮、推送的开关都看它） */
+export function isSubtitleWindowOpen(): boolean {
+  return Boolean(subtitleWindow && !subtitleWindow.isDestroyed())
+}
+
+/**
+ * 摆一次窗口尺寸 —— 渲染层量好报上来的那份。
+ *
+ * ★ 摆完之后窗口是**固定尺寸**的（min = max），整套三步顺序与 mini-window.ts 的
+ *   applyBounds 完全一样：先松下限 → 摆上限 → 摆尺寸再收下限。歌词窗是浮在桌面上的
+ *   挂件，被平铺 / 贴边拉伸都不成立。
+ * ★ 位置不动：字号变大、面板展开都只让窗口**向下**长，用户把它拖到哪儿就一直在那儿。
+ */
+function applyBounds(layout: SubtitleLayout): void {
+  const win = subtitleWindow
+  if (!win || win.isDestroyed()) return
+
+  const width = Math.max(160, Math.round(layout.width))
+  const height = Math.max(60, Math.round(layout.height))
+
+  const [x, y] = win.getPosition()
+  const { workArea } = screen.getDisplayNearestPoint({ x, y })
+  // 工作区兜底：字号开到最大 / 面板展开时窗口不该比屏幕还大
+  const targetW = Math.min(width, workArea.width)
+  const targetH = Math.min(height, workArea.height)
+
+  win.setMinimumSize(1, 1)
+  win.setMaximumSize(targetW, targetH)
+  win.setBounds({ x, y, width: targetW, height: targetH })
+  win.setMinimumSize(targetW, targetH)
+}
+
+/**
+ * 歌词窗那份「置顶」。
+ *
+ * 与迷你窗那份（applyMiniWindowOnTop，读设置）不同源：这里只有**运行期的一个布尔量** ——
+ * 桌面歌词的置顶是它存在的意义，默认开；不想浮着的人在歌词窗标题栏上自己关。
+ * macOS 上同样多两条：跨所有空间 + 全屏之上。
+ */
+function applySubtitleOnTop(): void {
+  const win = subtitleWindow
+  if (!win || win.isDestroyed()) return
+
+  win.setAlwaysOnTop(pinned, 'floating')
+  if (process.platform === 'darwin') {
+    win.setVisibleOnAllWorkspaces(pinned, { visibleOnFullScreen: pinned })
+  }
+}
+
+/**
+ * 切换置顶（歌词窗标题栏那颗图钉）。返回切换后的状态，并推给歌词窗 ——
+ * 重载后的歌词窗不知道自己此刻浮不浮着，靠这条推送对齐。
+ */
+export function toggleSubtitlePin(): boolean {
+  pinned = !pinned
+  applySubtitleOnTop()
+  sendToSubtitleWindow(IPC.onSubtitlePin, pinned)
+  return pinned
+}
+
+/**
+ * 开一个歌词窗。
+ *
+ * ★ 位置默认落在**屏幕底部居中**：桌面歌词的惯例位置（卡拉 OK 那一套），也远离通常摆在
+ *   右上角的迷你条 —— 两个浮窗同时开也不叠。渲染层报来真实尺寸后窗口只会向下长，
+ *   摆在下半屏才不会顶出屏幕。（Wayland 下合成器会自己决定位置，setBounds 可能被忽略。）
+ * ★ show:false + ready 之后再显示：新渲染进程要把设置读回来才知道长什么样，
+ *   先显示就会闪一下没样子的底 —— 与主窗口 / 迷你窗同一条理由。
+ */
+export function openSubtitleWindow(): void {
+  if (isSubtitleWindowOpen()) {
+    // 已经开着：再点一次是「把它唤回来」（可能被压在别的窗口下面）
+    showSubtitleWindow()
+    return
+  }
+  rendererReady = false
+
+  const { workArea } = screen.getPrimaryDisplay()
+  const width = SUBTITLE_WIDTH + SUBTITLE_SHADOW_EDGE * 2
+  const win = new BrowserWindow({
+    x: workArea.x + Math.round((workArea.width - width) / 2),
+    y: workArea.y + workArea.height - INITIAL_HEIGHT - MARGIN,
+    width,
+    height: INITIAL_HEIGHT,
+    minWidth: width,
+    minHeight: INITIAL_HEIGHT,
+    icon: loadAppIcon() ?? undefined,
+    frame: false,
+    // 与主窗口 / 迷你窗同一套：透明窗口 + 自绘界面（桌面从歌词底下透过来）
+    transparent: true,
+    backgroundColor: '#00000000',
+    show: false,
+    skipTaskbar: true,
+    /*
+     * resizable: true + 每次 applyBounds 把 min=max 钉回去 —— 与 mini-window.ts 完全同一套
+     * 理由（Linux 上 resizable:false 会把尺寸提示一次性写死，之后主进程改尺寸会被 WM 挡回去）。
+     * maximizable / fullscreenable 关死：桌面歌词没有这两个语义。
+     */
+    resizable: true,
+    maximizable: false,
+    fullscreenable: false,
+    autoHideMenuBar: true,
+    webPreferences: {
+      preload: join(__dirname, '../preload/index.cjs'),
+      contextIsolation: true,
+      sandbox: true,
+      nodeIntegration: false,
+      spellcheck: false
+    }
+  })
+
+  subtitleWindow = win
+
+  // 与主窗口同一条导航围栏
+  win.webContents.setWindowOpenHandler(({ url }) => {
+    if (/^https?:/i.test(url)) void shell.openExternal(url)
+    return { action: 'deny' }
+  })
+  win.webContents.on('will-navigate', (event, url) => {
+    const isDev = DEV_SERVER_URL && url.startsWith(DEV_SERVER_URL)
+    if (isDev || url.startsWith('file://')) return
+    event.preventDefault()
+    if (/^https?:/i.test(url)) void shell.openExternal(url)
+  })
+  win.webContents.on('render-process-gone', (_event, details) => {
+    console.error(`[subtitle] 渲染进程退出：${details.reason}（exitCode=${details.exitCode}）`)
+    if (details.reason === 'clean-exit') return
+    if (!win.isDestroyed()) win.webContents.reload()
+  })
+  win.webContents.on('did-fail-load', (_event, errorCode, errorDescription, validatedURL) => {
+    if (errorCode === -3) return
+    console.error(`[subtitle] 页面加载失败：${errorDescription}（${errorCode}）${validatedURL}`)
+  })
+
+  win.on('closed', () => {
+    if (subtitleWindow === win) subtitleWindow = null
+    rendererReady = false
+    clearLoadFallback()
+    bridge?.onOpenChanged(false)
+  })
+
+  applySubtitleOnTop()
+
+  /*
+   * 界面靠 hash 分流（见 renderer/src/main.tsx）：同一个入口文件，歌词窗取自己那一段。
+   * 与迷你窗共用全部样式与组件，不另做 html 入口。
+   */
+  const hash = hashForRole('subtitle')
+  if (DEV_SERVER_URL) {
+    void win.loadURL(`${DEV_SERVER_URL}#${hash}`)
+  } else {
+    void win.loadFile(join(__dirname, '../renderer/index.html'), { hash })
+  }
+
+  bridge?.onOpenChanged(true)
+
+  // 兜底：渲染层要是压根没报 ready，窗口会一直停在 show:false 上 —— 到点无论如何先亮出来
+  clearLoadFallback()
+  loadFallback = setTimeout(() => {
+    loadFallback = null
+    showSubtitleWindow()
+  }, LOAD_FALLBACK_MS)
+}
+
+/** 关掉歌词窗（标题栏那颗 ×、或主窗口那颗按钮再点一次） */
+export function closeSubtitleWindow(): void {
+  const win = subtitleWindow
+  if (!win || win.isDestroyed()) return
+  win.close()
+}
+
+/** 主窗口那颗按钮：开 / 关 */
+export function setSubtitleWindowOpen(open: boolean): void {
+  if (open) openSubtitleWindow()
+  else closeSubtitleWindow()
+}
+
+/** 让歌词窗露面（第一份快照到了，或兜底到点） */
+export function showSubtitleWindow(): void {
+  const win = subtitleWindow
+  if (!win || win.isDestroyed() || win.isVisible()) return
+  win.show()
+}
+
+/** 给歌词窗发一条消息 */
+export function sendToSubtitleWindow(channel: string, payload: unknown): void {
+  const win = subtitleWindow
+  if (!win || win.isDestroyed()) return
+  win.webContents.send(channel, payload)
+}
+
+/**
+ * 把主窗口推来的歌词快照转给歌词窗。
+ *
+ * 第一份快照顺带把窗口显示出来（与 sendMiniSnapshot 同一条理由）：用户看到的第一帧
+ * 就是带歌词的，而不是先闪一下占位再换过来。
+ */
+export function sendSubtitleState(state: SubtitleLyricState): void {
+  sendToSubtitleWindow(IPC.onSubtitleState, state)
+  if (rendererReady) showSubtitleWindow()
+}
+
+/** 歌词窗报来的布局 —— 从 index.ts 的 IPC 里转过来 */
+export function handleSubtitleLayout(layout: SubtitleLayout): void {
+  applyBounds(layout)
+}
+
+/**
+ * 歌词窗的界面就绪了：推一份置顶状态对齐（重载后它不知道自己浮不浮着），
+ * 再向主窗口要一份快照，然后等快照到了露面（兜底 1.5 秒，同 handleMiniReady）。
+ */
+export function handleSubtitleReady(): void {
+  const win = subtitleWindow
+  if (!win || win.isDestroyed()) return
+  clearLoadFallback()
+  rendererReady = true
+  sendToSubtitleWindow(IPC.onSubtitlePin, pinned)
+  bridge?.onRequestSnapshot()
+
+  setTimeout(() => {
+    if (!win.isDestroyed() && !win.isVisible()) win.show()
+  }, SHOW_FALLBACK_MS)
+}
+
+/** subtitle-window 的接线。index.ts 在 ready 时调一次（与其他模块的接线同一条路）。 */
+export function installSubtitleWindow(handlers: SubtitleWindowBridge): void {
+  bridge = handlers
+}
+
+/** 应用退出前清引用（避免销毁过程中的事件再往一个死窗口上写） */
+export function disposeSubtitleWindow(): void {
+  clearLoadFallback()
+  bridge = null
+  subtitleWindow = null
+}
