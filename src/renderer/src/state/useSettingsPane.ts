@@ -36,7 +36,6 @@ import { DEFAULT_SETTINGS, type Settings } from '@/lib/settings'
 import { requireClient } from './useAuth'
 import { useSettings } from './useSettings'
 
-const PLAY_MODES = ['random', 'loop', 'single'] as const
 const QUALITIES = ['original', '320', '192', '128'] as const
 const UPDATE_MODES = ['check', 'off', 'download'] as const
 const CACHE_BYTES = [0, 1024 ** 3, 5 * 1024 ** 3, 10 * 1024 ** 3] as const
@@ -85,10 +84,21 @@ function validate(patch: Partial<Settings>): void {
     patch.accent !== '' &&
     !/^#[0-9a-fA-F]{6}$/.test(patch.accent)
   ) {
-    throw new Error('强调色必须是 #rrggbb 形式，或空串（跟随皮肤）')
+    throw new Error('主题色必须是 #rrggbb 形式，或空串（跟随皮肤）')
   }
-  if (patch.density !== undefined && !['comfortable', 'compact'].includes(patch.density)) {
-    throw new Error('界面密度不合法')
+  // 自定义底色 / 文字色种子：同一条 hex 规则（空串 = 跟随预设）
+  for (const key of ['surfaceLight', 'surfaceDark', 'inkLight', 'inkDark', 'lastAccent'] as const) {
+    const value = patch[key]
+    if (value !== undefined && value !== '' && !/^#[0-9a-fA-F]{6}$/.test(value)) {
+      throw new Error(`${key} 必须是 #rrggbb 形式，或空串`)
+    }
+  }
+  if (patch.uiScale !== undefined) {
+    const value = patch.uiScale
+    if (typeof value !== 'number' || !Number.isFinite(value)) {
+      throw new Error('界面缩放必须是数字')
+    }
+    if (value < 0.75 || value > 1.5) throw new Error('界面缩放超出范围（75%–150%）')
   }
   if (patch.excludedDirs !== undefined) {
     const dirs = patch.excludedDirs
@@ -112,9 +122,14 @@ function toAppPatch(settings: Settings): Partial<AppSettings> {
     // 而权威在 uiSettings —— 主进程读盘时会把顶层对齐回 uiSettings（见 store.ts load）
     accent: settings.accent,
     accentFromCover: settings.accentFromCover,
-    density: settings.density,
-    volume: settings.volume / 100,
-    playMode: PLAY_MODES[settings.playMode],
+    uiScale: settings.uiScale,
+    // 自定义底色 / 文字色种子同名双写（消费见 useSettings 的派生，权威在 uiSettings）
+    surfaceLight: settings.surfaceLight,
+    surfaceDark: settings.surfaceDark,
+    inkLight: settings.inkLight,
+    inkDark: settings.inkDark,
+    // 音量与播放模式**不再双写**：真源是 AppSettings 顶层（播放核心随时 patch 落盘），
+    // 设置页已无对应入口，uiSettings 里的镜像字段也已删除
     quality: QUALITIES[settings.quality],
     volumeNormalize: settings.normalize,
     allowInsecureTls: settings.skipTlsVerify,

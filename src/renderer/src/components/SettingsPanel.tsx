@@ -38,17 +38,20 @@ import {
 } from '@/api/endpoints'
 import type { ApiClient } from '@/api/client'
 import { formatBytes, formatCount, formatDate, formatRelative, formatVersion } from '@/lib/format'
+import { themes } from '@/lib/data'
 import { requireClient, useAuth } from '@/state/useAuth'
 import { isMetadataRefreshRunning, isScanRunning, useLibrary } from '@/state/useLibrary'
 import { useClientUpdate } from '@/state/useClientUpdate'
+import { useSettings } from '@/state/useSettings'
 import { toast } from '@/state/useToasts'
 import { Icon } from './ui/Icon'
 import { Select, type SelectOption } from './ui/Select'
+import { Slider } from './ui/Slider'
 import { Tooltip } from './ui/Tooltip'
 import { DEFAULT_SETTINGS, type Settings } from '@/lib/settings'
 import type { AppInfo, LocalCacheStats } from '@shared/ipc'
 import { isNewerVersion } from '@shared/version'
-import { REPO_RELEASES_URL, REPO_URL, UPSTREAM_URL } from '@shared/links'
+import { REPO_RELEASES_URL, REPO_URL } from '@shared/links'
 import type {
   CacheConfig,
   CacheDirCheck,
@@ -67,10 +70,27 @@ import type {
   UploadedServerBinary
 } from '@shared/types'
 
+/* ── 外观分区（主题色 / 明暗）────────────────────────────── */
+
+const MODE_OPTS = [
+  { id: 'auto', label: '跟随系统' },
+  { id: 'light', label: '明亮' },
+  { id: 'dark', label: '暗黑' }
+] as const
+
+// 与标题栏「音乐/扩展」形态切换 segment 同款（WinTopBar/ExtendedMode 的 .segment 类串）
+const MODE_SEG =
+  '[&_button.active]:bg-surface [&_button.active]:text-accent [&_button.active]:font-semibold [&_button.active]:shadow-[0_1px_3px_rgba(0,0,0,.08)] [&_button:not(.active):hover]:text-accent [&_button]:text-ink-3 [&_button]:text-[11px] [&_button]:px-2.5 [&_button]:py-[3px] [&_button]:rounded-[5px] [&_button]:whitespace-nowrap items-center bg-surface-2 border-line border-solid border flex gap-0.5 p-0.5 rounded-[7px]'
+
+/** 色板小方块：26px 圆角块，选中描 2px 墨色边（旧版同款度量，边框走主题 token） */
+const SWATCH =
+  'h-[26px] w-[26px] rounded-[8px] border-solid cursor-pointer flex-none transition-shadow'
+
 // 设置页是单页长滚动：导航项不再是切页 Tab，而是锚点——点一下滚到对应 section；
 // 内容较多的分区再挂子锚点（sub）定位到具体分组，子级展开/收起跟随父级高亮（scroll-spy 驱动）。
 const NAV = [
   { id: 'sec-general', label: '常规', icon: 'i-gear' },
+  { id: 'sec-appearance', label: '外观', icon: 'i-palette' },
   { id: 'sec-play', label: '播放', icon: 'i-play' },
   {
     id: 'sec-library',
@@ -239,11 +259,6 @@ const EX_PLACEHOLDERS = [
 const STARTUP_OPTS = [
   { value: 0, label: '恢复上次播放' },
   { value: 1, label: '打开首页' }
-] as const satisfies readonly SelectOption[]
-const PLAY_MODE_OPTS = [
-  { value: 0, label: '随机播放' },
-  { value: 1, label: '列表循环' },
-  { value: 2, label: '单曲循环' }
 ] as const satisfies readonly SelectOption[]
 const QUALITY_OPTS = [
   { value: 0, label: '原始' },
@@ -1175,6 +1190,31 @@ export function SettingsPane({
   const openLogin = useAuth((s) => s.openLogin)
   const backendVersion = useAuth((s) => s.backendVersion)
   const loggedIn = authStatus === 'authenticated'
+  // 外观分区：封面取色的当前值在 useSettings store（player-core 播放时从封面推导）
+  const coverAccent = useSettings((s) => s.coverAccent)
+  // 主题色取色器的记忆值不再放本地 state：settings.lastAccent 持久化在 uiSettings 里
+  // （切档 / 重开设置页 / 重启应用都不丢 —— 本地 state 一重挂载就清零，块会「变没色」）
+  // 自定义颜色的种子按当前明暗形态读写 —— 在亮色下调的是明亮那份，暗色同理
+  const [appearanceDark, setAppearanceDark] = useState(false)
+  // 「自定义颜色」折叠组的展开态（排除目录同款：整行头部点击开合）
+  const [customOpen, setCustomOpen] = useState(false)
+  useEffect(() => {
+    const media = window.matchMedia('(prefers-color-scheme: dark)')
+    const resolve = () =>
+      setAppearanceDark(
+        settings.themeMode === 'dark' || (settings.themeMode === 'auto' && media.matches)
+      )
+    resolve()
+    media.addEventListener('change', resolve)
+    return () => media.removeEventListener('change', resolve)
+  }, [settings.themeMode])
+  // 文字色的「最近自定义值」（本地记忆即可：取色器打开时的初始色，与主题色的
+  // lastAccent 不同 —— 文字色块本身显的是生效种子，不依赖这个值显示）
+  const [customInk, setCustomInk] = useState('')
+  useEffect(() => {
+    const seed = appearanceDark ? settings.inkDark : settings.inkLight
+    if (seed !== '') setCustomInk(seed)
+  }, [appearanceDark, settings.inkDark, settings.inkLight])
   // active 跟着滚动走（scroll-spy），activeSub 在挂了子锚点的分区里指向当前子块
   const [active, setActive] = useState<string>('sec-general')
   const [activeSub, setActiveSub] = useState<string>('')
@@ -2124,30 +2164,283 @@ export function SettingsPane({
             </div>
           </section>
 
+          <section id="sec-appearance" className="set-pane on mb-8" aria-label="外观">
+            <SecTitle label="外观" />
+            <Row title="主题模式" sub="跟随系统时随系统的浅色 / 深色偏好实时切换">
+              <div className="sr-ctl">
+                <div className={MODE_SEG} role="group" aria-label="主题模式">
+                  {MODE_OPTS.map((m) => (
+                    <button
+                      key={m.id}
+                      className={settings.themeMode === m.id ? 'active' : ''}
+                      onClick={() => set('themeMode')(m.id)}
+                    >
+                      {m.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            </Row>
+            {/* 皮肤卡：与原「换肤」浮层同一套 theme-card / tp-* 样式（theme.css），344px 双列。
+                「配色皮肤」信息行已删——卡片自带名字与勾选态，标题行是冗余的。 */}
+            <div className="theme-grid mx-auto grid gap-2.5 w-[344px] max-w-full grid-cols-[1fr_1fr]">
+              {themes.map((t) => (
+                <div
+                  key={t.id}
+                  className={`theme-card${settings.theme === t.id ? ' active' : ''}`}
+                  onClick={() => set('theme')(t.id)}
+                >
+                  <div className={`tp tp-${t.id}${settings.themeMode === 'dark' ? ' dk' : ''}`}>
+                    <div className="tp-top">
+                      <i></i>
+                      <i></i>
+                      <i></i>
+                    </div>
+                    <div className="tp-bd">
+                      <div className="tp-side">
+                        <i></i>
+                        <i></i>
+                        <i></i>
+                      </div>
+                      <div className="tp-main">
+                        <div className="tp-head">
+                          <i className="tp-cv"></i>
+                          <span className="tp-tx">
+                            <i></i>
+                            <i></i>
+                          </span>
+                        </div>
+                        <i className="tp-prog">
+                          <i></i>
+                        </i>
+                        <i className="tp-line"></i>
+                        <i className="tp-line s"></i>
+                      </div>
+                    </div>
+                  </div>
+                  <div className="tn">
+                    {t.label}
+                    <Icon name="i-check" className="check" />
+                  </div>
+                </div>
+              ))}
+            </div>
+            {/* 自定义颜色：在所选皮肤之上覆盖主题色 / 底色 / 文字色（明暗各存一份），
+                其余层级色由 useSettings 用 color-mix 从生效值派生；留空跟随主题 */}
+            <Row
+              title="自定义颜色"
+              sub="在所选皮肤之上覆盖主题色、底色与文字色，其余层级色自动协调；留空跟随主题"
+              onHeaderClick={() => setCustomOpen((v) => !v)}
+            >
+              <span className="sr-ctl">
+                <span className="sr-val">{customOpen ? '收起' : '展开'}</span>
+              </span>
+            </Row>
+            {customOpen ? (
+              <>
+                {/* 主题色：跟随主题 / 跟随封面 / 自定义三态（互斥 segment）；
+                    取色器块并排在 segment 右侧，选中/虚线态与底色、文字色的自定义块同构 */}
+                <Row
+                  title="主题色"
+                  sub={
+                    settings.accentFromCover
+                      ? coverAccent
+                        ? `当前由封面推导：${coverAccent} —— 换歌时界面色调平滑过渡`
+                        : '播放时从封面提取主色，让界面色调跟着专辑走'
+                      : settings.accent === ''
+                        ? '跟随主题自带的那套强调色'
+                        : `当前指定：${settings.accent}`
+                  }
+                >
+                  <div className="sr-ctl flex items-center gap-1.5">
+                    <div className={MODE_SEG} role="group" aria-label="主题色">
+                      <button
+                        className={
+                          !settings.accentFromCover && settings.accent === '' ? 'active' : ''
+                        }
+                        onClick={() => {
+                          set('accentFromCover')(false)
+                          set('accent')('')
+                        }}
+                      >
+                        跟随主题
+                      </button>
+                      <button
+                        className={settings.accentFromCover ? 'active' : ''}
+                        onClick={() => set('accentFromCover')(true)}
+                      >
+                        跟随封面
+                      </button>
+                      <button
+                        className={
+                          !settings.accentFromCover && settings.accent !== '' ? 'active' : ''
+                        }
+                        onClick={() => {
+                          set('accentFromCover')(false)
+                          if (settings.accent === '')
+                            set('accent')(settings.lastAccent || '#7c5cff')
+                        }}
+                      >
+                        自定义
+                      </button>
+                    </div>
+                    {(() => {
+                      const isCustom = !settings.accentFromCover && settings.accent !== ''
+                      return (
+                        <label
+                          className="relative flex h-[26px] w-[26px] flex-none cursor-pointer items-center justify-center overflow-hidden rounded-[8px]"
+                          title="自定义主题色"
+                        >
+                          {/* 常显最近一次自定义的色（settings.lastAccent，持久化）：切到
+                              跟随主题 / 跟随封面也不掉色；从未自定义过才显示加号空块 */}
+                          <span
+                            className="pointer-events-none absolute inset-0"
+                            style={{
+                              background:
+                                settings.lastAccent || (isCustom ? settings.accent : 'transparent')
+                            }}
+                          />
+                          {!settings.lastAccent && (
+                            <Icon
+                              name="i-plus"
+                              className="pointer-events-none relative h-3 w-3 text-ink-3"
+                            />
+                          )}
+                          <input
+                            type="color"
+                            aria-label="自定义主题色"
+                            value={settings.lastAccent || settings.accent || '#7c5cff'}
+                            onChange={(event) => {
+                              set('lastAccent')(event.target.value)
+                              set('accentFromCover')(false)
+                              set('accent')(event.target.value)
+                            }}
+                            className="pointer-events-auto absolute inset-0 h-full w-full cursor-pointer opacity-0"
+                          />
+                        </label>
+                      )
+                    })()}
+                  </div>
+                </Row>
+                {/* 底色：只给「跟随主题 + 自定义」两态；亮暗形态各自的种子 */}
+                <Row
+                  title="底色"
+                  sub={`面板底色；次级底 / 舞台底 / 边线自动派生 · 正在调整${appearanceDark ? '暗黑' : '明亮'}形态`}
+                >
+                  <div className="sr-ctl flex items-center gap-1.5">
+                    {(() => {
+                      const seed = appearanceDark ? settings.surfaceDark : settings.surfaceLight
+                      const write = (v: string) =>
+                        appearanceDark ? set('surfaceDark')(v) : set('surfaceLight')(v)
+                      return (
+                        <>
+                          <button
+                            className={`${SWATCH} border ${
+                              seed === '' ? 'border-2 border-ink' : 'border-line'
+                            } bg-[linear-gradient(135deg,var(--color-surface)_48%,var(--color-ink)_48%,var(--color-ink)_52%,var(--color-surface)_52%)]`}
+                            aria-label="底色跟随主题"
+                            title="跟随主题"
+                            onClick={() => write('')}
+                          />
+                          <label
+                            className="relative flex h-[26px] w-[26px] flex-none cursor-pointer items-center justify-center overflow-hidden rounded-[8px]"
+                            title="自定义底色"
+                          >
+                            <span
+                              className="pointer-events-none absolute inset-0"
+                              style={{ background: seed || 'transparent' }}
+                            />
+                            {seed === '' ? (
+                              <Icon
+                                name="i-plus"
+                                className="pointer-events-none relative h-3 w-3 text-ink-3"
+                              />
+                            ) : null}
+                            <input
+                              type="color"
+                              aria-label="自定义底色"
+                              value={seed || '#ffffff'}
+                              onChange={(event) => write(event.target.value)}
+                              className="pointer-events-auto absolute inset-0 h-full w-full cursor-pointer opacity-0"
+                            />
+                          </label>
+                        </>
+                      )
+                    })()}
+                  </div>
+                </Row>
+                {/* 文字色：与底色同构（跟随主题 + 自定义两态）；次级 / 弱文字自动派生 */}
+                <Row
+                  title="文字色"
+                  sub={`主文字色；次级 / 弱文字自动派生 · 正在调整${appearanceDark ? '暗黑' : '明亮'}形态`}
+                >
+                  <div className="sr-ctl flex items-center gap-1.5">
+                    {(() => {
+                      const seed = appearanceDark ? settings.inkDark : settings.inkLight
+                      const write = (v: string) =>
+                        appearanceDark ? set('inkDark')(v) : set('inkLight')(v)
+                      return (
+                        <>
+                          <button
+                            className={`${SWATCH} border ${
+                              seed === '' ? 'border-2 border-ink' : 'border-line'
+                            } bg-[linear-gradient(135deg,var(--color-surface)_48%,var(--color-ink)_48%,var(--color-ink)_52%,var(--color-surface)_52%)]`}
+                            aria-label="文字色跟随主题"
+                            title="跟随主题"
+                            onClick={() => write('')}
+                          />
+                          <label
+                            className="relative flex h-[26px] w-[26px] flex-none cursor-pointer items-center justify-center overflow-hidden rounded-[8px]"
+                            title="自定义文字色"
+                          >
+                            <span
+                              className="pointer-events-none absolute inset-0"
+                              style={{ background: seed || 'transparent' }}
+                            />
+                            {seed === '' ? (
+                              <Icon
+                                name="i-plus"
+                                className="pointer-events-none relative h-3 w-3 text-ink-3"
+                              />
+                            ) : null}
+                            <input
+                              type="color"
+                              aria-label="自定义文字色"
+                              value={customInk || seed || '#2c2b33'}
+                              onChange={(event) => {
+                                setCustomInk(event.target.value)
+                                write(event.target.value)
+                              }}
+                              className="pointer-events-auto absolute inset-0 h-full w-full cursor-pointer opacity-0"
+                            />
+                          </label>
+                        </>
+                      )
+                    })()}
+                  </div>
+                </Row>
+              </>
+            ) : null}
+            <Row
+              title="界面缩放"
+              sub="整体放大或缩小界面（75%–150%），列表、字号、间距与滚动条一起走；即时生效"
+            >
+              <div className="sr-ctl flex items-center gap-2.5">
+                <Slider
+                  /* 0.75–1.5 映射到 0–75（每 1 = 1%），onChange 量化到 5% 一档（0.05） */
+                  value={settings.uiScale - 0.75}
+                  max={0.75}
+                  onChange={(raw) => set('uiScale')(Math.round((0.75 + raw) * 20) / 20)}
+                  ariaLabel="界面缩放"
+                  className="w-40"
+                />
+                <span className="sr-val w-9 text-right">{Math.round(settings.uiScale * 100)}%</span>
+              </div>
+            </Row>
+          </section>
+
           <section id="sec-play" className="set-pane on mb-8" aria-label="播放">
             <SecTitle label="播放" />
-            <Row title="默认音量" sub={`新会话的初始音量：${settings.volume}%`}>
-              <div className="sr-ctl">
-                <input
-                  type="range"
-                  min="0"
-                  max="100"
-                  value={settings.volume}
-                  onChange={(e) => set('volume')(Number(e.target.value))}
-                />
-                <span className="sr-val">{settings.volume}%</span>
-              </div>
-            </Row>
-            <Row title="播放模式" sub="关掉窗口重开后沿用">
-              <div className="sr-ctl">
-                <Select
-                  label="播放模式"
-                  value={settings.playMode}
-                  options={PLAY_MODE_OPTS}
-                  onChange={set('playMode')}
-                />
-              </div>
-            </Row>
             <Row title="音质上限" sub="只有后端配了对应转码等级才有效；「原始」表示不做任何处理">
               <div className="sr-ctl">
                 <Select
@@ -2958,7 +3251,7 @@ export function SettingsPane({
               <div className="sec-head">
                 <h5>日志</h5>
               </div>
-              <Row title="日志等级" sub="决定导出的日志里记多细；调高一档会多占磁盘">
+              <Row title="日志等级" sub="决定导出的日志里记多细；调高一档会多占磁盘" tag>
                 <div className="sr-ctl">
                   <Select
                     label="日志等级"
@@ -2999,20 +3292,13 @@ export function SettingsPane({
               >
                 <div className="sr-ctl">
                   <span className="sr-val">MIT</span>
-                  {/* 与旧版 ABOUT_LINKS 对齐：本仓库 / 原项目，主进程 shell 打开系统浏览器 */}
+                  {/* 只给本仓库的 GitHub 地址，主进程 shell 打开系统浏览器 */}
                   <button
                     className="btn-soft sm"
                     onClick={() => void window.songloft.shell.openExternal(REPO_URL)}
                   >
                     <Icon name="i-link" className="h-3 w-3" />
                     本仓库
-                  </button>
-                  <button
-                    className="btn-soft sm"
-                    onClick={() => void window.songloft.shell.openExternal(UPSTREAM_URL)}
-                  >
-                    <Icon name="i-link" className="h-3 w-3" />
-                    原项目
                   </button>
                 </div>
               </Row>

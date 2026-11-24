@@ -147,10 +147,10 @@ export function applyMiniSnapshot(snapshot: MiniPlayerSnapshot): void {
     error: light.error
   })
 
-  // 收藏与强调色不在 PlayerState 上，各有各的家（收藏见 useMiniView，强调色见 useSettings）
+  // 收藏与主题色不在 PlayerState 上，各有各的家（收藏见 useMiniView，主题色见 useSettings）
   useMiniView.getState().setFavorite(light.favorite)
   /*
-   * 强调色跟着封面走。★ 必须比较后再说：每份快照都调一次 setCoverAccent 意味着每秒四次
+   * 主题色跟着封面走。★ 必须比较后再说：每份快照都调一次 setCoverAccent 意味着每秒四次
    * 重算整套 CSS 变量（它会写 <html> 上的 --accent / --on-accent …），纯属白烧。
    */
   if (useSettings.getState().coverAccent !== light.accent) {

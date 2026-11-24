@@ -6,8 +6,8 @@
  *
  *   · `data-theme` = 皮肤（六套 token，见 styles/theme.css）
  *   · `data-mode`  = 明暗（theme=system 时按系统偏好解析后写入）
- *   · `data-density` = 界面密度
- *   · 强调色 / 两个整窗不透明度 / 玻璃强度 / 歌词字色
+ *   · 整体缩放 = 界面缩放（CSS zoom 写在 <html> 上，整窗放大 / 缩小）
+ *   · 主题色 / 两个整窗不透明度 / 玻璃强度 / 歌词字色
  *
  * ★ 皮肤与明暗是**两个维度**：皮肤选哪一套配色，明暗选其中亮色还是暗色那一档。
  *   把两者合成一个字段（"dark-forest"）会让「切明暗」变成换皮肤，封面色与过渡都会抖一下。
@@ -21,7 +21,7 @@ import { isMiniWindow } from '@/lib/window-role'
 interface SettingsState {
   settings: AppSettings
   loaded: boolean
-  /** 当前由封面推导出的强调色（null = 用设置里的固定色 / 皮肤色） */
+  /** 当前由封面推导出的主题色（null = 用设置里的固定色 / 皮肤色） */
   coverAccent: string | null
 
   load: () => Promise<void>
@@ -60,6 +60,53 @@ function applyAccent(root: HTMLElement, accent: string, dark: boolean): void {
   root.style.setProperty('--on-accent', readableTextOn(accent))
 }
 
+/*
+ * 自定义主题的底色 / 文字色覆盖与派生（applyAccent 的同构推广）。
+ *
+ * 种子只有两个（surface / ink，明亮暗黑各一份，空 = 跟随所选皮肤）；其余派生色
+ * 用 color-mix 从「生效值」自动协调 —— 用户挑的两个色保证主基调，派生档保持层级关系：
+ *   · surface-2 = 生效墨色  6% 混 生效底色   （次级底：略深于面板底）
+ *   · stage     = 生效墨色  9% 混 生效底色   （舞台底：比次级底再深一档）
+ *   · line      = 生效墨色 14% 混 生效底色   （边线：低对比，可读但不抢）
+ *   · ink-2     = 生效墨色 62% 混 生效底色   （次级文字）
+ *   · ink-3     = 生效墨色 38% 混 生效底色   （弱文字）
+ *   · accent-soft = 生效主题色 14% 混 生效底色（applyAccent 已写，这里按新底色重算）
+ * 「生效值」= 种子非空用种子，否则 var(--color-*) 引用皮肤值（**不能**写
+ * `--x: var(--x)` —— CSS 自引用是循环引用，属性会整条失效）。
+ * 只调其中一个种子时另一个仍指皮肤值，派生照样成立；两个都空则全部还原预设。
+ * shadow / mask / sk-shine 三个氛围件不派生，保持预设值。
+ */
+function applySurfaceInk(root: HTMLElement, surfaceSeed: string, inkSeed: string): void {
+  const KEYS = [
+    '--color-surface',
+    '--color-surface-2',
+    '--color-stage',
+    '--color-line',
+    '--color-ink',
+    '--color-ink-2',
+    '--color-ink-3',
+    '--color-accent-soft'
+  ] as const
+  if (!surfaceSeed && !inkSeed) {
+    for (const key of KEYS) root.style.removeProperty(key)
+    return
+  }
+  if (surfaceSeed) root.style.setProperty('--color-surface', surfaceSeed)
+  if (inkSeed) root.style.setProperty('--color-ink', inkSeed)
+  // 引用而不是自指：皮肤值从这里来（accent 已由 applyAccent 写好具体值或还原皮肤）
+  const surface = surfaceSeed || 'var(--color-surface)'
+  const ink = inkSeed || 'var(--color-ink)'
+  root.style.setProperty('--color-surface-2', `color-mix(in srgb, ${ink} 6%, ${surface})`)
+  root.style.setProperty('--color-stage', `color-mix(in srgb, ${ink} 9%, ${surface})`)
+  root.style.setProperty('--color-line', `color-mix(in srgb, ${ink} 14%, ${surface})`)
+  root.style.setProperty('--color-ink-2', `color-mix(in srgb, ${ink} 62%, ${surface})`)
+  root.style.setProperty('--color-ink-3', `color-mix(in srgb, ${ink} 38%, ${surface})`)
+  root.style.setProperty(
+    '--color-accent-soft',
+    `color-mix(in srgb, var(--color-accent) 14%, ${surface})`
+  )
+}
+
 function applyToDocument(settings: AppSettings, coverAccent: string | null): void {
   const root = document.documentElement
   const prefersDark = window.matchMedia('(prefers-color-scheme: dark)').matches
@@ -67,20 +114,31 @@ function applyToDocument(settings: AppSettings, coverAccent: string | null): voi
 
   root.dataset.theme = settings.skin
   root.dataset.mode = dark ? 'dark' : 'light'
-  root.dataset.density = settings.density
 
   /*
-   * 强调色只信「跟随封面取色」这一条活链。
-   *
-   * settings.accent 是旧 UI「自定义强调色」的遗留字段：新界面（皮肤面板只有六套配色 +
-   * 明暗）没有这个入口，老配置里却可能残留非空值。它一旦参与，applyAccent 会把三个
-   * accent token 写进 <html> 的 inline style —— 特异性压过 theme.css 里所有
-   * [data-theme] 的皮肤定义，症状是切皮肤后图标 / tag / 播放条 / 组件激活色全部
-   * 停在旧强调色上，只有背景与文字跟得动。传空串让 applyAccent 走 remove 分支，
-   * 启动即清掉残留的 inline。
+   * 界面缩放：CSS zoom 整体放大 / 缩小（Chromium 布局级缩放，非 transform 视觉拉伸），
+   * 布局、滚动条、字号一起走。1 = 原始大小，此时清掉 inline 保持 DOM 干净。
    */
-  const accent = settings.accentFromCover && coverAccent ? coverAccent : ''
+  if (settings.uiScale === 1) root.style.removeProperty('zoom')
+  else root.style.setProperty('zoom', String(settings.uiScale))
+
+  /*
+   * 主题色：跟随封面取色优先，否则用设置页「外观」里指定的颜色（空串 = 跟随皮肤）。
+   *
+   * ★ accent 的权威在 uiSettings（设置页状态源），主进程读盘时把顶层对齐过去
+   *   （store.ts load）—— 旧 UI 遗留的非空值不会从顶层漏进来。
+   * ★ applyAccent 把三个 accent token 写进 <html> 的 inline style：这正是「指定主题色 /
+   *   封面取色」的预期行为（特异性压过皮肤 token）；空串走 remove 分支，还原成跟随皮肤。
+   */
+  const accent = settings.accentFromCover && coverAccent ? coverAccent : settings.accent
   applyAccent(root, accent, dark)
+
+  // 自定义主题的底色 / 文字色：明亮 / 暗黑各取各的种子（见 applySurfaceInk 的派生关系）
+  applySurfaceInk(
+    root,
+    dark ? settings.surfaceDark : settings.surfaceLight,
+    dark ? settings.inkDark : settings.inkLight
+  )
 
   /*
    * `--glass` 传的是**无单位数字**（0–100）而不是百分比：单位由样式表在使用处补

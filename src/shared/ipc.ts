@@ -176,7 +176,7 @@ export const IPC = {
   /**
    * 设置被某个窗口改了（推给**其余**窗口）。
    *
-   * 两个窗口各有一份 useSettings，而主题 / 强调色 / 两份不透明度都是「一改就该两处同时变」
+   * 两个窗口各有一份 useSettings，而皮肤 / 主题色 / 两份不透明度都是「一改就该两处同时变」
    * 的东西。只靠调用方自己刷新的话，主窗口改主题、迷你条还停在旧主题上。
    */
   onSettingsChanged: 'settings:changed'
@@ -298,7 +298,7 @@ export interface MiniPlayerLight {
   playMode: PlayMode
   /** 当前曲目收没收藏（主窗口那份收藏表是唯一事实源） */
   favorite: boolean
-  /** 主窗口按封面取出的强调色。迷你窗自己算不了（那要 canvas + 主进程代取字节） */
+  /** 主窗口按封面取出的主题色。迷你窗自己算不了（那要 canvas + 主进程代取字节） */
   accent: string | null
   /**
    * 播放条上那句状态（见 PlayerState 的 `status` / `error`）：正在获取音源、正在切换第 N 个
@@ -538,14 +538,35 @@ export interface ClientUiSettings {
   theme: SkinId
   themeMode: 'light' | 'dark' | 'auto'
   /**
-   * 强调色覆盖（#rrggbb）。**空串 = 跟随皮肤**（常态）——皮肤各自带一套 accent token。
+   * 主题色覆盖（#rrggbb）。**空串 = 跟随皮肤**（常态）——皮肤各自带一套 accent token。
    * 与 AppSettings 顶层同名双写；「跟随封面」开着时它被封面主色临时压过（见 useSettings）。
    */
   accent: string
-  /** 强调色跟随封面取色（与 AppSettings 顶层同名双写） */
+  /** 主题色跟随封面取色（与 AppSettings 顶层同名双写） */
   accentFromCover: boolean
-  /** 界面密度：紧凑档把列表行高 46px 压到 38px（与 AppSettings 顶层同名双写） */
-  density: 'comfortable' | 'compact'
+  /**
+   * 最近一次自定义的主题色（#rrggbb；空串 = 从未自定义过）。**持久化的记忆值**：
+   * 切到「跟随主题 / 跟随封面」会清 accent，但这里不清 —— 取色器块常显它、
+   * 重新进自定义档时回填它，设置页重开 / 应用重启都不丢。
+   * 只存 uiSettings，不与顶层双写（外观模块不消费它，仅设置页用）。
+   */
+  lastAccent: string
+  /*
+   * 自定义主题的底色 / 文字色种子（#rrggbb；空串 = 跟随所选皮肤）。
+   *
+   * ★ **明亮 / 暗黑各存一份**：这两个色是有明暗语义的（亮色形态白底黑字、暗色形态深底
+   *   亮字），共用一对种子会让切暗色时底色失效。
+   * ★ 只有这两个是种子，其余派生色（surface-2 / stage / line / ink-2 / ink-3）由
+   *   useSettings 用 color-mix 从种子自动协调（见 applyToDocument）—— 预设的精细配色
+   *   保留在预设档，自定义档走中性协调。
+   * ★ 与 AppSettings 顶层同名双写（顶层由 store 读盘时对齐回 uiSettings，见 store.ts）。
+   */
+  surfaceLight: string
+  surfaceDark: string
+  inkLight: string
+  inkDark: string
+  /** 界面缩放：整体放大 / 缩小的倍率 0.75–1.5，1 = 原始大小（与 AppSettings 顶层同名双写） */
+  uiScale: number
   startup: number
   rememberProgress: boolean
   autoNext: boolean
@@ -556,8 +577,6 @@ export interface ClientUiSettings {
    * 才有意义）。主窗口置顶已移除（大窗口是拿来并排用的）。
    */
   miniAlwaysOnTop: boolean
-  volume: number
-  playMode: number
   quality: number
   normalize: boolean
   autoPlaylist: number
@@ -579,8 +598,6 @@ export interface ClientUiSettings {
 /** 设置页档位白名单：主进程读盘归一与渲染层提交前校验共用，避免两边规则漂移 */
 export const UI_SETTING_RANGES = {
   startup: [0, 1],
-  volume: [0, 100],
-  playMode: [0, 2],
   quality: [0, 3],
   autoPlaylist: [0, 3],
   titleSource: [0, 1],
@@ -609,19 +626,25 @@ export const UI_BOOLEAN_KEYS = [
 
 export const DEFAULT_UI_SETTINGS: ClientUiSettings = {
   theme: 'default',
-  themeMode: 'light',
+  // 出厂「跟随系统」：与 AppSettings.theme 默认 'system' 同值（双写映射 auto→system）
+  themeMode: 'auto',
   // 空串 = 跟随皮肤（见 ClientUiSettings.accent；与 AppSettings.accent 默认一致）
   accent: '',
   accentFromCover: false,
-  density: 'comfortable',
+  // 空串 = 从未自定义过（见 ClientUiSettings.lastAccent）
+  lastAccent: '',
+  // 自定义底色 / 文字色种子：空 = 跟随所选皮肤（见 ClientUiSettings.surfaceLight 注释）
+  surfaceLight: '',
+  surfaceDark: '',
+  inkLight: '',
+  inkDark: '',
+  uiScale: 1,
   startup: 0,
   rememberProgress: true,
   autoNext: true,
   trayIcon: true,
   // 与 AppSettings 顶层那份同名字段同值起步（迷你条开），保存时双写保证不漂移
   miniAlwaysOnTop: true,
-  volume: 100,
-  playMode: 0,
   quality: 0,
   normalize: false,
   autoPlaylist: 0,
@@ -648,16 +671,25 @@ export interface AppSettings {
   /** 配色皮肤；换肤只改这一项 */
   skin: SkinId
   /**
-   * 强调色覆盖。**空串 = 跟随皮肤**（常态）。
+   * 主题色覆盖。**空串 = 跟随皮肤**（常态）。
    *
    * 皮肤各自带一套 accent，用户只有在设置页主动选了自定义色时才写这里 ——
-   * 默认给一个具体色值会让六皮肤只剩下「暮紫」一种强调色。
+   * 默认给一个具体色值会让六皮肤只剩下「暮紫」一种主题色。
    */
   accent: string
   /** 主题色是否跟随封面取色 */
   accentFromCover: boolean
-  /** 界面密度 */
-  density: 'comfortable' | 'compact'
+  /*
+   * 自定义主题的底色 / 文字色种子，明亮 / 暗黑各一份（#rrggbb；空串 = 跟随皮肤）。
+   * 权威在 uiSettings（同 accent：store 读盘对齐、toAppPatch 双写），
+   * 派生关系见 renderer 的 applyToDocument。
+   */
+  surfaceLight: string
+  surfaceDark: string
+  inkLight: string
+  inkDark: string
+  /** 界面缩放倍率 0.75–1.5，1 = 原始大小（权威在 uiSettings，同 accent：store 读盘对齐、toAppPatch 双写） */
+  uiScale: number
   /** 玻璃质感强度 0–100（标题栏 / 侧栏 / 右侧抽屉共用的那层「统一浓度」） */
   glassIntensity: number
   /**
@@ -850,7 +882,12 @@ export const DEFAULT_SETTINGS: AppSettings = {
   accent: '',
   // 默认不跟封面取色：六皮肤是这一版界面的主要识别点，一播放就整窗换色会把它抹掉
   accentFromCover: false,
-  density: 'comfortable',
+  // 自定义底色 / 文字色种子：空 = 跟随皮肤（见 AppSettings.surfaceLight 注释）
+  surfaceLight: '',
+  surfaceDark: '',
+  inkLight: '',
+  inkDark: '',
+  uiScale: 1,
   glassIntensity: 62,
   // 两个整窗浓度都默认实心：透明窗口只是提供可能，要不要真透由用户拧滑块决定
   windowOpacity: 100,
@@ -875,7 +912,9 @@ export const DEFAULT_SETTINGS: AppSettings = {
   closeToTray: false,
   // 迷你条默认置顶：见 AppSettings.miniAlwaysOnTop 的说明
   miniAlwaysOnTop: true,
-  volume: 0.8,
+  // 出厂音量 50%；播放中调整会落盘，之后每次启动沿用上次的值（设置页已无「默认音量」入口）
+  volume: 0.5,
+  // 出厂播放模式：列表循环（PLAY_MODES[0]）；播放条上可切，之后每次启动沿用上次（同上）
   playMode: 'loop',
   volumeNormalize: false,
   quality: 'original',
