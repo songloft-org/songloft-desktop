@@ -113,8 +113,10 @@ export function BigScreen({
 
   return (
     // 容器声明必须放在 win 外层：容器查询查不到容器自身，挂在 win 上的
-    // 高度降档（@max-[640px]/big:h-...）会永远失效
-    <div className="@container/big">
+    // 高度降档（@max-[640px]/big:h-...）会永远失效。
+    // h-full：App 里的 overlay 是 absolute inset-0（高度定值），这一层若不给高度
+    // 就是 auto，内层 .bigscreen 的 h-full 解析不出来 —— 大屏塌成内容高，底下主界面露出
+    <div className="@container/big h-full">
       <div
         className={`bigscreen [&.rel]:relative overflow-hidden bg-surface/68 backdrop-blur-2xl backdrop-saturate-150 [&_.ctrl-row]:pl-15 [&_.ctrl-row]:pr-15 [&_.playbar]:bg-transparent flex h-full flex-col relative ${closing ? 'animate-big-out' : 'animate-big-in'}`}
       >

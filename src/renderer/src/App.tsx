@@ -460,7 +460,10 @@ export function App() {
                   onToggle={onToggle}
                   liked={liked}
                   onLike={onLike}
-                  onGotoBig={() => setFullPlayer(true)}
+                  onGotoBig={() => {
+                    // 没有歌时大屏没有内容可亮（curTrack 只是 EMPTY_TRACK 占位），入口不响应
+                    if (curSong) setFullPlayer(true)
+                  }}
                   track={curTrack}
                   onPrev={onPrev}
                   onNext={onNext}
