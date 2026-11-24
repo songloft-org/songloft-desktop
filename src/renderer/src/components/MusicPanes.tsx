@@ -35,6 +35,7 @@ import { PlaylistDetail } from './PlaylistDetail'
 import { DimBrowseView, FolderTreeView, RadioList, dimCount, sortSongs } from './LibraryViews'
 import { InfiniteFoot, useInfinite, useInfiniteRemote } from '@/lib/infinite'
 import { useDismissOnOutside } from '@/lib/use-dismiss-on-outside'
+import { markFresh, useStaleReload } from '@/lib/stale'
 import { menuKeys, ptRect, useRmenu } from './rmenu'
 
 /* 内容页壳：padding 统一由 .normal-body 的父规则给（pt 0 / pb 6px 圆角半高 / px 6.5），
@@ -311,7 +312,7 @@ const DIM_FIELD = {
   style: 'style'
 } as const
 
-export function LibraryPane() {
+export function LibraryPane({ active = true }: { active?: boolean }) {
   const [src, setSrc] = useState<'local' | 'radio' | 'server'>('server')
   const [sub, setSub] = useState(0)
   const [view, setView] = useState<'list' | 'grid' | 'fold'>('list')
@@ -362,6 +363,7 @@ export function LibraryPane() {
     getSongs(api, { type: 'radio', limit: 500 })
       .then((res) => {
         if (token !== stationReqRef.current) return
+        markFresh('library:stations')
         setStationSongs(res.songs)
         setStations(res.songs.map(radioToRow))
       })
@@ -422,9 +424,19 @@ export function LibraryPane() {
         exclude_playlist_labels: showHidden ? 'none' : undefined,
         limit,
         offset
-      }).then((res) => ({ items: res.songs, total: res.total }))
+      }).then((res) => {
+        markFresh('library:server')
+        return { items: res.songs, total: res.total }
+      })
     }
   })
+
+  // 页面保活后的切回：列表过期才静默重拉（refreshServer 保持已加载数量整表重取，页面不闪空）。
+  // 首跑跳过 —— 延迟挂载下挂载那一趟 hook 自己拉第一页。收藏集合走 store 的 TTL（loadFavorites）
+  useStaleReload(active, [
+    { key: 'library:server', reload: () => refreshServer() },
+    { key: 'library:stations', reload: () => loadStations() }
+  ])
 
   // 子标签计数：三个 limit=1 轻请求只拿 total（与老实现同口径）
   const [counts, setCounts] = useState<[number, number, number] | null>(null)
@@ -873,6 +885,21 @@ export function LibraryPane() {
                 </div>
               </div>
             ) : null}
+            {src !== 'local' ? (
+              <Tooltip content="刷新列表">
+                <button
+                  className={`${LIB_LNK} icobtn`}
+                  aria-label="刷新列表"
+                  onClick={() => {
+                    // 曲库 = 服务器列表整表重取；电台源 = 重拉电台；本地收件箱没有远端数据不显示
+                    if (src === 'server') refreshServer()
+                    else loadStations()
+                  }}
+                >
+                  <Icon name="i-refresh" />
+                </button>
+              </Tooltip>
+            ) : null}
             {src === 'server' && view !== 'fold' ? (
               <Tooltip content="按分类浏览">
                 <button
@@ -1253,7 +1280,7 @@ export function LibraryPane() {
   )
 }
 
-export function PlaylistsPane() {
+export function PlaylistsPane({ active = true }: { active?: boolean }) {
   const authStatus = useAuth((s) => s.status)
   // 真数据：usePlaylists（/playlists CRUD）。store 动作自带 toast 与乐观更新，
   // 这里只管「调它 + 用 playlists 渲染」。
@@ -1352,7 +1379,8 @@ export function PlaylistsPane() {
   }
 
   const refresh = () => {
-    void load({ includeHidden: showHidden }).then(() => notify('歌单已刷新'))
+    // 手动刷新必须真发请求（force 绕过 TTL），否则 5 分钟内点刷新是空操作
+    void load({ includeHidden: showHidden, force: true }).then(() => notify('歌单已刷新'))
   }
 
   const handleCreate = () => {
@@ -1475,6 +1503,7 @@ export function PlaylistsPane() {
         onTogglePin={() => void usePlaylists.getState().setPinned(detail.pl.id, !detail.pinned)}
         onDelete={() => setDelReq([detail.pl.id])} // 详情组件即将卸载，toast 由父级出（原稿 4685）
         onCover={() => pickCover(detail.pl.id)}
+        active={active}
       />
     )
   }
@@ -1899,7 +1928,7 @@ export function PlaylistsPane() {
     </div>
   )
 }
-export function LikedPane() {
+export function LikedPane({ active = true }: { active?: boolean }) {
   const [tab, setTab] = useState<'server' | 'radio'>('server')
   const [sub, setSub] = useState(0)
   const [view, setView] = useState<'list' | 'grid'>('list')
@@ -1964,7 +1993,10 @@ export function LikedPane() {
   const loadLiked = useCallback(() => {
     setLikedLoading(true)
     pullPlaylist(FAVORITE_PLAYLIST_ID, (song) => song)
-      .then((songs) => setLikedSongs(songs))
+      .then((songs) => {
+        markFresh('liked:songs')
+        setLikedSongs(songs)
+      })
       .catch(() => setLikedSongs([]))
       .finally(() => setLikedLoading(false))
   }, [pullPlaylist])
@@ -1975,6 +2007,7 @@ export function LikedPane() {
   const loadLikedRadios = useCallback(() => {
     pullPlaylist(RADIO_FAVORITE_PLAYLIST_ID, (song) => song)
       .then((songs) => {
+        markFresh('liked:radios')
         setFavRadioSongs(songs)
         setFavRadios(songs.map(radioToRow))
       })
@@ -1988,6 +2021,12 @@ export function LikedPane() {
     loadLiked()
     loadLikedRadios()
   }, [loadLiked, loadLikedRadios, libraryRevision])
+
+  // 页面保活后的切回：收藏集合过期才静默重拉（首跑跳过，挂载那一趟上面的 effect 已拉）
+  useStaleReload(active, [
+    { key: 'liked:songs', reload: () => loadLiked() },
+    { key: 'liked:radios', reload: () => loadLikedRadios() }
+  ])
 
   // 添加收藏电台：先 POST /songs/radio 建台，再绑进内置歌单 2；失败错误就地显示
   const addRadio = (r: RadioStation): Promise<void> => {
@@ -2300,6 +2339,19 @@ export function LikedPane() {
                 ))}
               </div>
             </div>
+            <Tooltip content="刷新收藏">
+              <button
+                className={`${LIB_LNK} icobtn`}
+                aria-label="刷新收藏"
+                onClick={() => {
+                  loadLiked()
+                  loadLikedRadios()
+                  void usePlaylists.getState().loadFavorites({ force: true })
+                }}
+              >
+                <Icon name="i-refresh" />
+              </button>
+            </Tooltip>
             {tab === 'server' ? (
               <>
                 <Tooltip content="按分类浏览">
@@ -2606,7 +2658,7 @@ export function LikedPane() {
   )
 }
 
-export function RecentPane() {
+export function RecentPane({ active = true }: { active?: boolean }) {
   const [view, setView] = useState<'list' | 'grid'>('list')
   // current 要传给 LibraryList（♫ 标记落在点过的那行）；"h0" 是 mock 时代的死值残留
   const { current, select } = useSelection()
@@ -2631,28 +2683,32 @@ export function RecentPane() {
 
   // idsKey（逗号串）而不是 recentIds 数组：后者每次渲染都是新的，当依赖会无限重取
   const idsKey = recentIds.join(',')
-  useEffect(() => {
+  const recentReqRef = useRef(0)
+  const loadRecent = useCallback(() => {
     if (!client || !recentIds.length) {
       setRecRaw([])
       setLoadingRec(false)
       return
     }
-    let alive = true
+    const token = ++recentReqRef.current
     setLoadingRec(true)
     const api = client
     // 规模有界（≤200）：并发限 8 反查详情；后端已删掉的歌静默丢弃
     mapLimit(recentIds, 8, (id) => api.request<ServerSong>(`/songs/${id}`).catch(() => null)).then(
       (songs) => {
-        if (!alive) return
+        if (token !== recentReqRef.current) return
+        markFresh('recent:songs')
         setRecRaw(songs.filter((s): s is ServerSong => s !== null))
         setLoadingRec(false)
       }
     )
-    return () => {
-      alive = false
-    }
     // eslint-disable-next-line react-hooks/exhaustive-deps -- 语义就是「可见 id 集合变了才重拉」
   }, [idsKey, client])
+  useEffect(() => {
+    loadRecent()
+  }, [loadRecent])
+  // 页面保活后的切回：播放记录过期才静默重拉（手动刷新按钮直接调 loadRecent）
+  useStaleReload(Boolean(active), [{ key: 'recent:songs', reload: () => loadRecent() }])
 
   const recList = useMemo(() => recRaw.map(songToRow), [recRaw])
   const songs = recList
@@ -2779,6 +2835,15 @@ export function RecentPane() {
                 </button>
               </Tooltip>
             </div>
+            <Tooltip content="刷新播放记录">
+              <button
+                className={`${LIB_LNK} icobtn`}
+                aria-label="刷新播放记录"
+                onClick={() => loadRecent()}
+              >
+                <Icon name="i-refresh" />
+              </button>
+            </Tooltip>
             <button
               className="btn-soft [&_.icon]:h-3 [&_.icon]:w-3 items-center bg-surface border-line border-solid border text-ink-2 flex duration-[150ms] flex-none text-[10.5px] gap-1.5 hover:bg-accent-soft hover:border-accent hover:text-accent px-3 py-[5px] rounded-[14px] transition-all"
               onClick={clearRecent}

@@ -13,6 +13,7 @@ import { Icon } from './ui/Icon'
 import { Tooltip } from './ui/Tooltip'
 import { menuKeys, ptRect, useRmenu } from './rmenu'
 import { InfiniteFoot, useInfinite } from '@/lib/infinite'
+import { markFresh, useStaleReload } from '@/lib/stale'
 import { useDismissOnOutside } from '@/lib/use-dismiss-on-outside'
 
 export type Playlist = {
@@ -62,7 +63,9 @@ export function PlaylistDetail({
   onToggleHide,
   onTogglePin,
   onDelete,
-  onCover
+  onCover,
+  /** 父页面（PlaylistsPane）是否活跃：保活后切回来时按 TTL 决定要不要静默重拉歌单内容 */
+  active
 }: {
   playlist: Playlist
   pinned: boolean
@@ -75,6 +78,7 @@ export function PlaylistDetail({
   onDelete: () => void
   /** 点大图换封面：走父级的文件选择 + 上传（真封面） */
   onCover?: () => void
+  active?: boolean
 }) {
   const [name, setName] = useState(playlist.name)
   const [q, setQ] = useState('')
@@ -117,6 +121,7 @@ export function PlaylistDetail({
     }
     getPlaylistSongs(client, plId, { limit: 500 })
       .then((res) => {
+        markFresh(`playlist:${plId}`)
         setRawSongs(res.songs)
         setLoadFailed(false)
       })
@@ -125,6 +130,8 @@ export function PlaylistDetail({
   useEffect(() => {
     loadSongs()
   }, [loadSongs])
+  // 页面保活后的切回：歌单内容过期才静默重拉（上传封面等写操作已同步更新，TTL 内零请求）
+  useStaleReload(Boolean(active), [{ key: `playlist:${plId}`, reload: () => loadSongs() }])
   const songs = useMemo(() => rawSongs.map(songToRow), [rawSongs])
   const favoriteIds = usePlaylists((s) => s.favoriteIds)
   const favs = useMemo(() => new Set(Array.from(favoriteIds, String)), [favoriteIds])

@@ -32,6 +32,7 @@ import {
 } from '@/api/endpoints'
 import { requireClient } from './useAuth'
 import { toast } from './useToasts'
+import { RESOURCE_TTL_MS } from '@/lib/stale'
 
 /** 后端内置的收藏歌单 id（songloft 后端约定） */
 export const FAVORITE_PLAYLIST_ID = 1
@@ -54,8 +55,8 @@ interface PlaylistState {
   loading: boolean
   error: string | null
 
-  load: (options?: { silent?: boolean; includeHidden?: boolean }) => Promise<void>
-  loadFavorites: () => Promise<void>
+  load: (options?: { silent?: boolean; includeHidden?: boolean; force?: boolean }) => Promise<void>
+  loadFavorites: (options?: { force?: boolean }) => Promise<void>
   create: (payload: {
     type: PlaylistType
     name: string
@@ -94,6 +95,27 @@ interface PlaylistState {
  */
 const inFlight = new Map<string, { id: number; promise: Promise<Playlist[]> }>()
 let fetchId = 0
+
+/*
+ * 保鲜登记（stale-while-revalidate，见 lib/stale.ts）：load/loadFavorites 成功取数后登记
+ * 时刻与「取数时的会话」（client 引用 —— 登出 / 换服务器会换 client，旧登记自动作废）。
+ * TTL 内的重复 load（页面保活后的每次切回、Sidebar 挂载）直接复用 store 手上的数据。
+ * 登记不进 zustand state：它不是界面状态，进 state 反而会多一轮无意义渲染。
+ */
+let loadFreshAt = 0
+let loadFreshClient: unknown = null
+let loadFreshCondition: boolean | undefined
+let favoritesFreshAt = 0
+let favoritesFreshClient: unknown = null
+
+/** 当前会话的 client 引用；未登录返回 null（TTL 检查照旧走原路径） */
+function currentClient(): unknown {
+  try {
+    return requireClient()
+  } catch {
+    return null
+  }
+}
 
 /** 取歌单列表。条件 = 要不要含隐藏歌单：那是两份不同的结果，谁也不能替谁 */
 function fetchPlaylists(key: string, includeHidden?: boolean): Promise<Playlist[]> {
@@ -157,6 +179,21 @@ export const usePlaylists = create<PlaylistState>((set, get) => ({
     const includeHidden = options.includeHidden ?? condition
     /** 条件指纹：去重与「作废旧响应」都按它分格 */
     const key = includeHidden ? 'all' : 'default'
+    /*
+     * 保鲜跳过：TTL 内 + 同一会话 + 同一条件 + 手上有数据 → 直接复用，不发请求。
+     * 这是页面保活后的「切回来」主路径；变更操作与手动刷新走 force 不受此拦。
+     */
+    const clientNow = currentClient()
+    if (
+      !options.force &&
+      clientNow !== null &&
+      clientNow === loadFreshClient &&
+      loadFreshCondition === includeHidden &&
+      get().playlists.length > 0 &&
+      Date.now() - loadFreshAt < RESOURCE_TTL_MS
+    ) {
+      return
+    }
     const mine = ++sequence
     if (!silent) set({ loading: true })
     try {
@@ -171,9 +208,15 @@ export const usePlaylists = create<PlaylistState>((set, get) => ({
        */
       if (silent && state.error === null && sameData(state.playlists, next)) {
         condition = includeHidden
+        loadFreshAt = Date.now()
+        loadFreshClient = clientNow
+        loadFreshCondition = includeHidden
         return
       }
       condition = includeHidden
+      loadFreshAt = Date.now()
+      loadFreshClient = clientNow
+      loadFreshCondition = includeHidden
       set({ playlists: next, loading: false, error: null })
     } catch (error) {
       if (mine !== sequence) return
@@ -190,7 +233,18 @@ export const usePlaylists = create<PlaylistState>((set, get) => ({
     }
   },
 
-  loadFavorites: async () => {
+  loadFavorites: async (options = {}) => {
+    // 保鲜跳过（同 load）：变更操作（setFavorite / addSongs / removeSong）都同步维护
+    // favoriteIds，TTL 内复用不会错；手动刷新走 force
+    const clientNow = currentClient()
+    if (
+      !options.force &&
+      clientNow !== null &&
+      clientNow === favoritesFreshClient &&
+      Date.now() - favoritesFreshAt < RESOURCE_TTL_MS
+    ) {
+      return
+    }
     try {
       // 歌曲收藏（内置 1）与电台收藏（内置 2）合并进同一个集合 —— 行内红心只看 id，
       // id 全局唯一，一颗歌不会同时是「歌曲收藏」与「电台收藏」
@@ -198,6 +252,8 @@ export const usePlaylists = create<PlaylistState>((set, get) => ({
         getPlaylistSongIds(requireClient(), FAVORITE_PLAYLIST_ID),
         getPlaylistSongIds(requireClient(), RADIO_FAVORITE_PLAYLIST_ID)
       ])
+      favoritesFreshAt = Date.now()
+      favoritesFreshClient = clientNow
       set({ favoriteIds: new Set([...ids, ...radioIds]) })
     } catch {
       // 收藏歌单可能不存在（用户删过），静默即可
@@ -207,7 +263,7 @@ export const usePlaylists = create<PlaylistState>((set, get) => ({
   create: async (payload) => {
     try {
       const playlist = await createPlaylist(requireClient(), payload)
-      await get().load({ silent: true })
+      await get().load({ silent: true, force: true })
       toast(`已创建歌单「${playlist.name}」`, 'success')
       return playlist
     } catch (error) {
@@ -301,7 +357,7 @@ export const usePlaylists = create<PlaylistState>((set, get) => ({
   setHidden: async (id, hidden) => {
     try {
       await setPlaylistVisibility(requireClient(), id, hidden)
-      await get().load({ silent: true })
+      await get().load({ silent: true, force: true })
       toast(hidden ? '已隐藏该歌单' : '已取消隐藏', 'success')
     } catch (error) {
       toast('操作失败', 'error', error instanceof Error ? error.message : undefined)
@@ -326,7 +382,7 @@ export const usePlaylists = create<PlaylistState>((set, get) => ({
         return { favoriteIds: next }
       })
     }
-    void get().load({ silent: true })
+    void get().load({ silent: true, force: true })
     return result
   },
 

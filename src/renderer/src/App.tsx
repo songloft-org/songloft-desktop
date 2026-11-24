@@ -128,6 +128,13 @@ export function App() {
   const setFullPlayer = useUi((state) => state.setFullPlayer)
 
   const [pane, setPane] = useState<PaneId>('home')
+  // 访问过的页面集合：page-keep 保活（见下方渲染处）。首次切到才挂载，之后永不卸载。
+  const [visitedPanes, setVisitedPanes] = useState<ReadonlySet<PaneId>>(
+    () => new Set<PaneId>(['home'])
+  )
+  useEffect(() => {
+    setVisitedPanes((prev) => (prev.has(pane) ? prev : new Set(prev).add(pane)))
+  }, [pane])
   // 设置页的状态源 = 主进程 config.json；改完立即回写并刷新（见 useSettingsPane）
   const settings = useSettingsPane((state) => state.settings)
   const update = useSettingsPane((state) => state.update)
@@ -375,22 +382,69 @@ export function App() {
               {/* 设置页是普通内容页：侧边栏常驻，齿轮只是把内容区切到设置面板 */}
               <div className="normal-body flex min-h-0 flex-1 [&_.content.on]:flex [&_.content]:mt-3 [&_.content]:hidden [&_.content]:flex-col [&_.content]:gap-3.5 [&_.content]:pb-[6px] [&_.content]:px-6.5">
                 <Sidebar active={pane} onChange={setPane} />
-                {pane === 'home' ? (
-                  <HomePane onRandom={playRandom} onNavigate={(next) => setPane(next)} />
+                {/*
+                ★ 页面保活：访问过的 pane 常驻挂载，切走只 display:none —— 分页进度 / 滚动
+                  位置 / 筛选状态全保留，切回零请求（数据过期重拉由各页的 TTL 裁决，见 stale.ts）。
+                  首次访问才挂载：启动不会六个页一起发请求。
+                */}
+                {visitedPanes.has('home') ? (
+                  <div
+                    className="page-keep flex min-h-0 flex-1 flex-col"
+                    data-hidden={pane !== 'home' ? 'true' : undefined}
+                  >
+                    <HomePane
+                      active={pane === 'home'}
+                      onRandom={playRandom}
+                      onNavigate={(next) => setPane(next)}
+                    />
+                  </div>
                 ) : null}
-                {pane === 'library' ? <LibraryPane /> : null}
-                {pane === 'playlists' ? <PlaylistsPane /> : null}
-                {pane === 'liked' ? <LikedPane /> : null}
-                {pane === 'recent' ? <RecentPane /> : null}
-                {pane === 'settings' ? (
-                  <SettingsPane
-                    settings={settings}
-                    update={update}
-                    onReset={resetSettings}
-                    loggedIn={loggedIn}
-                    onLogin={() => setLoggedIn(true)}
-                    onLogout={() => setLoggedIn(false)}
-                  />
+                {visitedPanes.has('library') ? (
+                  <div
+                    className="page-keep flex min-h-0 flex-1 flex-col"
+                    data-hidden={pane !== 'library' ? 'true' : undefined}
+                  >
+                    <LibraryPane active={pane === 'library'} />
+                  </div>
+                ) : null}
+                {visitedPanes.has('playlists') ? (
+                  <div
+                    className="page-keep flex min-h-0 flex-1 flex-col"
+                    data-hidden={pane !== 'playlists' ? 'true' : undefined}
+                  >
+                    <PlaylistsPane active={pane === 'playlists'} />
+                  </div>
+                ) : null}
+                {visitedPanes.has('liked') ? (
+                  <div
+                    className="page-keep flex min-h-0 flex-1 flex-col"
+                    data-hidden={pane !== 'liked' ? 'true' : undefined}
+                  >
+                    <LikedPane active={pane === 'liked'} />
+                  </div>
+                ) : null}
+                {visitedPanes.has('recent') ? (
+                  <div
+                    className="page-keep flex min-h-0 flex-1 flex-col"
+                    data-hidden={pane !== 'recent' ? 'true' : undefined}
+                  >
+                    <RecentPane active={pane === 'recent'} />
+                  </div>
+                ) : null}
+                {visitedPanes.has('settings') ? (
+                  <div
+                    className="page-keep flex min-h-0 flex-1 flex-col"
+                    data-hidden={pane !== 'settings' ? 'true' : undefined}
+                  >
+                    <SettingsPane
+                      settings={settings}
+                      update={update}
+                      onReset={resetSettings}
+                      loggedIn={loggedIn}
+                      onLogin={() => setLoggedIn(true)}
+                      onLogout={() => setLoggedIn(false)}
+                    />
+                  </div>
                 ) : null}
               </div>
               <PlayerBar

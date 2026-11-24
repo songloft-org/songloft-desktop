@@ -136,7 +136,21 @@ export function createTray(deps: TrayDeps): Tray | null {
   }
 }
 
+/*
+ * 最近一次喂给菜单的状态：菜单是**每次推送播放状态时**重建的，但窗口显隐不经过那条推送 ——
+ * 「显示 / 隐藏主窗口」那一项的文案要跟着窗口走，就得在窗口显隐后按这份旧状态重渲染一遍。
+ */
+let lastDeps: TrayDeps | null = null
+let lastSnapshot: TraySnapshot = { title: null, artist: null, playing: false, favorite: false }
+
+/** 窗口显隐后调：按最近一次播放状态重建菜单（label 是此刻的可见性，其余不变） */
+export function refreshTray(): void {
+  if (tray && lastDeps) render(lastDeps, lastSnapshot)
+}
+
 export function render(deps: TrayDeps, snapshot: TraySnapshot): void {
+  lastDeps = deps
+  lastSnapshot = snapshot
   if (!tray) return
   const label = snapshot.title
     ? `${snapshot.playing ? '▶' : '⏸'} ${snapshot.title}${snapshot.artist ? ` — ${snapshot.artist}` : ''}`

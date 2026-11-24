@@ -82,6 +82,7 @@ import {
   destroyTray,
   detectTraySupport,
   isTraySupported,
+  refreshTray,
   render as renderTray,
   type TrayDeps
 } from './tray'
@@ -454,6 +455,8 @@ function broadcastMediaCommand(command: MediaCommand): void {
 function collapseWindow(window: BrowserWindow): void {
   if (usesNativeWayland()) window.minimize()
   else window.hide()
+  // 收起后菜单那一项要从「隐藏主窗口」变成「显示主窗口」——窗口显隐不走播放状态推送，单独重渲染
+  refreshTray()
 }
 
 /**
@@ -471,6 +474,8 @@ function toggleWindowVisibility(): void {
     if (mainWindow.isMinimized()) mainWindow.restore()
     mainWindow.show()
     mainWindow.focus()
+    // 同 collapseWindow：叫回来之后菜单那一项要跟着变回「隐藏主窗口」
+    refreshTray()
   }
 }
 
