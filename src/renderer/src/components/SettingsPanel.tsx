@@ -669,7 +669,7 @@ export function SettingsPane({
             <Row title="自动播放下一首" sub="当前曲目结束后接着播队列里的下一首">
               <Toggle on={settings.autoNext} onChange={set('autoNext')} />
             </Row>
-            <Row title="显示托盘图标" sub="托盘里保留入口与媒体控制，主窗口关掉也还在">
+            <Row title="关闭窗口时最小化到托盘" sub="开启后窗口不会退出，托盘图标继续控制播放">
               <Toggle on={settings.trayIcon} onChange={set('trayIcon')} />
             </Row>
             <Row
