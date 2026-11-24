@@ -214,6 +214,17 @@ export function SubtitleApp() {
     void useSettings.getState().patch(p)
   }
 
+  /* 标题栏那对 ± 的共用步进：与设置面板「进度微调」同一 clamp 口径 */
+  const nudgeOffset = (dir: 1 | -1): void => {
+    patch({
+      subtitleLyricOffset: clamp(
+        settings.subtitleLyricOffset + dir * SUBTITLE_LYRIC_OFFSET_STEP,
+        -SUBTITLE_LYRIC_OFFSET_RANGE,
+        SUBTITLE_LYRIC_OFFSET_RANGE
+      )
+    })
+  }
+
   /* ── 舞台几何：包络 = 字幕块（和展开时的悬浮菜单）+ 余量 ── */
 
   const cardW = SUBTITLE_WIDTH - STAGE_PAD * 2
@@ -299,6 +310,17 @@ export function SubtitleApp() {
               onClick={() => void window.songloft.subtitle.pin()}
             >
               <Icon name="i-pin" />
+            </button>
+          </Tooltip>
+          {/* 进度微调 ±：settings 面板开都不用开，亮起跟不住/抢跑时直接在标题栏挪 */}
+          <Tooltip content={`歌词提前 0.5 秒 · 当前 ${fmtOffset(settings.subtitleLyricOffset)}`}>
+            <button className="text-[var(--lyr-btn)]" onClick={() => nudgeOffset(-1)}>
+              <Icon name="i-minus" />
+            </button>
+          </Tooltip>
+          <Tooltip content={`歌词延后 0.5 秒 · 当前 ${fmtOffset(settings.subtitleLyricOffset)}`}>
+            <button className="text-[var(--lyr-btn)]" onClick={() => nudgeOffset(1)}>
+              <Icon name="i-plus" />
             </button>
           </Tooltip>
           <Tooltip content="设置">
