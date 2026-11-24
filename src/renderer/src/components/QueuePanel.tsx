@@ -1,3 +1,5 @@
+import { useLayoutEffect, useRef } from 'react'
+
 import { CoverArt } from './ui/Icon'
 import { CoverImg } from './ui/CoverImg'
 import { Icon } from './ui/Icon'
@@ -50,6 +52,26 @@ export function QueuePanel({
   onRowClick?: (i: number) => void
   onRemove?: (i: number) => void
 }) {
+  const listRef = useRef<HTMLDivElement | null>(null)
+
+  /*
+   * 打开面板时把**当前播放的那一行**滚到列表垂直居中（找得到才滚，没有在放的就不动）。
+   * 所有消费方都是「打开时才挂载」本组件（条件渲染），所以挂载即打开 —— mount 跑一次
+   * useLayoutEffect（绘制前算好，不会闪一下「从头开始」）就够了；打开期间切歌不重新
+   * 定位，那是用户正在看列表的时候，替他滚动反而打断。
+   *
+   * 用 getBoundingClientRect 差值算：行是 position:relative，offsetTop 的参考系不可靠；
+   * 直接改 scrollTop 也不用 scrollIntoView —— 那个会连页面级祖先一起滚。
+   */
+  useLayoutEffect(() => {
+    const list = listRef.current
+    const cur = list?.querySelector<HTMLElement>('.mq-row.cur')
+    if (!list || !cur) return
+    const listRect = list.getBoundingClientRect()
+    const rowRect = cur.getBoundingClientRect()
+    list.scrollTop += rowRect.top - listRect.top - (list.clientHeight - rowRect.height) / 2
+  }, [])
+
   return (
     <div
       className={`${small ? MQ_PANEL_SM : MQ_PANEL}${
@@ -69,7 +91,7 @@ export function QueuePanel({
           </Tooltip>
         ) : null}
       </div>
-      <div className={MQ_LIST}>
+      <div ref={listRef} className={MQ_LIST}>
         {rows.map((row, i) => (
           <div
             key={`${row.tt}-${i}`}
