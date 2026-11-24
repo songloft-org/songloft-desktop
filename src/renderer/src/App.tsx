@@ -392,7 +392,11 @@ export function App() {
                     className="page-keep flex min-h-0 flex-1 flex-col"
                     data-hidden={pane !== 'home' ? 'true' : undefined}
                   >
-                    <HomePane onRandom={playRandom} onNavigate={(next) => setPane(next)} />
+                    <HomePane
+                      active={pane === 'home'}
+                      onRandom={playRandom}
+                      onNavigate={(next) => setPane(next)}
+                    />
                   </div>
                 ) : null}
                 {visitedPanes.has('library') ? (
@@ -424,7 +428,7 @@ export function App() {
                     className="page-keep flex min-h-0 flex-1 flex-col"
                     data-hidden={pane !== 'recent' ? 'true' : undefined}
                   >
-                    <RecentPane />
+                    <RecentPane active={pane === 'recent'} />
                   </div>
                 ) : null}
                 {visitedPanes.has('settings') ? (

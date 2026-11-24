@@ -1,9 +1,10 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 
 import type { Song as ServerSong } from '@shared/types'
 import { getSongs } from '@/api/endpoints'
 import { gradOf } from '@/lib/grad-of'
 import { mapLimit } from '@/lib/concurrency'
+import { markFresh, useStaleReload } from '@/lib/stale'
 import { rowDuration } from '@/lib/song-row'
 import { useAuth } from '@/state/useAuth'
 import { usePlayer } from '@/state/usePlayer'
@@ -33,9 +34,11 @@ function greeting(): string {
 }
 
 export function HomePane({
+  active = true,
   onRandom,
   onNavigate
 }: {
+  active?: boolean
   onRandom: () => void
   /** 快捷卡 / 「查看全部」跳转（App 的 setPane；不传就只是摆设） */
   onNavigate?: (pane: 'liked' | 'recent' | 'playlists' | 'library') => void
@@ -50,33 +53,38 @@ export function HomePane({
   // ── 最近播放（与 RecentPane 同源：本机偏好 recentSongIds → 反查详情，首页只取前 6）──
   const idsKey = useMemo(() => recentIds.slice(0, 6).join(','), [recentIds])
   const [recent, setRecent] = useState<ServerSong[]>([])
-  useEffect(() => {
+  const recentReqRef = useRef(0)
+  const loadHomeRecent = useCallback(() => {
     if (!client || !idsKey) {
       setRecent([])
       return
     }
-    let alive = true
+    const token = ++recentReqRef.current
     const ids = idsKey.split(',')
     mapLimit(ids, 8, (id) => client.request<ServerSong>(`/songs/${id}`).catch(() => null)).then(
       (songs) => {
-        if (alive) setRecent(songs.filter((s): s is ServerSong => s !== null))
+        if (token !== recentReqRef.current) return
+        markFresh('home:recent')
+        setRecent(songs.filter((s): s is ServerSong => s !== null))
       }
     )
-    return () => {
-      alive = false
-    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- 语义就是「可见 id 集合变了才重拉」
   }, [client, idsKey])
+  useEffect(() => {
+    loadHomeRecent()
+  }, [loadHomeRecent])
 
   // ── 最近加入（GET /songs?sort=added_at&order=desc，按专辑去重取 4 张卡）──
   const [recentAdded, setRecentAdded] = useState<ServerSong[]>([])
-  useEffect(() => {
+  const addedReqRef = useRef(0)
+  const loadHomeAdded = useCallback(() => {
     if (!client) {
       setRecentAdded([])
       return
     }
-    let alive = true
+    const token = ++addedReqRef.current
     getSongs(client, { sort: 'added_at', order: 'desc', limit: 50 }).then((res) => {
-      if (!alive) return
+      if (token !== addedReqRef.current) return
       const seen = new Set<string>()
       const albums: ServerSong[] = []
       for (const s of res.songs) {
@@ -86,12 +94,18 @@ export function HomePane({
         albums.push(s)
         if (albums.length >= 4) break
       }
+      markFresh('home:added')
       setRecentAdded(albums)
     })
-    return () => {
-      alive = false
-    }
   }, [client])
+  useEffect(() => {
+    loadHomeAdded()
+  }, [loadHomeAdded])
+  // 页面保活后的切回：首页两块数据过期才静默重拉（首页没有刷新钮，切回即兜底）
+  useStaleReload(active, [
+    { key: 'home:recent', reload: () => loadHomeRecent() },
+    { key: 'home:added', reload: () => loadHomeAdded() }
+  ])
 
   const playRecent = (id: string) => {
     const idx = recent.findIndex((s) => String(s.id) === id)
