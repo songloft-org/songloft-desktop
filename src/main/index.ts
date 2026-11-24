@@ -181,6 +181,12 @@ if (userDataDir !== systemUserDataDir) app.setPath('userData', userDataDir)
  * ★ 连着 `--disable-gpu` 一起给：崩的是 XWayland 那条 GPU 路径，而这条路的唯一目的是置顶，
  *   用软件合成换它稳定（e2e 那条路也是这么跑的，见 scripts/e2e/run.sh）。
  *
+ * ★ **本机结论（2026-11-24，GNOME 50 / Electron 44）**：三次实测全部无法呈现窗口 ——
+ *   ①裸切 GPU SIGSEGV；②+`--disable-gpu` 软件渲染，`XGetWindowAttributes failed` 黑屏；
+ *   ③再加 `enable-transparent-visuals` + 主窗口延迟 150ms（等合成器）仍旧黑屏。
+ *   transparent 透明窗口在本机 XWayland 上**彻底画不出来**，此路径对本机不可用；
+ *   开关与延迟保留（其它环境可能可用），但别再在本机上花时间。
+ *
  * ★ 必须赶在 app ready 之前设：Chromium 只在启动时读一次平台，运行中改不了 —— 所以它和
  *   SONGLOFT_USER_DATA 一样放在文件顶部这一段。
  */
