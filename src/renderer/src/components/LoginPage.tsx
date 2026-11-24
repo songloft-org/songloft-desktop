@@ -404,21 +404,27 @@ export function LoginPage() {
   const activeServerUrl = useSettings((s) => s.settings.activeServerUrl)
 
   /*
-   * 默认选中（只在尚未选定过时执行一次逻辑）：优先「当前登录的那台」——从设置
-   * 「切换账号」进来时表单就是当前服务器；没有会话则 servers[0]。选中即预填表单。
+   * 默认选中：优先「当前登录的那台」——从设置「切换账号」进来时表单就是当前服务器；
+   * 没有会话则 servers[0]。选中即预填表单。
+   * ★ 只做**一次**（autoPickedRef），且判定依据不能是 selectedUrl == null：
+   *   「手动输入」也会把 selectedUrl 清成 null —— 拿它当「尚未选定」的判据的话，
+   *   effect 会在用户切手动后的下一拍把表单打回 saved + hasCreds（全字段只读），
+   *   表现就是「选了手动输入，表单依然锁死」。跑过一次后，模式切换完全交给用户。
    */
+  const autoPickedRef = useRef(false)
   useEffect(() => {
-    if (selectedUrl) return
+    if (autoPickedRef.current || servers.length === 0) return
     const target =
       (activeServerUrl ? servers.find((s) => s.url === activeServerUrl) : undefined) ?? servers[0]
     if (!target) return
+    autoPickedRef.current = true
     setMode('saved')
     setSelectedUrl(target.url)
     setUrl(target.url)
     setName(target.name)
     setProbeResult(null)
     setLocalError(null)
-  }, [servers, selectedUrl, activeServerUrl])
+  }, [servers, activeServerUrl])
 
   /*
    * 账号名那一份快照的重读时机：它同时是「哪些服务器还有凭据」的判据（键集即信息），
@@ -554,43 +560,43 @@ export function LoginPage() {
      */
     <div className="relative grid h-full grid-cols-2 grid-rows-[minmax(0,1fr)] bg-[radial-gradient(110%_90%_at_85%_0%,color-mix(in_srgb,var(--color-accent)_9%,transparent),transparent_55%),radial-gradient(90%_80%_at_10%_100%,color-mix(in_srgb,#22c3d6_7%,transparent),transparent_55%),var(--color-surface-2)]">
       {/*
-        本地使用：回免登录主界面（useAuth.closeLogin，guest 一位 → 主界面）。
-        这颗钮是「不连服务器」的常驻出口 —— 点它就一定是本地使用，与登录成功与否无关。
-        ★ 它叠在下方拖拽条的矩形里：拖拽区域按几何计算（drag 矩形 − no-drag 矩形），
-          不标 no-drag 的话点它就变成拖窗口（见 base.css 拖拽区基线的说明）。
-      */}
-      <button
-        type="button"
-        aria-label="本地使用"
-        className="[-webkit-app-region:no-drag] [&_.icon]:h-[15px] [&_.icon]:w-[15px] absolute cursor-pointer duration-[120ms] flex-none flex gap-[5px] hover:bg-surface-2 hover:text-ink items-center left-[18px] px-[7px] py-[3px] rounded-[5px] text-[10px] text-ink-2 top-4 transition-all z-3"
-        onClick={closeLogin}
-      >
-        <Icon name="i-back" />
-        本地使用
-      </button>
-
-      {/*
         登录页的「标题栏」：无边框窗口没有系统标题栏，主界面靠 .titlebar 顶条拖动，
-        这一页整屏覆盖把它盖掉了 —— 补一条同款拖拽区。★ 拖拽判定只认**命中元素自身的
-        矩形**（WinTopBar 的教训：容器在部分平台上不算数），所以这是一片空叶子 div，
-        不包任何子元素；窗口控制与本地使用钮是它的兄弟、各自显式 no-drag，从区域里让出。
+        这一页整屏覆盖把它盖掉了 —— 补一条同款拖拽区。
+        ★ 结构与 WinTopBar **同构**：本地使用钮 / 窗控是 .titlebar 的**后代**，
+          no-drag 由 base.css 的 `.titlebar button` 后代规则统一给出。此前它们是拖拽条
+          的**兄弟**、各自显式 no-drag —— 重叠兄弟的拖拽区域减法在命中时不可靠
+          （Chromium 命中上层按钮前就被下层兄弟的 drag 矩形吃成了拖窗口，
+          「本地使用」点不动的根因；nudge 补救也盖不住这种结构性重叠）。
+          与主界面顶栏完全同构后，行为必然一致（主界面的顶栏按钮一直是可点的）。
       */}
-      <div aria-hidden className="titlebar absolute flex-none inset-x-0 top-0 z-2 h-11" />
-
-      {/* 右上角窗口控制：登录页盖掉了主界面的窗控；最大化按钮不设 —— 登录态窗口
-          已锁死尺寸（window:set-locked），放一颗点了没反应的钮只会让人困惑。
-          位置对齐 WinTopBar（钮 h-6 垂直居中于 44px 条 → top 10px；右缘 14px） */}
-      <div className="[-webkit-app-region:no-drag] [&_.icon]:h-[13px] [&_.icon]:w-[13px] [&_button.close:hover]:bg-[#E5534B] [&_button.close:hover]:text-white [&_button:hover]:bg-surface-2 [&_button]:text-ink-2 [&_button]:grid [&_button]:h-6 [&_button]:place-items-center [&_button]:rounded-[5px] [&_button]:w-6 absolute flex gap-0.5 right-3.5 top-2.5 z-3">
-        <button aria-label="最小化" onClick={() => void window.songloft.window.minimize()}>
-          <Icon name="i-min" />
-        </button>
+      <div className="titlebar absolute flex-none inset-x-0 top-0 z-2 h-11">
+        {/* 本地使用：回免登录主界面（useAuth.closeLogin，guest 一位 → 主界面）。
+            这颗钮是「不连服务器」的常驻出口 —— 点它就一定是本地使用，与登录状态无关 */}
         <button
-          aria-label="关闭"
-          className="close"
-          onClick={() => void window.songloft.window.close()}
+          type="button"
+          aria-label="本地使用"
+          className="[&_.icon]:h-[15px] [&_.icon]:w-[15px] absolute cursor-pointer duration-[120ms] flex-none flex gap-[5px] hover:bg-surface-2 hover:text-ink items-center left-[18px] px-[7px] py-[3px] rounded-[5px] text-[10px] text-ink-2 top-2.5 transition-all"
+          onClick={closeLogin}
         >
-          <Icon name="i-close" />
+          <Icon name="i-back" />
+          本地使用
         </button>
+
+        {/* 窗口控制：登录页盖掉了主界面的窗控；最大化按钮不设 —— 登录态窗口已锁死
+            尺寸（window:set-locked），放一颗点了没反应的钮只会让人困惑。
+            位置对齐 WinTopBar（钮 h-6 垂直居中于 44px 条；右缘 14px） */}
+        <div className="[&_.icon]:h-[13px] [&_.icon]:w-[13px] [&_button.close:hover]:bg-[#E5534B] [&_button.close:hover]:text-white [&_button:hover]:bg-surface-2 [&_button]:text-ink-2 [&_button]:grid [&_button]:h-6 [&_button]:place-items-center [&_button]:rounded-[5px] [&_button]:w-6 absolute flex gap-0.5 right-3.5 top-2.5">
+          <button aria-label="最小化" onClick={() => void window.songloft.window.minimize()}>
+            <Icon name="i-min" />
+          </button>
+          <button
+            aria-label="关闭"
+            className="close"
+            onClick={() => void window.songloft.window.close()}
+          >
+            <Icon name="i-close" />
+          </button>
+        </div>
       </div>
 
       {/* 左列：品牌信息垂直居中；渐变底 = accent / 青色两团 radial 压在页面底色上。
