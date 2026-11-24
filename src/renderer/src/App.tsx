@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 
 import { MINI_PANEL_DEFAULT_HEIGHT } from '@shared/ipc'
+import type { SubtitleLyricState } from '@shared/ipc'
+import { findCurrentLine } from '@shared/lyric'
 import type { PlayMode, Song as ServerSong } from '@shared/types'
 
 import { getRandomSongs } from './api/endpoints'
@@ -16,7 +18,6 @@ import { LibraryPane, LikedPane, PlaylistsPane, RecentPane } from './components/
 import { PlayerBar } from './components/PlayerBar'
 import { SettingsPane } from './components/SettingsPanel'
 import { Sidebar } from './components/Sidebar'
-import { SubtitleMode } from './components/SubtitleMode'
 import { ToastHost } from './components/ui/ToastHost'
 import { WinTopBar } from './components/WinTopBar'
 import type { PaneId, Track } from './lib/data'
@@ -229,11 +230,61 @@ export function App() {
   const showLogin = authStatus === 'unauthenticated' && !guest
   // 迷你形态的队列浮层（同一窗口内的展开态；窗口高度由主进程跟着改）
   const [miniQueueOpen, setMiniQueueOpen] = useState(false)
-  // 桌面歌词：原型是独立的一屏（悬浮歌词条 + 字幕设置面板）。
-  // ★ 主进程还没有字幕窗口，这一轮先以窗口内浮层呈现同一套 UI 供审核；
-  //   接 API 的阶段再换成真正的置顶悬浮窗。
-  const [subtitleOpen, setSubtitleOpen] = useState(false)
-  const [dark, setDark] = useState(false)
+  // 桌面歌词窗（独立 BrowserWindow，见 main/subtitle-window.ts）：这里只管
+  // 「开 / 关 + 把歌词快照推过去」—— 窗口自己不持有任何播放状态。
+  const [subtitleWinOpen, setSubtitleWinOpen] = useState(false)
+
+  /*
+   * 歌词快照推流：订阅播放核心，行号变化 / 歌词更换 / 播放状态变化时推一份三行窗口。
+   * ★ 推轻的那一半（三行文本），不是整份歌词 —— 歌词可能上百行，每次行进整份重发纯属白烧；
+   *   歌词窗也只需要画这三行（见 SubtitleLyricState 的说明）。
+   * ★ 窗口的接线可能比窗口晚到（HMR / 渲染层刷新重装）：挂载时主动问一句开着没
+   *   （与 miniIsOpen 同一条理由），开着就立刻补一份快照。
+   */
+  useEffect(() => {
+    let pushedLine = Number.NaN
+    let pushedPlaying: boolean | null = null
+    let pushedLyrics: unknown = null
+
+    const push = (force = false): void => {
+      const s = usePlayer.getState()
+      const lyrics = s.lyrics
+      const lines = lyrics?.lines ?? []
+      const idx = lines.length ? findCurrentLine(lines, s.currentTime) : -1
+      const changed = idx !== pushedLine || s.playing !== pushedPlaying || lyrics !== pushedLyrics
+      if (!force && !changed) return
+      pushedLine = idx
+      pushedPlaying = s.playing
+      pushedLyrics = lyrics
+      const state: SubtitleLyricState = {
+        prev: idx > 0 ? lines[idx - 1].text : '',
+        cur: idx >= 0 && idx < lines.length ? lines[idx].text : '',
+        next: idx >= 0 && idx + 1 < lines.length ? lines[idx + 1].text : '',
+        hasLyric: lines.length > 0,
+        playing: s.playing
+      }
+      void window.songloft.subtitle.push(state)
+    }
+
+    void window.songloft.subtitle.isOpen().then((open) => {
+      setSubtitleWinOpen(open)
+      if (open) push(true)
+    })
+    const offOpen = window.songloft.subtitle.onOpen((open) => {
+      setSubtitleWinOpen(open)
+      if (open) push(true)
+    })
+    // 歌词窗报到 ready 时主进程转来「在要快照」：补一份当前的
+    const offRequest = window.songloft.subtitle.onRequest(() => push(true))
+    // 播放核心每次状态变化（含 currentTime 的常规跳动）都过一遍 push，由它自己去重
+    const unsub = usePlayer.subscribe(() => push())
+    return () => {
+      offOpen()
+      offRequest()
+      unsub()
+    }
+  }, [])
+
   // 扩展页视图记忆：切走再回来仍落在上次打开的视图
   const [extensionView, setExtensionView] = useState<ExtView>('manage')
   // 设置页不进侧边栏：齿轮打开时记住来源页，关闭时回到那里
@@ -245,17 +296,6 @@ export function App() {
       setPane('settings')
     }
   }
-
-  // 字幕屏的歌词默认色要按明暗解析一次（与原型一致）
-  useEffect(() => {
-    const media = window.matchMedia('(prefers-color-scheme: dark)')
-    const resolve = () => {
-      setDark(settings.themeMode === 'dark' || (settings.themeMode === 'auto' && media.matches))
-    }
-    resolve()
-    media.addEventListener('change', resolve)
-    return () => media.removeEventListener('change', resolve)
-  }, [settings.themeMode])
 
   // 皮肤 = data-theme（6 款）；明暗 = data-mode（auto 时由系统偏好解析）
   useEffect(() => {
@@ -484,8 +524,8 @@ export function App() {
                   curIdx={curIdx}
                   onPlayIdx={onPlayIdx}
                   onRemoveIdx={onRemoveIdx}
-                  subtitleOn={subtitleOpen}
-                  onSubtitle={() => setSubtitleOpen((open) => !open)}
+                  subtitleOn={subtitleWinOpen}
+                  onSubtitle={() => void window.songloft.subtitle.setOpen(!subtitleWinOpen)}
                 />
               </div>
 
@@ -502,22 +542,6 @@ export function App() {
               </div>
             </div>
           )}
-
-          {subtitleOpen ? (
-            <div
-              className="absolute inset-0 z-[60] flex items-center justify-center bg-[rgba(0,0,0,.18)] p-6"
-              onClick={(event) => {
-                if (event.target === event.currentTarget) setSubtitleOpen(false)
-              }}
-            >
-              <div
-                className="max-h-full overflow-auto"
-                onClick={(event) => event.stopPropagation()}
-              >
-                <SubtitleMode mode={dark ? 'dark' : 'light'} />
-              </div>
-            </div>
-          ) : null}
 
           {fullPlayer ? (
             /*
