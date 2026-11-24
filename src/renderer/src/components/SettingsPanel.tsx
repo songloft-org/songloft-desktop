@@ -11,6 +11,7 @@ import {
   findDuplicates,
   getCacheConfig,
   getCacheStats,
+  getDirectories,
   getFailedFingerprints,
   getFingerprintProgress,
   getFingerprintStatus,
@@ -43,6 +44,7 @@ import type {
   CacheConfig,
   CacheDirCheck,
   CacheStats,
+  DirEntry,
   FingerprintProgress,
   FingerprintStatus,
   MetadataRefreshProgress,
@@ -211,24 +213,8 @@ const EX_PLACEHOLDERS = [
   '输入相对音乐根目录的路径，例如 Albums/Singles',
   '输入目录名称，例如 downloads'
 ]
-/* 路径排除的目录树（mock 数据）：勾选 = 把该目录的相对路径加入/移出路径排除列表 */
-const EX_TREE: { name: string; path: string; children?: { name: string; path: string }[] }[] = [
-  { name: 'downloads', path: 'music/downloads' },
-  {
-    name: 'favorite',
-    path: 'music/favorite',
-    children: [
-      { name: '华语', path: 'music/favorite/华语' },
-      { name: '粤语', path: 'music/favorite/粤语' }
-    ]
-  },
-  { name: 'music', path: 'music/music' },
-  {
-    name: '故事',
-    path: 'music/故事',
-    children: [{ name: '夜航星', path: 'music/故事/夜航星' }]
-  }
-]
+/* 路径排除的目录树：数据来自后端 /scan/directories（按展开懒加载），勾选 = 把
+   该目录的路径加入/移出路径排除列表 */
 
 /* 全部下拉的选项表：数值档位与 Settings 的 number 字段一一对应，
    新增选项在这里补一行即可（弹层文案与 Row 副标题同源，不会两边漂移）。
@@ -415,6 +401,10 @@ export function SettingsPane({
   const [exInput, setExInput] = useState('')
   // 路径排除的目录树：勾选联动路径列表；展开状态独立记录
   const [exTreeOpen, setExTreeOpen] = useState<string[]>([])
+  // 目录树的数据（懒加载）：根一层在页签展开时才拉；exTreeKids 里 null = 那一层正在拉
+  const [exTreeRoot, setExTreeRoot] = useState<DirEntry[] | null>(null)
+  const [exTreeRootName, setExTreeRootName] = useState('')
+  const [exTreeKids, setExTreeKids] = useState<Record<string, DirEntry[] | null>>({})
   // 排除目录默认折叠：整行头部点击展开/收起（右侧只留「收起/展开」指示）
   const [exOpen, setExOpen] = useState(false)
   /* —— 缓存分区的实时状态：服务端配置与占用走 /cache-manage/*，本机占用走主进程 —— */
@@ -494,10 +484,47 @@ export function SettingsPane({
     )
     notify(has ? '已移出「' + path + '」· 记得点保存' : '已加入排除「' + path + '」· 记得点保存')
   }
-  const toggleTreeOpen = (path: string) =>
-    setExTreeOpen((open) =>
-      open.includes(path) ? open.filter((p) => p !== path) : [...open, path]
-    )
+  const toggleTreeOpen = (path: string, hasChildren: boolean) => {
+    setExTreeOpen((open) => {
+      const willOpen = !open.includes(path)
+      // 展开有子目录的节点时顺手把那一层拉回来（没拉过才拉）
+      if (willOpen && hasChildren && exTreeKids[path] === undefined) loadExTreeKids(path)
+      return willOpen ? [...open, path] : open.filter((p) => p !== path)
+    })
+  }
+
+  /** 目录树根一层：进路径排除页签时才拉（树是「点开才需要」的数据） */
+  const loadExTreeRoot = (): void => {
+    if (exTreeRoot !== null) return
+    const client = tryClient()
+    if (!client) {
+      setExTreeRoot([])
+      return
+    }
+    void getDirectories(client)
+      .then((res) => {
+        setExTreeRoot(res.directories)
+        setExTreeRootName(res.root)
+      })
+      .catch(() => setExTreeRoot([]))
+  }
+
+  const loadExTreeKids = (path: string): void => {
+    setExTreeKids((map) => (map[path] !== undefined ? map : { ...map, [path]: null }))
+    const client = tryClient()
+    if (!client) {
+      setExTreeKids((map) => ({ ...map, [path]: [] }))
+      return
+    }
+    void getDirectories(client, path)
+      .then((res) => setExTreeKids((map) => ({ ...map, [path]: res.directories })))
+      .catch(() => setExTreeKids((map) => ({ ...map, [path]: [] })))
+  }
+
+  // 页签展开即拉根目录；exTreeRoot 换成 [] 后不会重复拉
+  useEffect(() => {
+    if (settings.exTab === 1 && exOpen) loadExTreeRoot()
+  }, [settings.exTab, exOpen])
 
   // 排除配置草稿：有修改（dirty）时头部点击不收起，只能走撤销/保存
   const exDirty = JSON.stringify(exTags) !== JSON.stringify(exSaved)
@@ -1078,6 +1105,43 @@ export function SettingsPane({
     setActiveSub(sub)
   }
 
+  /** 目录树的一层：根或任一展开节点的子目录（children 在展开时才拉，勾选与手动输入共用同一份路径列表） */
+  const renderTreeNodes = (entries: DirEntry[], depth: number): ReactNode =>
+    entries.map((node) => (
+      <Fragment key={node.path}>
+        <div className={`ex-tree-node${depth > 0 ? ' is-child' : ''}`}>
+          {node.has_children ? (
+            <button
+              className={`ex-tree-caret${exTreeOpen.includes(node.path) ? ' open' : ''}`}
+              aria-label={
+                exTreeOpen.includes(node.path) ? `收起 ${node.name}` : `展开 ${node.name}`
+              }
+              onClick={() => toggleTreeOpen(node.path, true)}
+            >
+              <Icon name="i-chev-down" className="h-3 w-3" />
+            </button>
+          ) : (
+            <span className="ex-tree-caret" />
+          )}
+          <label className="ex-tree-label">
+            <input
+              type="checkbox"
+              checked={exTags[1].includes(node.path)}
+              onChange={() => toggleTreeNode(node.path)}
+            />
+            {node.name}
+          </label>
+        </div>
+        {node.has_children && exTreeOpen.includes(node.path) ? (
+          exTreeKids[node.path] ? (
+            renderTreeNodes(exTreeKids[node.path] as DirEntry[], depth + 1)
+          ) : (
+            <div className="ex-tree-node is-child">正在读取子目录…</div>
+          )
+        ) : null}
+      </Fragment>
+    ))
+
   return (
     <div
       className="content on flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden relative"
@@ -1417,51 +1481,18 @@ export function SettingsPane({
                       {/* 路径排除独有：目录树点选，勾选即加入/移出上方的路径列表 */}
                       {settings.exTab === 1 ? (
                         <div className="ex-tree">
-                          <div className="ex-tree-head">点文件夹加入/移出排除：music</div>
-                          {EX_TREE.map((node) => (
-                            <Fragment key={node.path}>
-                              <div className="ex-tree-node">
-                                {node.children ? (
-                                  <button
-                                    className={`ex-tree-caret${exTreeOpen.includes(node.path) ? ' open' : ''}`}
-                                    aria-label={
-                                      exTreeOpen.includes(node.path)
-                                        ? `收起 ${node.name}`
-                                        : `展开 ${node.name}`
-                                    }
-                                    onClick={() => toggleTreeOpen(node.path)}
-                                  >
-                                    <Icon name="i-chev-down" className="h-3 w-3" />
-                                  </button>
-                                ) : (
-                                  <span className="ex-tree-caret" />
-                                )}
-                                <label className="ex-tree-label">
-                                  <input
-                                    type="checkbox"
-                                    checked={exTags[1].includes(node.path)}
-                                    onChange={() => toggleTreeNode(node.path)}
-                                  />
-                                  {node.name}
-                                </label>
-                              </div>
-                              {node.children && exTreeOpen.includes(node.path)
-                                ? node.children.map((c) => (
-                                    <div key={c.path} className="ex-tree-node is-child">
-                                      <span className="ex-tree-caret" />
-                                      <label className="ex-tree-label">
-                                        <input
-                                          type="checkbox"
-                                          checked={exTags[1].includes(c.path)}
-                                          onChange={() => toggleTreeNode(c.path)}
-                                        />
-                                        {c.name}
-                                      </label>
-                                    </div>
-                                  ))
-                                : null}
-                            </Fragment>
-                          ))}
+                          <div className="ex-tree-head">
+                            点文件夹加入/移出排除：{exTreeRootName || '音乐根目录'}
+                          </div>
+                          {exTreeRoot === null ? (
+                            <div className="ex-tree-node">正在读取目录…</div>
+                          ) : exTreeRoot.length === 0 ? (
+                            <div className="ex-tree-node">
+                              没有读到子目录（尚未登录服务器，或根目录下没有子文件夹）
+                            </div>
+                          ) : (
+                            renderTreeNodes(exTreeRoot, 0)
+                          )}
                         </div>
                       ) : null}
                     </div>
