@@ -1,6 +1,7 @@
 import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { Switch } from '@headlessui/react'
+import { useAuth } from '@/state/useAuth'
 import { Icon } from './ui/Icon'
 import { Select, type SelectOption } from './ui/Select'
 import { Tooltip } from './ui/Tooltip'
@@ -272,20 +273,21 @@ function errText(error: unknown): string {
 export function SettingsPane({
   settings,
   update,
-  onReset,
-  loggedIn,
-  onLogin,
-  onLogout
+  onReset
 }: {
   settings: Settings
   /** 立即校验 → 乐观生效 → 落盘；失败抛错，由这里回滚并提示 */
   update: (patch: Partial<Settings>) => Promise<void>
   onReset: () => Promise<void>
-  /** 登录态（mock）：true 显示账号信息 + 切换/退出动作，false 显示本地模式 + 登录入口 */
-  loggedIn: boolean
-  onLogin: () => void
-  onLogout: () => void
 }) {
+  // 账号区直接读会话真状态（原版读的是 useAuth 同一份）：身份卡显示登录账号与服务器，
+  // 动作是「切换账号」（openLogin，进登录页）与「退出登录」（吊销 + 清凭据 + 回登录页）
+  const authStatus = useAuth((s) => s.status)
+  const username = useAuth((s) => s.username)
+  const serverName = useAuth((s) => s.serverName)
+  const baseUrl = useAuth((s) => s.baseUrl)
+  const openLogin = useAuth((s) => s.openLogin)
+  const loggedIn = authStatus === 'authenticated'
   // active 跟着滚动走（scroll-spy），activeSub 在挂了子锚点的分区里指向当前子块
   const [active, setActive] = useState<string>('sec-general')
   const [activeSub, setActiveSub] = useState<string>('')
@@ -593,10 +595,10 @@ export function SettingsPane({
                 {loggedIn ? (
                   <>
                     <span className="acct-id">
-                      <span className="ua-av">E</span>
+                      <span className="ua-av">{(username ?? '?').charAt(0).toUpperCase()}</span>
                       <span className="ua-tx">
-                        <b>Edwin</b>
-                        <i>edwin@songloft.local</i>
+                        <b>{username || '已登录'}</b>
+                        <i>{serverName || baseUrl || ''}</i>
                       </span>
                       <i className="ua-tag">已登录</i>
                     </span>
@@ -604,8 +606,8 @@ export function SettingsPane({
                       <button
                         className="btn-soft sm"
                         onClick={() => {
-                          onLogout()
-                          notify('已清空本机凭证，回到登录页重新输入令牌')
+                          openLogin()
+                          notify('已回到登录页 · 本机凭据仍在')
                         }}
                       >
                         切换账号
@@ -613,7 +615,7 @@ export function SettingsPane({
                       <button
                         className="btn-danger sm"
                         onClick={() => {
-                          onLogout()
+                          void useAuth.getState().logout()
                           notify('已退出登录 · 本机令牌已作废')
                         }}
                       >
@@ -634,13 +636,7 @@ export function SettingsPane({
                       <i className="ua-tag mute">未登录</i>
                     </span>
                     <span className="sr-ctl">
-                      <button
-                        className="lib-primary sm"
-                        onClick={() => {
-                          onLogin()
-                          notify('已登录 · Edwin')
-                        }}
-                      >
+                      <button className="lib-primary sm" onClick={() => openLogin()}>
                         登录
                       </button>
                     </span>
@@ -649,7 +645,7 @@ export function SettingsPane({
               </div>
               <span className="sr-sub">
                 {loggedIn
-                  ? '已用访问令牌登录 · 曲库、歌单与缓存跟随这个账号'
+                  ? '已登录服务器 · 曲库、歌单与缓存跟随这个账号'
                   : '登录后曲库与歌单跟随账号；本地模式下与账号无关的设置照常生效'}
               </span>
             </div>
