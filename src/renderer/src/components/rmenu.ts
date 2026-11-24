@@ -86,9 +86,12 @@ export function useRmenu<T extends RmenuLike>(
   useLayoutEffect(() => {
     if (!menu || !menuRef.current) return
     placeRmenu(menuRef.current, menu.rect, paneRef?.current?.getBoundingClientRect() ?? null)
-  }, [menu])
+    // menuRef / paneRef 都是调用方的 useRef（身份稳定），进依赖只为满足 exhaustive-deps，不引起重跑
+  }, [menu, menuRef, paneRef])
   useEffect(() => {
-    if (!menu) return
+    // 用 dep（id/key）当守卫而不是 menu：菜单对象在右键挪位时会换新 rect（dep 不变），
+    // 监听不必跟着重挂 —— 与下面依赖里不含 menu 是同一件事的两面
+    if (dep === undefined) return
     const exempt = (t: Node | null, sel: string) =>
       t instanceof Element && (menuRef.current?.contains(t) || !!t.closest(sel))
     const close = (e: Event) => {
@@ -110,5 +113,7 @@ export function useRmenu<T extends RmenuLike>(
       document.removeEventListener('contextmenu', ctxClose)
       document.removeEventListener('keydown', key)
     }
-  }, [dep])
+    // closeSel / ctxSel 是字符串（值比较，字面量恒等）；menuRef / setMenu 是调用方的
+    // useRef / useState setter，身份稳定 —— 都不会引起多余的重挂
+  }, [dep, closeSel, ctxSel, menuRef, setMenu])
 }

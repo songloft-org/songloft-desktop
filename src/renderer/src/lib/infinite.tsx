@@ -63,21 +63,24 @@ function useScrollbarDragFreeze(
   endRef.current = onDragEnd
   const spRef = useRef<HTMLElement | null>(null)
 
-  const down = useCallback((e: PointerEvent) => {
-    const el = spRef.current
-    if (!el || dragging.current) return
-    const sb = el.offsetWidth - el.clientWidth // 纵向滚动条宽度（无滚动条时为 0）
-    if (sb <= 0) return
-    const rect = el.getBoundingClientRect()
-    if (e.clientX < rect.right - sb - 1) return // 不在滚动条带上：普通内容点击，不管
-    dragging.current = true
-  }, [])
+  const down = useCallback(
+    (e: PointerEvent) => {
+      const el = spRef.current
+      if (!el || dragging.current) return
+      const sb = el.offsetWidth - el.clientWidth // 纵向滚动条宽度（无滚动条时为 0）
+      if (sb <= 0) return
+      const rect = el.getBoundingClientRect()
+      if (e.clientX < rect.right - sb - 1) return // 不在滚动条带上：普通内容点击，不管
+      dragging.current = true
+    },
+    [dragging]
+  )
 
   const up = useCallback(() => {
     if (!dragging.current) return
     dragging.current = false
     endRef.current()
-  }, [])
+  }, [dragging])
 
   const bind = useCallback(
     (el: HTMLElement | null) => {
