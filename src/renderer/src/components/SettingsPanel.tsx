@@ -2296,7 +2296,7 @@ export function SettingsPane({
                       const isCustom = !settings.accentFromCover && settings.accent !== ''
                       return (
                         <label
-                          className="relative flex h-[26px] w-[26px] flex-none cursor-pointer items-center justify-center overflow-hidden rounded-[8px]"
+                          className="relative flex h-[26px] w-[26px] flex-none cursor-pointer items-center justify-center overflow-hidden rounded-[8px] shadow-[0_0_0_1px_rgba(0,0,0,.06),0_2px_6px_rgba(0,0,0,.28)]"
                           title="自定义主题色"
                         >
                           {/* 常显最近一次自定义的色（settings.lastAccent，持久化）：切到
@@ -2305,7 +2305,8 @@ export function SettingsPane({
                             className="pointer-events-none absolute inset-0"
                             style={{
                               background:
-                                settings.lastAccent || (isCustom ? settings.accent : 'transparent')
+                                settings.lastAccent ||
+                                (isCustom ? settings.accent : cssVar('--color-accent'))
                             }}
                           />
                           <input
@@ -2372,13 +2373,14 @@ export function SettingsPane({
                             </button>
                           </div>
                           <label
-                            className="relative flex h-[26px] w-[26px] flex-none cursor-pointer items-center justify-center overflow-hidden rounded-[8px]"
+                            className="relative flex h-[26px] w-[26px] flex-none cursor-pointer items-center justify-center overflow-hidden rounded-[8px] shadow-[0_0_0_1px_rgba(0,0,0,.06),0_2px_6px_rgba(0,0,0,.28)]"
                             title="自定义底色"
                           >
                             <span
                               className="pointer-events-none absolute inset-0"
                               style={{
-                                background: remembered || (isCustom ? seed : 'transparent')
+                                background:
+                                  remembered || (isCustom ? seed : cssVar('--color-surface'))
                               }}
                             />
                             <input
@@ -2441,13 +2443,13 @@ export function SettingsPane({
                             </button>
                           </div>
                           <label
-                            className="relative flex h-[26px] w-[26px] flex-none cursor-pointer items-center justify-center overflow-hidden rounded-[8px]"
+                            className="relative flex h-[26px] w-[26px] flex-none cursor-pointer items-center justify-center overflow-hidden rounded-[8px] shadow-[0_0_0_1px_rgba(0,0,0,.06),0_2px_6px_rgba(0,0,0,.28)]"
                             title="自定义文字色"
                           >
                             <span
                               className="pointer-events-none absolute inset-0"
                               style={{
-                                background: remembered || (isCustom ? seed : 'transparent')
+                                background: remembered || (isCustom ? seed : cssVar('--color-ink'))
                               }}
                             />
                             <input
