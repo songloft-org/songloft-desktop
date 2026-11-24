@@ -2277,8 +2277,17 @@ export function SettingsPane({
                         }
                         onClick={() => {
                           set('accentFromCover')(false)
-                          if (settings.accent === '')
-                            set('accent')(settings.lastAccent || '#7c5cff')
+                          if (settings.accent === '') {
+                            // 回填记忆值时**必须同时落 lastAccent**：只写 accent 的话，
+                            // 切到跟随主题/封面时 accent 被清、记忆值还是空 —— 块当场掉色
+                            const value = settings.lastAccent || '#7c5cff'
+                            set('lastAccent')(value)
+                            set('accent')(value)
+                          } else if (settings.lastAccent === '') {
+                            // 历史配置里 accent 有值而记忆值缺失（lastAccent 之前不存在）：
+                            // 补记一次，切档才不掉色
+                            set('lastAccent')(settings.accent)
+                          }
                         }}
                       >
                         自定义
@@ -2309,6 +2318,9 @@ export function SettingsPane({
                               set('accentFromCover')(false)
                               set('accent')(event.target.value)
                             }}
+                            /* cursor 用 inline 兜底：opacity-0 的原生 color input 上，
+                               cursor-pointer 类在本机 Chromium 下实测不生效（text 光标） */
+                            style={{ cursor: 'pointer' }}
                             className="pointer-events-auto absolute inset-0 h-full w-full cursor-pointer opacity-0"
                           />
                         </label>
@@ -2355,6 +2367,7 @@ export function SettingsPane({
                               aria-label="自定义底色"
                               value={seed || '#ffffff'}
                               onChange={(event) => write(event.target.value)}
+                              style={{ cursor: 'pointer' }}
                               className="pointer-events-auto absolute inset-0 h-full w-full cursor-pointer opacity-0"
                             />
                           </label>
@@ -2405,6 +2418,7 @@ export function SettingsPane({
                                 setCustomInk(event.target.value)
                                 write(event.target.value)
                               }}
+                              style={{ cursor: 'pointer' }}
                               className="pointer-events-auto absolute inset-0 h-full w-full cursor-pointer opacity-0"
                             />
                           </label>
