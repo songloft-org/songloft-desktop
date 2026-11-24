@@ -8,6 +8,7 @@ import { BigScreen } from './components/BigScreen'
 import { ExtendedMode } from './components/ExtendedMode'
 import type { ExtView } from './components/ExtensionsPane'
 import { HomePane } from './components/HomePane'
+import { LoginPage } from './components/LoginPage'
 import { MiniBar } from './components/MiniPlayer'
 import { QueuePanel, type QueueRow } from './components/QueuePanel'
 import { LibraryPane, LikedPane, PlaylistsPane, RecentPane } from './components/MusicPanes'
@@ -213,7 +214,11 @@ export function App() {
       .catch(() => undefined)
   }, [authReady, settingsReady])
 
-  const [loggedIn, setLoggedIn] = useState(true)
+  // 登录页是一个目的地（侧栏「连接服务器」/ 设置「切换账号」/ 退出登录都会走进来）：
+  // status 压成 unauthenticated 且 guest 放下（见 useAuth.openLogin / logout）时整屏浮出，
+  // 关掉它回到免登录的主界面。设置面板的账号区由此前那份假 state 改读这里同一份真状态。
+  const guest = useAuth((s) => s.guest)
+  const showLogin = authStatus === 'unauthenticated' && !guest
   // 迷你形态的队列浮层（同一窗口内的展开态；窗口高度由主进程跟着改）
   const [miniQueueOpen, setMiniQueueOpen] = useState(false)
   // 桌面歌词：原型是独立的一屏（悬浮歌词条 + 字幕设置面板）。
@@ -357,128 +362,125 @@ export function App() {
       <div
         className="win"
         data-form={windowForm}
-        data-auth={loggedIn ? 'authenticated' : 'guest'}
+        data-auth={authStatus === 'authenticated' ? 'authenticated' : 'guest'}
         data-fullplayer={fullPlayer}
       >
         <div className="form-main" data-hidden={windowForm !== 'main'}>
-          <div className="surface-host">
-            {/*
+          {showLogin ? (
+            <LoginPage />
+          ) : (
+            <div className="surface-host">
+              {/*
             ★ 两个内容面都常驻，并且**各自把自己的顶栏画在面内**（原型就是这么画的）。
               顶栏以前挂在 surface-host 外面，扩展态不渲染它 —— 切面时 surface-host 的高度
               会从 H-44 变成 H，整窗重新布局 + 重栅格，于是第一帧画不全（看起来「闪一下」）。
               放进面里之后，切面只是一次合成层切换，不再有尺寸变化。
           */}
-            <div
-              className="surface"
-              data-hidden={surface !== 'native'}
-              inert={surface !== 'native'}
-            >
-              <WinTopBar
-                onTheme={() => setOverlay('theme')}
-                onSettings={openSettings}
-                onGotoMini={() => setWindowForm('mini')}
-                onGotoExtended={() => showSurface('extensions')}
-              />
-              {/* 设置页是普通内容页：侧边栏常驻，齿轮只是把内容区切到设置面板 */}
-              <div className="normal-body flex min-h-0 flex-1 [&_.content.on]:flex [&_.content]:mt-3 [&_.content]:hidden [&_.content]:flex-col [&_.content]:gap-3.5 [&_.content]:pb-[6px] [&_.content]:px-6.5">
-                <Sidebar active={pane} onChange={setPane} />
-                {/*
+              <div
+                className="surface"
+                data-hidden={surface !== 'native'}
+                inert={surface !== 'native'}
+              >
+                <WinTopBar
+                  onTheme={() => setOverlay('theme')}
+                  onSettings={openSettings}
+                  onGotoMini={() => setWindowForm('mini')}
+                  onGotoExtended={() => showSurface('extensions')}
+                />
+                {/* 设置页是普通内容页：侧边栏常驻，齿轮只是把内容区切到设置面板 */}
+                <div className="normal-body flex min-h-0 flex-1 [&_.content.on]:flex [&_.content]:mt-3 [&_.content]:hidden [&_.content]:flex-col [&_.content]:gap-3.5 [&_.content]:pb-[6px] [&_.content]:px-6.5">
+                  <Sidebar active={pane} onChange={setPane} />
+                  {/*
                 ★ 页面保活：访问过的 pane 常驻挂载，切走只 display:none —— 分页进度 / 滚动
                   位置 / 筛选状态全保留，切回零请求（数据过期重拉由各页的 TTL 裁决，见 stale.ts）。
                   首次访问才挂载：启动不会六个页一起发请求。
                 */}
-                {visitedPanes.has('home') ? (
-                  <div
-                    className="page-keep flex min-h-0 flex-1 flex-col"
-                    data-hidden={pane !== 'home' ? 'true' : undefined}
-                  >
-                    <HomePane
-                      active={pane === 'home'}
-                      onRandom={playRandom}
-                      onNavigate={(next) => setPane(next)}
-                    />
-                  </div>
-                ) : null}
-                {visitedPanes.has('library') ? (
-                  <div
-                    className="page-keep flex min-h-0 flex-1 flex-col"
-                    data-hidden={pane !== 'library' ? 'true' : undefined}
-                  >
-                    <LibraryPane active={pane === 'library'} />
-                  </div>
-                ) : null}
-                {visitedPanes.has('playlists') ? (
-                  <div
-                    className="page-keep flex min-h-0 flex-1 flex-col"
-                    data-hidden={pane !== 'playlists' ? 'true' : undefined}
-                  >
-                    <PlaylistsPane active={pane === 'playlists'} />
-                  </div>
-                ) : null}
-                {visitedPanes.has('liked') ? (
-                  <div
-                    className="page-keep flex min-h-0 flex-1 flex-col"
-                    data-hidden={pane !== 'liked' ? 'true' : undefined}
-                  >
-                    <LikedPane active={pane === 'liked'} />
-                  </div>
-                ) : null}
-                {visitedPanes.has('recent') ? (
-                  <div
-                    className="page-keep flex min-h-0 flex-1 flex-col"
-                    data-hidden={pane !== 'recent' ? 'true' : undefined}
-                  >
-                    <RecentPane active={pane === 'recent'} />
-                  </div>
-                ) : null}
-                {visitedPanes.has('settings') ? (
-                  <div
-                    className="page-keep flex min-h-0 flex-1 flex-col"
-                    data-hidden={pane !== 'settings' ? 'true' : undefined}
-                  >
-                    <SettingsPane
-                      settings={settings}
-                      update={update}
-                      onReset={resetSettings}
-                      loggedIn={loggedIn}
-                      onLogin={() => setLoggedIn(true)}
-                      onLogout={() => setLoggedIn(false)}
-                    />
-                  </div>
-                ) : null}
+                  {visitedPanes.has('home') ? (
+                    <div
+                      className="page-keep flex min-h-0 flex-1 flex-col"
+                      data-hidden={pane !== 'home' ? 'true' : undefined}
+                    >
+                      <HomePane
+                        active={pane === 'home'}
+                        onRandom={playRandom}
+                        onNavigate={(next) => setPane(next)}
+                      />
+                    </div>
+                  ) : null}
+                  {visitedPanes.has('library') ? (
+                    <div
+                      className="page-keep flex min-h-0 flex-1 flex-col"
+                      data-hidden={pane !== 'library' ? 'true' : undefined}
+                    >
+                      <LibraryPane active={pane === 'library'} />
+                    </div>
+                  ) : null}
+                  {visitedPanes.has('playlists') ? (
+                    <div
+                      className="page-keep flex min-h-0 flex-1 flex-col"
+                      data-hidden={pane !== 'playlists' ? 'true' : undefined}
+                    >
+                      <PlaylistsPane active={pane === 'playlists'} />
+                    </div>
+                  ) : null}
+                  {visitedPanes.has('liked') ? (
+                    <div
+                      className="page-keep flex min-h-0 flex-1 flex-col"
+                      data-hidden={pane !== 'liked' ? 'true' : undefined}
+                    >
+                      <LikedPane active={pane === 'liked'} />
+                    </div>
+                  ) : null}
+                  {visitedPanes.has('recent') ? (
+                    <div
+                      className="page-keep flex min-h-0 flex-1 flex-col"
+                      data-hidden={pane !== 'recent' ? 'true' : undefined}
+                    >
+                      <RecentPane active={pane === 'recent'} />
+                    </div>
+                  ) : null}
+                  {visitedPanes.has('settings') ? (
+                    <div
+                      className="page-keep flex min-h-0 flex-1 flex-col"
+                      data-hidden={pane !== 'settings' ? 'true' : undefined}
+                    >
+                      <SettingsPane settings={settings} update={update} onReset={resetSettings} />
+                    </div>
+                  ) : null}
+                </div>
+                <PlayerBar
+                  mode={mode}
+                  onMode={onMode}
+                  playing={playing}
+                  onToggle={onToggle}
+                  liked={liked}
+                  onLike={onLike}
+                  onGotoBig={() => setFullPlayer(true)}
+                  track={curTrack}
+                  onPrev={onPrev}
+                  onNext={onNext}
+                  queue={queue}
+                  curIdx={curIdx}
+                  onPlayIdx={onPlayIdx}
+                  onRemoveIdx={onRemoveIdx}
+                  subtitleOn={subtitleOpen}
+                  onSubtitle={() => setSubtitleOpen((open) => !open)}
+                />
               </div>
-              <PlayerBar
-                mode={mode}
-                onMode={onMode}
-                playing={playing}
-                onToggle={onToggle}
-                liked={liked}
-                onLike={onLike}
-                onGotoBig={() => setFullPlayer(true)}
-                track={curTrack}
-                onPrev={onPrev}
-                onNext={onNext}
-                queue={queue}
-                curIdx={curIdx}
-                onPlayIdx={onPlayIdx}
-                onRemoveIdx={onRemoveIdx}
-                subtitleOn={subtitleOpen}
-                onSubtitle={() => setSubtitleOpen((open) => !open)}
-              />
-            </div>
 
-            <div
-              className="surface"
-              data-hidden={surface !== 'extensions'}
-              inert={surface !== 'extensions'}
-            >
-              <ExtendedMode
-                onGotoNormal={() => showSurface('native')}
-                view={extensionView}
-                onView={setExtensionView}
-              />
+              <div
+                className="surface"
+                data-hidden={surface !== 'extensions'}
+                inert={surface !== 'extensions'}
+              >
+                <ExtendedMode
+                  onGotoNormal={() => showSurface('native')}
+                  view={extensionView}
+                  onView={setExtensionView}
+                />
+              </div>
             </div>
-          </div>
+          )}
 
           {subtitleOpen ? (
             <div
