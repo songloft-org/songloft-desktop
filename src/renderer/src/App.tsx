@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 
 import { MINI_PANEL_DEFAULT_HEIGHT } from '@shared/ipc'
 import type { PlayMode, Song as ServerSong } from '@shared/types'
@@ -129,6 +129,13 @@ export function App() {
   const setFullPlayer = useUi((state) => state.setFullPlayer)
 
   const [pane, setPane] = useState<PaneId>('home')
+  // 侧栏歌单点击 → 进歌单页并打开对应详情。请求对象（id + seq）经 props 递给 PlaylistsPane，
+  // 对象身份每次点击都变 —— 连点同一歌单也会再次触发（不会因为 id 相同被去重掉）
+  const [plOpenReq, setPlOpenReq] = useState<{ id: number; seq: number } | null>(null)
+  const openPlaylist = useCallback((id: number) => {
+    setPlOpenReq((prev) => ({ id, seq: (prev?.seq ?? 0) + 1 }))
+    setPane('playlists') // 首次访问也会借这条进 visitedPanes，PlaylistsPane 挂载后消费请求
+  }, [])
   // 访问过的页面集合：page-keep 保活（见下方渲染处）。首次切到才挂载，之后永不卸载。
   const [visitedPanes, setVisitedPanes] = useState<ReadonlySet<PaneId>>(
     () => new Set<PaneId>(['home'])
@@ -386,8 +393,8 @@ export function App() {
                   onGotoExtended={() => showSurface('extensions')}
                 />
                 {/* 设置页是普通内容页：侧边栏常驻，齿轮只是把内容区切到设置面板 */}
-                <div className="normal-body flex min-h-0 flex-1 [&_.content.on]:flex [&_.content]:mt-3 [&_.content]:hidden [&_.content]:flex-col [&_.content]:gap-3.5 [&_.content]:pb-[6px] [&_.content]:px-6.5">
-                  <Sidebar active={pane} onChange={setPane} />
+                <div className="normal-body flex min-h-0 flex-1 [&_.content.on]:flex [&_.content:not([data-pane='pl-detail'])]:mt-3 [&_.content]:hidden [&_.content]:flex-col [&_.content]:gap-3.5 [&_.content]:pb-[6px] [&_.content]:px-6.5">
+                  <Sidebar active={pane} onChange={setPane} onOpenPlaylist={openPlaylist} />
                   {/*
                 ★ 页面保活：访问过的 pane 常驻挂载，切走只 display:none —— 分页进度 / 滚动
                   位置 / 筛选状态全保留，切回零请求（数据过期重拉由各页的 TTL 裁决，见 stale.ts）。
@@ -418,7 +425,7 @@ export function App() {
                       className="page-keep flex min-h-0 flex-1 flex-col"
                       data-hidden={pane !== 'playlists' ? 'true' : undefined}
                     >
-                      <PlaylistsPane active={pane === 'playlists'} />
+                      <PlaylistsPane active={pane === 'playlists'} openReq={plOpenReq} />
                     </div>
                   ) : null}
                   {visitedPanes.has('liked') ? (

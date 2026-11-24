@@ -1,4 +1,4 @@
-import type { MouseEvent, ReactNode } from 'react'
+import { useRef, type MouseEvent, type ReactNode } from 'react'
 import type { Song } from '@/lib/data'
 import { CARD, CV, GF, GM, GS, GS_FLOW, LT, LT_FLOW, RB, ROW } from '@/lib/wbui'
 import { CoverImg } from './ui/CoverImg'
@@ -38,6 +38,7 @@ export function TrackRow({
   index,
   on,
   selected,
+  picked = false,
   withSrc,
   withTime,
   withAct,
@@ -55,6 +56,8 @@ export function TrackRow({
   index: number
   on: boolean
   selected: boolean
+  /** 多选选中态（Ctrl/Shift+点击 选择模型启用时）：只染底色，与 .on 播放态分层 */
+  picked?: boolean
   withSrc?: boolean
   withTime?: boolean
   withAct?: boolean
@@ -62,7 +65,8 @@ export function TrackRow({
   favOn?: boolean
   moreId?: string
   locLabel?: string
-  onSelect: (id: string) => void
+  /** 单击行。多选模型下库层只透传事件，语义由上层（LibraryList 的 rowClick）裁决 */
+  onSelect: (id: string, e: MouseEvent<HTMLElement>) => void
   /** 双击行起播（旧 renderer 同交互：单击只选中） */
   onPlay?: () => void
   onFav?: (id: string) => void
@@ -71,9 +75,9 @@ export function TrackRow({
 }) {
   return (
     <div
-      className={`${ROW}${song.hid ? ' hid' : ''}${on ? ' on' : ''}`}
+      className={`${ROW}${song.hid ? ' hid' : ''}${on ? ' on' : ''}${picked ? ' sel' : ''}`}
       data-sid={song.id}
-      onClick={() => onSelect(song.id)}
+      onClick={(e) => onSelect(song.id, e)}
       onDoubleClick={onPlay}
       onContextMenu={(e) => {
         onMore?.(song.id, e)
@@ -155,6 +159,7 @@ export function TrackRow({
 export function TrackCard({
   song,
   on,
+  picked = false,
   favOn = false,
   moreId,
   onSelect,
@@ -164,9 +169,11 @@ export function TrackCard({
 }: {
   song: Song
   on: boolean
+  /** 多选选中态：封面描 accent 环（列表行同款 .sel 语义） */
+  picked?: boolean
   favOn?: boolean
   moreId?: string
-  onSelect: (id: string) => void
+  onSelect: (id: string, e: MouseEvent<HTMLElement>) => void
   /** 双击卡片起播（与列表行的交互一致） */
   onPlay?: () => void
   onFav?: (id: string) => void
@@ -175,9 +182,9 @@ export function TrackCard({
   return (
     <Tooltip content={`${song.t} — ${song.r}${song.hid ? '（服务器已隐藏）' : ''}`}>
       <div
-        className={`${CARD}${song.hid ? ' hid' : ''}${on ? ' on' : ''}`}
+        className={`${CARD}${song.hid ? ' hid' : ''}${on ? ' on' : ''}${picked ? ' sel' : ''}`}
         data-sid={song.id}
-        onClick={() => onSelect(song.id)}
+        onClick={(e) => onSelect(song.id, e)}
         onDoubleClick={onPlay}
         onContextMenu={(e) => {
           onMore?.(song.id, e)
@@ -243,6 +250,10 @@ export function LibraryList({
   view,
   current,
   selected,
+  /** 多选选中集（id）：启用后行点击走资源管理器式语义（见 rowClick），行/卡显示 .sel */
+  selection,
+  /** 选中集变化（ids 已按行号顺序整理；anchor = 本次的锚点行号，供页面记账） */
+  onSelectionChange,
   withSrc,
   withTime,
   withAct,
@@ -264,6 +275,8 @@ export function LibraryList({
   view: 'list' | 'grid'
   current: string | null
   selected: string | null
+  selection?: ReadonlySet<string> | null
+  onSelectionChange?: (ids: string[], anchor: number | null) => void
   withSrc?: boolean
   withTime?: boolean
   withAct?: boolean
@@ -275,13 +288,68 @@ export function LibraryList({
   /** 列表底部状态条（无限滚动的加载/到底提示）。渲染在列表根内部：内滚形态（LT/GS）
    *  的滚动容器就是列表根自己，哨兵必须在根内才能被观察；grid 下自动 col-span-full。 */
   footer?: ReactNode
-  onSelect: (id: string) => void
+  onSelect: (id: string, e: MouseEvent<HTMLElement>) => void
   /** 双击行/卡片起播（传 id；调用方自己换算队列与起点） */
   onPlay?: (id: string) => void
   onFav?: (id: string) => void
   onMore?: (id: string, e: MouseEvent<HTMLElement>) => void
   onRemove?: (id: string) => void
 }) {
+  /** Shift 连选的锚点：上一次**不带 Shift** 的点击落点（语义同旧 renderer SongTable） */
+  const anchorRef = useRef<number | null>(null)
+
+  /*
+   * 行点击的选中语义，照 Windows 资源管理器（旧 renderer SongTable.handleRowClick 同口径）：
+   *   · 单击                → 只留这一行
+   *   · Ctrl / Cmd 单击     → 单独增减这一行，其余不动
+   *   · Shift 单击          → 从锚点到这一行整段替换选择
+   *   · Ctrl + Shift 单击   → 把这一段叠到已有选择上，不丢掉原来选的那些
+   *
+   * ★ 锚点必须是「上一次不带 Shift 的点击」，不能拿选中集的末项顶替：按住 Shift 先点远处、
+   *   再点近处时，末项口径会把区间越收越小，而 Windows 里区间始终绕同一个锚点伸缩。
+   * ★ 锚点会过期，唯一的情形是列表变短到锚点那一行不再存在（删歌 / 换筛选）。这时当作
+   *   没有锚点、退回单击语义，否则会拿一个越界下标铺出一条几千项的空区间。
+   * ★ 结果一律按行号顺序整理：连点的先后不该决定「播放选中」放出来的顺序。
+   * ★ 未启用多选（不传 onSelectionChange）的调用方走原单击语义，行为不变。
+   */
+  const rowClick = (index: number, event: MouseEvent<HTMLElement>): void => {
+    const song = songs[index]
+    if (!song) return
+    if (!onSelectionChange) {
+      onSelect(song.id, event)
+      return
+    }
+
+    const additive = event.ctrlKey || event.metaKey
+    const raw = anchorRef.current
+    const anchor = raw != null && raw >= 0 && raw < songs.length ? raw : null
+    const current = selection ? Array.from(selection) : []
+
+    if (event.shiftKey && anchor !== null) {
+      const [from, to] = anchor < index ? [anchor, index] : [index, anchor]
+      const range: string[] = []
+      for (let i = from; i <= to; i += 1) {
+        const s = songs[i]
+        if (s) range.push(s.id)
+      }
+      const next = additive ? Array.from(new Set([...current, ...range])) : range
+      // 锚点不动：接着按 Shift 点，区间还是在同一个锚点上伸缩
+      onSelectionChange(next, anchor)
+      return
+    }
+
+    if (additive) {
+      const has = selection?.has(song.id) ?? false
+      const next = has ? current.filter((id) => id !== song.id) : [...current, song.id]
+      anchorRef.current = index
+      onSelectionChange(next, index)
+      return
+    }
+
+    anchorRef.current = index
+    onSelectionChange([song.id], index)
+  }
+
   return view === 'list' ? (
     <div className={flow ? LT_FLOW : LT}>
       <ListHead withSrc={withSrc} withTime={withTime} withAct={withAct} />
@@ -292,6 +360,7 @@ export function LibraryList({
           index={i}
           on={current === s.id}
           selected={selected === s.id}
+          picked={selection?.has(s.id) ?? false}
           withSrc={withSrc}
           withTime={withTime}
           withAct={withAct}
@@ -299,7 +368,7 @@ export function LibraryList({
           favOn={favs ? favs.has(s.id) : favAll}
           moreId={moreId}
           locLabel={locLabel}
-          onSelect={onSelect}
+          onSelect={(_, e) => rowClick(i, e)}
           onPlay={onPlay ? () => onPlay(s.id) : undefined}
           onFav={onFav}
           onMore={onMore}
@@ -310,14 +379,15 @@ export function LibraryList({
     </div>
   ) : (
     <div className={flow ? GS_FLOW : GS}>
-      {songs.map((s) => (
+      {songs.map((s, i) => (
         <TrackCard
           key={s.id}
           song={s}
           on={current === s.id}
+          picked={selection?.has(s.id) ?? false}
           favOn={favs ? favs.has(s.id) : favAll}
           moreId={moreId}
-          onSelect={onSelect}
+          onSelect={(_, e) => rowClick(i, e)}
           onPlay={onPlay ? () => onPlay(s.id) : undefined}
           onFav={onFav}
           onMore={onMore}

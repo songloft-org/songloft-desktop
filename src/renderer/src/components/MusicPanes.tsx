@@ -1284,7 +1284,14 @@ export function LibraryPane({ active = true }: { active?: boolean }) {
   )
 }
 
-export function PlaylistsPane({ active = true }: { active?: boolean }) {
+export function PlaylistsPane({
+  active = true,
+  /** 外部入口（侧栏歌单点击）：{ id, seq } 身份每次点击都变，连点同一歌单也会再次触发 */
+  openReq = null
+}: {
+  active?: boolean
+  openReq?: { id: number; seq: number } | null
+}) {
   const authStatus = useAuth((s) => s.status)
   // 真数据：usePlaylists（/playlists CRUD）。store 动作自带 toast 与乐观更新，
   // 这里只管「调它 + 用 playlists 渲染」。
@@ -1293,6 +1300,11 @@ export function PlaylistsPane({ active = true }: { active?: boolean }) {
   const load = usePlaylists((s) => s.load)
   const [showHidden, setShowHidden] = useState(false)
   const [detailKey, setDetailKey] = useState<string | null>(null)
+  // 侧栏点了某个歌单 → 打开它的详情。detail.key 就是 String(歌单 id)；
+  // 若该歌单是隐藏的且「显示隐藏」没开，cards 里找不到，仍停在网格页（由用户先点亮眼睛）
+  useEffect(() => {
+    if (openReq) setDetailKey(String(openReq.id))
+  }, [openReq])
   const [selected, setSelected] = useState<Set<number>>(new Set())
   const [toast, setToast] = useState('')
   const [plMenu, setPlMenu] = useState<{
