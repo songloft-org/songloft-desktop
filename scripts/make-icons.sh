@@ -15,6 +15,7 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 SVG="$ROOT/build/icon.svg"
 PNG="$ROOT/build/icon-source.png"
 OUT="$ROOT/build/icons"
+TRAY_SVG="$ROOT/build/tray.svg"
 
 fail() { printf '\033[31m✗ %s\033[0m\n' "$*" >&2; exit 1; }
 info() { printf '\033[36m·\033[0m %s\n' "$*"; }
@@ -41,6 +42,26 @@ assert_icon() {
   info "$(basename "$png") ${dim}，色相族 ${families} ✓"
 }
 
+# ── 托盘小图断言：尺寸精确命中 + ≥2 个色相族 ─────────────────────────────────
+# tray.svg 只有 青→紫 一条渐变（= 2 族）；渲染器丢渐变会塌到 1，当场拦下。
+# （不能用 assert_icon：它要求 ≥256px，22px 的托盘图过不了尺寸门。）
+assert_tray() { # $1=png $2=期望边长
+  local png="$1" side="$2"
+  [ -f "$png" ] || return 1
+
+  local dim w h
+  dim="$(magick identify -format '%wx%h' "$png" 2>/dev/null)" || return 1
+  w="${dim%x*}"; h="${dim#*x}"
+  [ "$w" = "$side" ] && [ "$h" = "$side" ] || return 1
+
+  local families
+  families="$(magick "$png" -background none -flatten -colors 24 -format '%c' histogram:info:- 2>/dev/null \
+    | node "$ROOT/scripts/icon-hue-buckets.mjs")" || return 1
+  [ "${families:-0}" -ge 2 ] || return 1
+
+  info "$(basename "$png") ${dim}，色相族 ${families} ✓"
+}
+
 # ── 渲染器：矢量优先（精确 + 快），其次无头浏览器（与打包产物同源）──────────────
 find_renderer() {
   for r in rsvg-convert inkscape chromium chromium-browser google-chrome google-chrome-stable; do
@@ -48,30 +69,31 @@ find_renderer() {
   done
 }
 
-render_vector() { # $1=renderer $2=out $3=size
+render_vector() { # $1=renderer $2=svg源 $3=out $4=size
   case "$1" in
-    rsvg-convert) rsvg-convert -w "$3" -h "$3" -o "$2" "$SVG" ;;
-    inkscape) inkscape "$SVG" --export-type=png --export-filename="$2" -w "$3" -h "$3" >/dev/null 2>&1 ;;
+    rsvg-convert) rsvg-convert -w "$4" -h "$4" -o "$3" "$2" ;;
+    inkscape) inkscape "$2" --export-type=png --export-filename="$3" -w "$4" -h "$4" >/dev/null 2>&1 ;;
   esac
 }
 
-render_browser() { # $1=browser $2=out $3=size
+render_browser() { # $1=browser $2=svg源 $3=out $4=size
   # ★ 不能直接对 .svg 截图：SVG 自带 width/height=512，浏览器只会画在视口左上角，
   #   剩下全是空白 —— 缩到 128px 后色相被白底稀释，断言会莫名其妙地失败（实测踩过）。
   #   必须套一层 100% 铺满的 HTML 壳，并显式要求透明背景。
+  local src="$2" out="$3" size="$4"
   local tmp; tmp="$(mktemp -d)"
   {
     printf '<!doctype html><meta charset="utf-8"><style>'
     printf 'html,body{margin:0;padding:0;width:100%%;height:100%%;background:transparent;overflow:hidden}'
     printf 'svg{display:block;width:100%%;height:100%%}'
     printf '</style>'
-    cat "$SVG"
+    cat "$src"
   } > "$tmp/wrap.html"
 
   "$1" --headless --disable-gpu --no-sandbox --hide-scrollbars --force-device-scale-factor=1 \
        --user-data-dir="$tmp/profile" --default-background-color=00000000 \
-       --virtual-time-budget=4000 --window-size="$3,$3" \
-       --screenshot="$2" "file://$tmp/wrap.html" >/dev/null 2>&1 || { rm -rf "$tmp"; return 1; }
+       --virtual-time-budget=4000 --window-size="$size,$size" \
+       --screenshot="$out" "file://$tmp/wrap.html" >/dev/null 2>&1 || { rm -rf "$tmp"; return 1; }
   rm -rf "$tmp"
 }
 
@@ -82,8 +104,8 @@ rendered=0
 if [ -n "$RENDERER" ]; then
   info "渲染器：$RENDERER，从 icon.svg 重渲位图母版"
   case "$RENDERER" in
-    rsvg-convert|inkscape) render_vector "$RENDERER" "$STAGED" 1024 && rendered=1 ;;
-    *) render_browser "$RENDERER" "$STAGED" 1024 && rendered=1 ;;
+    rsvg-convert|inkscape) render_vector "$RENDERER" "$SVG" "$STAGED" 1024 && rendered=1 ;;
+    *) render_browser "$RENDERER" "$SVG" "$STAGED" 1024 && rendered=1 ;;
   esac
 else
   warn "没有可用渲染器（rsvg-convert / inkscape / 无头 Chromium 都没有）"
@@ -108,11 +130,26 @@ for size in 16 32 48 64 128 256 512; do
 done
 info "派生尺寸写入 build/icons/（16…512）"
 
-# ── 托盘专用图 ────────────────────────────────────────────────────────────────
-# 开发态托盘（src/main/tray.ts）会优先读这一份。不生成的话开发态托盘必然静默失败，
-# 而症状只是"托盘图标不出现"，跟 GNOME 缺 AppIndicator 扩展长得一模一样，极难分辨。
-magick "$PNG" -resize 256x256 -strip "$ROOT/build/tray-256.png"
-assert_icon "$ROOT/build/tray-256.png" 3
+# ── 托盘专用小尺寸图（build/tray.svg → 22 / 44px）────────────────────────────
+# 完整 app 图（房子+飘音符+渐变）缩到 22px 是一团浆糊：音符变角落色噪点、
+# 内部音条消失。托盘要一张专为小尺寸画的简化图形（build/tray.svg：去音符、
+# 描边 24→44、音条 5→3 且加粗；几何与品牌渐变仍取自 icon.svg 的设计语言）。
+# 22 = 1x 档，44 = 2x 档（HiDPI 面板），由 src/main/tray.ts 按 representation 组装。
+# 渲染失败必须 fail：退回母版 resize 能显示但糊，问题会再次静默。
+[ -f "$TRAY_SVG" ] || fail "build/tray.svg 缺失（托盘小图的事实源）"
+[ -n "$RENDERER" ] || fail "没有可用渲染器，托盘小图画不出来"
+case "$RENDERER" in
+  rsvg-convert|inkscape)
+    render_vector "$RENDERER" "$TRAY_SVG" "$ROOT/build/tray-22.png" 22 || fail "tray-22 渲染失败"
+    render_vector "$RENDERER" "$TRAY_SVG" "$ROOT/build/tray-44.png" 44 || fail "tray-44 渲染失败" ;;
+  *)
+    render_browser "$RENDERER" "$TRAY_SVG" "$ROOT/build/tray-22.png" 22 || fail "tray-22 渲染失败"
+    render_browser "$RENDERER" "$TRAY_SVG" "$ROOT/build/tray-44.png" 44 || fail "tray-44 渲染失败" ;;
+esac
+magick "$ROOT/build/tray-22.png" -strip "$ROOT/build/tray-22.png"
+magick "$ROOT/build/tray-44.png" -strip "$ROOT/build/tray-44.png"
+assert_tray "$ROOT/build/tray-22.png" 22 || fail "tray-22 没过断言（尺寸或色相不对）"
+assert_tray "$ROOT/build/tray-44.png" 44 || fail "tray-44 没过断言（尺寸或色相不对）"
 
 # ── 负向自检：故意喂一张灰度图，断言必须失败（只会输出 ✓ 的校验等于没有校验）────
 magick "$PNG" -colorspace Gray -colorspace sRGB "$OUT/.negative-control.png"

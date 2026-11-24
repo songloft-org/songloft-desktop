@@ -74,8 +74,12 @@ interface PlaylistState {
   removeSong: (id: number, songId: number) => Promise<void>
   isFavorite: (songId: number) => boolean
   toggleFavorite: (song: Song) => Promise<void>
-  /** 按 id 直接设置收藏态（批量操作时只拿得到 id，没有 Song 对象） */
-  setFavorite: (songId: number, favorited: boolean) => Promise<void>
+  /**
+   * 按 id 直接设置收藏态（批量操作时只拿得到 id，没有 Song 对象）。
+   * 电台（opts.radio）收藏进内置歌单 2（电台收藏），普通歌曲进内置歌单 1 ——
+   * 后端按歌单分收藏，界面上「两颗心读同一个集合」。
+   */
+  setFavorite: (songId: number, favorited: boolean, opts?: { radio?: boolean }) => Promise<void>
 }
 
 /**
@@ -188,8 +192,13 @@ export const usePlaylists = create<PlaylistState>((set, get) => ({
 
   loadFavorites: async () => {
     try {
-      const ids = await getPlaylistSongIds(requireClient(), FAVORITE_PLAYLIST_ID)
-      set({ favoriteIds: new Set(ids) })
+      // 歌曲收藏（内置 1）与电台收藏（内置 2）合并进同一个集合 —— 行内红心只看 id，
+      // id 全局唯一，一颗歌不会同时是「歌曲收藏」与「电台收藏」
+      const [ids, radioIds] = await Promise.all([
+        getPlaylistSongIds(requireClient(), FAVORITE_PLAYLIST_ID),
+        getPlaylistSongIds(requireClient(), RADIO_FAVORITE_PLAYLIST_ID)
+      ])
+      set({ favoriteIds: new Set([...ids, ...radioIds]) })
     } catch {
       // 收藏歌单可能不存在（用户删过），静默即可
     }
@@ -338,14 +347,15 @@ export const usePlaylists = create<PlaylistState>((set, get) => ({
 
   isFavorite: (songId) => get().favoriteIds.has(songId),
 
-  setFavorite: async (songId, favorited) => {
+  setFavorite: async (songId, favorited, opts) => {
     /*
      * 本地文件不在曲库里（id 为负，见 shared/local-file）：拿它去问后端只会 404。
      * 界面上这些动作本来也不会为它出现（见 buildSongMenuItems），这里再拦一道 —— 键盘的
      * `f`、播放条与托盘那几处入口都只拿得到一个 id，防不住「某一处漏了判断」。
      */
     if (songId <= 0) return
-    const id = FAVORITE_PLAYLIST_ID
+    // 电台走内置歌单 2（电台收藏），普通歌曲走内置歌单 1
+    const id = opts?.radio ? RADIO_FAVORITE_PLAYLIST_ID : FAVORITE_PLAYLIST_ID
     const before = get().favoriteIds.has(songId)
     if (before === favorited) return
     // 乐观更新：点一下要立刻有反馈，失败了再回滚
@@ -374,7 +384,10 @@ export const usePlaylists = create<PlaylistState>((set, get) => ({
   },
 
   toggleFavorite: async (song) => {
-    await get().setFavorite(song.id, !get().favoriteIds.has(song.id))
+    // 电台（type=radio）按后端口径收藏进「电台收藏」（内置歌单 2）
+    await get().setFavorite(song.id, !get().favoriteIds.has(song.id), {
+      radio: song.type === 'radio'
+    })
   }
 }))
 

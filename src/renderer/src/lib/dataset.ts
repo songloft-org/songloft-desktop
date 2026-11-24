@@ -16,6 +16,10 @@ export type SongRow = {
   d: string
   p?: string
   hid?: boolean
+  /** 加入时间（ISO 原始值，pt 只是它的展示文案）：客户端排序用，mock 行可缺省 */
+  adAt?: string
+  /** 年份（原始数值）：客户端排序用，mock 行可缺省 */
+  yr?: number
 }
 
 export type RadioRow = {
@@ -24,6 +28,8 @@ export type RadioRow = {
   fmt: string
   br: number
   live: boolean
+  /** 行对应的曲库歌曲 id：收藏心形要走 usePlaylists（内置歌单 2），mock 行可缺省 */
+  songId?: number
   cv: SongRow['cv']
   now?: string
 }

@@ -58,23 +58,45 @@ export function detectTraySupport(): void {
 }
 
 /**
- * 托盘图标的候选路径。
+ * 组装托盘图（带 1x / 2x 两档表现）。
  *
- *  打包态：extraResources 把 build/icon-source.png 落到 process.resourcesPath/tray.png
- *  开发态：build/ 不进包，但仓库里这两份都在 —— 优先 256 的托盘专用图，
- *          没有再退回 1024 的位图母版（反正下面会 resize 到 22）。
+ * 小尺寸用专用简化图形 build/tray-22.png（22px）+ tray-44.png（2x 档），由
+ * `pnpm run icons` 从 build/tray.svg 渲染 —— 完整 app 图缩到 22px 是一团浆糊
+ * （音符变色噪点、内部音条消失），必须用专为小尺寸画的版本。
  *
- * ⚠️ 早先这里只写死 build/tray-256.png，而 make-icons.sh 并不产出该文件，
- *    结果开发态托盘**必然**静默失败（只有一行 warn），很容易被当成"GNOME 没托盘"而误判。
- *    所以改成按序试多份，且最后一份是必然存在的母版。
+ * 打包态：extraResources 把这两份落在 process.resourcesPath/；
+ * 开发态：读仓库 build/。两份都缺（没跑过 icons 的全新 clone）才退回
+ * 1024 母版 resize —— 能显示但糊，只为「托盘别静默消失」。
  */
-function resolveIconPath(): string | null {
-  const candidates = [
-    join(process.resourcesPath ?? '', 'tray.png'),
-    join(app.getAppPath(), 'build', 'tray-256.png'),
-    join(app.getAppPath(), 'build', 'icon-source.png')
-  ]
-  return candidates.find((path) => path && existsSync(path)) ?? null
+function buildTrayImage(): Electron.NativeImage | null {
+  const loadPng = (path: string): Electron.NativeImage | null => {
+    if (!path || !existsSync(path)) return null
+    const image = nativeImage.createFromPath(path)
+    return image.isEmpty() ? null : image
+  }
+
+  const base =
+    process.resourcesPath && existsSync(join(process.resourcesPath, 'tray-22.png'))
+      ? process.resourcesPath
+      : join(app.getAppPath(), 'build')
+
+  const one = loadPng(join(base, 'tray-22.png'))
+  if (!one) {
+    for (const path of [
+      join(app.getAppPath(), 'build', 'icon-source.png'),
+      join(process.resourcesPath ?? '', 'tray.png')
+    ]) {
+      const master = loadPng(path)
+      if (master) return master.resize({ width: 22, height: 22 })
+    }
+    return null
+  }
+
+  const icon = nativeImage.createEmpty()
+  icon.addRepresentation({ scaleFactor: 1, buffer: one.toPNG() })
+  const two = loadPng(join(base, 'tray-44.png'))
+  if (two) icon.addRepresentation({ scaleFactor: 2, buffer: two.toPNG() })
+  return icon
 }
 
 export interface TrayDeps {
@@ -96,17 +118,14 @@ export interface TrayDeps {
 
 export function createTray(deps: TrayDeps): Tray | null {
   try {
-    const iconPath = resolveIconPath()
-    if (!iconPath) {
-      console.warn('[tray] 找不到托盘图标（build/icon-source.png 缺失？），跳过托盘')
+    const image = buildTrayImage()
+    if (!image) {
+      console.warn(
+        '[tray] 找不到托盘图标（build/tray-22.png 与 icon-source.png 都缺失？），跳过托盘'
+      )
       return null
     }
-    const image = nativeImage.createFromPath(iconPath)
-    if (image.isEmpty()) {
-      console.warn('[tray] 图标读不出像素内容，跳过托盘：', iconPath)
-      return null
-    }
-    tray = new Tray(image.resize({ width: 22, height: 22 }))
+    tray = new Tray(image)
     tray.setToolTip('Songloft Desktop')
     render(deps, { title: null, artist: null, playing: false, favorite: false })
     tray.on('click', () => deps.onActivate())

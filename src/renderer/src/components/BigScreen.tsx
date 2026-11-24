@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type CSSProperties, type PointerEvent } from 'react'
 import { CoverArt, Icon } from './ui/Icon'
+import { CoverImg } from './ui/CoverImg'
 import { MODES } from './PlayerBar'
 import { Tooltip } from './ui/Tooltip'
 import type { Track } from '@/lib/data'
@@ -115,7 +116,7 @@ export function BigScreen({
     // 高度降档（@max-[640px]/big:h-...）会永远失效
     <div className="@container/big">
       <div
-        className={`bigscreen [&.rel]:relative bg-stage overflow-hidden [&_.ctrl-row]:pl-15 [&_.ctrl-row]:pr-15 [&_.playbar]:bg-transparent flex h-full flex-col relative ${closing ? 'animate-big-out' : 'animate-big-in'}`}
+        className={`bigscreen [&.rel]:relative overflow-hidden bg-surface/68 backdrop-blur-2xl backdrop-saturate-150 [&_.ctrl-row]:pl-15 [&_.ctrl-row]:pr-15 [&_.playbar]:bg-transparent flex h-full flex-col relative ${closing ? 'animate-big-out' : 'animate-big-in'}`}
       >
         {/* 沉浸氛围层：accent 光晕两团 + 顶部 accent-soft 渐弱洗色，全部读主题 token，明暗/换肤自适应 */}
         <div className="pointer-events-none absolute inset-0 z-0">
@@ -180,6 +181,8 @@ export function BigScreen({
                 <div className="bg-accent/25 blur-2xl h-full inset-2 rounded-full scale-95 absolute translate-y-4 w-full"></div>
                 <div className="big-cover [&_svg]:h-full [&_svg]:w-full flex-none h-[230px] @max-[820px]/big:h-[180px] @max-[560px]/big:h-[150px] overflow-hidden rounded-[14px] shadow-[0_20px_50px_rgba(40,35,80,.25)] relative w-[230px] @max-[820px]/big:w-[180px] @max-[560px]/big:w-[150px]">
                   <CoverArt />
+                  {/* 服务端封面（coverUrl 原始路径 → CoverImg 拼 access_token）；失败回退品牌占位 */}
+                  <CoverImg raw={track.coverUrl} width={256} />
                 </div>
               </div>
             </Tooltip>

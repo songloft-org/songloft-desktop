@@ -34,7 +34,9 @@ function trackOf(song: ServerSong): Track {
     artist: song.artist ?? '',
     album: song.album ?? '',
     duration: rowDuration(song.duration),
-    cover: gradOf(song.title || String(song.id))
+    cover: gradOf(song.title || String(song.id)),
+    // 封面存原始值：媒体端点要 ?access_token=，由消费端的 CoverImg 统一解析（曲库同口径）
+    coverUrl: song.cover_url || song.source_cover_url || undefined
   }
 }
 
@@ -373,7 +375,9 @@ export function App() {
               {/* 设置页是普通内容页：侧边栏常驻，齿轮只是把内容区切到设置面板 */}
               <div className="normal-body flex min-h-0 flex-1 [&_.content.on]:flex [&_.content]:mt-3 [&_.content]:hidden [&_.content]:flex-col [&_.content]:gap-3.5 [&_.content]:pb-[6px] [&_.content]:px-6.5">
                 <Sidebar active={pane} onChange={setPane} />
-                {pane === 'home' ? <HomePane onRandom={playRandom} /> : null}
+                {pane === 'home' ? (
+                  <HomePane onRandom={playRandom} onNavigate={(next) => setPane(next)} />
+                ) : null}
                 {pane === 'library' ? <LibraryPane /> : null}
                 {pane === 'playlists' ? <PlaylistsPane /> : null}
                 {pane === 'liked' ? <LikedPane /> : null}
@@ -439,6 +443,11 @@ export function App() {
           ) : null}
 
           {fullPlayer ? (
+            /*
+             * 大屏铺满整窗（inset-0 随窗口/分辨率缩放自适应，无留边无黑边）。
+             * 毛玻璃（backdrop-blur）糊的正是底下这层主界面 —— backdrop-filter
+             * 只能模糊同一窗口里它下面的内容，这里恰好满足（见 windows.ts 的平台限制注）。
+             */
             <div className="absolute inset-0 z-50">
               <BigScreen
                 track={curTrack}

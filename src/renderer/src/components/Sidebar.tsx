@@ -1,4 +1,10 @@
-import { navItems, playlists, type PaneId } from '@/lib/data'
+import { useEffect, useMemo } from 'react'
+
+import { navItems, type PaneId } from '@/lib/data'
+import { gradOf } from '@/lib/grad-of'
+import { useAuth } from '@/state/useAuth'
+import { regularPlaylists, usePlaylists } from '@/state/usePlaylists'
+import { CoverImg } from './ui/CoverImg'
 import { Icon } from './ui/Icon'
 import { Tooltip } from './ui/Tooltip'
 
@@ -9,6 +15,19 @@ const PLAYLIST_ITEM =
   '[&_.swatch]:flex-none [&_.swatch]:h-3.5 [&_.swatch]:rounded-[3px] [&_.swatch]:w-3.5 cursor-pointer items-center text-ink-2 flex duration-[120ms] flex-none text-[11px] gap-2 hover:bg-[rgba(127,119,221,.07)] hover:text-ink px-[9px] py-1.5 rounded-md transition-all whitespace-nowrap'
 
 export function Sidebar({ active, onChange }: { active: PaneId; onChange: (id: PaneId) => void }) {
+  /*
+   * 歌单列表 = 真实服务端数据。「我的歌单」只收用户自建的普通歌单 —— 内置收藏 / 电台收藏
+   * 与其它 built_in 都不进导航（过滤口径统一走 regularPlaylists，别在组件里另写一份）。
+   * 未登录（本地文件模式）时 store 是空的，这一段自然留白。
+   */
+  const playlists = usePlaylists((s) => s.playlists)
+  const authStatus = useAuth((s) => s.status)
+  const mine = useMemo(() => regularPlaylists(playlists), [playlists])
+  // 会话就绪拉一次（load 自带在途去重与静默口径；增删改后 store 自己补齐）
+  useEffect(() => {
+    if (authStatus === 'authenticated') void usePlaylists.getState().load({ silent: true })
+  }, [authStatus])
+
   return (
     <aside className="sidebar bg-surface-2 border-line border-r flex flex-none flex-col gap-0.5 overflow-hidden pb-2.5 pt-3 px-2.5 w-[150px]">
       {navItems.map((n) => (
@@ -32,10 +51,19 @@ export function Sidebar({ active, onChange }: { active: PaneId; onChange: (id: P
         </Tooltip>
       </div>
       <div className="side-list [&::-webkit-scrollbar-button]:hidden [&::-webkit-scrollbar-button]:h-0 [&::-webkit-scrollbar-button]:w-0 [&::-webkit-scrollbar-corner]:bg-transparent [&::-webkit-scrollbar-thumb]:bg-clip-padding-box [&::-webkit-scrollbar-thumb]:bg-transparent [&::-webkit-scrollbar-thumb]:border-transparent [&::-webkit-scrollbar-thumb]:border-solid [&::-webkit-scrollbar-thumb]:border-0.5 [&::-webkit-scrollbar-thumb]:duration-[180ms] [&::-webkit-scrollbar-thumb]:rounded [&::-webkit-scrollbar-thumb]:transition-[background] [&::-webkit-scrollbar-track]:bg-transparent [&::-webkit-scrollbar]:w-[7px] flex flex-1 flex-col gap-0.5 hover:[&::-webkit-scrollbar-thumb]:bg-[rgba(120,115,140,.34)] hover:[&::-webkit-scrollbar-track]:bg-[rgba(120,115,140,.08)] hover:[scrollbar-color:rgba(120,115,140,.34)_transparent] -mr-2.5 min-h-0 overflow-x-hidden overflow-y-auto pr-0 [scrollbar-color:transparent_transparent] [scrollbar-width:thin]">
-        {playlists.map((p) => (
-          <div key={p.name} className={PLAYLIST_ITEM}>
-            <span className={`swatch ${p.cover}`}></span>
-            {p.name}
+        {mine.map((p) => (
+          <div
+            key={p.id}
+            className={PLAYLIST_ITEM}
+            data-pl={p.id}
+            title={p.name}
+            onClick={() => onChange('playlists')}
+          >
+            {/* 有服务端封面用真图（CoverImg 失败自动隐藏），否则色块按歌单名散列到品牌渐变 */}
+            <span className={`swatch ${gradOf(p.name)} relative overflow-hidden`}>
+              {p.cover_url ? <CoverImg raw={p.cover_url} width={96} /> : null}
+            </span>
+            <span className="truncate">{p.name}</span>
           </div>
         ))}
       </div>

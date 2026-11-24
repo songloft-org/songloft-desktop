@@ -229,8 +229,9 @@ Linux 侧有几个会**静默失败**（不报错，但产物在用户机器上�
 2. **AppImage 的 AppArmor profile 要单独提供。** deb 那份由 electron-builder 内建生成并自动安装，
    AppImage 没有安装步骤，必须靠 `extraResources` 带上（`build/apparmor-profile`）。
 3. **托盘图标不能指望 `build/` 进包。** `buildResources` 不参与打包，运行期要读的真实文件
-   必须写进 `extraResources`（`build/icon-source.png` → `resources/tray.png`）；开发态读
-   `build/tray-256.png`。
+   必须写进 `extraResources`（`build/tray-22.png` / `tray-44.png` → `resources/`，另有
+   `icon-source.png` → `tray.png` 兜底）；开发态同样读 `build/tray-22.png`。托盘小图是
+   `build/tray.svg` 渲染的专用简化图形 —— 完整 app 图缩到 22px 会糊成不可辨（见 make-icons.sh）。
 4. **图标渲染会静默丢渐变。** ImageMagick 渲 SVG 时渐变可能整体变黑白且退出码为 0。
    `scripts/make-icons.sh` 因此改走 Chrome 渲染、并在渲染后用**色相直方图**断言至少 3 个色相族
    （另有灰度图反向验证，确保断言本身有效）。

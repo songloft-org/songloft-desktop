@@ -63,6 +63,9 @@ export function songToRow(song: BackendSong): LibraryRow {
     d: rowDuration(song.duration),
     p: song.file_path ?? undefined,
     pt: rowAddedAt(song.added_at),
+    // 排序要原始值：pt 是给人看的文案，比较得用 ISO/数值（songToRow 的行进客户端排序）
+    adAt: song.added_at || undefined,
+    yr: song.year || undefined,
     // 后端 Song 模型没有「隐藏」标记（隐藏=属于 hidden 歌单），行上不再造假徽章
     hid: undefined
   }
@@ -71,6 +74,7 @@ export function songToRow(song: BackendSong): LibraryRow {
 /** 电台（type=radio 的 Song）→ RadioList 行 */
 export function radioToRow(song: BackendSong): RadioRow & { vid?: boolean } {
   return {
+    songId: song.id,
     n: song.title || '未命名电台',
     url: song.source_url || song.url || '',
     fmt: song.format || '',

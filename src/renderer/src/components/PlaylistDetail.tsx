@@ -1,6 +1,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent } from 'react'
-import type { Song } from '@/lib/data'
+import type { PlaybackContext, Song as ServerSong } from '@shared/types'
+import { getPlaylistSongs } from '@/api/endpoints'
+import { sec as secOf } from '@/lib/format'
+import { songToRow, type LibraryRow } from '@/lib/song-row'
+import { useAuth } from '@/state/useAuth'
+import { usePlayer } from '@/state/usePlayer'
+import { usePlaylists } from '@/state/usePlaylists'
 import { LibraryList } from './LibraryCore'
+import { CoverImg } from './ui/CoverImg'
 import { RMI, RMH } from '@/lib/wbui'
 import { Icon } from './ui/Icon'
 import { Tooltip } from './ui/Tooltip'
@@ -14,144 +21,22 @@ export type Playlist = {
   meta: string
   cv: number
   hid?: boolean
+  /** 服务端封面原始路径（cover_url）：有值时大图叠真图，渐变只作兜底 */
+  coverUrl?: string
 }
 
-const PD_T = [
-  '雨夜列车',
-  '蓝色台风',
-  '空白磁带',
-  '慢速快门',
-  '无人便利店',
-  '玻璃海',
-  '冷萃',
-  '夜航西飞',
-  '潮汐',
-  '十六毫米',
-  '橘子汽水',
-  '光年之外',
-  '旧唱片行',
-  '雾中风景',
-  '沙滩上的收音机',
-  '折返',
-  '纸飞机',
-  '磁力线',
-  '静音模式',
-  '八月未央',
-  '逆光',
-  '跳房子',
-  '木星时刻',
-  '白色噪音',
-  '南方车站',
-  '火柴盒',
-  '落水天',
-  '空气人',
-  '数字花园',
-  '后窗',
-  '月台',
-  '消失的第七天',
-  '星轨',
-  '长夜漫游',
-  '半糖',
-  '高架桥下',
-  '潮间带',
-  '木马',
-  '铁皮屋顶',
-  '小雨转晴',
-  '风筝误',
-  '咖啡因',
-  '失焦',
-  '深海来信',
-  '午夜广播',
-  '琥珀',
-  '慢船去中国',
-  '风速十九米'
-]
-const PD_R = [
-  '陈默',
-  '林一',
-  '双生花',
-  '夜航',
-  '麦田',
-  '可乐',
-  '苏打绿岛',
-  '无风带',
-  '阿岚',
-  '白噪计划',
-  '山雾',
-  '低空飞行',
-  '陶子',
-  '纸片人',
-  '南方小站',
-  '猫町',
-  '逆流',
-  '拾光',
-  '木箱',
-  '半野',
-  '赤道',
-  '晚风',
-  '云图',
-  '海边'
-]
-const PD_B = [
-  '夜行记',
-  '潮汐表',
-  '空白带',
-  '慢速',
-  '便利贴',
-  '玻璃屋',
-  '冷萃集',
-  '西飞',
-  '折返点',
-  '秒速',
-  '橘子汽水',
-  '光年',
-  '旧唱片',
-  '雾中',
-  '纸飞机',
-  '磁力线'
-]
-const PD_G = ['电子', '民谣', '摇滚', '爵士', '流行', '古典']
 const SORTS: [string, string][] = [
+  ['加入时间', '早 → 晚'],
+  ['加入时间', '晚 → 早'],
   ['名称', 'A → Z'],
   ['歌手', 'A → Z'],
   ['专辑', 'A → Z'],
-  ['时长', '短 → 长']
+  ['时长', '长 → 短'],
+  ['年份', '新 → 旧']
 ]
 // 与 wbui / MusicPanes 的 DD_ITEM 同一份串（原稿 pdBuildSort 的 dd-item 结构）
 const DD_ITEM =
   'dd-item [&.on]:bg-accent-soft [&.on]:font-semibold [&.on]:text-accent [&.on_.ck]:opacity-100 [&.on_.hint]:opacity-72 [&.on_.hint]:text-accent [&_.ck]:flex-none [&_.ck]:h-[11px] [&_.ck]:opacity-0 [&_.ck]:text-accent [&_.ck]:w-[11px] [&_.hint]:flex-none [&_.hint]:tabular-nums [&_.hint]:text-[9px] [&_.hint]:text-ink-3 [&_.nm]:flex-1 [&_.nm]:min-w-0 [&_.nm]:overflow-hidden [&_.nm]:text-ellipsis [&_.nm]:whitespace-nowrap duration-[100ms] flex gap-1.5 hover:bg-surface-2 hover:text-ink items-center pb-[5px] pl-1.5 pr-2 pt-[5px] rounded-md text-[10.5px] text-ink-2 text-left transition-all w-full'
-// 封面色表：[封面色类, 中文名]（原稿 WBUI.GRAD 第 1/2 列），卡片用的是同一份
-const CVG_NAMES = ['黄橙', '紫', '绿', '珊瑚']
-
-function hash(s: string) {
-  let h = 5381
-  for (let i = 0; i < s.length; i++) h = ((h << 5) + h + s.charCodeAt(i)) | 0
-  return Math.abs(h)
-}
-
-function makeSongs(p: Playlist): Song[] {
-  const m = p.meta.match(/(\d+)\s*本地(?:\s*·\s*(\d+)\s*网络)?/)
-  const l = m ? parseInt(m[1], 10) : 0
-  const w = m ? parseInt(m[2] || '0', 10) : 0
-  const h = hash(p.key)
-  const out: Song[] = []
-  for (let i = 0; i < l + w; i++) {
-    const d = 138 + ((h + i * 37) % 212)
-    out.push({
-      id: `pd:${p.key}:${i}`,
-      t: PD_T[(h + i * 7) % PD_T.length],
-      r: PD_R[(h * 3 + i * 11) % PD_R.length],
-      b: PD_B[(h * 5 + i * 13) % PD_B.length],
-      gen: PD_G[(h + i * 5) % PD_G.length],
-      f: ['FLAC', 'MP3', 'M4A', 'WAV'][(h + i * 3) % 4],
-      d: Math.floor(d / 60) + ':' + ('0' + (d % 60)).slice(-2),
-      cv: (['g1', 'g2', 'g3', 'g4'] as const)[(h + i * 2) % 4],
-      src: i < l ? 'loc' : 'net',
-      hid: i > 0 && i % 7 === 3
-    })
-  }
-  return out
-}
 
 const BTN_SOLID =
   'btn-solid [&_.icon]:h-3 [&_.icon]:w-3 items-center bg-accent border-transparent border-solid border flex duration-[150ms] flex-none gap-1.5 hover:brightness-[1.07] px-3 py-[5px] rounded-[14px] shadow-[0_2px_6px_rgba(127,119,221,.3)] text-[10.5px] text-white transition-all'
@@ -176,7 +61,8 @@ export function PlaylistDetail({
   onRename,
   onToggleHide,
   onTogglePin,
-  onDelete
+  onDelete,
+  onCover
 }: {
   playlist: Playlist
   pinned: boolean
@@ -187,6 +73,8 @@ export function PlaylistDetail({
   onToggleHide: () => void
   onTogglePin: () => void
   onDelete: () => void
+  /** 点大图换封面：走父级的文件选择 + 上传（真封面） */
+  onCover?: () => void
 }) {
   const [name, setName] = useState(playlist.name)
   const [q, setQ] = useState('')
@@ -199,8 +87,6 @@ export function PlaylistDetail({
   const [dim, setDim] = useState('')
   const [showHidden, setShowHidden] = useState(false)
   const [playId, setPlayId] = useState('')
-  const [favs, setFavs] = useState<Set<string>>(new Set())
-  const [removed, setRemoved] = useState<Set<string>>(new Set())
   const [menu, setMenu] = useState<{ id: string; rect: DOMRect } | null>(null)
   const [refreshing, setRefreshing] = useState(false)
   const [toast, setToast] = useState('')
@@ -212,13 +98,36 @@ export function PlaylistDetail({
   const [edHint, setEdHint] = useState('列表和详情标题都用这个名字，最多 24 个字')
   const edNameRef = useRef<HTMLInputElement>(null)
   const edFromRef = useRef('')
-  // 封面色序号：playlist.cv 来自父级（prop 只读），换封面用本地态覆盖显示（原稿 PD.cv）
-  const [cv, setCv] = useState(playlist.cv)
   const paneRef = useRef<HTMLDivElement>(null)
   const bodyRef = useRef<HTMLDivElement>(null)
   const menuRef = useRef<HTMLDivElement>(null)
   const timer = useRef<number | undefined>(undefined)
-  const songs = useMemo(() => makeSongs(playlist), [playlist.key])
+  /*
+   * 真数据：GET /playlists/{id}/songs（歌单 id 就在 playlist.key —— 父级用 String(id) 当 key）。
+   * 行走 songToRow（曲库同口径：真封面 / 加入时间 / 隐藏语义都在），raw 按行序对回播放队列。
+   */
+  const plId = Number(playlist.key)
+  const client = useAuth((s) => (s.status === 'authenticated' ? s.client : null))
+  const [rawSongs, setRawSongs] = useState<ServerSong[]>([])
+  const [loadFailed, setLoadFailed] = useState(false)
+  const loadSongs = useCallback(() => {
+    if (!client) {
+      setRawSongs([])
+      return
+    }
+    getPlaylistSongs(client, plId, { limit: 500 })
+      .then((res) => {
+        setRawSongs(res.songs)
+        setLoadFailed(false)
+      })
+      .catch(() => setLoadFailed(true))
+  }, [client, plId])
+  useEffect(() => {
+    loadSongs()
+  }, [loadSongs])
+  const songs = useMemo(() => rawSongs.map(songToRow), [rawSongs])
+  const favoriteIds = usePlaylists((s) => s.favoriteIds)
+  const favs = useMemo(() => new Set(Array.from(favoriteIds, String)), [favoriteIds])
 
   useEffect(() => () => window.clearTimeout(timer.current), [])
   // 删除确认框打开时焦点默认落「取消」，回车不会误删
@@ -244,22 +153,16 @@ export function PlaylistDetail({
     setPlayId('')
     const scroller = bodyRef.current?.firstElementChild as HTMLElement | null
     scroller?.scrollTo(0, 0)
-    notify('已重新读取「' + playlist.name + '」· ' + songs.length + ' 首')
+    loadSongs() // 真数据源：重新拉一遍歌单歌曲
+    notify('已重新读取「' + playlist.name + '」')
     window.setTimeout(() => setRefreshing(false), 720)
   }
 
   const toggleFav = (id: string) => {
-    setFavs((m) => {
-      const n = new Set(m)
-      if (n.has(id)) {
-        n.delete(id)
-        notify('已取消收藏')
-      } else {
-        n.add(id)
-        notify('已收藏')
-      }
-      return n
-    })
+    const songId = Number(id)
+    const favorited = usePlaylists.getState().favoriteIds.has(songId)
+    void usePlaylists.getState().setFavorite(songId, !favorited)
+    notify(favorited ? '已取消收藏' : '已收藏')
   }
 
   const openMenu = (id: string, e: MouseEvent<HTMLElement>) => {
@@ -281,16 +184,36 @@ export function PlaylistDetail({
   const delSong = (id: string) => {
     const s = songById(id)
     if (!s) return
-    setRemoved((m) => {
-      const n = new Set(m)
-      n.add(id)
-      return n
-    })
+    // 本地先摘掉（界面即时反馈），后端成功与否 store 自带 toast
+    setRawSongs((list) => list.filter((x) => String(x.id) !== id))
     if (playId === id) setPlayId('')
+    void usePlaylists.getState().removeSong(plId, Number(id))
     notify('已从歌单移除「' + s.t + '」')
   }
 
   const songById = (id: string) => songs.find((s) => s.id === id) || null
+  const rawById = (id: string) => rawSongs.find((s) => String(s.id) === id) || null
+
+  // ── 播放接线：以展示顺序为队列（usePlayer 真源；播放上下文标歌单，服务 play-history）──
+  const playCtx: PlaybackContext = { type: 'playlist', key: String(plId) }
+  const rawSorted = useMemo(() => {
+    const byId = new Map(rawSongs.map((s) => [String(s.id), s]))
+    return songs.map((r) => byId.get(r.id)).filter((s): s is ServerSong => s !== undefined)
+  }, [songs, rawSongs])
+  const playRow = (id: string) => {
+    const idx = songs.findIndex((r) => r.id === id)
+    if (idx < 0) return
+    setPlayId(id)
+    void usePlayer.getState().playSongs(rawSorted, idx, playCtx)
+  }
+  const queueSong = (song: ServerSong, position: 'next' | 'end') => {
+    usePlayer.getState().addToQueue([song], position)
+  }
+  // 「正在播」高亮读真实播放器：当前曲在队列里就按 id 对亮
+  const currentId = usePlayer((s) => {
+    const cur = s.currentSong()
+    return cur ? String(cur.id) : null
+  })
 
   const menuAct = (k: string) => {
     if (!menu) return
@@ -306,15 +229,18 @@ export function PlaylistDetail({
       return
     }
     if (k === 'play') {
-      setPlayId(o.id)
-      notify('播放「' + o.t + '」')
+      playRow(o.id)
       return
     }
     if (k === 'next') {
+      const raw = rawById(o.id)
+      if (raw) queueSong(raw, 'next')
       notify('已加入下一首播放')
       return
     }
     if (k === 'queue') {
+      const raw = rawById(o.id)
+      if (raw) queueSong(raw, 'end')
       notify('已加入播放队列')
       return
     }
@@ -336,7 +262,7 @@ export function PlaylistDetail({
   // （原稿 pdMenuOpen / pdMenuClose 规则）
   useRmenu(menu, setMenu, menuRef, { paneRef, ctxSel: '[data-rmenu],[data-sid]' })
 
-  const live = songs.filter((s) => !removed.has(s.id))
+  const live = songs
   const visible = live
     .filter((s) => {
       if (!showHidden && s.hid) return false
@@ -349,15 +275,16 @@ export function PlaylistDetail({
       const ka = dim === 'artist' ? a.r : dim === 'album' ? a.b : a.gen || ''
       const kb = dim === 'artist' ? b.r : dim === 'album' ? b.b : b.gen || ''
       if (dim && ka !== kb) return ka.localeCompare(kb, 'zh')
-      if (sortIdx === 1) return a.r.localeCompare(b.r, 'zh')
-      if (sortIdx === 2) return a.b.localeCompare(b.b, 'zh')
-      if (sortIdx === 3) {
-        const sec = (d: string) => {
-          const x = d.split(':')
-          return Number(x[0]) * 60 + Number(x[1])
-        }
-        return sec(a.d) - sec(b.d)
+      // 加入时间 早 → 晚（默认）/ 晚 → 早：缺 added_at 的行一律沉底
+      if (sortIdx === 0 || sortIdx === 1) {
+        const miss = sortIdx === 0 ? Number.POSITIVE_INFINITY : Number.NEGATIVE_INFINITY
+        const ts = (s: LibraryRow) => (s.adAt ? Date.parse(s.adAt) : miss)
+        return sortIdx === 0 ? ts(a) - ts(b) : ts(b) - ts(a)
       }
+      if (sortIdx === 3) return a.r.localeCompare(b.r, 'zh')
+      if (sortIdx === 4) return a.b.localeCompare(b.b, 'zh')
+      if (sortIdx === 5) return secOf(b.d) - secOf(a.d)
+      if (sortIdx === 6) return (b.yr ?? 0) - (a.yr ?? 0)
       return a.t.localeCompare(b.t, 'zh')
     })
 
@@ -396,8 +323,8 @@ export function PlaylistDetail({
   const playing = !!playId
   const playAll = () => {
     if (playId) {
-      setPlayId('')
-      notify('已停止播放「' + playlist.name + '」')
+      // 再点一次主按钮 = 暂停 / 继续（播放态归播放器，本页只标记「从这份歌单起播过」）
+      void usePlayer.getState().toggle()
       return
     }
     if (!visible.length) {
@@ -405,18 +332,15 @@ export function PlaylistDetail({
       return
     }
     setPlayId(visible[0].id)
+    void usePlayer.getState().playSongs(rawSorted, 0, playCtx)
     const scroller = bodyRef.current?.firstElementChild as HTMLElement | null
     scroller?.scrollTo(0, 0)
     notify(
       '播放「' + playlist.name + '」全部 ' + visible.length + ' 首 · 从「' + visible[0].t + '」开始'
     )
   }
-  // 大图换封面：四套渐变循环 g1→g2→g3→g4→g1；卡片封面由父级渲染，短暂不同步（原稿 #pd-cv click）
-  const cycleCover = () => {
-    const n = (cv + 1) % 4
-    setCv(n)
-    notify('封面已换成「' + CVG_NAMES[n] + '」')
-  }
+  // 大图换封面走父级的文件上传（POST /playlists/{id}/cover），上传成功后
+  // store 更新 playlists → coverUrl 变化 → 封面自动换新，这里不落本地态
   // ---- 编辑信息：改名 / 改描述（原稿 edOpen/edSave 口径）----
   useEffect(() => {
     if (!editing) return
@@ -457,11 +381,13 @@ export function PlaylistDetail({
           <button
             className="pd-cv group [&:hover_.pd-cvov]:opacity-100 [&:focus-visible_.pd-cvov]:opacity-100 border-0 cursor-pointer flex-none h-[92px] m-0 overflow-hidden p-0 relative rounded-[10px] shadow-[0_4px_14px_rgba(40,35,80,.16)] w-[92px]"
             aria-label="更换封面"
-            onClick={cycleCover}
+            onClick={() => onCover?.()}
           >
             <span
-              className={`pd-cvbg after:bg-[radial-gradient(circle_at_68%_18%,rgba(255,255,255,.28),transparent_62%)] after:content-[''] after:inset-0 after:absolute block h-full relative w-full g${(cv % 4) + 1}`}
-            ></span>
+              className={`pd-cvbg after:bg-[radial-gradient(circle_at_68%_18%,rgba(255,255,255,.28),transparent_62%)] after:content-[''] after:inset-0 after:absolute block h-full relative w-full g${(playlist.cv % 4) + 1}`}
+            >
+              <CoverImg raw={playlist.coverUrl} width={256} />
+            </span>
             <span className="pd-cvov [&_.icon]:h-[15px] [&_.icon]:w-[15px] absolute bg-[rgba(12,10,24,.56)] duration-[160ms] flex flex-col font-normal gap-[3px] inset-0 items-center justify-center opacity-0 text-[9px] text-white tracking-[.2px] transition-opacity">
               <Icon name="i-camera" />
               更换封面
@@ -630,7 +556,7 @@ export function PlaylistDetail({
           <LibraryList
             songs={inf.items}
             view={view}
-            current={playId}
+            current={currentId ?? playId}
             selected={null}
             withSrc
             withAct
@@ -638,13 +564,19 @@ export function PlaylistDetail({
             moreId={menu?.id}
             footer={<InfiniteFoot inf={inf} />}
             onSelect={(id) => setPlayId((p) => (p === id ? '' : id))}
+            onPlay={(id) => {
+              setPlayId(id)
+              playRow(id)
+            }}
             onFav={toggleFav}
             onMore={openMenu}
           />
         ) : (
           <div className="[&_.icon]:h-7 [&_.icon]:opacity-42 [&_.icon]:w-7 [&_b]:font-semibold [&_b]:text-[12px] [&_b]:text-ink-2 [&_span]:text-[10px] [&_span]:text-ink-3 flex flex-1 flex-col gap-[7px] items-center justify-center text-ink-3">
             <Icon name={q ? 'i-search' : 'i-list-add'} />
-            <b>{q ? '没有匹配的歌曲' : '这个歌单还没有歌'}</b>
+            <b>
+              {loadFailed ? '读取失败，点「刷新」重试' : q ? '没有匹配的歌曲' : '这个歌单还没有歌'}
+            </b>
             <span>
               {q ? '换个关键词试试，或点亮眼睛看隐藏歌曲' : '从曲库搜索歌名，拖进来就能加进歌单'}
             </span>
@@ -846,7 +778,7 @@ export function PlaylistDetail({
 
             <div className="cf-song items-center bg-surface-2 flex gap-[9px] min-w-0 px-2 py-[7px] rounded-[9px]">
               <span
-                className={`cf-cv g${(cv % 4) + 1} bg-[linear-gradient(135deg,#F6D365,#F9A03F)] flex-none h-8.5 rounded-[7px] shadow-[inset_0_0_0_1px_rgba(255,255,255,.16)] w-8.5`}
+                className={`cf-cv g${(playlist.cv % 4) + 1} bg-[linear-gradient(135deg,#F6D365,#F9A03F)] flex-none h-8.5 rounded-[7px] shadow-[inset_0_0_0_1px_rgba(255,255,255,.16)] w-8.5`}
               ></span>
               <span className="cf-info [&_b]:text-ink [&_b]:text-[11.5px] [&_b]:font-semibold [&_b]:overflow-hidden [&_b]:text-ellipsis [&_b]:whitespace-nowrap [&_span]:text-ink-2 [&_span]:text-[9.5px] [&_span]:overflow-hidden [&_span]:text-ellipsis [&_span]:whitespace-nowrap flex flex-1 flex-col gap-[1px] min-w-0">
                 <b>{playlist.name}</b>

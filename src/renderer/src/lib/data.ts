@@ -4,6 +4,11 @@ export type Track = {
   album: string
   duration: string
   cover: 'g1' | 'g2' | 'g3' | 'g4'
+  /**
+   * 服务端封面的**原始路径**（cover_url 优先、source_cover_url 兜底，与曲库 cvUrl 同口径）。
+   * 有值时播放条/大屏用 CoverImg 渲真图，无值回退品牌占位 —— mock 数据不带它。
+   */
+  coverUrl?: string
 }
 
 export const recentTracks: Track[] = [

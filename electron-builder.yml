@@ -13,6 +13,12 @@ files:
 
 extraResources:
   # 托盘图标：build/ 不会进包，托盘在运行期要读一个真实文件（skill 第一节）。
+  # tray-22/44 是托盘专用小尺寸简化图形（build/tray.svg 渲染，1x / 2x 两档），
+  # tray.png（= 1024 官方母版）只作托盘小图缺失时的兜底，见 src/main/tray.ts。
+  - from: build/tray-22.png
+    to: tray-22.png
+  - from: build/tray-44.png
+    to: tray-44.png
   - from: build/icon-source.png
     to: tray.png
   # 窗口 / 任务栏图标：与托盘同源，但另取一个中性的名字 —— src/main/app-icon.ts 读的是它。
