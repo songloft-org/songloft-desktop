@@ -1,11 +1,71 @@
-import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react'
+import { Fragment, useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { Switch } from '@headlessui/react'
-import { useAuth } from '@/state/useAuth'
+import {
+  checkServerUpgrade,
+  cleanCache,
+  cleanMissingSongs,
+  computeFingerprints,
+  confirmServerUploadUpgrade,
+  deleteSong,
+  exportPlaylists,
+  exportServerLogs,
+  findDuplicates,
+  getCacheConfig,
+  getCacheStats,
+  getDirectories,
+  getFailedFingerprints,
+  getFingerprintProgress,
+  getFingerprintStatus,
+  getGithubProxy,
+  getHttpProxy,
+  getMetadataRefreshProgress,
+  getMusicPath,
+  getProxyAllowlist,
+  getScanProgress,
+  getServerUpgradeProgress,
+  importPlaylists,
+  setGithubProxy,
+  setHttpProxy,
+  setProxyAllowlist,
+  startMetadataRefresh,
+  startScan,
+  startServerUpgrade,
+  updateCacheConfig,
+  updateMusicPath,
+  uploadServerBinary,
+  validateCacheDir
+} from '@/api/endpoints'
+import type { ApiClient } from '@/api/client'
+import { formatBytes, formatCount, formatDate, formatRelative, formatVersion } from '@/lib/format'
+import { requireClient, useAuth } from '@/state/useAuth'
+import { isMetadataRefreshRunning, isScanRunning, useLibrary } from '@/state/useLibrary'
+import { useClientUpdate } from '@/state/useClientUpdate'
+import { toast } from '@/state/useToasts'
 import { Icon } from './ui/Icon'
 import { Select, type SelectOption } from './ui/Select'
 import { Tooltip } from './ui/Tooltip'
 import { DEFAULT_SETTINGS, type Settings } from '@/lib/settings'
+import type { AppInfo, LocalCacheStats } from '@shared/ipc'
+import { isNewerVersion } from '@shared/version'
+import { REPO_RELEASES_URL, REPO_URL, UPSTREAM_URL } from '@shared/links'
+import type {
+  CacheConfig,
+  CacheDirCheck,
+  CacheStats,
+  DirEntry,
+  DuplicatesResult,
+  DuplicateSong,
+  FailedFingerprint,
+  FingerprintProgress,
+  FingerprintStatus,
+  MetadataRefreshProgress,
+  ScanProgress,
+  ServerUpdateTarget,
+  ServerUpgradeCheck,
+  ServerUpgradeProgress,
+  UploadedServerBinary
+} from '@shared/types'
 
 // 设置页是单页长滚动：导航项不再是切页 Tab，而是锚点——点一下滚到对应 section；
 // 内容较多的分区再挂子锚点（sub）定位到具体分组，子级展开/收起跟随父级高亮（scroll-spy 驱动）。
@@ -166,27 +226,11 @@ const EX_TIPS = [
 ]
 const EX_PLACEHOLDERS = [
   '输入目录名称，例如 Covers',
-  '输入相对音乐根目录的路径，例如 Albums/Singles',
+  '输入服务器上的绝对路径，例如 /data/music/Albums/Singles',
   '输入目录名称，例如 downloads'
 ]
-/* 路径排除的目录树（mock 数据）：勾选 = 把该目录的相对路径加入/移出路径排除列表 */
-const EX_TREE: { name: string; path: string; children?: { name: string; path: string }[] }[] = [
-  { name: 'downloads', path: 'music/downloads' },
-  {
-    name: 'favorite',
-    path: 'music/favorite',
-    children: [
-      { name: '华语', path: 'music/favorite/华语' },
-      { name: '粤语', path: 'music/favorite/粤语' }
-    ]
-  },
-  { name: 'music', path: 'music/music' },
-  {
-    name: '故事',
-    path: 'music/故事',
-    children: [{ name: '夜航星', path: 'music/故事/夜航星' }]
-  }
-]
+/* 路径排除的目录树：数据来自后端 /scan/directories（按展开懒加载），勾选 = 把
+   该目录的路径加入/移出路径排除列表 */
 
 /* 全部下拉的选项表：数值档位与 Settings 的 number 字段一一对应，
    新增选项在这里补一行即可（弹层文案与 Row 副标题同源，不会两边漂移）。
@@ -242,18 +286,55 @@ const CACHE_MAX_OPTS = [
   { value: 7, label: '50 GB' },
   { value: 8, label: '100 GB' }
 ] as const satisfies readonly SelectOption[]
-const CACHE_FORMAT_OPTS = [
-  { value: 0, label: '原始（不转码）' },
-  { value: 1, label: 'MP3 320k' },
-  { value: 2, label: 'AAC 256k' },
-  { value: 3, label: 'Opus 160k' }
-] as const satisfies readonly SelectOption[]
 const CLIENT_CACHE_MAX_OPTS = [
   { value: 0, label: '不限制' },
   { value: 1, label: '1 GB' },
   { value: 2, label: '5 GB' },
   { value: 3, label: '10 GB' }
 ] as const satisfies readonly SelectOption[]
+
+/* 服务端缓存上限档位（字节，0 = 不限）：与 CACHE_MAX_OPTS 的档位名按位对应，
+   下拉直接以字节为值读写后端配置（updateCacheConfig 收的就是字节） */
+const CACHE_MAX_BYTES = [
+  0,
+  512 * 1024 ** 2,
+  1024 ** 3,
+  2 * 1024 ** 3,
+  5 * 1024 ** 3,
+  10 * 1024 ** 3,
+  20 * 1024 ** 3,
+  50 * 1024 ** 3,
+  100 * 1024 ** 3
+] as const
+
+/** 上限字节的显示文案：档位内用档位名，档位外退回通用字节格式化 */
+function cacheMaxLabel(bytes: number): string {
+  if (bytes <= 0) return '不限'
+  const idx = (CACHE_MAX_BYTES as readonly number[]).indexOf(bytes)
+  return idx >= 0 ? (CACHE_MAX_OPTS[idx]?.label ?? formatBytes(bytes)) : formatBytes(bytes)
+}
+
+/*
+ * 落盘转码的两个维度，取值域来自后端（swagger + scan.go 校验）：
+ *   transcode_format ∈ '' / mp3 / m4a / ogg / flac / wav（空 = 不转码，按原格式落盘）
+ *   transcode_quality ∈ '' / 320 / 192 / 128（空或非法 = 最高质量，只对有损格式生效）
+ * 码率下拉只在选了有损格式时出现（与旧版口径一致）。
+ */
+const TRANSCODE_FORMAT_OPTS: SelectOption<string>[] = [
+  { value: '', label: '原始（不转码）' },
+  { value: 'mp3', label: 'MP3' },
+  { value: 'm4a', label: 'M4A' },
+  { value: 'ogg', label: 'OGG' },
+  { value: 'flac', label: 'FLAC' },
+  { value: 'wav', label: 'WAV' }
+]
+const TRANSCODE_QUALITY_OPTS: SelectOption<string>[] = [
+  { value: '', label: '最高质量' },
+  { value: '320', label: '320 kbps' },
+  { value: '192', label: '192 kbps' },
+  { value: '128', label: '128 kbps' }
+]
+const LOSSY_FORMATS = new Set(['mp3', 'm4a', 'ogg'])
 const UPDATE_MODE_OPTS = [
   { value: 0, label: '仅检查更新' },
   { value: 1, label: '关闭更新' },
@@ -268,6 +349,811 @@ const LOG_LEVEL_OPTS = [
 
 function errText(error: unknown): string {
   return error instanceof Error ? error.message : String(error)
+}
+
+/** 没登录时返回 null：服务端动作的统一守卫，调用方负责把「要用先登录」说出口 */
+function tryClient(): ApiClient | null {
+  try {
+    return requireClient()
+  } catch {
+    return null
+  }
+}
+
+/** 备份文件名里的日期戳：2026-11-24 */
+function dateStamp(): string {
+  const now = new Date()
+  const pad = (value: number): string => String(value).padStart(2, '0')
+  return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`
+}
+
+/** 元数据刷新的状态 → 文案（取值见 MetadataRefreshStatus） */
+const REFRESH_STATUS_LABEL: Record<string, string> = {
+  idle: '空闲',
+  running: '进行中',
+  cancelling: '正在取消',
+  done: '已完成',
+  cancelled: '已取消',
+  failed: '执行失败'
+}
+
+/*
+ * —— 设置页的两个清单弹窗（旧版 DuplicatesModal / FailedFingerprintsModal 的移植）——
+ * 视觉沿用本面板的 set-dlg 弹窗口径；清单类内容 330px 装不下，宽度放宽到 620px。
+ */
+
+/** 重复检测结果：逐组列出同一指纹的副本，可单条删除曲库记录（只删记录，不动本地文件） */
+function DuplicatesModal({ result, onClose }: { result: DuplicatesResult; onClose: () => void }) {
+  const [busyId, setBusyId] = useState<number | null>(null)
+  const [removed, setRemoved] = useState<number[]>([])
+
+  // Esc 关闭：清单弹窗自己的生命线，不依赖面板那份合并的 Escape effect
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose()
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [onClose])
+
+  const deleteDuplicate = (song: DuplicateSong) => {
+    if (!window.confirm(`从曲库删除记录「${song.title}」？（不会删除本地文件）`)) return
+    const client = tryClient()
+    if (!client) {
+      toast('这一项要登录服务器后才能使用', 'error')
+      return
+    }
+    setBusyId(song.id)
+    void deleteSong(client, song.id, false)
+      .then(() => {
+        setRemoved((prev) => [...prev, song.id])
+        toast('已从曲库删除该记录', 'success')
+        // 删记录也是曲库变了：列表、歌单计数、统计跟一遍
+        useLibrary.getState().invalidate()
+      })
+      .catch((error: unknown) =>
+        toast('删除失败', 'error', error instanceof Error ? error.message : undefined)
+      )
+      .finally(() => setBusyId(null))
+  }
+
+  return (
+    <div className="set-mask open">
+      <div
+        className="set-dlg"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="dup-res-title"
+        style={{ width: 'min(620px, 94vw)' }}
+      >
+        <div className="sd-h">
+          <b id="dup-res-title">{`重复歌曲：${result.total_groups} 组 / ${result.total_duplicates} 首`}</b>
+          <button className="sd-x" onClick={onClose} aria-label="关闭">
+            <Icon name="i-close" className="h-[13px] w-[13px]" />
+          </button>
+        </div>
+        {result.groups.length === 0 ? (
+          <>
+            <Icon name="i-check" className="text-[#35c88c] mx-auto my-4 h-7 w-7" />
+            <p className="sd-p text-center">
+              没有发现重复 —— 要么曲库本来就干净，要么指纹还没算完（指纹没算完时这个结果不可靠）
+            </p>
+          </>
+        ) : (
+          <>
+            <p className="sd-p">
+              同一指纹说明是同一段音频的不同副本。删除只移除曲库记录，不会删本地文件；留哪一份请自己决定（一般留码率更高的）。
+            </p>
+            <div className="mt-0 max-h-[46vh] overflow-y-auto pr-1">
+              {result.groups.map((group, groupIndex) => (
+                <div key={group.fingerprint || groupIndex} className="mb-4">
+                  <div className="mb-1.5 text-[11.5px] font-semibold text-ink-2">
+                    第 {groupIndex + 1} 组 · {group.songs.length} 个副本
+                  </div>
+                  {group.songs.map((song) => (
+                    <div
+                      key={song.id}
+                      className="flex items-center justify-between gap-3 border-b border-line px-2.5 py-2 last:border-b-0"
+                      style={{ opacity: removed.includes(song.id) ? 0.4 : 1 }}
+                    >
+                      <div className="min-w-0">
+                        <div className="truncate text-[12.5px] text-ink">
+                          {song.title}
+                          {song.artist ? (
+                            <span className="text-ink-3"> — {song.artist}</span>
+                          ) : null}
+                        </div>
+                        <div className="truncate text-[11px] text-ink-3">
+                          {song.format ? song.format.toUpperCase() : '?'} ·{' '}
+                          {Math.round(song.bit_rate / 1000)}kbps · {formatBytes(song.file_size)} ·{' '}
+                          {song.file_path}
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        className="btn-danger sm flex-none"
+                        disabled={busyId === song.id || removed.includes(song.id)}
+                        onClick={() => deleteDuplicate(song)}
+                      >
+                        <Icon name="i-trash" className="h-3 w-3" />
+                        {removed.includes(song.id)
+                          ? '已删除'
+                          : busyId === song.id
+                            ? '删除中…'
+                            : '删这条'}
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              ))}
+            </div>
+          </>
+        )}
+        <div className="sd-f">
+          <button className="lib-primary" onClick={onClose}>
+            关闭
+          </button>
+        </div>
+      </div>
+    </div>
+  )
+}
+
+/** 后端给的是 unix 秒（0 = 没试过），转成 formatRelative 认的 ISO 串 */
+function unixSecondsToIso(seconds: number): string {
+  return seconds > 0 ? new Date(seconds * 1000).toISOString() : ''
+}
+
+/** 指纹计算失败清单：逐条列原因，「重试这些歌曲」清掉失败标记后重算 */
+function FailedFingerprintsModal({
+  items,
+  loading,
+  onRetry,
+  onClose
+}: {
+  items: FailedFingerprint[]
+  loading: boolean
+  onRetry: () => void
+  onClose: () => void
+}) {
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose()
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [onClose])
+
+  return (
+    <div className="set-mask open">
+      <div
+        className="set-dlg"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="fp-fail-title"
+        style={{ width: 'min(620px, 94vw)' }}
+      >
+        <div className="sd-h">
+          <b id="fp-fail-title">{loading ? '指纹计算失败' : `指纹计算失败：${items.length} 首`}</b>
+          <button className="sd-x" onClick={onClose} aria-label="关闭">
+            <Icon name="i-close" className="h-[13px] w-[13px]" />
+          </button>
+        </div>
+        {loading ? (
+          <p className="sd-p">正在读取失败清单…</p>
+        ) : items.length === 0 ? (
+          <>
+            <Icon name="i-check" className="text-[#35c88c] mx-auto my-4 h-7 w-7" />
+            <p className="sd-p text-center">没有失败的歌曲 · 当前所有本地歌曲都算出了指纹</p>
+          </>
+        ) : (
+          <>
+            <p className="sd-p">
+              这些歌曲反复算不出指纹，后端已记下「试过了」—— 不会每轮扫描再把它们捞出来白跑
+              ffmpeg。常见原因：文件损坏、没有音轨、格式不受支持。文件修好后点「重试这些歌曲」。
+            </p>
+            <div className="mt-0 max-h-[46vh] overflow-y-auto pr-1">
+              {items.map((item) => (
+                <div key={item.id} className="mb-2 last:mb-0">
+                  <div className="truncate text-[12.5px] text-ink">
+                    {item.title}
+                    {item.artist ? <span className="text-ink-3"> — {item.artist}</span> : null}
+                  </div>
+                  <div className="truncate text-[11px] text-ink-3">
+                    {item.file_path}
+                    {item.attempted_at > 0
+                      ? ` · ${formatRelative(unixSecondsToIso(item.attempted_at))}`
+                      : ''}
+                  </div>
+                  <div className="text-danger truncate text-[11px]">{item.error || '未知原因'}</div>
+                </div>
+              ))}
+            </div>
+          </>
+        )}
+        <div className="sd-f">
+          <button className="btn-soft" onClick={onClose}>
+            关闭
+          </button>
+          <button
+            className="lib-primary"
+            disabled={loading || items.length === 0}
+            onClick={onRetry}
+          >
+            <Icon name="i-refresh" className="h-3 w-3" />
+            重试这些歌曲
+          </button>
+        </div>
+      </div>
+    </div>
+  )
+}
+
+/* ─────────────────────── 更新弹窗（客户端 / 服务端） ─────────────────────── */
+
+/**
+ * AppImage、免安装 zip、tar.gz 这类**没有安装语义**：没有「装」这一步，拉起安装程序
+ * 也接不住，所以「立即更新」只对安装器形态摆出来（挑包口径见 shared/update.ts 的
+ * installableExtensions —— AppImage 宿主挑的是 .appimage，正好落进免安装那一半）。
+ */
+const INSTALLER_EXTENSIONS = ['.exe', '.dmg', '.deb'] as const
+
+function isInstallerFile(name: string): boolean {
+  const lower = name.toLowerCase()
+  return INSTALLER_EXTENSIONS.some((ext) => lower.endsWith(ext))
+}
+
+/** 弹窗里共用的「标题 + 值」统计行 */
+function StatRow({ label, value }: { label: string; value: ReactNode }) {
+  return (
+    <div className="flex justify-between gap-3 border-b border-line py-1 text-[12px] text-ink-2 last:border-b-0">
+      <span className="flex-none">{label}</span>
+      <span className="min-w-0 truncate text-right text-ink">{value}</span>
+    </div>
+  )
+}
+
+/** 客户端更新：查 → 下 → 交给系统安装；状态全在 useClientUpdate，弹窗只是它的观察窗 */
+function ClientUpdateModal({
+  currentVersion,
+  onClose
+}: {
+  currentVersion: string
+  onClose: () => void
+}) {
+  const { check, checking, error, downloading, progress, file, downloadError, installing } =
+    useClientUpdate()
+  const checkNow = useClientUpdate((s) => s.checkNow)
+  const download = useClientUpdate((s) => s.download)
+  const cancel = useClientUpdate((s) => s.cancel)
+  const revealFile = useClientUpdate((s) => s.revealFile)
+  const install = useClientUpdate((s) => s.installPending)
+
+  // 每次打开都重新查一次：上一次的结果可能是几分钟前的，而这里本来就只有一个入口
+  useEffect(() => {
+    void checkNow()
+  }, [checkNow])
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose()
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [onClose])
+
+  const newer = check !== null && isNewerVersion(check.latestTag, currentVersion)
+  const released = formatDate(check?.publishedAt)
+  const asset = check?.asset ?? null
+  const percent =
+    progress && progress.total > 0
+      ? Math.min(100, Math.round((progress.received / progress.total) * 100))
+      : null
+  const canDownload = newer && asset !== null && !downloading && file === null
+
+  // 下载到的文件名与 check.asset 同源（主进程就是按它落的名）；asset 不在时从路径兜底
+  const downloadedName = check?.asset?.name ?? file?.path.split(/[\\/]/).pop() ?? ''
+  const installer = file !== null && isInstallerFile(downloadedName)
+
+  return (
+    <div className="set-mask open">
+      <div
+        className="set-dlg"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="cu-title"
+        style={{ width: 'min(470px, 94vw)' }}
+      >
+        <div className="sd-h">
+          <b id="cu-title">客户端更新</b>
+          <button className="sd-x" onClick={onClose} aria-label="关闭">
+            <Icon name="i-close" className="h-[13px] w-[13px]" />
+          </button>
+        </div>
+        {/* 当前版本永远有：它来自本机，不必等网络 */}
+        <div className="mb-2.5 flex flex-col">
+          <StatRow label="当前版本" value={formatVersion(currentVersion)} />
+          {check?.latestTag ? (
+            <StatRow label="最新版本" value={formatVersion(check.latestTag)} />
+          ) : null}
+          {released ? <StatRow label="发布时间" value={released} /> : null}
+          {/* 安装包这一行只有在「挑到了本机那份」时才摆：挑不到时说「有 XXX MB」只会误导 */}
+          {newer && asset ? (
+            <StatRow
+              label="安装包"
+              value={`${asset.name}${asset.size > 0 ? ` · ${formatBytes(asset.size)}` : ''}`}
+            />
+          ) : null}
+        </div>
+        <div
+          className={`flex items-center gap-1.5 rounded-md px-2 py-1.5 text-[11.5px] leading-[1.5] ${
+            error || downloadError
+              ? 'bg-[rgba(229,83,75,.08)] text-danger'
+              : 'bg-surface-2 text-ink-2'
+          }`}
+        >
+          <Icon
+            name={
+              error || downloadError
+                ? 'i-alert'
+                : checking
+                  ? 'i-refresh'
+                  : newer
+                    ? 'i-sparkles'
+                    : 'i-check'
+            }
+            className={`h-3.5 w-3.5 flex-none${checking ? ' animate-spin' : ''}`}
+          />
+          <span className="min-w-0 flex-1">
+            {error ??
+              downloadError ??
+              (checking
+                ? '正在检查 GitHub 上的最新版本…'
+                : newer
+                  ? asset
+                    ? `有新版本 ${formatVersion(check.latestTag)}，可以下载安装包`
+                    : `有新版本 ${formatVersion(check?.latestTag ?? '')}，但这次的发布里没有本机可用的安装包，到发布页看`
+                  : '已经是最新版本')}
+          </span>
+        </div>
+        {downloading ? (
+          <div className="mt-3">
+            <div
+              className="lib-prog"
+              role="progressbar"
+              aria-valuenow={percent ?? 0}
+              aria-valuemin={0}
+              aria-valuemax={100}
+            >
+              <i style={{ width: `${percent ?? 0}%` }} />
+            </div>
+            <div className="mt-1.5 flex items-center justify-between gap-3">
+              <span className="text-[11px] text-ink-3">
+                {percent !== null ? `${percent}% · ` : ''}
+                {formatBytes(progress?.received ?? 0)}
+                {progress && progress.total > 0 ? ` / ${formatBytes(progress.total)}` : ''}
+              </span>
+              <button className="btn-soft sm flex-none" onClick={cancel}>
+                取消
+              </button>
+            </div>
+          </div>
+        ) : null}
+        {file ? (
+          <>
+            <div className="mt-2.5 flex items-center gap-1.5 rounded-md bg-surface-2 px-2 py-1.5 text-[11.5px] text-ink-2">
+              <Icon name="i-check" className="text-[#35c88c] h-3.5 w-3.5 flex-none" />
+              <span className="min-w-0 truncate">安装包已保存到 {file.path}</span>
+            </div>
+            <p className="sd-p mb-0 mt-1.5">
+              {installer
+                ? '点「立即更新」会启动系统安装程序并关闭应用。也可以到所在文件夹手动安装，应用不会自己替换自身的二进制。'
+                : '这份安装包没有安装语义（AppImage / 免安装版）：到所在文件夹里运行或解压来用新版，应用不会自己替换自身的二进制。'}
+            </p>
+          </>
+        ) : null}
+        <div className="sd-f">
+          {/* 检查失败时也给这条路：网络能到发布页而查不到 API 是常见情形（代理只挑了 API） */}
+          <button
+            className={canDownload ? 'btn-soft' : 'lib-primary'}
+            onClick={() =>
+              void window.songloft.shell.openExternal(check?.latestUrl || REPO_RELEASES_URL)
+            }
+          >
+            <Icon name="i-link" className="h-3 w-3" />
+            打开发布页
+          </button>
+          {canDownload ? (
+            <button className="lib-primary" onClick={() => void download()}>
+              <Icon name="i-download" className="h-3 w-3" />
+              下载安装包
+            </button>
+          ) : null}
+          {/* 只有安装器形态才接得进系统安装程序；免安装形态只给「打开所在文件夹」 */}
+          {installer ? (
+            <button
+              className={canDownload ? 'btn-soft' : 'lib-primary'}
+              disabled={installing}
+              onClick={() => void install()}
+            >
+              <Icon name="i-restore" className="h-3 w-3" />
+              {installing ? '正在启动安装程序…' : '立即更新'}
+            </button>
+          ) : null}
+          {file ? (
+            <button className="btn-soft" disabled={installing} onClick={() => void revealFile()}>
+              <Icon name="i-folder" className="h-3 w-3" />
+              打开所在文件夹
+            </button>
+          ) : null}
+          <button className="btn-soft" onClick={onClose}>
+            关闭
+          </button>
+        </div>
+      </div>
+    </div>
+  )
+}
+
+/** 进度状态 → 文案。取值见 ServerUpgradeProgress */
+const UPGRADE_STATUS_LABEL: Record<string, string> = {
+  idle: '空闲',
+  uploading: '正在上传',
+  downloading: '正在下载升级包',
+  testing: '正在校验',
+  replacing: '正在替换二进制',
+  resetting: '正在回退',
+  restarting: '正在重启服务',
+  failed: '升级失败'
+}
+
+/**
+ * 「已经收工」的状态。
+ *
+ * ★ 协议里**没有** completed —— 后端换完二进制就 exit(0) 交给容器重启，那一帧的 status 是
+ *   restarting。拿 completed 当完成判据会永远等不到。
+ */
+const UPGRADE_DONE_STATUS = new Set(['restarting', 'completed'])
+
+/** 通道名（后端给的是 stable / dev） */
+function channelLabel(channel: string): string {
+  if (channel === 'stable') return '正式版'
+  if (channel === 'dev') return '测试版'
+  return channel || '未知通道'
+}
+
+/**
+ * 服务端升级。
+ *
+ * 两条路：让服务端自己去 GitHub 拉（Docker 部署可用），或者把本地那份二进制传上去。
+ * 上传刻意分两段（上传校验 → 确认替换）：先让服务端把文件读一遍、把版本与通道报回来，
+ * 由人确认「这确实是我要装的那份」，再落地。跨通道升级尤其需要这一道 —— 装错了会把通道切过去。
+ */
+function UpgradeModal({ onClose }: { onClose: () => void }) {
+  const [check, setCheck] = useState<ServerUpgradeCheck | null>(null)
+  const [checking, setChecking] = useState(true)
+  const [error, setError] = useState<string | null>(null)
+  const [selected, setSelected] = useState(0)
+  /** 上传完成、等着人确认的那份文件 */
+  const [uploaded, setUploaded] = useState<UploadedServerBinary | null>(null)
+  const [uploadPercent, setUploadPercent] = useState<number | null>(null)
+  const [starting, setStarting] = useState(false)
+  const [progress, setProgress] = useState<ServerUpgradeProgress | null>(null)
+  const fileRef = useRef<HTMLInputElement>(null)
+  /** GitHub 代理：检查与升级都得显式带给后端（后端不会去读自己存的那份配置） */
+  const proxyRef = useRef('')
+
+  const runCheck = useCallback((): void => {
+    setChecking(true)
+    setError(null)
+    // 已经收工的进度（失败 / 重启完）别再占着版面：重新检查就是要回到「能不能升」这一页，
+    // 但**正在跑**的那份要留着 —— 打开弹窗时它会先被拉回来，清掉就等于把进度抹了
+    setProgress((prev) =>
+      prev && (UPGRADE_DONE_STATUS.has(prev.status) || prev.status === 'failed') ? null : prev
+    )
+    void checkServerUpgrade(requireClient(), proxyRef.current)
+      .then((next) => {
+        setCheck(next)
+        setSelected(0)
+      })
+      .catch((err: unknown) => setError(err instanceof Error ? err.message : '检查更新失败'))
+      .finally(() => setChecking(false))
+  }, [])
+
+  useEffect(() => {
+    // 升级可能是上次打开弹窗时起的（甚至是别的客户端起的）：先问一句进度，
+    // 否则关掉再打开，进度条会从零开始，看着像又升了一遍
+    void getServerUpgradeProgress(requireClient())
+      .then((next) => {
+        if (next.status !== 'idle') setProgress(next)
+      })
+      .catch(() => undefined)
+    // 代理取回来再查：墙内没有它，/upgrade/check 会一直等到超时（后端不会自动读那项配置）
+    void getGithubProxy(requireClient())
+      .catch(() => '')
+      .then((value) => {
+        proxyRef.current = value
+        runCheck()
+      })
+  }, [runCheck])
+
+  // Esc 也能关（升级在服务端后台跑，关掉不会中断它）
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose()
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [onClose])
+
+  const status = progress?.status ?? 'idle'
+  const done = UPGRADE_DONE_STATUS.has(status)
+  const failed = status === 'failed'
+  const running = progress !== null && !done && !failed
+  const busy = checking || starting || uploadPercent !== null || running
+
+  // 只要还在跑就一直问，1 秒一次：后端那几步都是秒级推进，再密没必要
+  useEffect(() => {
+    if (!running) return
+    const pollRef = window.setInterval(() => {
+      void getServerUpgradeProgress(requireClient())
+        .then((next) => {
+          // idle 是「还没开始」：刚点完升级时后端还在调度，丢掉这一帧，别把进度打回去
+          if (next.status !== 'idle') setProgress(next)
+        })
+        // 升级成功后服务端会 exit，重启那几秒连不上是正常的，别把弹窗画成失败
+        .catch(() => undefined)
+    }, 1000)
+    return () => window.clearInterval(pollRef)
+  }, [running])
+
+  const targets = check?.updates ?? []
+  /*
+   * 老后端只给扁平的 latest_version / release_notes（没有 updates）。那时退回一条，
+   * 通道按 stable 走 —— 后端自己挑扁平字段时也是「优先 stable，其次 dev」。
+   */
+  const fallback: ServerUpdateTarget[] =
+    check?.has_update && check.latest_version
+      ? [{ type: 'stable', version: check.latest_version, release_notes: check.release_notes }]
+      : []
+  const list = targets.length > 0 ? targets : fallback
+  const target = list[selected] ?? list[0]
+
+  const canUpload = (check?.is_docker ?? true) && !busy && progress === null
+  const canStartOnline =
+    Boolean(check?.is_docker && check.has_update && target) && !busy && progress === null
+
+  const onFile = (event: React.ChangeEvent<HTMLInputElement>): void => {
+    const picked = event.target.files?.[0]
+    // 清掉 value：同一个文件想再选一次时，change 也得照样触发
+    event.target.value = ''
+    if (!picked) return
+    setError(null)
+    setUploaded(null)
+    setUploadPercent(0)
+    void uploadServerBinary(requireClient(), picked, (sent, total) => {
+      setUploadPercent(total > 0 ? Math.round((sent / total) * 100) : 0)
+    })
+      .then((info) => {
+        setUploaded(info)
+        toast('已上传，等待确认', 'success', info.version ? formatVersion(info.version) : undefined)
+      })
+      .catch((err: unknown) => setError(err instanceof Error ? err.message : '上传失败'))
+      .finally(() => setUploadPercent(null))
+  }
+
+  const startOnline = (): void => {
+    if (!target) return
+    setStarting(true)
+    setError(null)
+    void startServerUpgrade(requireClient(), target.type, proxyRef.current)
+      .then(() =>
+        setProgress({
+          status: 'downloading',
+          progress: 0,
+          current_step: '已请求升级，等待服务端开始'
+        })
+      )
+      .catch((err: unknown) => setError(err instanceof Error ? err.message : '升级请求失败'))
+      .finally(() => setStarting(false))
+  }
+
+  const confirmUpload = (): void => {
+    setStarting(true)
+    setError(null)
+    void confirmServerUploadUpgrade(requireClient())
+      .then(() => {
+        setUploaded(null)
+        setProgress({ status: 'replacing', progress: 0, current_step: '已确认，正在替换二进制' })
+      })
+      .catch((err: unknown) => setError(err instanceof Error ? err.message : '确认失败'))
+      .finally(() => setStarting(false))
+  }
+
+  const percent = progress ? Math.min(100, Math.max(0, progress.progress)) : 0
+
+  return (
+    <div className="set-mask open">
+      <div
+        className="set-dlg"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="up-title"
+        style={{ width: 'min(470px, 94vw)' }}
+      >
+        <div className="sd-h">
+          <b id="up-title">服务端更新</b>
+          <button className="sd-x" onClick={onClose} aria-label="关闭">
+            <Icon name="i-close" className="h-[13px] w-[13px]" />
+          </button>
+        </div>
+
+        {error ? (
+          <div className="mb-2.5 flex items-center gap-1.5 rounded-md bg-[rgba(229,83,75,.08)] px-2 py-1.5 text-[11.5px] leading-[1.5] text-danger">
+            <Icon name="i-alert" className="h-3.5 w-3.5 flex-none" />
+            <span className="min-w-0 flex-1">{error}</span>
+          </div>
+        ) : null}
+
+        {uploaded ? (
+          <>
+            <div
+              className={`flex items-center gap-1.5 rounded-md px-2 py-1.5 text-[11.5px] leading-[1.5] ${
+                uploaded.channel_mismatch
+                  ? 'bg-[rgba(229,83,75,.08)] text-danger'
+                  : 'bg-surface-2 text-ink-2'
+              }`}
+            >
+              <Icon
+                name={uploaded.channel_mismatch ? 'i-alert' : 'i-check'}
+                className="h-3.5 w-3.5 flex-none"
+              />
+              <span className="min-w-0 flex-1">
+                已上传 {channelLabel(uploaded.channel)} {formatVersion(uploaded.version)}
+                {uploaded.build_type ? ` · ${uploaded.build_type}` : ''}
+              </span>
+            </div>
+            <p className="sd-p mt-1.5">
+              {uploaded.channel_mismatch
+                ? `这份文件走 ${channelLabel(uploaded.channel)} 通道，而服务端现在跑的是 ${channelLabel(uploaded.current_channel)}（${formatVersion(uploaded.current_version)}）—— 装上去会把通道一起切过去。`
+                : `服务端现在是 ${formatVersion(uploaded.current_version)}，确认后替换并重启。`}
+            </p>
+            {uploaded.build_time ? (
+              <p className="sd-p mt-0">文件构建时间 {uploaded.build_time}</p>
+            ) : null}
+          </>
+        ) : progress ? (
+          <>
+            <div className="mb-2 flex flex-col">
+              <StatRow label="状态" value={UPGRADE_STATUS_LABEL[status] ?? status} />
+              <StatRow label="进度" value={`${Math.round(percent)}%`} />
+            </div>
+            <div
+              className="lib-prog"
+              role="progressbar"
+              aria-valuenow={Math.round(percent)}
+              aria-valuemin={0}
+              aria-valuemax={100}
+            >
+              <i
+                style={{
+                  width: `${percent}%`,
+                  background: failed ? 'var(--color-danger)' : undefined
+                }}
+              />
+            </div>
+            {progress.current_step ? (
+              <p className="sd-p mt-2 mb-0">{progress.current_step}</p>
+            ) : null}
+            {done ? (
+              <p className="sd-p mt-1.5 mb-0">服务端正在重启，界面会短暂连不上，稍后自动恢复。</p>
+            ) : null}
+            {running ? (
+              <p className="sd-p mt-1.5 mb-0">升级在服务端后台进行，关掉这个弹窗不会中断它。</p>
+            ) : null}
+          </>
+        ) : checking ? (
+          <div className="flex items-center gap-1.5 rounded-md bg-surface-2 px-2 py-1.5 text-[11.5px] text-ink-2">
+            <Icon name="i-refresh" className="h-3.5 w-3.5 flex-none animate-spin" />
+            <span>正在检查服务端版本…</span>
+          </div>
+        ) : check ? (
+          <>
+            <div className="mb-2 flex flex-col">
+              <StatRow
+                label="当前版本"
+                value={`${formatVersion(check.current_version)}${check.current_channel ? ` · ${channelLabel(check.current_channel)}` : ''}`}
+              />
+              <StatRow label="部署方式" value={check.current_build_type || '未知'} />
+            </div>
+            {list.length === 0 ? (
+              <p className="sd-p mb-0">已是最新版本。</p>
+            ) : (
+              <>
+                <div className="mb-2 flex gap-1.5" role="group" aria-label="升级通道">
+                  {list.map((item, index) => (
+                    <button
+                      key={item.type}
+                      type="button"
+                      aria-pressed={selected === index}
+                      className={selected === index ? 'lib-primary sm' : 'btn-soft sm'}
+                      onClick={() => setSelected(index)}
+                    >
+                      {channelLabel(item.type)} {formatVersion(item.version)}
+                    </button>
+                  ))}
+                </div>
+                {target?.release_notes ? (
+                  <div className="max-h-[30vh] overflow-y-auto whitespace-pre-wrap rounded-md bg-surface-2 p-2 text-[11.5px] leading-[1.6] text-ink-2">
+                    {target.release_notes}
+                  </div>
+                ) : null}
+                {target?.build_time ? (
+                  <p className="sd-p mt-1.5 mb-0">文件构建时间 {target.build_time}</p>
+                ) : null}
+              </>
+            )}
+            {!check.is_docker ? (
+              <p className="sd-p mt-1.5 mb-0">
+                服务端不是 Docker
+                部署：在线升级与上传都用不了，到发布页拿新版本、在服务器上替换二进制。
+              </p>
+            ) : null}
+          </>
+        ) : null}
+
+        {/* footer：uploaded 态给「取消 / 确认升级」，其余按可用动作给钮 */}
+        {uploaded ? (
+          <div className="sd-f">
+            <button className="btn-soft" disabled={starting} onClick={() => setUploaded(null)}>
+              取消
+            </button>
+            <button className="btn-danger solid" disabled={starting} onClick={confirmUpload}>
+              <Icon
+                name={starting ? 'i-refresh' : 'i-upload'}
+                className={`h-3 w-3${starting ? ' animate-spin' : ''}`}
+              />
+              确认升级
+            </button>
+          </div>
+        ) : (
+          <div className="sd-f">
+            {/* 升级是服务端的后台任务，关掉弹窗不会中断它 —— 所以关闭永远可用，别把人锁在里面 */}
+            <button className="btn-soft" onClick={onClose}>
+              关闭
+            </button>
+            {canUpload ? (
+              <button className="btn-soft" disabled={busy} onClick={() => fileRef.current?.click()}>
+                <Icon
+                  name="i-upload"
+                  className={`h-3 w-3${uploadPercent !== null ? ' animate-spin' : ''}`}
+                />
+                {uploadPercent === null ? '上传升级' : `上传中 ${uploadPercent}%`}
+              </button>
+            ) : null}
+            {canStartOnline ? (
+              <button className="lib-primary" disabled={busy} onClick={startOnline}>
+                <Icon
+                  name={starting ? 'i-refresh' : 'i-download'}
+                  className={`h-3 w-3${starting ? ' animate-spin' : ''}`}
+                />
+                立即升级
+              </button>
+            ) : null}
+            {error !== null || failed ? (
+              <button className="btn-soft" disabled={busy} onClick={runCheck}>
+                <Icon name="i-refresh" className="h-3 w-3" />
+                重新检查
+              </button>
+            ) : null}
+          </div>
+        )}
+
+        {/* 选文件必须由点击直接触发，所以这个 input 一直挂着、只是看不见 */}
+        <input ref={fileRef} type="file" hidden onChange={onFile} />
+      </div>
+    </div>
+  )
 }
 
 export function SettingsPane({
@@ -287,6 +1173,7 @@ export function SettingsPane({
   const serverName = useAuth((s) => s.serverName)
   const baseUrl = useAuth((s) => s.baseUrl)
   const openLogin = useAuth((s) => s.openLogin)
+  const backendVersion = useAuth((s) => s.backendVersion)
   const loggedIn = authStatus === 'authenticated'
   // active 跟着滚动走（scroll-spy），activeSub 在挂了子锚点的分区里指向当前子块
   const [active, setActive] = useState<string>('sec-general')
@@ -301,17 +1188,43 @@ export function SettingsPane({
   const [exSaved, setExSaved] = useState<string[][]>(() =>
     settings.excludedDirs.map((list) => [...list])
   )
+  // 排除项的**权威来源是服务端** /settings/music-path：进页拉一次覆盖上面那份；
+  // 本机 uiSettings.excludedDirs 只当免登录时的展示兜底。path 原样带回去（PUT 收全量），
+  // 没读到前不允许保存（否则 path='' 会把音乐根目录改空）。
+  const [exMusicPath, setExMusicPath] = useState('')
   const exSavedRef = useRef(exSaved)
   exSavedRef.current = exSaved
   const [exInput, setExInput] = useState('')
   // 路径排除的目录树：勾选联动路径列表；展开状态独立记录
   const [exTreeOpen, setExTreeOpen] = useState<string[]>([])
+  // 目录树的数据（懒加载）：根一层在页签展开时才拉；exTreeKids 里 null = 那一层正在拉
+  const [exTreeRoot, setExTreeRoot] = useState<DirEntry[] | null>(null)
+  const [exTreeRootName, setExTreeRootName] = useState('')
+  const [exTreeKids, setExTreeKids] = useState<Record<string, DirEntry[] | null>>({})
   // 排除目录默认折叠：整行头部点击展开/收起（右侧只留「收起/展开」指示）
   const [exOpen, setExOpen] = useState(false)
-  // 缓存目录：'' = 后端默认（data/music_cache）；草稿只在弹窗里改，保存才落值
-  const [cachePath, setCachePath] = useState(settings.cachePath)
+  /* —— 缓存分区的实时状态：服务端配置与占用走 /cache-manage/*，本机占用走主进程 —— */
+  const [serverStats, setServerStats] = useState<CacheStats | null>(null)
+  const [serverCfg, setServerCfg] = useState<CacheConfig | null>(null)
+  const [clientStats, setClientStats] = useState<LocalCacheStats | null>(null)
+  // 缓存目录：草稿只在弹窗里改，保存才落值；「验证」的结论也只在弹窗里有效
   const [cacheDlgOpen, setCacheDlgOpen] = useState(false)
   const [cachePathDraft, setCachePathDraft] = useState('')
+  const [cacheCheck, setCacheCheck] = useState<CacheDirCheck | null>(null)
+  const [cacheChecking, setCacheChecking] = useState(false)
+  /* —— 网络代理的当前值（null = 尚未读到 / 未登录）与「修改」弹窗 —— */
+  const [proxies, setProxies] = useState<{
+    http: string | null
+    github: string | null
+    allow: string[] | null
+  }>({ http: null, github: null, allow: null })
+  const [proxyEdit, setProxyEdit] = useState<'http' | 'github' | 'allow' | null>(null)
+  const [proxyDraft, setProxyDraft] = useState('')
+  /* —— 关于分区：本机运行信息（版本号、许可行共用） —— */
+  const [appInfo, setAppInfo] = useState<AppInfo | null>(null)
+  /** 两个更新弹窗：客户端更新状态在 useClientUpdate，服务端升级在弹窗内部 */
+  const [clientUpdateOpen, setClientUpdateOpen] = useState(false)
+  const [serverUpgradeOpen, setServerUpgradeOpen] = useState(false)
   // 检测重复的下拉菜单：portal 到 body fixed 定位（.set-main 滚动会裁 absolute 浮层）
   const [dupMenu, setDupMenu] = useState<{ x: number; y: number } | null>(null)
   const dupCaretRef = useRef<HTMLButtonElement | null>(null)
@@ -331,8 +1244,6 @@ export function SettingsPane({
     )
     setExSaved(saved)
   }, [settings.excludedDirs])
-  useEffect(() => setCachePath(settings.cachePath), [settings.cachePath])
-
   useEffect(
     () => () => {
       window.clearTimeout(timer.current)
@@ -372,19 +1283,78 @@ export function SettingsPane({
     )
     notify(has ? '已移出「' + path + '」· 记得点保存' : '已加入排除「' + path + '」· 记得点保存')
   }
-  const toggleTreeOpen = (path: string) =>
-    setExTreeOpen((open) =>
-      open.includes(path) ? open.filter((p) => p !== path) : [...open, path]
-    )
+  const toggleTreeOpen = (path: string, hasChildren: boolean) => {
+    setExTreeOpen((open) => {
+      const willOpen = !open.includes(path)
+      // 展开有子目录的节点时顺手把那一层拉回来（没拉过才拉）
+      if (willOpen && hasChildren && exTreeKids[path] === undefined) loadExTreeKids(path)
+      return willOpen ? [...open, path] : open.filter((p) => p !== path)
+    })
+  }
+
+  /** 目录树根一层：进路径排除页签时才拉（树是「点开才需要」的数据） */
+  const loadExTreeRoot = (): void => {
+    if (exTreeRoot !== null) return
+    const client = tryClient()
+    if (!client) {
+      setExTreeRoot([])
+      return
+    }
+    void getDirectories(client)
+      .then((res) => {
+        setExTreeRoot(res.directories)
+        setExTreeRootName(res.root)
+      })
+      .catch(() => setExTreeRoot([]))
+  }
+
+  const loadExTreeKids = (path: string): void => {
+    setExTreeKids((map) => (map[path] !== undefined ? map : { ...map, [path]: null }))
+    const client = tryClient()
+    if (!client) {
+      setExTreeKids((map) => ({ ...map, [path]: [] }))
+      return
+    }
+    void getDirectories(client, path)
+      .then((res) => setExTreeKids((map) => ({ ...map, [path]: res.directories })))
+      .catch(() => setExTreeKids((map) => ({ ...map, [path]: [] })))
+  }
+
+  // 页签展开即拉根目录；exTreeRoot 换成 [] 后不会重复拉
+  useEffect(() => {
+    if (settings.exTab === 1 && exOpen) loadExTreeRoot()
+  }, [settings.exTab, exOpen])
 
   // 排除配置草稿：有修改（dirty）时头部点击不收起，只能走撤销/保存
   const exDirty = JSON.stringify(exTags) !== JSON.stringify(exSaved)
   const saveEx = () => {
+    const client = tryClient()
+    if (!client) {
+      notify('排除项保存在服务端 · 要登录服务器后才能使用')
+      return
+    }
     const saved = exTags.map((l) => [...l])
-    void update({ excludedDirs: saved })
+    // PUT 收全量配置：path 用进页读到的那份原样带回（没读到就先补读，绝不发空串
+    // ——那会把音乐根目录改空）。保存成功后本机也留一份镜像，免登录时界面不至于空着。
+    const ensurePath = exMusicPath
+      ? Promise.resolve(exMusicPath)
+      : getMusicPath(client).then((mp) => {
+          setExMusicPath(mp.path)
+          return mp.path
+        })
+    void ensurePath
+      .then((musicPath) =>
+        updateMusicPath(client, {
+          path: musicPath,
+          exclude_dirs: saved[0],
+          exclude_paths: saved[1],
+          auto_create_exclude_dirs: saved[2]
+        })
+      )
+      .then(() => update({ excludedDirs: saved }))
       .then(() => {
         setExSaved(saved)
-        notify('排除配置已保存')
+        notify('排除配置已保存 · 服务端下次扫描生效')
       })
       .catch((error: unknown) => notify('保存失败：' + errText(error)))
   }
@@ -394,17 +1364,18 @@ export function SettingsPane({
   }
 
   useEffect(() => {
-    if (!resetOpen && !cacheDlgOpen && !dupMenu) return
+    if (!resetOpen && !cacheDlgOpen && !dupMenu && !proxyEdit) return
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         setResetOpen(false)
         setCacheDlgOpen(false)
         setDupMenu(null)
+        setProxyEdit(null)
       }
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [resetOpen, cacheDlgOpen, dupMenu])
+  }, [resetOpen, cacheDlgOpen, dupMenu, proxyEdit])
 
   // 检测重复菜单：点外/任意滚动收起（fixed 定位不跟随滚动容器）
   useEffect(() => {
@@ -431,20 +1402,447 @@ export function SettingsPane({
     timer.current = window.setTimeout(() => setToast(''), 1800)
   }
 
-  // 缓存目录保存：留空 = 回后端默认；行内 sub 跟着 cachePath 走
-  const saveCachePath = () => {
-    const v = cachePathDraft.trim()
-    void update({ cachePath: v })
-      .then(() => {
-        setCachePath(v)
-        setCacheDlgOpen(false)
-        notify(
-          v
-            ? '缓存目录已保存 · 新目录从下次落盘开始使用'
-            : '已保存 · 使用后端默认目录 data/music_cache'
-        )
+  /*
+   * —— 服务端任务的实时状态：进页各读一次，在跑才轮询（口径照旧版设置页）。
+   * 这些任务是**服务端的全局单例**：可能上一次会话、或另一台客户端起的还在跑，
+   * 所以不能只靠「刚点过按钮」来判断在跑。
+   */
+  const [scan, setScan] = useState<ScanProgress | null>(null)
+  const [meta, setMeta] = useState<MetadataRefreshProgress | null>(null)
+  const [fpStatus, setFpStatus] = useState<FingerprintStatus | null>(null)
+  const [fpProg, setFpProg] = useState<FingerprintProgress | null>(null)
+  /** 一次性动作的 busy 占位（扫描 / 清理 / 备份 / 指纹…共用一颗）
+      —— 按钮禁用与转圈都看它，防止连点 */
+  const [act, setAct] = useState<string | null>(null)
+  const [checkingDup, setCheckingDup] = useState(false)
+  /** 重复检测结果弹窗：检测完成就打开（没有重复也打开，给空态说明） */
+  const [dupResult, setDupResult] = useState<DuplicatesResult | null>(null)
+  /** 指纹失败清单弹窗：打开即拉清单，loading 期间空表 */
+  const [failedOpen, setFailedOpen] = useState(false)
+  const [failedItems, setFailedItems] = useState<FailedFingerprint[]>([])
+  const [failedLoading, setFailedLoading] = useState(false)
+
+  const scanning = isScanRunning(scan?.status)
+  const refreshing = isMetadataRefreshRunning(meta?.status)
+  const fpRunning = fpProg?.status === 'running'
+
+  // 进页先各读一次：面板可能比任务晚到，不读就会把「明明在扫」画成空闲
+  useEffect(() => {
+    const client = tryClient()
+    if (!client) return
+    void getScanProgress(client)
+      .then(setScan)
+      .catch(() => undefined)
+    void getMetadataRefreshProgress(client)
+      .then(setMeta)
+      .catch(() => undefined)
+    void getFingerprintStatus(client)
+      .then(setFpStatus)
+      .catch(() => undefined)
+    void getFingerprintProgress(client)
+      .then(setFpProg)
+      .catch(() => undefined)
+  }, [])
+
+  // 缓存占用与配置同理：服务端那份要会话，本机那份随时可读
+  useEffect(() => {
+    const client = tryClient()
+    if (client) {
+      void getCacheStats(client)
+        .then(setServerStats)
+        .catch(() => undefined)
+      void getCacheConfig(client)
+        .then(setServerCfg)
+        .catch(() => undefined)
+      // 代理三项与缓存配置同一批读：都要会话，一次带齐
+      void Promise.all([getHttpProxy(client), getGithubProxy(client), getProxyAllowlist(client)])
+        .then(([http, github, allow]) => setProxies({ http, github, allow }))
+        .catch(() => undefined)
+      // 排除项的权威来源：三份列表从服务端拉回来覆盖兜底（草稿与基线一起换）
+      void getMusicPath(client)
+        .then((mp) => {
+          setExMusicPath(mp.path)
+          const lists = [mp.exclude_dirs, mp.exclude_paths, mp.auto_create_exclude_dirs]
+          if (JSON.stringify(lists) !== JSON.stringify(exSavedRef.current)) {
+            setExTags(lists.map((l) => [...l]))
+            setExSaved(lists)
+          }
+        })
+        .catch(() => undefined)
+    }
+    void window.songloft.cache
+      .stats()
+      .then(setClientStats)
+      .catch(() => undefined)
+    void window.songloft.app
+      .info()
+      .then(setAppInfo)
+      .catch(() => undefined)
+  }, [])
+
+  // 三路轮询各自只在「自己那件事在跑」时挂着，停下就清掉定时器
+  useEffect(() => {
+    if (!scanning) return
+    const t = window.setInterval(() => {
+      const client = tryClient()
+      if (!client) return
+      void getScanProgress(client)
+        .then(setScan)
+        .catch(() => undefined)
+    }, 1200)
+    return () => window.clearInterval(t)
+  }, [scanning])
+
+  useEffect(() => {
+    if (!refreshing) return
+    const t = window.setInterval(() => {
+      const client = tryClient()
+      if (!client) return
+      void getMetadataRefreshProgress(client)
+        .then(setMeta)
+        .catch(() => undefined)
+    }, 2000)
+    return () => window.clearInterval(t)
+  }, [refreshing])
+
+  useEffect(() => {
+    if (!fpRunning) return
+    const t = window.setInterval(() => {
+      const client = tryClient()
+      if (!client) return
+      void getFingerprintProgress(client)
+        .then((next) => {
+          setFpProg(next)
+          // 轮询是唯一知道「跑完了」的地方：看到非 running 就把统计重读一次，
+          // 否则「已算 N」会停在任务开始前的旧数字
+          if (next.status !== 'running') {
+            const c = tryClient()
+            if (c)
+              void getFingerprintStatus(c)
+                .then(setFpStatus)
+                .catch(() => undefined)
+          }
+        })
+        .catch(() => undefined)
+    }, 1500)
+    return () => window.clearInterval(t)
+  }, [fpRunning])
+
+  /** 服务端一次性动作的统一跑法：登录守卫 → busy 占位 → 成功/失败都落进提示 */
+  const runServer = async (
+    key: string,
+    action: (client: ApiClient) => Promise<string>
+  ): Promise<void> => {
+    const client = tryClient()
+    if (!client) {
+      notify('这一项要登录服务器后才能使用')
+      return
+    }
+    setAct(key)
+    try {
+      notify(await action(client))
+    } catch (error) {
+      notify('操作失败：' + errText(error))
+    } finally {
+      setAct(null)
+    }
+  }
+
+  const rescan = (reimport: boolean) => {
+    void runServer(reimport ? 'force' : 'scan', async (client) => {
+      await startScan(client, reimport)
+      // 扫完要同步各处的曲库副本：守望交给 useLibrary（它一直跟到任务结束）
+      useLibrary.getState().watchTasks()
+      setScan(await getScanProgress(client))
+      return reimport ? '已提交全量扫描 · 会重读已入库文件的元数据' : '已提交重新扫描 · 只扫新文件'
+    })
+  }
+
+  const refreshMeta = () => {
+    void runServer('refresh', async (client) => {
+      await startMetadataRefresh(client)
+      useLibrary.getState().watchTasks()
+      setMeta(await getMetadataRefreshProgress(client))
+      return '已开始刷新元数据（后台进行）'
+    })
+  }
+
+  const cleanMissing = () => {
+    void runServer('clean', async (client) => {
+      const result = await cleanMissingSongs(client)
+      if (result.total === 0) return '没有需要清理的记录'
+      // 删掉记录也是曲库变了：列表、歌单计数、统计那几处副本要跟上
+      useLibrary.getState().invalidate()
+      return `清理完成：共 ${result.total} 条（文件不存在 ${result.file_not_found}，在排除目录 ${result.in_excluded_dir}）`
+    })
+  }
+
+  /** 检测重复：后端要逐首比对指纹，慢，所以按钮上给转圈；结果进弹窗逐组列出 */
+  const checkDup = () => {
+    if (checkingDup) return
+    const client = tryClient()
+    if (!client) {
+      notify('这一项要登录服务器后才能使用')
+      return
+    }
+    setCheckingDup(true)
+    void findDuplicates(client)
+      .then(setDupResult)
+      .catch((error: unknown) => notify('检测失败：' + errText(error)))
+      .finally(() => setCheckingDup(false))
+  }
+
+  /** 触发一轮指纹计算并立刻把进度接上（重试 / 全量共用） */
+  const startFingerprint = (options: { retryFailed?: boolean; recomputeAll?: boolean }) => {
+    void runServer('fp', async (client) => {
+      await computeFingerprints(client, options)
+      setFpProg(await getFingerprintProgress(client))
+      return options.recomputeAll
+        ? '已开始全量重算 · 重建全部指纹，耗时长'
+        : '已开始重试识别 · 只处理上次识别失败的曲目'
+    })
+  }
+
+  /** 全量重算会清空已有指纹，先说清后果再动手 */
+  const recomputeAll = () => {
+    if (!tryClient()) {
+      notify('这一项要登录服务器后才能使用')
+      return
+    }
+    const total = fpStatus?.total ?? 0
+    if (!window.confirm(`清空并重算全部 ${total} 首的指纹？期间检测结果不可用，耗时可能很长。`))
+      return
+    startFingerprint({ recomputeAll: true })
+  }
+
+  /** 失败清单：弹窗逐条列原因，弹窗里的「重试这些歌曲」接 retryFailed 重算 */
+  const showFailedFp = () => {
+    const client = tryClient()
+    if (!client) {
+      notify('这一项要登录服务器后才能使用')
+      return
+    }
+    setFailedOpen(true)
+    setFailedLoading(true)
+    void getFailedFingerprints(client)
+      .then(setFailedItems)
+      .catch(() => setFailedItems([]))
+      .finally(() => setFailedLoading(false))
+  }
+
+  /** 弹窗里的「重试这些歌曲」：清掉失败标记重算（computeFingerprints retryFailed） */
+  const retryFailedFp = () => {
+    setFailedOpen(false)
+    startFingerprint({ retryFailed: true })
+  }
+
+  const exportPlaylistsToFile = () => {
+    void runServer('export', async (client) => {
+      const data = await exportPlaylists(client)
+      // 端点说明这份备份是「序列化好的 JSON」：字符串直接写盘，对象才需要 stringify
+      const text = typeof data === 'string' ? data : JSON.stringify(data, null, 2)
+      const saved = await window.songloft.files.save(`songloft-playlists-${dateStamp()}.json`, text)
+      return saved.saved ? '歌单备份已导出' : '已取消导出'
+    })
+  }
+
+  const importPlaylistsFromFile = () => {
+    void runServer('import', async (client) => {
+      const file = await window.songloft.files.open()
+      if (!file) return '已取消导入'
+      const result = await importPlaylists(client, file.name, file.contents)
+      // 导入改了歌单数据：侧栏那份副本跟一遍
+      useLibrary.getState().invalidate()
+      return `导入完成：新建 ${result.playlists_created} · 合并 ${result.playlists_merged} · 匹配 ${result.songs_matched} 首`
+    })
+  }
+
+  /*
+   * —— 缓存分区 ——
+   * 服务端那份走 /cache-manage/*（要会话）；本机那份走主进程的 cache 桥（与会话无关）。
+   */
+  const loadServerCache = (): void => {
+    const client = tryClient()
+    if (!client) {
+      setServerStats(null)
+      setServerCfg(null)
+      return
+    }
+    void getCacheStats(client)
+      .then(setServerStats)
+      .catch(() => undefined)
+    void getCacheConfig(client)
+      .then(setServerCfg)
+      .catch(() => undefined)
+  }
+
+  // 服务端缓存配置写入：PUT 收完整配置，写完回读，界面永远显示真正落下的值
+  const writeCacheConfig = (
+    patch: Partial<{
+      max_size: number
+      cache_dir: string
+      transcode_format: string
+      transcode_quality: string
+    }>,
+    done: string
+  ): void => {
+    void runServer('cache-cfg', async (client) => {
+      const current = serverCfg
+      if (!current) throw new Error('尚未读到缓存配置，请刷新后重试')
+      await updateCacheConfig(client, {
+        max_size: patch.max_size ?? current.max_size,
+        cache_dir: patch.cache_dir ?? current.cache_dir,
+        transcode_format: patch.transcode_format ?? current.transcode_format,
+        transcode_quality: patch.transcode_quality ?? current.transcode_quality
       })
-      .catch((error: unknown) => notify('保存失败：' + errText(error)))
+      setServerCfg(await getCacheConfig(client))
+      setServerStats(await getCacheStats(client))
+      return done
+    })
+  }
+
+  const cleanServerCache = (): void => {
+    const client = tryClient()
+    if (!client) {
+      notify('这一项要登录服务器后才能使用')
+      return
+    }
+    const used = serverStats?.total_size ?? 0
+    if (
+      !window.confirm(
+        `清理全部服务端缓存（约 ${formatBytes(used)}）？曲库、歌单与播放记录不受影响。`
+      )
+    )
+      return
+    void runServer('cache-clean', async (c) => {
+      await cleanCache(c)
+      setServerStats(await getCacheStats(c))
+      return '服务端缓存已清理 · 下次播放重新拉取'
+    })
+  }
+
+  const cleanClientCache = (): void => {
+    void window.songloft.cache
+      .stats()
+      .then(async (stats) => {
+        if (
+          !window.confirm(
+            `清理本机缓存（约 ${formatBytes(stats.size)}）？封面图与接口响应之后要重新从服务器拉取。`
+          )
+        )
+          return
+        const next = await window.songloft.cache.clear()
+        setClientStats(next)
+        const freed = stats.size - next.size
+        notify(freed > 0 ? `已清理本机缓存 · 释放 ${formatBytes(freed)}` : '已清理本机缓存')
+      })
+      .catch((error: unknown) => notify('清理失败：' + errText(error)))
+  }
+
+  /** 缓存目录弹窗里的「验证」：只问后端这个目录能不能用，不动配置 */
+  const verifyCachePath = (): void => {
+    const client = tryClient()
+    if (!client) {
+      notify('这一项要登录服务器后才能使用')
+      return
+    }
+    const target = cachePathDraft.trim()
+    if (!target) {
+      notify('留空 = 使用后端默认目录')
+      return
+    }
+    setCacheChecking(true)
+    void validateCacheDir(client, target)
+      .then(setCacheCheck)
+      .catch((error: unknown) =>
+        setCacheCheck({
+          valid: false,
+          created: false,
+          total_size: 0,
+          free_size: 0,
+          error: errText(error)
+        })
+      )
+      .finally(() => setCacheChecking(false))
+  }
+
+  /*
+   * —— 网络代理：三个「修改」都走弹窗，保存后回读当前值 ——
+   * 白名单按行拆：空行与首尾空白丢弃，这是后端语义里「一条一条放行」的自然写法。
+   */
+  const openProxyEdit = (kind: 'http' | 'github' | 'allow'): void => {
+    setProxyDraft(
+      kind === 'http'
+        ? (proxies.http ?? '')
+        : kind === 'github'
+          ? (proxies.github ?? '')
+          : (proxies.allow ?? []).join('\n')
+    )
+    setProxyEdit(kind)
+  }
+
+  const saveProxy = (): void => {
+    const kind = proxyEdit
+    if (!kind) return
+    void runServer('proxy', async (client) => {
+      if (kind === 'http') {
+        const value = proxyDraft.trim()
+        await setHttpProxy(client, value)
+        setProxies((p) => ({ ...p, http: value }))
+        return value ? 'HTTP 代理已保存 · 后端外链访问走新地址' : '已清空 HTTP 代理 · 外链直连'
+      }
+      if (kind === 'github') {
+        const value = proxyDraft.trim()
+        await setGithubProxy(client, value)
+        setProxies((p) => ({ ...p, github: value }))
+        return value ? 'GitHub 加速代理已保存 · 仅检查更新时使用' : '已清空 GitHub 加速代理'
+      }
+      const list = proxyDraft
+        .split('\n')
+        .map((line) => line.trim())
+        .filter(Boolean)
+      await setProxyAllowlist(client, list)
+      setProxies((p) => ({ ...p, allow: list }))
+      return list.length > 0
+        ? `私网代理白名单已保存 · 放行 ${list.length} 条`
+        : '已清空白名单 · 恢复默认 SSRF 防护'
+    }).then(() => setProxyEdit(null))
+  }
+
+  /*
+   * —— 关于分区：两个「检查更新」+ 导出日志 ——
+   * 都改为打开弹窗：客户端更新的查/下/装状态在 useClientUpdate（弹窗是观察窗），
+   * 服务端升级的检查/在线升级/上传二进制/进度盯梢在 UpgradeModal 内部。
+   */
+  const openServerUpgrade = (): void => {
+    const client = tryClient()
+    if (!client) {
+      notify('这一项要登录服务器后才能使用')
+      return
+    }
+    setServerUpgradeOpen(true)
+  }
+
+  const exportLogs = (): void => {
+    void runServer('log-export', async (client) => {
+      const text = await exportServerLogs(client)
+      const saved = await window.songloft.files.save(
+        `songloft-backend-logs-${dateStamp().replace(/-/g, '')}.log`,
+        text
+      )
+      return saved.saved ? '后端日志已导出（已逐行脱敏）' : '已取消导出'
+    })
+  }
+
+  // 缓存目录保存：留空 = 回后端默认；写的是服务端 /cache-manage/config，不是本机偏好
+  const saveCachePath = (): void => {
+    writeCacheConfig(
+      { cache_dir: cachePathDraft.trim() },
+      cachePathDraft.trim()
+        ? '缓存目录已保存 · 新目录从下次落盘开始使用'
+        : '已保存 · 使用后端默认目录'
+    )
+    setCacheDlgOpen(false)
   }
 
   const set =
@@ -523,6 +1921,43 @@ export function SettingsPane({
     setActive(cur)
     setActiveSub(sub)
   }
+
+  /** 目录树的一层：根或任一展开节点的子目录（children 在展开时才拉，勾选与手动输入共用同一份路径列表） */
+  const renderTreeNodes = (entries: DirEntry[], depth: number): ReactNode =>
+    entries.map((node) => (
+      <Fragment key={node.path}>
+        <div className={`ex-tree-node${depth > 0 ? ' is-child' : ''}`}>
+          {node.has_children ? (
+            <button
+              className={`ex-tree-caret${exTreeOpen.includes(node.path) ? ' open' : ''}`}
+              aria-label={
+                exTreeOpen.includes(node.path) ? `收起 ${node.name}` : `展开 ${node.name}`
+              }
+              onClick={() => toggleTreeOpen(node.path, true)}
+            >
+              <Icon name="i-chev-down" className="h-3 w-3" />
+            </button>
+          ) : (
+            <span className="ex-tree-caret" />
+          )}
+          <label className="ex-tree-label">
+            <input
+              type="checkbox"
+              checked={exTags[1].includes(node.path)}
+              onChange={() => toggleTreeNode(node.path)}
+            />
+            {node.name}
+          </label>
+        </div>
+        {node.has_children && exTreeOpen.includes(node.path) ? (
+          exTreeKids[node.path] ? (
+            renderTreeNodes(exTreeKids[node.path] as DirEntry[], depth + 1)
+          ) : (
+            <div className="ex-tree-node is-child">正在读取子目录…</div>
+          )
+        ) : null}
+      </Fragment>
+    ))
 
   return (
     <div
@@ -863,51 +2298,18 @@ export function SettingsPane({
                       {/* 路径排除独有：目录树点选，勾选即加入/移出上方的路径列表 */}
                       {settings.exTab === 1 ? (
                         <div className="ex-tree">
-                          <div className="ex-tree-head">点文件夹加入/移出排除：music</div>
-                          {EX_TREE.map((node) => (
-                            <Fragment key={node.path}>
-                              <div className="ex-tree-node">
-                                {node.children ? (
-                                  <button
-                                    className={`ex-tree-caret${exTreeOpen.includes(node.path) ? ' open' : ''}`}
-                                    aria-label={
-                                      exTreeOpen.includes(node.path)
-                                        ? `收起 ${node.name}`
-                                        : `展开 ${node.name}`
-                                    }
-                                    onClick={() => toggleTreeOpen(node.path)}
-                                  >
-                                    <Icon name="i-chev-down" className="h-3 w-3" />
-                                  </button>
-                                ) : (
-                                  <span className="ex-tree-caret" />
-                                )}
-                                <label className="ex-tree-label">
-                                  <input
-                                    type="checkbox"
-                                    checked={exTags[1].includes(node.path)}
-                                    onChange={() => toggleTreeNode(node.path)}
-                                  />
-                                  {node.name}
-                                </label>
-                              </div>
-                              {node.children && exTreeOpen.includes(node.path)
-                                ? node.children.map((c) => (
-                                    <div key={c.path} className="ex-tree-node is-child">
-                                      <span className="ex-tree-caret" />
-                                      <label className="ex-tree-label">
-                                        <input
-                                          type="checkbox"
-                                          checked={exTags[1].includes(c.path)}
-                                          onChange={() => toggleTreeNode(c.path)}
-                                        />
-                                        {c.name}
-                                      </label>
-                                    </div>
-                                  ))
-                                : null}
-                            </Fragment>
-                          ))}
+                          <div className="ex-tree-head">
+                            点文件夹加入/移出排除：{exTreeRootName || '音乐根目录'}
+                          </div>
+                          {exTreeRoot === null ? (
+                            <div className="ex-tree-node">正在读取目录…</div>
+                          ) : exTreeRoot.length === 0 ? (
+                            <div className="ex-tree-node">
+                              没有读到子目录（尚未登录服务器，或根目录下没有子文件夹）
+                            </div>
+                          ) : (
+                            renderTreeNodes(exTreeRoot, 0)
+                          )}
                         </div>
                       ) : null}
                     </div>
@@ -940,32 +2342,49 @@ export function SettingsPane({
               <Row
                 title="扫描进度"
                 tag
-                sub="completed: 1541/1541 · 导入 0 / 跳过 1541 / 失败 0"
+                sub={
+                  scan
+                    ? scanning
+                      ? `${scan.status} · ${scan.scanned_files}/${scan.total_files} · 导入 ${scan.imported_files} / 跳过 ${scan.skipped_files} / 失败 ${scan.failed_files}`
+                      : `上次扫描：导入 ${scan.imported_files} / 跳过 ${scan.skipped_files} / 失败 ${scan.failed_files}`
+                    : '尚未登录服务器，或还没有扫描记录'
+                }
                 extra={
                   <>
-                    <div
-                      className="lib-prog"
-                      role="progressbar"
-                      aria-valuenow={100}
-                      aria-valuemin={0}
-                      aria-valuemax={100}
-                    >
-                      <i style={{ width: '100%' }}></i>
-                    </div>
+                    {scanning && scan && scan.total_files > 0 ? (
+                      <div
+                        className="lib-prog"
+                        role="progressbar"
+                        aria-valuenow={Math.floor((scan.scanned_files * 100) / scan.total_files)}
+                        aria-valuemin={0}
+                        aria-valuemax={100}
+                      >
+                        <i
+                          style={{
+                            width: `${Math.floor((scan.scanned_files * 100) / scan.total_files)}%`
+                          }}
+                        ></i>
+                      </div>
+                    ) : null}
                     <div className="lib-btns">
                       <Tooltip content="扫描尚未入库的新文件（已在库里的按修改时间跳过）">
                         <button
                           className="lib-primary"
-                          onClick={() => notify('已提交重新扫描 · 只扫新文件')}
+                          disabled={act !== null || scanning}
+                          onClick={() => rescan(false)}
                         >
-                          <Icon name="i-refresh" className="h-3 w-3" />
+                          <Icon
+                            name="i-refresh"
+                            className={`h-3 w-3${act === 'scan' ? ' animate-spin' : ''}`}
+                          />
                           重新扫描
                         </button>
                       </Tooltip>
                       <Tooltip content="忽略缓存：已入库的文件也重新读一遍元数据（改了「标题来源」就该跑它），慢">
                         <button
                           className="btn-soft"
-                          onClick={() => notify('已提交全量扫描 · 会重读已入库文件的元数据')}
+                          disabled={act !== null || scanning}
+                          onClick={() => rescan(true)}
                         >
                           全量扫描
                         </button>
@@ -986,15 +2405,46 @@ export function SettingsPane({
               <Row
                 title="刷新进度"
                 tag
-                sub="上次刷新已完成：成功 601 首，失败 312 首"
+                sub={
+                  meta
+                    ? refreshing
+                      ? `刷新中 · 已完成 ${meta.processed}/${meta.total}${
+                          meta.failed > 0 ? `，失败 ${meta.failed}` : ''
+                        }`
+                      : meta.status === 'idle'
+                        ? '尚未刷新过 · 重新探测元数据缺失的歌曲，只补空缺'
+                        : `上次刷新${REFRESH_STATUS_LABEL[meta.status] ?? meta.status}：成功 ${Math.max(
+                            0,
+                            meta.processed - meta.failed
+                          )} 首${meta.failed > 0 ? `，失败 ${meta.failed} 首` : ''}`
+                    : '尚未登录服务器'
+                }
                 extra={
-                  <button
-                    className="lib-primary wide"
-                    onClick={() => notify('已提交元数据刷新 · 用音频标签覆盖标题')}
-                  >
-                    <Icon name="i-refresh" className="h-3 w-3" />
-                    刷新元数据
-                  </button>
+                  refreshing && meta && meta.total > 0 ? (
+                    <div
+                      className="lib-prog"
+                      role="progressbar"
+                      aria-valuenow={Math.floor((meta.processed * 100) / meta.total)}
+                      aria-valuemin={0}
+                      aria-valuemax={100}
+                    >
+                      <i
+                        style={{ width: `${Math.floor((meta.processed * 100) / meta.total)}%` }}
+                      ></i>
+                    </div>
+                  ) : (
+                    <button
+                      className="lib-primary wide"
+                      disabled={act !== null}
+                      onClick={refreshMeta}
+                    >
+                      <Icon
+                        name="i-refresh"
+                        className={`h-3 w-3${act === 'refresh' ? ' animate-spin' : ''}`}
+                      />
+                      刷新元数据
+                    </button>
+                  )
                 }
               />
             </div>
@@ -1008,10 +2458,7 @@ export function SettingsPane({
                 tag
                 sub="把数据库里文件已经不存在的记录清掉（不动任何文件）"
               >
-                <button
-                  className="btn-soft sm"
-                  onClick={() => notify('已开始清理失效歌曲 · 只删索引不动文件')}
-                >
+                <button className="btn-soft sm" disabled={act !== null} onClick={cleanMissing}>
                   <Icon name="i-trash" className="h-3 w-3" />
                   开始清理
                 </button>
@@ -1022,31 +2469,37 @@ export function SettingsPane({
                 sub="同一段音频的不同副本指纹相同，靠它才能认出改过名的重复。指纹没算完时检测结果不完整。"
                 extra={
                   <>
-                    {/* 全宽变体：四项统计一行排开，与下方全宽按钮组对齐 */}
+                    {/* 全宽变体：四项统计一行排开，与下方全宽按钮组对齐（数字来自指纹状态接口） */}
                     <div className="lib-stat wide">
                       <div>
                         <span>本地歌曲</span>
-                        <b>1541</b>
+                        <b>{fpStatus ? fpStatus.total : '—'}</b>
                       </div>
                       <div>
                         <span>已算指纹</span>
-                        <b>1540</b>
+                        <b>{fpStatus ? fpStatus.computed : '—'}</b>
                       </div>
                       <div>
                         <span>待计算</span>
-                        <b>0</b>
+                        <b>{fpStatus ? fpStatus.missing : '—'}</b>
                       </div>
                       <div>
                         <span>失败</span>
-                        <b className="bad">1</b>
+                        <b className={fpStatus && fpStatus.failed > 0 ? 'bad' : ''}>
+                          {fpStatus ? fpStatus.failed : '—'}
+                        </b>
                       </div>
                     </div>
                     <div className="lib-btns split">
                       <button
                         className="lib-primary join"
-                        onClick={() => notify('已开始检测重复歌曲 · 按音频指纹比对')}
+                        disabled={checkingDup || act !== null}
+                        onClick={checkDup}
                       >
-                        <Icon name="i-fingerprint" className="h-3 w-3" />
+                        <Icon
+                          name="i-fingerprint"
+                          className={`h-3 w-3${checkingDup ? ' animate-spin' : ''}`}
+                        />
                         检测重复
                       </button>
                       <Tooltip content="更多检测选项">
@@ -1080,9 +2533,13 @@ export function SettingsPane({
               <Row title="导出歌单" tag sub="把全部歌单（含曲目顺序）打包成一个 JSON 文件存到本地">
                 <button
                   className="lib-primary sm"
-                  onClick={() => notify('已开始导出歌单 · 曲目顺序一并写入')}
+                  disabled={act !== null}
+                  onClick={exportPlaylistsToFile}
                 >
-                  <Icon name="i-download" className="h-3 w-3" />
+                  <Icon
+                    name="i-download"
+                    className={`h-3 w-3${act === 'export' ? ' animate-spin' : ''}`}
+                  />
                   导出
                 </button>
               </Row>
@@ -1093,9 +2550,13 @@ export function SettingsPane({
               >
                 <button
                   className="btn-soft sm"
-                  onClick={() => notify('已读取备份文件 · 同名歌单按合并策略处理')}
+                  disabled={act !== null}
+                  onClick={importPlaylistsFromFile}
                 >
-                  <Icon name="i-upload" className="h-3 w-3" />
+                  <Icon
+                    name="i-upload"
+                    className={`h-3 w-3${act === 'import' ? ' animate-spin' : ''}`}
+                  />
                   导入
                 </button>
               </Row>
@@ -1107,7 +2568,13 @@ export function SettingsPane({
             <div id="cache-server" className="set-sec">
               <div className="sec-head">
                 <h5>服务器缓存</h5>
-                <button className="btn-soft sm ml-auto" onClick={() => notify('缓存统计已刷新')}>
+                <button
+                  className="btn-soft sm ml-auto"
+                  onClick={() => {
+                    loadServerCache()
+                    notify('缓存统计已刷新')
+                  }}
+                >
                   <Icon name="i-refresh" className="h-3 w-3" />
                   刷新
                 </button>
@@ -1115,32 +2582,49 @@ export function SettingsPane({
               <Row
                 title="占用"
                 tag
-                sub="536 个文件，已用 73%"
+                sub={
+                  serverStats
+                    ? `${formatCount(serverStats.file_count)} 个文件${
+                        serverStats.max_size > 0
+                          ? `，已用 ${Math.min(100, Math.round((serverStats.total_size / serverStats.max_size) * 100))}%`
+                          : '，未设上限'
+                      }`
+                    : '尚未登录服务器'
+                }
                 extra={
                   <>
                     <div className="lib-stat tall">
                       <div>
                         <span>已用</span>
-                        <b>3.65 GB</b>
+                        <b>{serverStats ? formatBytes(serverStats.total_size) : '—'}</b>
                       </div>
                       <div>
                         <span>上限</span>
-                        <b>5 GB</b>
+                        <b>{serverStats ? cacheMaxLabel(serverStats.max_size) : '—'}</b>
                       </div>
                       <div>
                         <span>文件数</span>
-                        <b>536</b>
+                        <b>{serverStats ? formatCount(serverStats.file_count) : '—'}</b>
                       </div>
                     </div>
-                    <div
-                      className="lib-prog"
-                      role="progressbar"
-                      aria-valuenow={73}
-                      aria-valuemin={0}
-                      aria-valuemax={100}
-                    >
-                      <i style={{ width: '73%' }}></i>
-                    </div>
+                    {serverStats && serverStats.max_size > 0 ? (
+                      <div
+                        className="lib-prog"
+                        role="progressbar"
+                        aria-valuenow={Math.min(
+                          100,
+                          Math.round((serverStats.total_size / serverStats.max_size) * 100)
+                        )}
+                        aria-valuemin={0}
+                        aria-valuemax={100}
+                      >
+                        <i
+                          style={{
+                            width: `${Math.min(100, Math.round((serverStats.total_size / serverStats.max_size) * 100))}%`
+                          }}
+                        ></i>
+                      </div>
+                    ) : null}
                   </>
                 }
               />
@@ -1150,22 +2634,50 @@ export function SettingsPane({
                 sub="超出后按最近最少使用淘汰旧文件；选「不限」缓存会一直长下去"
               >
                 <div className="sr-ctl">
-                  {/* 选项值在选项表里显式给出：原生 select 时代靠 value 属性绕过文案取值，现已统一 */}
+                  {/* 直接以字节为值读写 /cache-manage/config：服务端存着档位外的值时补一个当前值选项，别让它显示成别的档 */}
                   <Select
                     label="最大缓存大小"
-                    value={settings.cacheMax}
-                    options={CACHE_MAX_OPTS}
-                    onChange={set('cacheMax')}
+                    value={serverCfg?.max_size ?? 0}
+                    options={
+                      serverCfg &&
+                      !(CACHE_MAX_BYTES as readonly number[]).includes(serverCfg.max_size)
+                        ? [
+                            ...CACHE_MAX_OPTS.map((o, i) => ({
+                              value: CACHE_MAX_BYTES[i],
+                              label: o.label
+                            })),
+                            { value: serverCfg.max_size, label: formatBytes(serverCfg.max_size) }
+                          ]
+                        : CACHE_MAX_OPTS.map((o, i) => ({
+                            value: CACHE_MAX_BYTES[i],
+                            label: o.label
+                          }))
+                    }
+                    onChange={(bytes) =>
+                      writeCacheConfig(
+                        { max_size: bytes },
+                        bytes === 0 ? '已改为不限' : '缓存上限已保存'
+                      )
+                    }
                   />
                 </div>
               </Row>
-              <Row title="缓存目录" tag sub={cachePath || 'data/music_cache（默认）'}>
+              <Row
+                title="缓存目录"
+                tag
+                sub={
+                  serverCfg
+                    ? serverCfg.cache_dir || `${serverCfg.default_cache_dir}（默认）`
+                    : '尚未登录服务器'
+                }
+              >
                 <div className="sr-ctl">
                   {/* 验证 / 恢复默认 / 保存都收进弹窗，行内只留一个入口 */}
                   <button
                     className="lib-primary sm"
                     onClick={() => {
-                      setCachePathDraft(cachePath)
+                      setCachePathDraft(serverCfg?.cache_dir ?? '')
+                      setCacheCheck(null)
                       setCacheDlgOpen(true)
                     }}
                   >
@@ -1180,14 +2692,49 @@ export function SettingsPane({
                 sub="网络歌曲落盘时统一转成这个格式；「原始」按上游原格式存。转码需要后端有 ffmpeg"
               >
                 <div className="sr-ctl">
+                  {/* 值直传后端（swagger：format ∈ mp3/m4a/ogg/flac/wav，空 = 不转码） */}
                   <Select
                     label="缓存转码格式"
-                    value={settings.cacheFormat}
-                    options={CACHE_FORMAT_OPTS}
-                    onChange={set('cacheFormat')}
+                    value={serverCfg?.transcode_format ?? ''}
+                    options={TRANSCODE_FORMAT_OPTS}
+                    onChange={(format) =>
+                      writeCacheConfig(
+                        // 从有损切走时把码率一并清掉：非法码率后端会回落「最高质量」
+                        {
+                          transcode_format: format,
+                          transcode_quality: LOSSY_FORMATS.has(format)
+                            ? (serverCfg?.transcode_quality ?? '')
+                            : ''
+                        },
+                        format === '' ? '已改为不转码 · 按上游原格式落盘' : '缓存转码格式已保存'
+                      )
+                    }
                   />
                 </div>
               </Row>
+              {serverCfg && LOSSY_FORMATS.has(serverCfg.transcode_format) ? (
+                <Row
+                  title="转码码率"
+                  tag
+                  sub="只对 MP3 / M4A / OGG 生效；「最高质量」交给编码器自行决定"
+                >
+                  <div className="sr-ctl">
+                    {/* 后端对非法码率的处理就是回落最高质量，这里照样显示成最高质量 */}
+                    <Select
+                      label="转码码率"
+                      value={
+                        ['320', '192', '128'].includes(serverCfg.transcode_quality)
+                          ? serverCfg.transcode_quality
+                          : ''
+                      }
+                      options={TRANSCODE_QUALITY_OPTS}
+                      onChange={(quality) =>
+                        writeCacheConfig({ transcode_quality: quality }, '转码码率已保存')
+                      }
+                    />
+                  </div>
+                </Row>
+              ) : null}
               <Row
                 title="清理缓存"
                 tag
@@ -1195,7 +2742,8 @@ export function SettingsPane({
               >
                 <button
                   className="btn-danger sm"
-                  onClick={() => notify('已提交缓存清理 · 曲库、歌单与播放记录不受影响')}
+                  disabled={act !== null}
+                  onClick={cleanServerCache}
                 >
                   <Icon name="i-trash" className="h-3 w-3" />
                   清理
@@ -1205,39 +2753,68 @@ export function SettingsPane({
             <div id="cache-client" className="set-sec">
               <div className="sec-head">
                 <h5>客户端缓存</h5>
-                <button className="btn-soft sm ml-auto" onClick={() => notify('缓存统计已刷新')}>
+                <button
+                  className="btn-soft sm ml-auto"
+                  onClick={() => {
+                    void window.songloft.cache
+                      .stats()
+                      .then(setClientStats)
+                      .catch(() => undefined)
+                    notify('缓存统计已刷新')
+                  }}
+                >
                   <Icon name="i-refresh" className="h-3 w-3" />
                   刷新
                 </button>
               </div>
               <Row
                 title="占用"
-                sub="已用 10%。封面图与接口响应缓存在本机磁盘上（Chromium 的会话缓存）"
+                sub={
+                  clientStats
+                    ? `${
+                        clientStats.maxSize > 0
+                          ? `已用 ${Math.min(100, Math.round((clientStats.size / clientStats.maxSize) * 100))}% · `
+                          : '未设上限 · '
+                      }封面图与接口响应缓存在本机磁盘上（Chromium 的会话缓存）`
+                    : '正在统计本机缓存占用…'
+                }
                 extra={
                   <>
                     <div className="lib-stat tall">
                       <div>
                         <span>已用</span>
-                        <b>536 MB</b>
+                        <b>{clientStats ? formatBytes(clientStats.size) : '—'}</b>
                       </div>
                       <div>
                         <span>上限</span>
-                        <b>5 GB</b>
+                        <b>{clientStats ? cacheMaxLabel(clientStats.maxSize) : '—'}</b>
                       </div>
                     </div>
-                    <div
-                      className="lib-prog"
-                      role="progressbar"
-                      aria-valuenow={10}
-                      aria-valuemin={0}
-                      aria-valuemax={100}
-                    >
-                      <i style={{ width: '10%' }}></i>
-                    </div>
+                    {clientStats && clientStats.maxSize > 0 ? (
+                      <div
+                        className="lib-prog"
+                        role="progressbar"
+                        aria-valuenow={Math.min(
+                          100,
+                          Math.round((clientStats.size / clientStats.maxSize) * 100)
+                        )}
+                        aria-valuemin={0}
+                        aria-valuemax={100}
+                      >
+                        <i
+                          style={{
+                            width: `${Math.min(100, Math.round((clientStats.size / clientStats.maxSize) * 100))}%`
+                          }}
+                        ></i>
+                      </div>
+                    ) : null}
                   </>
                 }
               />
-              <Row title="最大缓存大小" sub="超出上限后 Chromium 按最近最少使用淘汰文件">
+              <Row
+                title="最大缓存大小"
+                sub="超出上限后 Chromium 按最近最少使用淘汰文件；重启应用后生效"
+              >
                 <div className="sr-ctl">
                   <Select
                     label="最大缓存大小"
@@ -1251,10 +2828,7 @@ export function SettingsPane({
                 title="清理缓存"
                 sub="封面图与接口响应会被清掉，下次用到时重新从服务器拉取；曲库数据、登录状态与设置都不受影响"
               >
-                <button
-                  className="btn-danger sm"
-                  onClick={() => notify('已清理缓存 · 曲库数据、登录状态与设置不受影响')}
-                >
+                <button className="btn-danger sm" onClick={cleanClientCache}>
                   <Icon name="i-trash" className="h-3 w-3" />
                   清理
                 </button>
@@ -1271,21 +2845,31 @@ export function SettingsPane({
               <Row
                 title="HTTP 代理"
                 tag
-                sub="未设置（直连）。填了之后后端访问外链（如导入歌单、抓取封面）都走它"
+                sub={
+                  proxies.http
+                    ? `当前：${proxies.http}`
+                    : proxies.http === null
+                      ? '尚未登录服务器'
+                      : '未设置（直连）。填了之后后端访问外链（如导入歌单、抓取封面）都走它'
+                }
               >
-                <button
-                  className="btn-soft sm"
-                  onClick={() => notify('HTTP 代理设置已保存 · 后端外链访问走新地址')}
-                >
+                <button className="btn-soft sm" onClick={() => openProxyEdit('http')}>
                   <Icon name="i-pencil" className="h-3 w-3" />
                   修改
                 </button>
               </Row>
-              <Row title="GitHub 加速代理" tag sub="未设置。只在检查服务器更新时用到">
-                <button
-                  className="btn-soft sm"
-                  onClick={() => notify('GitHub 加速代理设置已保存 · 仅检查更新时使用')}
-                >
+              <Row
+                title="GitHub 加速代理"
+                tag
+                sub={
+                  proxies.github
+                    ? `当前：${proxies.github}`
+                    : proxies.github === null
+                      ? '尚未登录服务器'
+                      : '未设置。只在检查服务器更新时用到'
+                }
+              >
+                <button className="btn-soft sm" onClick={() => openProxyEdit('github')}>
                   <Icon name="i-pencil" className="h-3 w-3" />
                   修改
                 </button>
@@ -1293,12 +2877,15 @@ export function SettingsPane({
               <Row
                 title="私网代理白名单"
                 tag
-                sub="未设置。后端默认拒绝纯代理私网/回环地址（这是 SSRF 防护），要代理内网资源才需要在这里放行"
+                sub={
+                  proxies.allow && proxies.allow.length > 0
+                    ? `已放行 ${proxies.allow.length} 条：${proxies.allow.join('、')}`
+                    : proxies.allow === null
+                      ? '尚未登录服务器'
+                      : '未设置。后端默认拒绝纯代理私网/回环地址（这是 SSRF 防护），要代理内网资源才需要在这里放行'
+                }
               >
-                <button
-                  className="btn-soft sm"
-                  onClick={() => notify('私网代理白名单已保存 · 仅放行列出的内网地址')}
-                >
+                <button className="btn-soft sm" onClick={() => openProxyEdit('allow')}>
                   <Icon name="i-pencil" className="h-3 w-3" />
                   修改
                 </button>
@@ -1337,14 +2924,20 @@ export function SettingsPane({
               </div>
               <Row title="服务器版本" sub="后端服务的版本与更新提示，升级方式随版本说明给出">
                 <div className="sr-ctl">
-                  <span className="sr-val">1.4.2</span>
-                  <button className="btn-soft sm">检查更新</button>
+                  <span className="sr-val">
+                    {backendVersion ? formatVersion(backendVersion) : '—'}
+                  </span>
+                  <button className="btn-soft sm" onClick={openServerUpgrade}>
+                    检查更新
+                  </button>
                 </div>
               </Row>
               <Row title="客户端版本" sub="桌面端版本与更新状态">
                 <div className="sr-ctl">
-                  <span className="sr-val">1.4.2</span>
-                  <button className="btn-soft sm">检查更新</button>
+                  <span className="sr-val">{appInfo ? formatVersion(appInfo.version) : '—'}</span>
+                  <button className="btn-soft sm" onClick={() => setClientUpdateOpen(true)}>
+                    检查更新
+                  </button>
                 </div>
               </Row>
               <Row
@@ -1379,15 +2972,18 @@ export function SettingsPane({
                 title="导出日志"
                 sub={
                   <>
-                    打包成压缩包，只含日志与配置，不含音频内容
+                    导出后端最近 10 MiB 落盘日志（纯文本，已逐行脱敏，不含音频内容）
                     <br />
                     报障时连同上面的版本号一起发过来
                   </>
                 }
               >
                 <div className="sr-ctl">
-                  <button className="btn-soft sm">
-                    <Icon name="i-download" className="h-3 w-3" />
+                  <button className="btn-soft sm" disabled={act !== null} onClick={exportLogs}>
+                    <Icon
+                      name="i-download"
+                      className={`h-3 w-3${act === 'log-export' ? ' animate-spin' : ''}`}
+                    />
                     导出日志
                   </button>
                 </div>
@@ -1399,10 +2995,25 @@ export function SettingsPane({
               </div>
               <Row
                 title="开源许可"
-                sub="SONGLOFT 1.4.2 · 构建于 2026-11-21 · 图标来自 Lucide（ISC）"
+                sub={`SONGLOFT ${appInfo?.version ?? ''} · 图标来自 Lucide（ISC）`}
               >
                 <div className="sr-ctl">
                   <span className="sr-val">MIT</span>
+                  {/* 与旧版 ABOUT_LINKS 对齐：本仓库 / 原项目，主进程 shell 打开系统浏览器 */}
+                  <button
+                    className="btn-soft sm"
+                    onClick={() => void window.songloft.shell.openExternal(REPO_URL)}
+                  >
+                    <Icon name="i-link" className="h-3 w-3" />
+                    本仓库
+                  </button>
+                  <button
+                    className="btn-soft sm"
+                    onClick={() => void window.songloft.shell.openExternal(UPSTREAM_URL)}
+                  >
+                    <Icon name="i-link" className="h-3 w-3" />
+                    原项目
+                  </button>
                 </div>
               </Row>
             </div>
@@ -1423,121 +3034,236 @@ export function SettingsPane({
           </div>
         ) : null}
 
-        {resetOpen ? (
-          <div className="set-mask open">
-            <div className="set-dlg" role="dialog" aria-modal="true" aria-labelledby="sr-title">
-              <div className="sd-h">
-                <b id="sr-title">恢复默认设置？</b>
-                <Tooltip content="关闭">
-                  <button className="sd-x" onClick={() => setResetOpen(false)} aria-label="关闭">
-                    <Icon name="i-close" className="h-[13px] w-[13px]" />
-                  </button>
-                </Tooltip>
-              </div>
-              <p className="sd-p">
-                常规 / 播放 / 音乐库 / 缓存 / 网络 / 快捷键六页的选项都会回到初始值，主题回到暮紫。
-                <br />
-                登录状态、访问令牌、曲库与歌单不受影响。
-              </p>
-              <div className="sd-f">
-                <button className="btn-soft" onClick={() => setResetOpen(false)}>
-                  取消
-                </button>
-                <button
-                  className="btn-danger solid"
-                  onClick={() => {
-                    setResetOpen(false)
-                    setExTags(DEFAULT_SETTINGS.excludedDirs.map((list) => [...list]))
-                    setExSaved(DEFAULT_SETTINGS.excludedDirs.map((list) => [...list]))
-                    setExTreeOpen([])
-                    setExInput('')
-                    setActive('sec-general')
-                    setActiveSub('')
-                    mainRef.current?.scrollTo({ top: 0 })
-                    void onReset()
-                      .then(() => notify('已恢复默认设置 · 主题回到暮紫'))
-                      .catch((error: unknown) => notify('恢复默认失败：' + errText(error)))
-                  }}
-                >
-                  恢复默认
-                </button>
-              </div>
-            </div>
-          </div>
-        ) : null}
-
-        {cacheDlgOpen ? (
-          <div className="set-mask open">
-            <div
-              className="set-dlg"
-              role="dialog"
-              aria-modal="true"
-              aria-labelledby="cache-dlg-title"
-            >
-              <div className="sd-h">
-                <b id="cache-dlg-title">修改缓存目录</b>
-                <Tooltip content="关闭">
-                  <button className="sd-x" onClick={() => setCacheDlgOpen(false)} aria-label="关闭">
-                    <Icon name="i-close" className="h-[13px] w-[13px]" />
-                  </button>
-                </Tooltip>
-              </div>
-              <p className="sd-p">
-                留空表示用后端默认目录（data/music_cache）。
-                <br />
-                换目录不会自动搬走旧缓存，旧目录里的文件得自己清理。
-              </p>
-              {/* Enter 直接保存：路径输入的最高频动作就是输完确认 */}
-              <input
-                className="cache-path"
-                type="text"
-                placeholder="data/music_cache（默认）"
-                autoComplete="off"
-                spellCheck={false}
-                value={cachePathDraft}
-                onChange={(e) => setCachePathDraft(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter') {
-                    e.preventDefault()
-                    saveCachePath()
-                  }
-                }}
-              />
-              <div className="sd-f">
-                {/* 左侧是路径工具（验证 / 恢复默认），右侧确认对（取消 / 保存） */}
-                <div className="lead">
-                  <button
-                    className="btn-soft"
-                    onClick={() =>
-                      notify(
-                        cachePathDraft.trim()
-                          ? '路径可写 · 验证通过'
-                          : '留空 = 使用后端默认目录 data/music_cache'
-                      )
-                    }
-                  >
-                    验证
-                  </button>
-                  <button
-                    className="btn-soft"
-                    onClick={() => {
-                      setCachePathDraft('')
-                      notify('已切回默认目录 · 保存后生效')
-                    }}
-                  >
-                    恢复默认
-                  </button>
+        {/* 恢复默认确认：全局弹窗（portal 到 body + fixed 全屏遮罩，见 .set-mask 注释） */}
+        {resetOpen
+          ? createPortal(
+              <div className="set-mask open">
+                <div className="set-dlg" role="dialog" aria-modal="true" aria-labelledby="sr-title">
+                  <div className="sd-h">
+                    <b id="sr-title">恢复默认设置？</b>
+                    <Tooltip content="关闭">
+                      <button
+                        className="sd-x"
+                        onClick={() => setResetOpen(false)}
+                        aria-label="关闭"
+                      >
+                        <Icon name="i-close" className="h-[13px] w-[13px]" />
+                      </button>
+                    </Tooltip>
+                  </div>
+                  <p className="sd-p">
+                    常规 / 播放 / 音乐库 / 缓存 / 网络 /
+                    快捷键六页的选项都会回到初始值，主题回到暮紫。
+                    <br />
+                    登录状态、访问令牌、曲库与歌单不受影响。
+                  </p>
+                  <div className="sd-f">
+                    <button className="btn-soft" onClick={() => setResetOpen(false)}>
+                      取消
+                    </button>
+                    <button
+                      className="btn-danger solid"
+                      onClick={() => {
+                        setResetOpen(false)
+                        setExTags(DEFAULT_SETTINGS.excludedDirs.map((list) => [...list]))
+                        setExSaved(DEFAULT_SETTINGS.excludedDirs.map((list) => [...list]))
+                        setExTreeOpen([])
+                        setExInput('')
+                        setActive('sec-general')
+                        setActiveSub('')
+                        mainRef.current?.scrollTo({ top: 0 })
+                        void onReset()
+                          .then(() => notify('已恢复默认设置 · 主题回到暮紫'))
+                          .catch((error: unknown) => notify('恢复默认失败：' + errText(error)))
+                        // 排除项的权威在服务端，且「恢复默认」不该把出厂示例写回服务器：
+                        // 本地先落回示例值，有会话就用服务端真值盖回来
+                        const client = tryClient()
+                        if (client) {
+                          void getMusicPath(client)
+                            .then((mp) => {
+                              setExMusicPath(mp.path)
+                              const lists = [
+                                mp.exclude_dirs,
+                                mp.exclude_paths,
+                                mp.auto_create_exclude_dirs
+                              ]
+                              setExTags(lists.map((l) => [...l]))
+                              setExSaved(lists)
+                            })
+                            .catch(() => undefined)
+                        }
+                      }}
+                    >
+                      恢复默认
+                    </button>
+                  </div>
                 </div>
-                <button className="btn-soft" onClick={() => setCacheDlgOpen(false)}>
-                  取消
-                </button>
-                <button className="lib-primary" onClick={saveCachePath}>
-                  保存
-                </button>
-              </div>
-            </div>
-          </div>
-        ) : null}
+              </div>,
+              document.body
+            )
+          : null}
+
+        {cacheDlgOpen
+          ? createPortal(
+              <div className="set-mask open">
+                <div
+                  className="set-dlg"
+                  role="dialog"
+                  aria-modal="true"
+                  aria-labelledby="cache-dlg-title"
+                >
+                  <div className="sd-h">
+                    <b id="cache-dlg-title">修改缓存目录</b>
+                    <Tooltip content="关闭">
+                      <button
+                        className="sd-x"
+                        onClick={() => setCacheDlgOpen(false)}
+                        aria-label="关闭"
+                      >
+                        <Icon name="i-close" className="h-[13px] w-[13px]" />
+                      </button>
+                    </Tooltip>
+                  </div>
+                  <p className="sd-p">
+                    留空表示用后端默认目录（{serverCfg?.default_cache_dir || 'data/music_cache'}）。
+                    <br />
+                    换目录不会自动搬走旧缓存，旧目录里的文件得自己清理。
+                  </p>
+                  {/* Enter 直接保存：路径输入的最高频动作就是输完确认 */}
+                  <input
+                    className="cache-path"
+                    type="text"
+                    placeholder={serverCfg?.default_cache_dir || 'data/music_cache（默认）'}
+                    autoComplete="off"
+                    spellCheck={false}
+                    value={cachePathDraft}
+                    onChange={(e) => {
+                      setCachePathDraft(e.target.value)
+                      // 改过之后旧的验证结论就不作数了，别让它挂在那儿
+                      setCacheCheck(null)
+                    }}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') {
+                        e.preventDefault()
+                        saveCachePath()
+                      }
+                    }}
+                  />
+                  {/* 验证结论：可用给绿字（含是否新建了目录、磁盘余量），不可用给后端的原因 */}
+                  {cacheCheck ? (
+                    <p
+                      className={`m-0 text-[12px] leading-[1.5] ${
+                        cacheCheck.valid ? 'text-[#35c88c]' : 'text-danger'
+                      }`}
+                    >
+                      {cacheCheck.valid
+                        ? `可用${cacheCheck.created ? '（已创建目录）' : ''} · 所在磁盘剩余 ${formatBytes(cacheCheck.free_size)}`
+                        : (cacheCheck.error ?? '这个目录不可用')}
+                    </p>
+                  ) : null}
+                  <div className="sd-f">
+                    {/* 左侧是路径工具（验证 / 恢复默认），右侧确认对（取消 / 保存） */}
+                    <div className="lead">
+                      <button
+                        className="btn-soft"
+                        disabled={cacheChecking}
+                        onClick={verifyCachePath}
+                      >
+                        {cacheChecking ? '验证中…' : '验证'}
+                      </button>
+                      <button
+                        className="btn-soft"
+                        onClick={() => {
+                          setCachePathDraft('')
+                          setCacheCheck(null)
+                          notify('已切回默认目录 · 保存后生效')
+                        }}
+                      >
+                        恢复默认
+                      </button>
+                    </div>
+                    <button className="btn-soft" onClick={() => setCacheDlgOpen(false)}>
+                      取消
+                    </button>
+                    <button className="lib-primary" onClick={saveCachePath}>
+                      保存
+                    </button>
+                  </div>
+                </div>
+              </div>,
+              document.body
+            )
+          : null}
+
+        {proxyEdit
+          ? createPortal(
+              <div className="set-mask open">
+                <div
+                  className="set-dlg"
+                  role="dialog"
+                  aria-modal="true"
+                  aria-labelledby="proxy-dlg-title"
+                >
+                  <div className="sd-h">
+                    <b id="proxy-dlg-title">
+                      {proxyEdit === 'http'
+                        ? 'HTTP 代理'
+                        : proxyEdit === 'github'
+                          ? 'GitHub 加速代理'
+                          : '私网代理白名单'}
+                    </b>
+                    <Tooltip content="关闭">
+                      <button className="sd-x" onClick={() => setProxyEdit(null)} aria-label="关闭">
+                        <Icon name="i-close" className="h-[13px] w-[13px]" />
+                      </button>
+                    </Tooltip>
+                  </div>
+                  {proxyEdit === 'allow' ? (
+                    /* 白名单是一串「每行一条」的值：textarea 才放得下 */
+                    <textarea
+                      className="border-line focus:border-accent m-0 w-full rounded-md border border-solid bg-surface p-2 text-[12.5px] text-ink outline-none"
+                      rows={6}
+                      placeholder={'192.168.1.0/24\n10.0.0.8'}
+                      autoComplete="off"
+                      spellCheck={false}
+                      value={proxyDraft}
+                      onChange={(e) => setProxyDraft(e.target.value)}
+                    />
+                  ) : (
+                    <input
+                      className="cache-path"
+                      type="text"
+                      placeholder="http://192.168.1.1:7890"
+                      autoComplete="off"
+                      spellCheck={false}
+                      value={proxyDraft}
+                      onChange={(e) => setProxyDraft(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') {
+                          e.preventDefault()
+                          saveProxy()
+                        }
+                      }}
+                    />
+                  )}
+                  <p className="sd-p">
+                    {proxyEdit === 'allow'
+                      ? '每条可以是单个 IP 或 CIDR 网段，每行一条。只在命中白名单时后端才允许代理访问私网地址。'
+                      : '留空表示不使用代理。支持 http / https / socks5。'}
+                  </p>
+                  <div className="sd-f">
+                    <button className="btn-soft" onClick={() => setProxyEdit(null)}>
+                      取消
+                    </button>
+                    <button className="lib-primary" disabled={act !== null} onClick={saveProxy}>
+                      {act === 'proxy' ? '保存中…' : '保存'}
+                    </button>
+                  </div>
+                </div>
+              </div>,
+              document.body
+            )
+          : null}
 
         {/* 检测重复的下拉菜单：portal 到 body，caret 按钮右下角对齐（fixed 不受 .set-main 裁切） */}
         {dupMenu
@@ -1550,9 +3276,10 @@ export function SettingsPane({
               >
                 <button
                   role="menuitem"
+                  disabled={act !== null || (fpStatus?.failed ?? 0) === 0}
                   onClick={() => {
                     setDupMenu(null)
-                    notify('已重试识别 · 只处理上次识别失败的曲目')
+                    startFingerprint({ retryFailed: true })
                   }}
                 >
                   <Icon name="i-refresh" className="h-3 w-3" />
@@ -1560,9 +3287,10 @@ export function SettingsPane({
                 </button>
                 <button
                   role="menuitem"
+                  disabled={act !== null || (fpStatus?.failed ?? 0) === 0}
                   onClick={() => {
                     setDupMenu(null)
-                    notify('失败详情 · 上次识别失败 0 条')
+                    showFailedFp()
                   }}
                 >
                   <Icon name="i-info" className="h-3 w-3" />
@@ -1571,15 +3299,52 @@ export function SettingsPane({
                 <i className="dup-sep" />
                 <button
                   role="menuitem"
+                  disabled={act !== null}
                   onClick={() => {
                     setDupMenu(null)
-                    notify('已开始全量重算 · 重建全部指纹，耗时长')
+                    recomputeAll()
                   }}
                 >
                   <Icon name="i-sparkles" className="h-3 w-3" />
                   全量重算
                 </button>
               </div>,
+              document.body
+            )
+          : null}
+
+        {/* 重复检测结果 / 指纹失败清单：清单类弹窗（宽度放宽，各自处理 Esc），portal 到 body */}
+        {dupResult
+          ? createPortal(
+              <DuplicatesModal result={dupResult} onClose={() => setDupResult(null)} />,
+              document.body
+            )
+          : null}
+        {failedOpen
+          ? createPortal(
+              <FailedFingerprintsModal
+                items={failedItems}
+                loading={failedLoading}
+                onRetry={retryFailedFp}
+                onClose={() => setFailedOpen(false)}
+              />,
+              document.body
+            )
+          : null}
+
+        {/* 两个更新弹窗：客户端更新打开即查；服务端升级先拉进度再查（防止把进行中的进度抹掉） */}
+        {clientUpdateOpen
+          ? createPortal(
+              <ClientUpdateModal
+                currentVersion={appInfo?.version ?? ''}
+                onClose={() => setClientUpdateOpen(false)}
+              />,
+              document.body
+            )
+          : null}
+        {serverUpgradeOpen
+          ? createPortal(
+              <UpgradeModal onClose={() => setServerUpgradeOpen(false)} />,
               document.body
             )
           : null}

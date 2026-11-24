@@ -69,7 +69,17 @@ function applyToDocument(settings: AppSettings, coverAccent: string | null): voi
   root.dataset.mode = dark ? 'dark' : 'light'
   root.dataset.density = settings.density
 
-  const accent = settings.accentFromCover && coverAccent ? coverAccent : settings.accent
+  /*
+   * 强调色只信「跟随封面取色」这一条活链。
+   *
+   * settings.accent 是旧 UI「自定义强调色」的遗留字段：新界面（皮肤面板只有六套配色 +
+   * 明暗）没有这个入口，老配置里却可能残留非空值。它一旦参与，applyAccent 会把三个
+   * accent token 写进 <html> 的 inline style —— 特异性压过 theme.css 里所有
+   * [data-theme] 的皮肤定义，症状是切皮肤后图标 / tag / 播放条 / 组件激活色全部
+   * 停在旧强调色上，只有背景与文字跟得动。传空串让 applyAccent 走 remove 分支，
+   * 启动即清掉残留的 inline。
+   */
+  const accent = settings.accentFromCover && coverAccent ? coverAccent : ''
   applyAccent(root, accent, dark)
 
   /*
@@ -149,10 +159,4 @@ export function watchSystemTheme(): () => void {
   }
   media.addEventListener('change', listener)
   return () => media.removeEventListener('change', listener)
-}
-
-export function currentAccentHex(): string {
-  const { settings, coverAccent } = useSettings.getState()
-  if (settings.accentFromCover && coverAccent) return coverAccent
-  return settings.accent
 }

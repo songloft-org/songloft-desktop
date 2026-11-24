@@ -4,9 +4,9 @@ import { createPortal } from 'react-dom'
 import { Icon } from './Icon'
 import { Tooltip } from './Tooltip'
 
-export type SelectOption = {
-  /** 数值档位：与 Settings 的 number 字段一一对应 */
-  value: number
+export type SelectOption<T = number> = {
+  /** 档位值：设置页的 number 档位与后端的字符串档位（转码格式/码率）共用这一份 */
+  value: T
   label: string
   /** 可选的二级说明：给出时选项呈「标题 + 描述」双行（如扫描后自动创建歌单） */
   desc?: string
@@ -18,16 +18,18 @@ export type SelectOption = {
  * 弹层对齐账号菜单 .sa-menu 的浮层视觉（surface 底 + line 边 + 8px 圆角）。
  * 弹层经 portal 挂到 body 用 fixed 定位：.set-main 自身滚动（overflow:auto）
  * 会裁掉 absolute 浮层，fixed + 触发器矩形定位不受任何祖先裁切。
+ *
+ * ★ 泛型：默认 number（设置档位），直接写服务的字符串档位用 SelectOption<string>。
  */
-export function Select({
+export function Select<T extends number | string>({
   value,
   options,
   onChange,
   label
 }: {
-  value: number
-  options: readonly SelectOption[]
-  onChange: (v: number) => void
+  value: T
+  options: readonly SelectOption<T>[]
+  onChange: (v: T) => void
   /** 无障碍名称，传行标题 */
   label: string
 }) {
@@ -114,7 +116,7 @@ export function Select({
     setOpen((v) => !v)
   }
 
-  const pick = (o: SelectOption) => {
+  const pick = (o: SelectOption<T>) => {
     onChange(o.value)
     setOpen(false)
     btnRef.current?.focus()

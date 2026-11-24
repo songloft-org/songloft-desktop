@@ -537,6 +537,15 @@ export type SkinId = 'default' | 'forest' | 'sun' | 'sakura' | 'ocean' | 'graphi
 export interface ClientUiSettings {
   theme: SkinId
   themeMode: 'light' | 'dark' | 'auto'
+  /**
+   * 强调色覆盖（#rrggbb）。**空串 = 跟随皮肤**（常态）——皮肤各自带一套 accent token。
+   * 与 AppSettings 顶层同名双写；「跟随封面」开着时它被封面主色临时压过（见 useSettings）。
+   */
+  accent: string
+  /** 强调色跟随封面取色（与 AppSettings 顶层同名双写） */
+  accentFromCover: boolean
+  /** 界面密度：紧凑档把列表行高 46px 压到 38px（与 AppSettings 顶层同名双写） */
+  density: 'comfortable' | 'compact'
   startup: number
   rememberProgress: boolean
   autoNext: boolean
@@ -558,8 +567,6 @@ export interface ClientUiSettings {
   writeTags: boolean
   useTagTitle: boolean
   exTab: number
-  cacheMax: number
-  cacheFormat: number
   clientCacheMax: number
   hlsProxy: boolean
   skipTlsVerify: boolean
@@ -567,8 +574,6 @@ export interface ClientUiSettings {
   logLevel: number
   /** 三个页签各自的排除列表：名称 / 路径 / 歌单 */
   excludedDirs: string[][]
-  /** 客户端缓存目录，空串 = 用后端默认 */
-  cachePath: string
 }
 
 /** 设置页档位白名单：主进程读盘归一与渲染层提交前校验共用，避免两边规则漂移 */
@@ -581,8 +586,6 @@ export const UI_SETTING_RANGES = {
   titleSource: [0, 1],
   scanInterval: [0, 7],
   exTab: [0, 2],
-  cacheMax: [0, 8],
-  cacheFormat: [0, 3],
   clientCacheMax: [0, 3],
   updateMode: [0, 2],
   logLevel: [0, 3]
@@ -591,6 +594,7 @@ export const UI_SETTING_RANGES = {
 export type UiRangeKey = keyof typeof UI_SETTING_RANGES
 
 export const UI_BOOLEAN_KEYS = [
+  'accentFromCover',
   'rememberProgress',
   'autoNext',
   'trayIcon',
@@ -606,6 +610,10 @@ export const UI_BOOLEAN_KEYS = [
 export const DEFAULT_UI_SETTINGS: ClientUiSettings = {
   theme: 'default',
   themeMode: 'light',
+  // 空串 = 跟随皮肤（见 ClientUiSettings.accent；与 AppSettings.accent 默认一致）
+  accent: '',
+  accentFromCover: false,
+  density: 'comfortable',
   startup: 0,
   rememberProgress: true,
   autoNext: true,
@@ -623,20 +631,13 @@ export const DEFAULT_UI_SETTINGS: ClientUiSettings = {
   writeTags: false,
   useTagTitle: true,
   exTab: 0,
-  cacheMax: 4,
-  cacheFormat: 0,
   clientCacheMax: 2,
   hlsProxy: false,
   skipTlsVerify: false,
   updateMode: 0,
   logLevel: 0,
   // 原型出厂的三份示例排除项（名称 / 路径 / 歌单），照抄保证界面 1:1
-  excludedDirs: [
-    ['@eaDir', 'tmp'],
-    ['music/#recycle', 'music/@eaDir', 'music/故事'],
-    ['downloads']
-  ],
-  cachePath: ''
+  excludedDirs: [['@eaDir', 'tmp'], ['music/#recycle', 'music/@eaDir', 'music/故事'], ['downloads']]
 }
 
 /** 桌面端偏好设置（纯本地，不属于后端 configs） */

@@ -23,17 +23,15 @@ const SEARCH_ICON_BTN =
  *   - 中段同时是 `@container` 容器：宽度 < 200px 时搜索框 `@max-[200px]:hidden` 收起，
  *     同一容器查询让图标钮 `@max-[200px]:grid` 出现 —— 两者永不共存；
  *   - 中段 `justify-end`：图标钮贴中段右端，而收起时右侧空白带必已缩到 0 宽，
- *     于是图标落在「换肤」左边，与右组之间隔着的正是标题栏的 gap-3.5（14px），
+ *     于是图标落在「设置」左边，与右组之间隔着的正是标题栏的 gap-3.5（14px），
  *     间距与右组内部一致。右侧窗口钮（尤其关闭）任何宽度下都不会被挤出去。
  *   容器查询在布局期同步求值，没有 JS 方案的取整误差、字体加载时机与滞回问题。
  */
 export function WinTopBar({
-  onTheme,
   onSettings,
   onGotoMini,
   onGotoExtended
 }: {
-  onTheme: () => void
   onSettings: () => void
   onGotoMini: () => void
   onGotoExtended: () => void
@@ -70,11 +68,6 @@ export function WinTopBar({
       <div aria-hidden className="titlebar-gap flex-1 self-stretch" />
 
       <div className="items-center flex flex-none gap-3.5">
-        <Tooltip content="换肤">
-          <button className={ICON_BTN} onClick={onTheme}>
-            <Icon name="i-palette" />
-          </button>
-        </Tooltip>
         <Tooltip content="设置">
           <button className={ICON_BTN} onClick={onSettings}>
             <Icon name="i-gear" />

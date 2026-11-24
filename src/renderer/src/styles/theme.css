@@ -1942,9 +1942,12 @@
     filter: brightness(1.07);
   }
 
-  /* ---- 面板内的确认层 ----
-     面板自己是 overflow-hidden，遮罩用 absolute inset:0 就只盖住面板，不需要另起全屏层。
-     面板高 280~500、宽 460，330 宽的卡居中，每一页都放得下。 */
+  /* ---- 全局确认层 ----
+     弹窗经 portal 挂到 body：fixed inset:0 盖住整个窗口（面板是 overflow-hidden 的
+     absolute 遮罩曾把弹窗裁在面板自己的盒子里，层级也受面板 stacking context 牵制）。
+     z-index 250：压过浮层菜单（sel-pop / dup-pop 的 200，模态开着时点不到它们是对的），
+     让位给 toast（300，提示永远浮在弹窗之上）。
+     面板宽 460、弹窗 330（清单类经内联放宽到 470~620），居中放得下。 */
   .set-mask {
     align-items: center;
     background: var(--mask);
@@ -1952,11 +1955,16 @@
     inset: 0;
     justify-content: center;
     padding: 14px;
-    position: absolute;
-    z-index: 40;
+    position: fixed;
+    z-index: 250;
   }
   .set-mask.open {
     display: flex;
+  }
+  /* portal 出去后不在 .set-page 里，disabled 语义在这里补一份（与 .set-page button:disabled 同口径） */
+  .set-mask button:disabled {
+    cursor: not-allowed;
+    opacity: 0.45;
   }
   .set-dlg {
     background: var(--color-surface);

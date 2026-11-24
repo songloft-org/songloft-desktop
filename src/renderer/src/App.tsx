@@ -12,7 +12,6 @@ import { LoginPage } from './components/LoginPage'
 import { MiniBar } from './components/MiniPlayer'
 import { QueuePanel, type QueueRow } from './components/QueuePanel'
 import { LibraryPane, LikedPane, PlaylistsPane, RecentPane } from './components/MusicPanes'
-import { Overlay, type OverlayKind } from './components/Overlay'
 import { PlayerBar } from './components/PlayerBar'
 import { SettingsPane } from './components/SettingsPanel'
 import { Sidebar } from './components/Sidebar'
@@ -141,7 +140,6 @@ export function App() {
   const settings = useSettingsPane((state) => state.settings)
   const update = useSettingsPane((state) => state.update)
   const resetSettings = useSettingsPane((state) => state.reset)
-  const [overlay, setOverlay] = useState<OverlayKind>(null)
   // ── 播放状态：真源是 usePlayer（player-core / 镜像），这里只做选择与派生 ──
   // 刻意**不订阅** currentTime：那会让整个 App 每秒重渲。要时间读数的地方
   // （迷你形态）由 MiniForm 自己订阅（见下）。
@@ -383,7 +381,6 @@ export function App() {
                 inert={surface !== 'native'}
               >
                 <WinTopBar
-                  onTheme={() => setOverlay('theme')}
                   onSettings={openSettings}
                   onGotoMini={() => setWindowForm('mini')}
                   onGotoExtended={() => showSurface('extensions')}
@@ -544,14 +541,6 @@ export function App() {
           </div>
         </div>
       </div>
-
-      <Overlay
-        kind={overlay}
-        settings={settings}
-        onTheme={(id) => update({ theme: id })}
-        onThemeMode={(themeMode) => update({ themeMode })}
-        onClose={() => setOverlay(null)}
-      />
 
       {/* Toast 宿主（右上角）：迷你形态不挂 —— 迷你条整窗 320px 宽，toast 会盖满它 */}
       {windowForm !== 'mini' ? <ToastHost /> : null}

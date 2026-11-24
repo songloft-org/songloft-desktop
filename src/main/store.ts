@@ -183,6 +183,11 @@ function normalizeUiSettings(raw: Partial<ClientUiSettings> | undefined): Client
   if (raw.themeMode === 'light' || raw.themeMode === 'dark' || raw.themeMode === 'auto') {
     out.themeMode = raw.themeMode
   }
+  // 强调色只认 #rrggbb（color input 的产物）；别的写法一律回落「跟随皮肤」
+  if (typeof raw.accent === 'string' && /^#[0-9a-fA-F]{6}$/.test(raw.accent)) {
+    out.accent = raw.accent
+  }
+  if (raw.density === 'comfortable' || raw.density === 'compact') out.density = raw.density
   if (Array.isArray(raw.excludedDirs) && raw.excludedDirs.length === 3) {
     const lists = raw.excludedDirs
     if (
@@ -191,7 +196,8 @@ function normalizeUiSettings(raw: Partial<ClientUiSettings> | undefined): Client
       out.excludedDirs = lists.map((list) => [...list])
     }
   }
-  if (typeof raw.cachePath === 'string') out.cachePath = raw.cachePath
+  // cachePath/cacheMax/cacheFormat 已从 uiSettings 移除：服务端缓存配置的权威来源
+  // 是后端 /cache-manage/config（旧配置文件里的这几个键读盘时直接丢弃）
   return out
 }
 
@@ -236,6 +242,17 @@ export class ConfigStore {
         ...persisted.githubDiscovery
       }
       settings.uiSettings = normalizeUiSettings(persisted.uiSettings)
+      /*
+       * 外观三项（强调色 / 跟随封面 / 密度）**以 uiSettings 为权威**，顶层只是播放器与
+       * 外观模块消费的镜像（双写见渲染层 useSettingsPane.toAppPatch）。
+       * 老配置里顶层 accent 可能残留旧 UI「自定义强调色」的值：新 UI 的权威在 uiSettings
+       * （读盘归一后默认空 = 跟随皮肤），这里对齐顺带把它清掉 —— 否则它会作为幽灵值在
+       * 启动瞬间 inline 钉死 accent 三色，切皮肤时图标 / tag / 播放条全不跟随。
+       * 顶层的旧键留在文件里无害 —— patch 是合并不删键，且已没有按旧语义读它的路径。
+       */
+      settings.accent = settings.uiSettings.accent
+      settings.accentFromCover = settings.uiSettings.accentFromCover
+      settings.density = settings.uiSettings.density
       /*
        * 迷你窗那两块面板从前**共用**一份底色浓度与高度，现在各存一份（见 AppSettings）：
        * 老配置里那两个单份的值接给两块 —— 用户拖出来的高度、调好的浓度不该因为这次拆分被打回
