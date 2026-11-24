@@ -45,7 +45,7 @@ export function flashTip(text: string, durationMs = FLASH_TIMEOUT): void {
  * 主题化 tooltip：替代原生 title 的统一悬停提示。
  *
  * - 配色全走 token（bg-surface / border-line / text-ink-2），换肤与明暗自动跟随；
- * - 定位：portal 到最近的 `.win`，默认下方居中，放不下翻到上方，水平方向夹在窗内；
+ * - 定位：portal 到最近的 `.win`，默认**上方**居中，上方放不下翻到下方，水平方向夹在窗内；
  * - 交互：hover/focus 延迟出现，离开立即消失；点击触发元素也收起；
  * - 注入式：children 必须是单个元素，事件与 ref 直接合并到它身上，不引入包裹节点
  *   （包裹会让 truncate / flex-1 之类的布局类失效）。
@@ -53,7 +53,7 @@ export function flashTip(text: string, durationMs = FLASH_TIMEOUT): void {
 export function Tooltip({
   content,
   children,
-  side = 'bottom',
+  side = 'top',
   delay = 400
 }: {
   content: React.ReactNode
