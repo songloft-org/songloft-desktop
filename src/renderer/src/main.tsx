@@ -72,5 +72,7 @@ window.addEventListener('contextmenu', (event) => {
 })
 
 createRoot(container).render(
-  <StrictMode>{mini ? <MiniApp /> : subtitle ? <SubtitleApp /> : <App />}</StrictMode>
+  // ★ subtitle 必须排在 mini 前面判：分流一旦按「非主窗就是迷你窗」的口径误伤
+  //   歌词窗，这里 MiniApp 会抢在 SubtitleApp 前面渲染（见 lib/window-role 的教训注）。
+  <StrictMode>{subtitle ? <SubtitleApp /> : mini ? <MiniApp /> : <App />}</StrictMode>
 )
