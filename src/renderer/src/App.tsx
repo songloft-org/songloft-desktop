@@ -243,8 +243,14 @@ export function App() {
 
   /*
    * 歌词快照推流：订阅播放核心，行号变化 / 歌词更换 / 播放状态变化时推一份三行窗口。
-   * ★ 推轻的那一半（三行文本），不是整份歌词 —— 歌词可能上百行，每次行进整份重发纯属白烧；
-   *   歌词窗也只需要画这三行（见 SubtitleLyricState 的说明）。
+   * ★ 推轻的那一半（三行文本 + 当前句的逐字时间轴），不是整份歌词 —— 歌词可能上百行，
+   *   每次行进整份重发纯属白烧；歌词窗也只需要画这三行（见 SubtitleLyricState 的说明）。
+   * ★ 进度微调（subtitleLyricOffset）在**这里**换算：pos = currentTime + offset，
+   *   行定位与逐字区间都用 pos —— 歌词窗只做「position 落在哪个区间」的比较，
+   *   不背任何偏移知识。偏移改动经 settingsChanged 到达（本窗的 useSettings 不一定
+   *   同步那份广播），就地更新并 force 补一份。
+   * ★ 当前句带逐字时间轴时**每个 tick 都推**（position 在变，亮起跟着走）；
+   *   纯文本歌词维持原来的「行变了才推」。
    * ★ 窗口的接线可能比窗口晚到（HMR / 渲染层刷新重装）：挂载时主动问一句开着没
    *   （与 miniIsOpen 同一条理由），开着就立刻补一份快照。
    */
@@ -252,23 +258,48 @@ export function App() {
     let pushedLine = Number.NaN
     let pushedPlaying: boolean | null = null
     let pushedLyrics: unknown = null
+    let pushedPos = Number.NaN
+    let offset = useSettings.getState().settings.subtitleLyricOffset
 
     const push = (force = false): void => {
       const s = usePlayer.getState()
       const lyrics = s.lyrics
       const lines = lyrics?.lines ?? []
-      const idx = lines.length ? findCurrentLine(lines, s.currentTime) : -1
-      const changed = idx !== pushedLine || s.playing !== pushedPlaying || lyrics !== pushedLyrics
+      const pos = s.currentTime + offset
+      const idx = lines.length ? findCurrentLine(lines, pos) : -1
+      const line = idx >= 0 && idx < lines.length ? lines[idx] : null
+      // 词区间：end = 下一词起点；句尾兜底用下一行起点（没有下一行就多给一拍）
+      const rawWords = line?.words ?? []
+      const words = rawWords.map((w, i) => ({
+        text: w.text,
+        start: w.time,
+        end:
+          i + 1 < rawWords.length
+            ? rawWords[i + 1].time
+            : idx + 1 < lines.length
+              ? lines[idx + 1].time
+              : w.time + 5
+      }))
+      // 逐字行位置每 tick 都在变，必须推；纯文本行维持「行变了才推」
+      const changed =
+        idx !== pushedLine ||
+        s.playing !== pushedPlaying ||
+        lyrics !== pushedLyrics ||
+        pos !== pushedPos ||
+        words.length > 0
       if (!force && !changed) return
       pushedLine = idx
       pushedPlaying = s.playing
       pushedLyrics = lyrics
+      pushedPos = pos
       const state: SubtitleLyricState = {
         prev: idx > 0 ? lines[idx - 1].text : '',
-        cur: idx >= 0 && idx < lines.length ? lines[idx].text : '',
+        cur: line?.text ?? '',
         next: idx >= 0 && idx + 1 < lines.length ? lines[idx + 1].text : '',
         hasLyric: lines.length > 0,
-        playing: s.playing
+        playing: s.playing,
+        position: pos,
+        words
       }
       void window.songloft.subtitle.push(state)
     }
@@ -283,11 +314,17 @@ export function App() {
     })
     // 歌词窗报到 ready 时主进程转来「在要快照」：补一份当前的
     const offRequest = window.songloft.subtitle.onRequest(() => push(true))
+    // 偏移在歌词窗那边改的：广播到达就换算基准更新一份，行定位立刻跟着挪
+    const offSettings = window.songloft.on.settingsChanged((app) => {
+      offset = app.subtitleLyricOffset
+      push(true)
+    })
     // 播放核心每次状态变化（含 currentTime 的常规跳动）都过一遍 push，由它自己去重
     const unsub = usePlayer.subscribe(() => push())
     return () => {
       offOpen()
       offRequest()
+      offSettings()
       unsub()
     }
   }, [])

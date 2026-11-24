@@ -431,6 +431,20 @@ export interface SubtitleLyricState {
   hasLyric: boolean
   /** 是否正在播放（暂停时歌词窗不跟着走，当前句也不再呼吸） */
   playing: boolean
+  /**
+   * 播放位置（秒）——**已含用户偏移**（subtitleLyricOffset）：逐字亮起与行定位
+   * 都拿它和 words 的时间轴直接比，歌词窗不必知道偏移这回事。
+   */
+  position: number
+  /**
+   * 当前句的逐字时间轴（无逐字数据的歌词是空数组 —— 此时整句高亮，不逐字）。
+   *
+   * ★ 只推**当前句**的：上一句已经唱完（整句亮）、下一句还没开始（整句暗），
+   *   逐字亮起只发生在当前句上。
+   * ★ end = 下一个词的起点；句尾那个词的 end 兜底用下一行起点（推流处算好，
+   *   歌词窗只做「position 落在哪个区间」的比较，不背任何歌词结构知识）。
+   */
+  words: { text: string; start: number; end: number }[]
 }
 
 /**
@@ -885,6 +899,14 @@ export interface AppSettings {
   subtitleUnplayedFollow: boolean
   /** 未播放句的自定义颜色（#rrggbb）。subtitleUnplayedFollow 为 true 时不生效；空串 = 从未自定义过 */
   subtitleUnplayedColor: string
+  /**
+   * 歌词进度微调（秒，±10）：逐字亮起与行定位用的播放位置 = 实际位置 + 这里的值。
+   *
+   * ★ 为什么存在：逐字时间轴来自歌词源（lxlyric / 内联标记），与真实音频的演唱进度
+   *   常差半拍 —— 用户在歌词窗设置面板里 ±0.5s 地挪，直到亮起跟得上嘴。
+   * ★ 只作用于**歌词窗**这一处（行定位 + 逐字亮起），主窗歌词面板不吃这个偏移。
+   */
+  subtitleLyricOffset: number
   /** 歌词是否显示翻译 / 罗马音 */
   lyricShowTranslation: boolean
   lyricShowRoman: boolean
@@ -1028,6 +1050,8 @@ export const DEFAULT_SETTINGS: AppSettings = {
   subtitlePlayedColor: '',
   subtitleUnplayedFollow: true,
   subtitleUnplayedColor: '',
+  // 进度微调默认不偏（0）：时间轴本身是对的歌词一秒都不用挪
+  subtitleLyricOffset: 0,
   lyricShowTranslation: true,
   lyricShowRoman: false,
   closeToTray: false,
