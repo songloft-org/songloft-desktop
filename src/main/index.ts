@@ -205,7 +205,7 @@ if (process.platform === 'linux' && process.env.SONGLOFT_OZONE === 'x11') {
  * ★ 若将来还需要 disable 其它 feature，必须合并进**同一个** disable-features 值
  *   （逗号分隔）—— 后一次 appendSwitch 会整体覆盖前一次。
  * ★ 与上面 x11 口子同理，必须赶在 app ready 之前设，Chromium 只读一次。
- * ★ 待桌面验证（2026-11-24）：成图若不再偏暗则保留；无效则连同注释一起撤。
+ * ★ 已桌面验证（2026-11-24）：加开关后原生 Wayland 下截图成图不再偏暗，保留。
  */
 if (process.platform === 'linux') {
   app.commandLine.appendSwitch('force-color-profile', 'srgb')
