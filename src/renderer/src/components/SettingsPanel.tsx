@@ -18,6 +18,7 @@ import {
   getGithubProxy,
   getHttpProxy,
   getMetadataRefreshProgress,
+  getMusicPath,
   getProxyAllowlist,
   getScanProgress,
   importPlaylists,
@@ -27,6 +28,7 @@ import {
   startMetadataRefresh,
   startScan,
   updateCacheConfig,
+  updateMusicPath,
   validateCacheDir
 } from '@/api/endpoints'
 import type { ApiClient } from '@/api/client'
@@ -210,7 +212,7 @@ const EX_TIPS = [
 ]
 const EX_PLACEHOLDERS = [
   '输入目录名称，例如 Covers',
-  '输入相对音乐根目录的路径，例如 Albums/Singles',
+  '输入服务器上的绝对路径，例如 /data/music/Albums/Singles',
   '输入目录名称，例如 downloads'
 ]
 /* 路径排除的目录树：数据来自后端 /scan/directories（按展开懒加载），勾选 = 把
@@ -393,6 +395,10 @@ export function SettingsPane({
   const [exSaved, setExSaved] = useState<string[][]>(() =>
     settings.excludedDirs.map((list) => [...list])
   )
+  // 排除项的**权威来源是服务端** /settings/music-path：进页拉一次覆盖上面那份；
+  // 本机 uiSettings.excludedDirs 只当免登录时的展示兜底。path 原样带回去（PUT 收全量），
+  // 没读到前不允许保存（否则 path='' 会把音乐根目录改空）。
+  const [exMusicPath, setExMusicPath] = useState('')
   const exSavedRef = useRef(exSaved)
   exSavedRef.current = exSaved
   const [exInput, setExInput] = useState('')
@@ -526,11 +532,33 @@ export function SettingsPane({
   // 排除配置草稿：有修改（dirty）时头部点击不收起，只能走撤销/保存
   const exDirty = JSON.stringify(exTags) !== JSON.stringify(exSaved)
   const saveEx = () => {
+    const client = tryClient()
+    if (!client) {
+      notify('排除项保存在服务端 · 要登录服务器后才能使用')
+      return
+    }
     const saved = exTags.map((l) => [...l])
-    void update({ excludedDirs: saved })
+    // PUT 收全量配置：path 用进页读到的那份原样带回（没读到就先补读，绝不发空串
+    // ——那会把音乐根目录改空）。保存成功后本机也留一份镜像，免登录时界面不至于空着。
+    const ensurePath = exMusicPath
+      ? Promise.resolve(exMusicPath)
+      : getMusicPath(client).then((mp) => {
+          setExMusicPath(mp.path)
+          return mp.path
+        })
+    void ensurePath
+      .then((musicPath) =>
+        updateMusicPath(client, {
+          path: musicPath,
+          exclude_dirs: saved[0],
+          exclude_paths: saved[1],
+          auto_create_exclude_dirs: saved[2]
+        })
+      )
+      .then(() => update({ excludedDirs: saved }))
       .then(() => {
         setExSaved(saved)
-        notify('排除配置已保存')
+        notify('排除配置已保存 · 服务端下次扫描生效')
       })
       .catch((error: unknown) => notify('保存失败：' + errText(error)))
   }
@@ -627,6 +655,17 @@ export function SettingsPane({
       // 代理三项与缓存配置同一批读：都要会话，一次带齐
       void Promise.all([getHttpProxy(client), getGithubProxy(client), getProxyAllowlist(client)])
         .then(([http, github, allow]) => setProxies({ http, github, allow }))
+        .catch(() => undefined)
+      // 排除项的权威来源：三份列表从服务端拉回来覆盖兜底（草稿与基线一起换）
+      void getMusicPath(client)
+        .then((mp) => {
+          setExMusicPath(mp.path)
+          const lists = [mp.exclude_dirs, mp.exclude_paths, mp.auto_create_exclude_dirs]
+          if (JSON.stringify(lists) !== JSON.stringify(exSavedRef.current)) {
+            setExTags(lists.map((l) => [...l]))
+            setExSaved(lists)
+          }
+        })
         .catch(() => undefined)
     }
     void window.songloft.cache
@@ -2241,6 +2280,23 @@ export function SettingsPane({
                     void onReset()
                       .then(() => notify('已恢复默认设置 · 主题回到暮紫'))
                       .catch((error: unknown) => notify('恢复默认失败：' + errText(error)))
+                    // 排除项的权威在服务端，且「恢复默认」不该把出厂示例写回服务器：
+                    // 本地先落回示例值，有会话就用服务端真值盖回来
+                    const client = tryClient()
+                    if (client) {
+                      void getMusicPath(client)
+                        .then((mp) => {
+                          setExMusicPath(mp.path)
+                          const lists = [
+                            mp.exclude_dirs,
+                            mp.exclude_paths,
+                            mp.auto_create_exclude_dirs
+                          ]
+                          setExTags(lists.map((l) => [...l]))
+                          setExSaved(lists)
+                        })
+                        .catch(() => undefined)
+                    }
                   }}
                 >
                   恢复默认
