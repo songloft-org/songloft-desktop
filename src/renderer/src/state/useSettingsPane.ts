@@ -84,7 +84,7 @@ function validate(patch: Partial<Settings>): void {
     patch.accent !== '' &&
     !/^#[0-9a-fA-F]{6}$/.test(patch.accent)
   ) {
-    throw new Error('强调色必须是 #rrggbb 形式，或空串（跟随皮肤）')
+    throw new Error('主题色必须是 #rrggbb 形式，或空串（跟随皮肤）')
   }
   if (patch.density !== undefined && !['comfortable', 'compact'].includes(patch.density)) {
     throw new Error('界面密度不合法')

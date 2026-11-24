@@ -50,7 +50,7 @@ function lightOf(): MiniPlayerLight {
     playMode: player.playMode,
     // 收藏表在主窗口这边（迷你窗看不到它），所以由这里查好了递过去
     favorite: song ? usePlaylists.getState().favoriteIds.has(song.id) : false,
-    // 强调色同理：它是按封面取出来的（要 canvas + 主进程代取字节），迷你窗算不了
+    // 主题色同理：它是按封面取出来的（要 canvas + 主进程代取字节），迷你窗算不了
     accent: useSettings.getState().coverAccent,
     // 状态行也一样：文案由播放核心的状态机写（见 player-core 的 loadingText），照抄过去即可
     status: player.status,
@@ -228,7 +228,7 @@ export function installMiniHost(): () => void {
     window.songloft.mini.onRequest(() => push(true)),
     window.songloft.mini.onCommand(applyCommand),
     usePlayer.subscribe(() => push()),
-    /* 收藏与强调色都不在播放器里：改它们的人不必动播放器状态，所以各订阅各的 */
+    /* 收藏与主题色都不在播放器里：改它们的人不必动播放器状态，所以各订阅各的 */
     usePlaylists.subscribe((state, prev) => {
       if (state.favoriteIds !== prev.favoriteIds) push()
     }),

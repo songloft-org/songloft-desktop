@@ -7,7 +7,7 @@
  *   · `data-theme` = 皮肤（六套 token，见 styles/theme.css）
  *   · `data-mode`  = 明暗（theme=system 时按系统偏好解析后写入）
  *   · `data-density` = 界面密度
- *   · 强调色 / 两个整窗不透明度 / 玻璃强度 / 歌词字色
+ *   · 主题色 / 两个整窗不透明度 / 玻璃强度 / 歌词字色
  *
  * ★ 皮肤与明暗是**两个维度**：皮肤选哪一套配色，明暗选其中亮色还是暗色那一档。
  *   把两者合成一个字段（"dark-forest"）会让「切明暗」变成换皮肤，封面色与过渡都会抖一下。
@@ -21,7 +21,7 @@ import { isMiniWindow } from '@/lib/window-role'
 interface SettingsState {
   settings: AppSettings
   loaded: boolean
-  /** 当前由封面推导出的强调色（null = 用设置里的固定色 / 皮肤色） */
+  /** 当前由封面推导出的主题色（null = 用设置里的固定色 / 皮肤色） */
   coverAccent: string | null
 
   load: () => Promise<void>
@@ -70,11 +70,11 @@ function applyToDocument(settings: AppSettings, coverAccent: string | null): voi
   root.dataset.density = settings.density
 
   /*
-   * 强调色：跟随封面取色优先，否则用设置页「外观」里指定的颜色（空串 = 跟随皮肤）。
+   * 主题色：跟随封面取色优先，否则用设置页「外观」里指定的颜色（空串 = 跟随皮肤）。
    *
    * ★ accent 的权威在 uiSettings（设置页状态源），主进程读盘时把顶层对齐过去
    *   （store.ts load）—— 旧 UI 遗留的非空值不会从顶层漏进来。
-   * ★ applyAccent 把三个 accent token 写进 <html> 的 inline style：这正是「指定强调色 /
+   * ★ applyAccent 把三个 accent token 写进 <html> 的 inline style：这正是「指定主题色 /
    *   封面取色」的预期行为（特异性压过皮肤 token）；空串走 remove 分支，还原成跟随皮肤。
    */
   const accent = settings.accentFromCover && coverAccent ? coverAccent : settings.accent

@@ -69,9 +69,9 @@ import type {
   UploadedServerBinary
 } from '@shared/types'
 
-/* ── 外观分区（强调色 / 明暗）────────────────────────────── */
+/* ── 外观分区（主题色 / 明暗）────────────────────────────── */
 
-/** 固定强调色色板：与旧版设置页同一组六色（首个即默认皮肤「暮紫」的主色） */
+/** 主题色色板：与旧版设置页同一组六色（首个即默认皮肤「暮紫」的主色） */
 const ACCENT_PRESETS = ['#7c5cff', '#22a7d6', '#ee5a8a', '#f08a3c', '#3fb27f', '#c9c2b6'] as const
 
 const MODE_OPTS = [
@@ -2160,14 +2160,8 @@ export function SettingsPane({
                 </div>
               </div>
             </Row>
-            {/* 皮肤卡：与原「换肤」浮层同一套 theme-card / tp-* 样式（theme.css），344px 双列 */}
-            <Row title="配色皮肤" sub="对所有形态与插件全局生效">
-              <div className="sr-ctl">
-                <span className="sr-val">
-                  {themes.find((t) => t.id === settings.theme)?.label ?? ''}
-                </span>
-              </div>
-            </Row>
+            {/* 皮肤卡：与原「换肤」浮层同一套 theme-card / tp-* 样式（theme.css），344px 双列。
+                「配色皮肤」信息行已删——卡片自带名字与勾选态，标题行是冗余的。 */}
             <div className="theme-grid grid gap-2.5 w-[344px] max-w-full grid-cols-[1fr_1fr]">
               {themes.map((t) => (
                 <div
@@ -2210,51 +2204,70 @@ export function SettingsPane({
                 </div>
               ))}
             </div>
+            {/* 主题色：跟随封面 / 指定颜色二选一（互斥 segment）；指定颜色时色板才出现在下方 */}
             <Row
-              title="强调色跟随封面"
+              title="主题色"
               sub={
-                coverAccent
-                  ? `当前由封面推导：${coverAccent} —— 换歌时界面色调平滑过渡`
-                  : '播放时从封面提取主色，让界面色调跟着专辑走'
+                settings.accentFromCover
+                  ? coverAccent
+                    ? `当前由封面推导：${coverAccent} —— 换歌时界面色调平滑过渡`
+                    : '播放时从封面提取主色，让界面色调跟着专辑走'
+                  : settings.accent === ''
+                    ? '跟随皮肤自带的那套颜色，也可从下方色板指定'
+                    : `当前指定：${settings.accent}`
+              }
+              extra={
+                settings.accentFromCover ? null : (
+                  <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
+                    {/* 跟随皮肤：对角双色块（空串 accent = 跟随皮肤 token） */}
+                    <button
+                      className={`${SWATCH} border ${
+                        settings.accent === '' ? 'border-2 border-ink' : 'border-line'
+                      } bg-[linear-gradient(135deg,var(--color-surface-2)_48%,var(--color-accent)_48%,var(--color-accent)_52%,var(--color-surface-2)_52%)]`}
+                      aria-label="主题色跟随皮肤"
+                      title="跟随皮肤"
+                      onClick={() => set('accent')('')}
+                    />
+                    {ACCENT_PRESETS.map((preset) => (
+                      <button
+                        key={preset}
+                        className={`${SWATCH} ${
+                          settings.accent.toLowerCase() === preset
+                            ? 'border-2 border-ink'
+                            : 'border border-line'
+                        }`}
+                        style={{ background: preset }}
+                        aria-label={`使用主题色 ${preset}`}
+                        title={preset}
+                        onClick={() => set('accent')(preset)}
+                      />
+                    ))}
+                    <input
+                      type="color"
+                      aria-label="自定义主题色"
+                      value={settings.accent || '#7c5cff'}
+                      onChange={(event) => set('accent')(event.target.value)}
+                      className="h-[26px] w-[34px] cursor-pointer border-0 bg-transparent p-0"
+                    />
+                  </div>
+                )
               }
             >
-              <Toggle on={settings.accentFromCover} onChange={set('accentFromCover')} />
-            </Row>
-            <Row
-              title="固定强调色"
-              sub="关闭「跟随封面」后生效；选「跟随皮肤」回到皮肤自带的那套颜色"
-            >
-              <div className="sr-ctl flex flex-wrap items-center gap-1.5">
-                {/* 跟随皮肤：对角双色块（空串 accent = 跟随皮肤 token） */}
-                <button
-                  className={`${SWATCH} border ${
-                    settings.accent === '' ? 'border-2 border-ink' : 'border-line'
-                  } bg-[linear-gradient(135deg,var(--color-surface-2)_48%,var(--color-accent)_48%,var(--color-accent)_52%,var(--color-surface-2)_52%)]`}
-                  aria-label="强调色跟随皮肤"
-                  title="跟随皮肤"
-                  onClick={() => set('accent')('')}
-                />
-                {ACCENT_PRESETS.map((preset) => (
+              <div className="sr-ctl">
+                <div className={MODE_SEG} role="group" aria-label="主题色">
                   <button
-                    key={preset}
-                    className={`${SWATCH} ${
-                      settings.accent.toLowerCase() === preset
-                        ? 'border-2 border-ink'
-                        : 'border border-line'
-                    }`}
-                    style={{ background: preset }}
-                    aria-label={`使用强调色 ${preset}`}
-                    title={preset}
-                    onClick={() => set('accent')(preset)}
-                  />
-                ))}
-                <input
-                  type="color"
-                  aria-label="自定义强调色"
-                  value={settings.accent || '#7c5cff'}
-                  onChange={(event) => set('accent')(event.target.value)}
-                  className="h-[26px] w-[34px] cursor-pointer border-0 bg-transparent p-0"
-                />
+                    className={settings.accentFromCover ? 'active' : ''}
+                    onClick={() => set('accentFromCover')(true)}
+                  >
+                    跟随封面
+                  </button>
+                  <button
+                    className={settings.accentFromCover ? '' : 'active'}
+                    onClick={() => set('accentFromCover')(false)}
+                  >
+                    指定颜色
+                  </button>
+                </div>
               </div>
             </Row>
             <Row title="界面密度" sub="紧凑档把列表行高从 46px 压到 38px，一屏多看几首">

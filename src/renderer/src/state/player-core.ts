@@ -881,7 +881,7 @@ export const playerCore = create<PlayerState>((set, get) => {
     markPlayed(song, ctx)
     const client = useAuth.getState().client
 
-    // 封面主色 → 整页强调色（本地文件没有封面可取，只有从曲库那边凑得出地址时才去取）
+    // 封面主色 → 整页主题色（本地文件没有封面可取，只有从曲库那边凑得出地址时才去取）
     if (settings.accentFromCover) {
       const coverAbsolute = buildCoverUrl(songCoverUrl(song), resourceContext(), 96)
       if (coverAbsolute) {

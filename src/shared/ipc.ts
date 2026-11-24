@@ -176,7 +176,7 @@ export const IPC = {
   /**
    * 设置被某个窗口改了（推给**其余**窗口）。
    *
-   * 两个窗口各有一份 useSettings，而主题 / 强调色 / 两份不透明度都是「一改就该两处同时变」
+   * 两个窗口各有一份 useSettings，而皮肤 / 主题色 / 两份不透明度都是「一改就该两处同时变」
    * 的东西。只靠调用方自己刷新的话，主窗口改主题、迷你条还停在旧主题上。
    */
   onSettingsChanged: 'settings:changed'
@@ -298,7 +298,7 @@ export interface MiniPlayerLight {
   playMode: PlayMode
   /** 当前曲目收没收藏（主窗口那份收藏表是唯一事实源） */
   favorite: boolean
-  /** 主窗口按封面取出的强调色。迷你窗自己算不了（那要 canvas + 主进程代取字节） */
+  /** 主窗口按封面取出的主题色。迷你窗自己算不了（那要 canvas + 主进程代取字节） */
   accent: string | null
   /**
    * 播放条上那句状态（见 PlayerState 的 `status` / `error`）：正在获取音源、正在切换第 N 个
@@ -538,11 +538,11 @@ export interface ClientUiSettings {
   theme: SkinId
   themeMode: 'light' | 'dark' | 'auto'
   /**
-   * 强调色覆盖（#rrggbb）。**空串 = 跟随皮肤**（常态）——皮肤各自带一套 accent token。
+   * 主题色覆盖（#rrggbb）。**空串 = 跟随皮肤**（常态）——皮肤各自带一套 accent token。
    * 与 AppSettings 顶层同名双写；「跟随封面」开着时它被封面主色临时压过（见 useSettings）。
    */
   accent: string
-  /** 强调色跟随封面取色（与 AppSettings 顶层同名双写） */
+  /** 主题色跟随封面取色（与 AppSettings 顶层同名双写） */
   accentFromCover: boolean
   /** 界面密度：紧凑档把列表行高 46px 压到 38px（与 AppSettings 顶层同名双写） */
   density: 'comfortable' | 'compact'
@@ -642,10 +642,10 @@ export interface AppSettings {
   /** 配色皮肤；换肤只改这一项 */
   skin: SkinId
   /**
-   * 强调色覆盖。**空串 = 跟随皮肤**（常态）。
+   * 主题色覆盖。**空串 = 跟随皮肤**（常态）。
    *
    * 皮肤各自带一套 accent，用户只有在设置页主动选了自定义色时才写这里 ——
-   * 默认给一个具体色值会让六皮肤只剩下「暮紫」一种强调色。
+   * 默认给一个具体色值会让六皮肤只剩下「暮紫」一种主题色。
    */
   accent: string
   /** 主题色是否跟随封面取色 */
