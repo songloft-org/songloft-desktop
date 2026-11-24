@@ -29,6 +29,7 @@ import { useSettingsPane } from '@/state/useSettingsPane'
 import { useCloseOnSurfaceChange } from '@/state/useSurfaceClose'
 import { toast } from '@/state/useToasts'
 import { Icon } from './ui/Icon'
+import { Tooltip } from './ui/Tooltip'
 
 /** 指针离右边缘多近算「到了右边缘」（px）：滚动条本身 10px 宽，再留一点余量 */
 const SCROLL_EDGE = 24
@@ -47,9 +48,9 @@ const FEATURES = [
 /* 表单元素的共用原子串 */
 
 /** 带图标的字段框：底/边/聚焦态在容器上，input 本体透明。
-    卡片化表单里的层次反转：常态暗一档（surface-2），聚焦亮起（surface）+ accent 边 */
+    非禁用一律白底（surface），禁用（has-[:disabled]）才转灰（surface-2）；聚焦 accent 边 */
 const ICON_FIELD =
-  'bg-surface-2 border-line border border-solid duration-[120ms] flex h-9 items-center gap-2 px-3 rounded-md text-[12.5px] transition-[border-color,background] w-full focus-within:bg-surface focus-within:border-accent'
+  'bg-surface border-line border border-solid duration-[120ms] flex h-9 items-center gap-2 px-3 rounded-md text-[12.5px] transition-[border-color,background] w-full focus-within:border-accent has-[:disabled]:bg-surface-2'
 
 /** ICON_FIELD 里的裸 input：无边无底，尺寸交给容器 */
 const FIELD_INPUT =
@@ -144,17 +145,30 @@ function ServerSelect({
       if (!boxRef.current?.contains(t) && !popRef.current?.contains(t)) setOpen(false)
     }
     const onKey = (e: KeyboardEvent) => {
+      /*
+       * ★ 键盘劫持的范围必须跟着焦点走，否则会吃掉整个表单：
+       *   焦点不在 combobox 触发器 / 面板里时（账号、密码框打字），一个键都不劫持 ——
+       *   之前 Space 在这里被全局拦成「确认高亮项」，在账号框按空格 = 表单被清空重填，
+       *   体感就是「手动模式下没法输入」。Esc 是唯一保留的全局键（只关面板，无副作用）。
+       */
+      const ae = document.activeElement
+      const inBox = boxRef.current?.contains(ae) ?? false
+      const inPop = popRef.current?.contains(ae) ?? false
       if (e.key === 'Escape') {
         e.stopPropagation()
         setOpen(false)
-      } else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+        return
+      }
+      if (!inBox && !inPop) return
+      if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
         e.preventDefault()
         const n = manualIdx + 1
         setHi((i) => (e.key === 'ArrowDown' ? (i + 1) % n : (i - 1 + n) % n))
-      } else if (e.key === 'Enter' || e.key === ' ') {
-        // 焦点在面板里的动作钮上：放行给按钮自己的 Enter，不抢成「确认高亮项」
-        const t = document.activeElement
-        if (popRef.current?.contains(t) && t instanceof HTMLElement && t.dataset.act) return
+        return
+      }
+      if (e.key === 'Enter') {
+        // 面板内按钮自己响应 Enter（条目 / 动作钮的原生 click），不抢
+        if (inPop) return
         e.preventDefault()
         if (hi === manualIdx) {
           onManual()
@@ -163,9 +177,11 @@ function ServerSelect({
           if (server) onPick(server)
         }
         setOpen(false)
-      } else if (e.key === 'Tab') {
-        setOpen(false)
+        return
       }
+      // Space：一律放行 —— 触发器里是普通字符，面板条目聚焦时交给按钮原生激活
+      if (e.key === ' ') return
+      if (e.key === 'Tab') setOpen(false)
     }
     // 任意滚动（右列表单自滚 / 窗口滚）都收起：fixed 定位不跟随滚动容器
     const onScroll = (e: Event) => {
@@ -266,7 +282,8 @@ function ServerSelect({
                     type="button"
                     role="option"
                     aria-selected={selectedUrl === server.url}
-                    className="border-0 bg-transparent cursor-pointer flex flex-1 flex-col gap-[2px] items-start min-w-0 p-0 text-left transition-none"
+                    disabled={busy}
+                    className="border-0 bg-transparent cursor-pointer disabled:cursor-default disabled:opacity-60 flex flex-1 flex-col gap-[2px] items-start min-w-0 p-0 text-left transition-none"
                     onClick={() => {
                       onPick(server)
                       setOpen(false)
@@ -303,7 +320,8 @@ function ServerSelect({
               type="button"
               role="option"
               aria-selected={!cur}
-              className={`border-0 bg-transparent cursor-pointer flex w-full flex-none gap-1.5 items-center justify-center px-2 py-2 text-[12px] text-accent transition-none${manualIdx === hi ? ' bg-surface-2' : ''}`}
+              disabled={busy}
+              className={`border-0 bg-transparent cursor-pointer disabled:cursor-default disabled:opacity-60 flex w-full flex-none gap-1.5 items-center justify-center px-2 py-2 text-[12px] text-accent transition-none${manualIdx === hi ? ' bg-surface-2' : ''}`}
               onMouseEnter={() => setHi(manualIdx)}
               onClick={() => {
                 onManual()
@@ -311,7 +329,7 @@ function ServerSelect({
               }}
             >
               <Icon name="i-plus" className="h-3.5 w-3.5 flex-none" />
-              手动输入服务器地址
+              手动输入
             </button>
           </div>,
           document.body
@@ -349,7 +367,17 @@ export function LoginPage() {
   // StrictMode 的双挂载是成对的开关，无副作用。
   useEffect(() => {
     void window.songloft.window.setLocked(true)
-    return () => void window.songloft.window.setLocked(false)
+    /*
+     * ★ 挂载后必须补一次 nudge：App 首帧那次 nudge 算的是主界面的拖拽区域，登录页是
+     *   后来才整屏换上去的 —— no-drag 的「本地使用」钮 / 窗控没进新算的区域，
+     *   按下会被吞成拖窗口（点不动的「无反应」）。任何一次尺寸变化都会让 Chromium
+     *   重算，1px 往返用户看不见（疗法与 App.tsx 首帧那一次相同）。
+     */
+    const timer = window.setTimeout(() => void window.songloft.window.nudge(), 100)
+    return () => {
+      window.clearTimeout(timer)
+      void window.songloft.window.setLocked(false)
+    }
   }, [])
 
   const [url, setUrl] = useState('')
@@ -376,21 +404,27 @@ export function LoginPage() {
   const activeServerUrl = useSettings((s) => s.settings.activeServerUrl)
 
   /*
-   * 默认选中（只在尚未选定过时执行一次逻辑）：优先「当前登录的那台」——从设置
-   * 「切换账号」进来时表单就是当前服务器；没有会话则 servers[0]。选中即预填表单。
+   * 默认选中：优先「当前登录的那台」——从设置「切换账号」进来时表单就是当前服务器；
+   * 没有会话则 servers[0]。选中即预填表单。
+   * ★ 只做**一次**（autoPickedRef），且判定依据不能是 selectedUrl == null：
+   *   「手动输入」也会把 selectedUrl 清成 null —— 拿它当「尚未选定」的判据的话，
+   *   effect 会在用户切手动后的下一拍把表单打回 saved + hasCreds（全字段只读），
+   *   表现就是「选了手动输入，表单依然锁死」。跑过一次后，模式切换完全交给用户。
    */
+  const autoPickedRef = useRef(false)
   useEffect(() => {
-    if (selectedUrl) return
+    if (autoPickedRef.current || servers.length === 0) return
     const target =
       (activeServerUrl ? servers.find((s) => s.url === activeServerUrl) : undefined) ?? servers[0]
     if (!target) return
+    autoPickedRef.current = true
     setMode('saved')
     setSelectedUrl(target.url)
     setUrl(target.url)
     setName(target.name)
     setProbeResult(null)
     setLocalError(null)
-  }, [servers, selectedUrl, activeServerUrl])
+  }, [servers, activeServerUrl])
 
   /*
    * 账号名那一份快照的重读时机：它同时是「哪些服务器还有凭据」的判据（键集即信息），
@@ -526,43 +560,43 @@ export function LoginPage() {
      */
     <div className="relative grid h-full grid-cols-2 grid-rows-[minmax(0,1fr)] bg-[radial-gradient(110%_90%_at_85%_0%,color-mix(in_srgb,var(--color-accent)_9%,transparent),transparent_55%),radial-gradient(90%_80%_at_10%_100%,color-mix(in_srgb,#22c3d6_7%,transparent),transparent_55%),var(--color-surface-2)]">
       {/*
-        本地使用：回免登录主界面（useAuth.closeLogin，guest 一位 → 主界面）。
-        这颗钮是「不连服务器」的常驻出口 —— 点它就一定是本地使用，与登录成功与否无关。
-        ★ 它叠在下方拖拽条的矩形里：拖拽区域按几何计算（drag 矩形 − no-drag 矩形），
-          不标 no-drag 的话点它就变成拖窗口（见 base.css 拖拽区基线的说明）。
-      */}
-      <button
-        type="button"
-        aria-label="本地使用"
-        className="[-webkit-app-region:no-drag] [&_.icon]:h-[15px] [&_.icon]:w-[15px] absolute cursor-pointer duration-[120ms] flex-none flex gap-[5px] hover:bg-surface-2 hover:text-ink items-center left-[18px] px-[7px] py-[3px] rounded-[5px] text-[10px] text-ink-2 top-4 transition-all z-3"
-        onClick={closeLogin}
-      >
-        <Icon name="i-back" />
-        本地使用
-      </button>
-
-      {/*
         登录页的「标题栏」：无边框窗口没有系统标题栏，主界面靠 .titlebar 顶条拖动，
-        这一页整屏覆盖把它盖掉了 —— 补一条同款拖拽区。★ 拖拽判定只认**命中元素自身的
-        矩形**（WinTopBar 的教训：容器在部分平台上不算数），所以这是一片空叶子 div，
-        不包任何子元素；窗口控制与本地使用钮是它的兄弟、各自显式 no-drag，从区域里让出。
+        这一页整屏覆盖把它盖掉了 —— 补一条同款拖拽区。
+        ★ 结构与 WinTopBar **同构**：本地使用钮 / 窗控是 .titlebar 的**后代**，
+          no-drag 由 base.css 的 `.titlebar button` 后代规则统一给出。此前它们是拖拽条
+          的**兄弟**、各自显式 no-drag —— 重叠兄弟的拖拽区域减法在命中时不可靠
+          （Chromium 命中上层按钮前就被下层兄弟的 drag 矩形吃成了拖窗口，
+          「本地使用」点不动的根因；nudge 补救也盖不住这种结构性重叠）。
+          与主界面顶栏完全同构后，行为必然一致（主界面的顶栏按钮一直是可点的）。
       */}
-      <div aria-hidden className="titlebar absolute flex-none inset-x-0 top-0 z-2 h-11" />
-
-      {/* 右上角窗口控制：登录页盖掉了主界面的窗控；最大化按钮不设 —— 登录态窗口
-          已锁死尺寸（window:set-locked），放一颗点了没反应的钮只会让人困惑。
-          位置对齐 WinTopBar（钮 h-6 垂直居中于 44px 条 → top 10px；右缘 14px） */}
-      <div className="[-webkit-app-region:no-drag] [&_.icon]:h-[13px] [&_.icon]:w-[13px] [&_button.close:hover]:bg-[#E5534B] [&_button.close:hover]:text-white [&_button:hover]:bg-surface-2 [&_button]:text-ink-2 [&_button]:grid [&_button]:h-6 [&_button]:place-items-center [&_button]:rounded-[5px] [&_button]:w-6 absolute flex gap-0.5 right-3.5 top-2.5 z-3">
-        <button aria-label="最小化" onClick={() => void window.songloft.window.minimize()}>
-          <Icon name="i-min" />
-        </button>
+      <div className="titlebar absolute flex-none inset-x-0 top-0 z-2 h-11">
+        {/* 本地使用：回免登录主界面（useAuth.closeLogin，guest 一位 → 主界面）。
+            这颗钮是「不连服务器」的常驻出口 —— 点它就一定是本地使用，与登录状态无关 */}
         <button
-          aria-label="关闭"
-          className="close"
-          onClick={() => void window.songloft.window.close()}
+          type="button"
+          aria-label="本地使用"
+          className="[&_.icon]:h-[15px] [&_.icon]:w-[15px] absolute cursor-pointer duration-[120ms] flex-none flex gap-[5px] hover:bg-surface-2 hover:text-ink items-center left-[18px] px-[7px] py-[3px] rounded-[5px] text-[10px] text-ink-2 top-2.5 transition-all"
+          onClick={closeLogin}
         >
-          <Icon name="i-close" />
+          <Icon name="i-back" />
+          本地使用
         </button>
+
+        {/* 窗口控制：登录页盖掉了主界面的窗控；最大化按钮不设 —— 登录态窗口已锁死
+            尺寸（window:set-locked），放一颗点了没反应的钮只会让人困惑。
+            位置对齐 WinTopBar（钮 h-6 垂直居中于 44px 条；右缘 14px） */}
+        <div className="[&_.icon]:h-[13px] [&_.icon]:w-[13px] [&_button.close:hover]:bg-[#E5534B] [&_button.close:hover]:text-white [&_button:hover]:bg-surface-2 [&_button]:text-ink-2 [&_button]:grid [&_button]:h-6 [&_button]:place-items-center [&_button]:rounded-[5px] [&_button]:w-6 absolute flex gap-0.5 right-3.5 top-2.5">
+          <button aria-label="最小化" onClick={() => void window.songloft.window.minimize()}>
+            <Icon name="i-min" />
+          </button>
+          <button
+            aria-label="关闭"
+            className="close"
+            onClick={() => void window.songloft.window.close()}
+          >
+            <Icon name="i-close" />
+          </button>
+        </div>
       </div>
 
       {/* 左列：品牌信息垂直居中；渐变底 = accent / 青色两团 radial 压在页面底色上。
@@ -618,15 +652,17 @@ export function LoginPage() {
                 <span className={FIELD_LABEL}>服务器地址</span>
                 <span className={FIELD_LABEL_EN}>Server URL</span>
               </label>
-              <button
-                type="button"
-                className={BTN_LINK}
-                disabled={probing}
-                onClick={() => void handleProbe()}
-              >
-                {probing ? <Icon name="i-refresh" className="h-3 w-3 animate-spin" /> : null}
-                {probing ? '测试中…' : '测试连接'}
-              </button>
+              <Tooltip content="只测连通性，不登录">
+                <button
+                  type="button"
+                  className={BTN_LINK}
+                  disabled={probing}
+                  onClick={() => void handleProbe()}
+                >
+                  {probing ? <Icon name="i-refresh" className="h-3 w-3 animate-spin" /> : null}
+                  {probing ? '测试中…' : '测试连接'}
+                </button>
+              </Tooltip>
             </div>
             <ServerSelect
               servers={servers}
@@ -640,17 +676,32 @@ export function LoginPage() {
               onManual={pickManual}
             />
 
-            {/* 备注名：地址为空时禁用（还没指到任何服务器，备注无处附着） */}
-            <div className={`${ICON_FIELD}${url.trim() ? '' : ' opacity-70'}`}>
-              <Icon name="i-folder" className="h-3.5 w-3.5 flex-none text-ink-3" />
-              <input
-                className={FIELD_INPUT}
-                value={name}
-                placeholder="备注名  可选，例如「音乐服务器」"
-                disabled={!url.trim()}
-                onChange={(event) => setName(event.target.value)}
-              />
-            </div>
+            {/* 备注名：手动模式是「草稿态」——虚线 + 略矮，与正式字段区分；
+                已选中服务器（saved）跟随它的备注名，实线正常高。
+                地址为空（还没指到任何服务器）时禁用 */}
+            {mode === 'manual' ? (
+              <div className={`${ICON_FIELD} h-8 border-dashed${url.trim() ? '' : ' opacity-70'}`}>
+                <Icon name="i-tag" className="h-3.5 w-3.5 flex-none text-ink-3" />
+                <input
+                  className={FIELD_INPUT}
+                  value={name}
+                  placeholder="备注名  可选，例如「音乐服务器」"
+                  disabled={!url.trim()}
+                  onChange={(event) => setName(event.target.value)}
+                />
+              </div>
+            ) : (
+              <div className={`${ICON_FIELD}${url.trim() ? '' : ' opacity-70'}`}>
+                <Icon name="i-tag" className="h-3.5 w-3.5 flex-none text-ink-3" />
+                <input
+                  className={FIELD_INPUT}
+                  value={name}
+                  placeholder="备注名  可选，例如「音乐服务器」"
+                  disabled={!url.trim() || hasCreds}
+                  onChange={(event) => setName(event.target.value)}
+                />
+              </div>
+            )}
           </div>
 
           {/* 状态行：探测结果 > 登录错误 > 免密提示 > 手动输入 hint，行高恒定不跳版 */}
@@ -690,7 +741,7 @@ export function LoginPage() {
             <div className={FIELD_HINT}>手动输入服务器地址，用账号密码登录后会自动保存 Token</div>
           )}
 
-          {/* 账号：本机存过这台的凭据时右侧亮锁（账号名跟着凭据存的） */}
+          {/* 账号：选中已保存的凭据时只读（账号名跟着凭据存的，不在此处改） */}
           <div className="flex flex-col gap-1.5">
             <label className="flex items-baseline gap-1.5" htmlFor="login-user">
               <span className={FIELD_LABEL}>账号</span>
@@ -704,17 +755,14 @@ export function LoginPage() {
                 value={username}
                 placeholder="请输入账号"
                 autoComplete="username"
+                disabled={hasCreds}
                 onChange={(event) => setUsername(event.target.value)}
               />
-              {hasCreds ? (
-                <span title="本机已保存这台服务器的登录凭据">
-                  <Icon name="i-lock" className="h-3.5 w-3.5 flex-none text-ink-3" />
-                </span>
-              ) : null}
             </div>
           </div>
 
-          {/* 密码：眼睛切换明文；有凭据且密码留空时亮锁（免密分支的视觉暗示） */}
+          {/* 密码：眼睛切换明文。选中已保存的凭据时只读且显示假圆点 —— 本机只存 Token
+              不存明文密码，这一格只是「凭据已就位」的视觉；提交走免密分支用不上它 */}
           <div className="flex flex-col gap-1.5">
             <label className="flex items-baseline gap-1.5" htmlFor="login-pass">
               <span className={FIELD_LABEL}>密码</span>
@@ -725,17 +773,14 @@ export function LoginPage() {
               <input
                 id="login-pass"
                 className={FIELD_INPUT}
-                type={showPassword ? 'text' : 'password'}
-                value={password}
+                type={showPassword && !hasCreds ? 'text' : 'password'}
+                value={hasCreds ? '••••••••••••' : password}
                 placeholder="请输入密码"
                 autoComplete="current-password"
+                disabled={hasCreds}
                 onChange={(event) => setPassword(event.target.value)}
               />
-              {hasCreds && !password ? (
-                <span title="留空密码即用本机保存的 Token 免密登录">
-                  <Icon name="i-lock" className="h-3.5 w-3.5 flex-none text-ink-3" />
-                </span>
-              ) : (
+              {!hasCreds ? (
                 <button
                   type="button"
                   aria-label={showPassword ? '隐藏密码' : '显示密码'}
@@ -744,7 +789,7 @@ export function LoginPage() {
                 >
                   <Icon name={showPassword ? 'i-eye-off' : 'i-eye'} className="h-3.5 w-3.5" />
                 </button>
-              )}
+              ) : null}
             </div>
           </div>
 
@@ -775,8 +820,8 @@ export function LoginPage() {
               </div>
               <div className="mt-[2px] text-[11px] leading-[1.5] text-ink-3">
                 {tlsOn
-                  ? '已跳过证书校验，可连接使用自签名或已过期证书的服务端'
-                  : '自签名 / 过期证书也可登录，仅建议用于内网与测试环境'}
+                  ? '已跳过证书校验，可连接自签名或过期服务端'
+                  : '自签名 / 过期证书也可登录，仅限内网使用'}
               </div>
             </div>
             <Switch
@@ -784,6 +829,7 @@ export function LoginPage() {
               onChange={(checked) => void update({ skipTlsVerify: checked })}
               className={`switch flex-none${settings.skipTlsVerify ? ' on' : ''}`}
               style={tlsOn ? { background: '#d69e2e' } : undefined}
+              disabled={hasCreds}
               aria-label="忽略证书校验"
             />
           </div>
