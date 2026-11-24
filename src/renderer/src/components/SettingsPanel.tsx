@@ -46,6 +46,7 @@ import { useSettings } from '@/state/useSettings'
 import { toast } from '@/state/useToasts'
 import { Icon } from './ui/Icon'
 import { Select, type SelectOption } from './ui/Select'
+import { Slider } from './ui/Slider'
 import { Tooltip } from './ui/Tooltip'
 import { DEFAULT_SETTINGS, type Settings } from '@/lib/settings'
 import type { AppInfo, LocalCacheStats } from '@shared/ipc'
@@ -2424,24 +2425,19 @@ export function SettingsPane({
               </>
             ) : null}
             <Row
-              title="界面密度"
-              sub="紧凑档收紧行高、封面、列间距与字号，一屏多看几首；两档即时切换"
+              title="界面缩放"
+              sub="整体放大或缩小界面（75%–150%），列表、字号、间距与滚动条一起走；即时生效"
             >
-              <div className="sr-ctl">
-                <div className={MODE_SEG} role="group" aria-label="界面密度">
-                  <button
-                    className={settings.density === 'comfortable' ? 'active' : ''}
-                    onClick={() => set('density')('comfortable')}
-                  >
-                    舒适
-                  </button>
-                  <button
-                    className={settings.density === 'compact' ? 'active' : ''}
-                    onClick={() => set('density')('compact')}
-                  >
-                    紧凑
-                  </button>
-                </div>
+              <div className="sr-ctl flex items-center gap-2.5">
+                <Slider
+                  /* 0.75–1.5 映射到 0–75（每 1 = 1%），onChange 量化到 5% 一档（0.05） */
+                  value={settings.uiScale - 0.75}
+                  max={0.75}
+                  onChange={(raw) => set('uiScale')(Math.round((0.75 + raw) * 20) / 20)}
+                  ariaLabel="界面缩放"
+                  className="w-40"
+                />
+                <span className="sr-val w-9 text-right">{Math.round(settings.uiScale * 100)}%</span>
               </div>
             </Row>
           </section>

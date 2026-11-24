@@ -6,7 +6,7 @@
  *
  *   · `data-theme` = 皮肤（六套 token，见 styles/theme.css）
  *   · `data-mode`  = 明暗（theme=system 时按系统偏好解析后写入）
- *   · `data-density` = 界面密度
+ *   · 整体缩放 = 界面缩放（CSS zoom 写在 <html> 上，整窗放大 / 缩小）
  *   · 主题色 / 两个整窗不透明度 / 玻璃强度 / 歌词字色
  *
  * ★ 皮肤与明暗是**两个维度**：皮肤选哪一套配色，明暗选其中亮色还是暗色那一档。
@@ -114,7 +114,13 @@ function applyToDocument(settings: AppSettings, coverAccent: string | null): voi
 
   root.dataset.theme = settings.skin
   root.dataset.mode = dark ? 'dark' : 'light'
-  root.dataset.density = settings.density
+
+  /*
+   * 界面缩放：CSS zoom 整体放大 / 缩小（Chromium 布局级缩放，非 transform 视觉拉伸），
+   * 布局、滚动条、字号一起走。1 = 原始大小，此时清掉 inline 保持 DOM 干净。
+   */
+  if (settings.uiScale === 1) root.style.removeProperty('zoom')
+  else root.style.setProperty('zoom', String(settings.uiScale))
 
   /*
    * 主题色：跟随封面取色优先，否则用设置页「外观」里指定的颜色（空串 = 跟随皮肤）。

@@ -192,7 +192,10 @@ function normalizeUiSettings(raw: Partial<ClientUiSettings> | undefined): Client
     const value = raw[key]
     if (typeof value === 'string' && /^#[0-9a-fA-F]{6}$/.test(value)) out[key] = value
   }
-  if (raw.density === 'comfortable' || raw.density === 'compact') out.density = raw.density
+  // 界面缩放：连续倍率，越界 clamp（旧配置的 density 档位串不认，自然回落默认 1）
+  if (typeof raw.uiScale === 'number' && Number.isFinite(raw.uiScale)) {
+    out.uiScale = Math.min(1.5, Math.max(0.75, raw.uiScale))
+  }
   if (Array.isArray(raw.excludedDirs) && raw.excludedDirs.length === 3) {
     const lists = raw.excludedDirs
     if (
@@ -248,7 +251,7 @@ export class ConfigStore {
       }
       settings.uiSettings = normalizeUiSettings(persisted.uiSettings)
       /*
-       * 外观三项（主题色 / 跟随封面 / 密度）**以 uiSettings 为权威**，顶层只是播放器与
+       * 外观三项（主题色 / 跟随封面 / 界面缩放）**以 uiSettings 为权威**，顶层只是播放器与
        * 外观模块消费的镜像（双写见渲染层 useSettingsPane.toAppPatch）。
        * 老配置里顶层 accent 可能残留旧 UI「自定义主题色」的值：新 UI 的权威在 uiSettings
        * （读盘归一后默认空 = 跟随皮肤），这里对齐顺带把它清掉 —— 否则它会作为幽灵值在
@@ -257,7 +260,7 @@ export class ConfigStore {
        */
       settings.accent = settings.uiSettings.accent
       settings.accentFromCover = settings.uiSettings.accentFromCover
-      settings.density = settings.uiSettings.density
+      settings.uiScale = settings.uiSettings.uiScale
       // 自定义底色 / 文字色种子同口径：权威在 uiSettings，顶层是消费镜像
       settings.surfaceLight = settings.uiSettings.surfaceLight
       settings.surfaceDark = settings.uiSettings.surfaceDark

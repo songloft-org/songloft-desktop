@@ -558,8 +558,8 @@ export interface ClientUiSettings {
   surfaceDark: string
   inkLight: string
   inkDark: string
-  /** 界面密度：紧凑档把列表行高 46px 压到 38px（与 AppSettings 顶层同名双写） */
-  density: 'comfortable' | 'compact'
+  /** 界面缩放：整体放大 / 缩小的倍率 0.75–1.5，1 = 原始大小（与 AppSettings 顶层同名双写） */
+  uiScale: number
   startup: number
   rememberProgress: boolean
   autoNext: boolean
@@ -629,7 +629,7 @@ export const DEFAULT_UI_SETTINGS: ClientUiSettings = {
   surfaceDark: '',
   inkLight: '',
   inkDark: '',
-  density: 'comfortable',
+  uiScale: 1,
   startup: 0,
   rememberProgress: true,
   autoNext: true,
@@ -679,8 +679,8 @@ export interface AppSettings {
   surfaceDark: string
   inkLight: string
   inkDark: string
-  /** 界面密度 */
-  density: 'comfortable' | 'compact'
+  /** 界面缩放倍率 0.75–1.5，1 = 原始大小（权威在 uiSettings，同 accent：store 读盘对齐、toAppPatch 双写） */
+  uiScale: number
   /** 玻璃质感强度 0–100（标题栏 / 侧栏 / 右侧抽屉共用的那层「统一浓度」） */
   glassIntensity: number
   /**
@@ -878,7 +878,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   surfaceDark: '',
   inkLight: '',
   inkDark: '',
-  density: 'comfortable',
+  uiScale: 1,
   glassIntensity: 62,
   // 两个整窗浓度都默认实心：透明窗口只是提供可能，要不要真透由用户拧滑块决定
   windowOpacity: 100,

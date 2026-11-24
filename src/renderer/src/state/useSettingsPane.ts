@@ -93,8 +93,12 @@ function validate(patch: Partial<Settings>): void {
       throw new Error(`${key} 必须是 #rrggbb 形式，或空串（跟随预设）`)
     }
   }
-  if (patch.density !== undefined && !['comfortable', 'compact'].includes(patch.density)) {
-    throw new Error('界面密度不合法')
+  if (patch.uiScale !== undefined) {
+    const value = patch.uiScale
+    if (typeof value !== 'number' || !Number.isFinite(value)) {
+      throw new Error('界面缩放必须是数字')
+    }
+    if (value < 0.75 || value > 1.5) throw new Error('界面缩放超出范围（75%–150%）')
   }
   if (patch.excludedDirs !== undefined) {
     const dirs = patch.excludedDirs
@@ -118,7 +122,7 @@ function toAppPatch(settings: Settings): Partial<AppSettings> {
     // 而权威在 uiSettings —— 主进程读盘时会把顶层对齐回 uiSettings（见 store.ts load）
     accent: settings.accent,
     accentFromCover: settings.accentFromCover,
-    density: settings.density,
+    uiScale: settings.uiScale,
     // 自定义底色 / 文字色种子同名双写（消费见 useSettings 的派生，权威在 uiSettings）
     surfaceLight: settings.surfaceLight,
     surfaceDark: settings.surfaceDark,
