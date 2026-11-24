@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type CSSProperties, type PointerEvent } from 'react'
+import { useEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent } from 'react'
 import { CoverArt, Icon } from './ui/Icon'
 import { CoverImg } from './ui/CoverImg'
 import { MODES } from './PlayerBar'
@@ -6,6 +6,8 @@ import { PlayerProgress } from './PlayerProgress'
 import { Slider } from './ui/Slider'
 import { Tooltip } from './ui/Tooltip'
 import { formatDuration, sec } from '@/lib/format'
+import { buildCoverUrl } from '@/lib/url'
+import { useAuth } from '@/state/useAuth'
 import { usePlayer } from '@/state/usePlayer'
 import type { Track } from '@/lib/data'
 
@@ -69,6 +71,29 @@ export function BigScreen({
   const toggleMute = usePlayer((s) => s.toggleMute)
   const flushVolume = usePlayer((s) => s.flushVolume)
   const muteIcon = muted || volume === 0 ? 'i-volume-x' : 'i-volume'
+
+  /*
+   * 背景：同一张封面糊成的大色块（旧 renderer `.fullplayer-bg` 的同款做法，见
+   * .Trash-0/renderer-ui2-20261123 的 FullPlayer / components.css:1090）。
+   *
+   * ★ 为什么不用 backdrop-filter 的毛玻璃：大屏是透明无边框窗口里的全窗浮层，
+   *   backdrop-filter 要整窗采样底下主界面 —— 这条链在 Wayland / iGPU 上不可靠
+   *   （经常整层失效只剩半透明底色，窗口越大越明显，最大化时几乎必挂）。
+   *   改成「不透明底 + 一张 96px 小图糊开」：模糊只发生在小图上，任何窗口尺寸
+   *   都稳定，观感即旧版满窗播放的那层氛围。
+   *
+   * 只问 96px：它要被糊到 60px 以上，给原图纯粹是白拉几百 KB。解构两个字符串当
+   * 依赖：useAuth 的组合选择器每次返回新对象，直接依赖会每帧重算。
+   */
+  const bgBaseUrl = useAuth((s) => s.client?.getMediaBaseUrl() ?? s.baseUrl ?? '')
+  const bgAccessToken = useAuth((s) => s.accessToken)
+  const coverBgUrl = useMemo(
+    () =>
+      track.coverUrl && bgBaseUrl
+        ? buildCoverUrl(track.coverUrl, { baseUrl: bgBaseUrl, accessToken: bgAccessToken }, 96)
+        : '',
+    [track.coverUrl, bgBaseUrl, bgAccessToken]
+  )
 
   const exit = () => {
     if (closingRef.current) return
@@ -136,10 +161,17 @@ export function BigScreen({
     // 就是 auto，内层 .bigscreen 的 h-full 解析不出来 —— 大屏塌成内容高，底下主界面露出
     <div className="@container/big h-full">
       <div
-        className={`bigscreen [&.rel]:relative overflow-hidden bg-surface/55 shadow-[inset_0_1px_0_0_rgba(255,255,255,.16)] backdrop-blur-2xl backdrop-saturate-150 [&_.ctrl-row]:pl-15 [&_.ctrl-row]:pr-15 [&_.playbar]:bg-transparent flex h-full flex-col relative ${closing ? 'animate-big-out' : 'animate-big-in'}`}
+        className={`bigscreen [&.rel]:relative overflow-hidden bg-surface shadow-[inset_0_1px_0_0_rgba(255,255,255,.16)] [&_.ctrl-row]:pl-15 [&_.ctrl-row]:pr-15 [&_.playbar]:bg-transparent flex h-full flex-col relative ${closing ? 'animate-big-out' : 'animate-big-in'}`}
       >
-        {/* 沉浸氛围层：accent 光晕两团 + 顶部 accent-soft 渐弱洗色，全部读主题 token，明暗/换肤自适应 */}
+        {/* 沉浸氛围层：糊封面大色块（旧 renderer 同款：inset 负值糊掉自己的四边、
+            opacity 0.5 只当氛围不抢内容；无封面时露 surface 纯底）+ accent 光晕两团
+            + 顶部 accent-soft 渐弱洗色，全部读主题 token，明暗/换肤自适应 */}
         <div className="pointer-events-none absolute inset-0 z-0">
+          <div
+            aria-hidden="true"
+            className="absolute inset-[-10%] bg-cover bg-center opacity-50 [filter:blur(64px)_saturate(1.3)]"
+            style={coverBgUrl ? { backgroundImage: `url("${coverBgUrl}")` } : undefined}
+          />
           <div className="bg-accent/14 blur-3xl h-[320px] rounded-full w-[320px] absolute -left-20 -top-10"></div>
           <div className="bg-accent/10 blur-3xl h-[280px] rounded-full w-[280px] absolute bottom-0 -right-14"></div>
           <div className="bg-[linear-gradient(180deg,var(--color-accent-soft)_0%,transparent_45%)] h-full opacity-60 absolute inset-0 w-full"></div>

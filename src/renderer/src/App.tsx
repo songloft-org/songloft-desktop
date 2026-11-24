@@ -509,8 +509,9 @@ export function App() {
           {fullPlayer ? (
             /*
              * 大屏铺满整窗（inset-0 随窗口/分辨率缩放自适应，无留边无黑边）。
-             * 毛玻璃（backdrop-blur）糊的正是底下这层主界面 —— backdrop-filter
-             * 只能模糊同一窗口里它下面的内容，这里恰好满足（见 windows.ts 的平台限制注）。
+             * 毛玻璃 = 不透明底 + 当前封面糊成的大色块（BigScreen 内，旧 renderer
+             * 满窗播放的同款做法）—— 不用 backdrop-filter：透明无边框窗口在
+             * Wayland / iGPU 上整窗采样不可靠，最大化时几乎必挂。
              */
             <div className="absolute inset-0 z-50">
               <BigScreen
