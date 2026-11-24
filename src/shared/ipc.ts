@@ -139,6 +139,30 @@ export const IPC = {
    */
   miniIsOpen: 'mini:is-open',
 
+  // ── 桌面歌词窗（独立 BrowserWindow，见 main/subtitle-window.ts）──────────────
+  //
+  // 与迷你窗同一套转发架构（两个渲染层之间没有直接通道，一切经主进程转手），
+  // 但歌词窗比迷你窗更「哑」：它不回发任何播放命令，只画主窗口算好的三行歌词。
+  /** 主窗口 → 主进程：开 / 关歌词窗 */
+  subtitleSetOpen: 'subtitle:set-open',
+  /** 歌词窗 → 主进程：界面就绪了（主进程据此显示窗口） */
+  subtitleReady: 'subtitle:ready',
+  /** 歌词窗 → 主进程：报一下此刻需要的窗口尺寸（字号变化 / 设置面板开合都会变） */
+  subtitleLayout: 'subtitle:layout',
+  /** 主窗口 → 主进程：推一份歌词快照（转给歌词窗） */
+  subtitlePush: 'subtitle:push',
+  /** 歌词窗 → 主进程：关闭自己（标题栏那颗 ×）。不走 windowClose：那一条带 closeToTray 的主窗语义 */
+  subtitleClose: 'subtitle:close',
+  /** 歌词窗 → 主进程：切换置顶，返回切换后的状态 */
+  subtitlePin: 'subtitle:pin',
+  /**
+   * 主窗口 → 主进程：歌词窗**此刻**开着没有。
+   *
+   * 与 miniIsOpen 同一条理由：onSubtitleOpen 只在开合那一刻响一次，而主窗口的接线
+   * （推流那一份）可能比窗口晚到 —— HMR、渲染层刷新都会把它重装一遍。
+   */
+  subtitleIsOpen: 'subtitle:is-open',
+
   // ── 投送到局域网音箱（DLNA）────────────────────────────────────────────
   /*
    * ★ 这一组全在**主进程**：SSDP 要发 UDP 组播，渲染层是浏览器上下文开不了 socket。
@@ -173,6 +197,14 @@ export const IPC = {
   onMiniRequest: 'mini:request',
   /** 遥控命令（推给主窗口：落到真播放器上） */
   onMiniCommand: 'mini:command',
+  /** 歌词窗开没开（推给主窗口：那颗按钮的高亮、以及要不要推歌词快照都看它） */
+  onSubtitleOpen: 'subtitle:open',
+  /** 歌词快照（推给歌词窗：主窗口算好的三行） */
+  onSubtitleState: 'subtitle:state',
+  /** 歌词窗置顶状态变了（推给歌词窗：重载后它不知道自己现在浮不浮着） */
+  onSubtitlePin: 'subtitle:pin-state',
+  /** 歌词窗在要快照（推给主窗口：请立刻推一份歌词快照） */
+  onSubtitleRequest: 'subtitle:request',
   /**
    * 设置被某个窗口改了（推给**其余**窗口）。
    *
@@ -366,6 +398,60 @@ export type MiniCommand =
 
 /** 迷你窗里那两个面板装什么（与主窗口抽屉的 PanelTab 同一套语义，只是少一个「正在播放」） */
 export type MiniPanel = 'lyrics' | 'queue'
+
+// ── 桌面歌词窗的类型与常量（窗口本体见 main/subtitle-window.ts）────────────────
+
+/**
+ * 歌词窗可见面的宽度。窗口 = 它 + 两侧阴影边距（SUBTITLE_SHADOW_EDGE）。
+ *
+ * ★ 520 不是随手挑的：桌面歌词要整句可读，一句十来字的歌词在 28px 字号下约占 400px，
+ *   长句折行也要折得体面 —— 太窄每行两三个字，太宽浮在屏幕上像条横幅。
+ */
+export const SUBTITLE_WIDTH = 520
+/**
+ * 歌词窗四周留给**窗口阴影**的透明边距（每边这么多）。
+ *
+ * 与 MINI_SHADOW_EDGE 是同一个道理：窗口是透明的（frame:false + transparent），
+ * box-shadow 画在元素框外面会被窗口边界裁掉，可见面必须缩进这一圈。
+ * 与样式表里歌词窗自己的 `--win-edge` 必须是同一个数。
+ */
+export const SUBTITLE_SHADOW_EDGE = 10
+/** 歌词窗背景不透明度的下限（%）：透到没字可看就没有意义了 */
+export const SUBTITLE_BG_OPACITY_MIN = 30
+/** 歌词字号范围（px）。下限是「桌面上隔着一步还能读」的下限，上限受窗口宽度约束（同 miniLyricFontSize 的思路） */
+export const SUBTITLE_FONT_SIZE_MIN = 16
+export const SUBTITLE_FONT_SIZE_MAX = 64
+/** 标题栏不透明度的地板（%）：需求明说「不低于 70%」——拖拽把手太透会抓不住 */
+export const SUBTITLE_TITLEBAR_OPACITY_FLOOR = 70
+
+/**
+ * 歌词窗要显示的歌词快照 —— 主窗口算好推过来的**三行**。
+ *
+ * ★ 只推三行而不是整份歌词：歌词可能上百行，每次行进都整份重发纯属白烧；
+ *   歌词窗也只需要画这三行（当前句居中、上下各露一行）。
+ * ★ 空串 = 那一行不存在（歌曲开头没有上一句、结尾没有下一句、没词时三行全空）。
+ */
+export interface SubtitleLyricState {
+  prev: string
+  cur: string
+  next: string
+  /** 有没有可用歌词（false = 显示「暂无歌词」的占位，三行内容不看） */
+  hasLyric: boolean
+  /** 是否正在播放（暂停时歌词窗不跟着走，当前句也不再呼吸） */
+  playing: boolean
+}
+
+/**
+ * 歌词窗此刻需要的窗口尺寸。
+ *
+ * ★ 由**渲染层量好**报上来而不是主进程算：字号可调、长句会折行、设置面板一开要多高
+ *   只有 DOM 自己知道 —— 主进程拿三个常数拼不出这些。
+ * ★ 主进程收到后钉成 min=max（同 mini 的 applyBounds），歌词条永远不多不少正好。
+ */
+export interface SubtitleLayout {
+  width: number
+  height: number
+}
 
 export type MediaCommand =
   | { kind: 'play-pause' }
@@ -788,6 +874,25 @@ export interface AppSettings {
   lyricFontColor: string
   /** 歌词字体不透明度 0–100。只影响歌词文字，不动上面那层底色 */
   lyricFontOpacity: number
+  /*
+   * ── 桌面歌词窗的偏好（独立 BrowserWindow 那一块，见 main/subtitle-window.ts）────
+   *
+   * ★ 只放 AppSettings 顶层、不进 ClientUiSettings：这六项的入口在**歌词窗自己的
+   *   设置面板**里，设置页（那套档位界面）没有它们的座 —— 放 uiSettings 只会多一层
+   *   「档位 ↔ 实值」的映射。
+   */
+  /** 歌词窗背景不透明度 0–100。标题栏跟随它但钳到不低于 SUBTITLE_TITLEBAR_OPACITY_FLOOR */
+  subtitleBgOpacity: number
+  /** 歌词窗字号 px（范围见 SUBTITLE_FONT_SIZE_MIN / MAX）。与主窗/迷你窗歌词字号各存一份，互不影响 */
+  subtitleFontSize: number
+  /** 已播放与当前句的颜色：true = 跟随主题色（accent），false = 用 subtitlePlayedColor */
+  subtitlePlayedFollow: boolean
+  /** 已播放与当前句的自定义颜色（#rrggbb）。subtitlePlayedFollow 为 true 时不生效；空串 = 从未自定义过 */
+  subtitlePlayedColor: string
+  /** 未播放句的颜色：true = 跟随默认字色（ink），false = 用 subtitleUnplayedColor */
+  subtitleUnplayedFollow: boolean
+  /** 未播放句的自定义颜色（#rrggbb）。subtitleUnplayedFollow 为 true 时不生效；空串 = 从未自定义过 */
+  subtitleUnplayedColor: string
   /** 歌词是否显示翻译 / 罗马音 */
   lyricShowTranslation: boolean
   lyricShowRoman: boolean
@@ -923,6 +1028,14 @@ export const DEFAULT_SETTINGS: AppSettings = {
   // 空串 = 跟随主题的文字色
   lyricFontColor: '',
   lyricFontOpacity: 100,
+  // 桌面歌词窗：背景默认 85（浮在桌面上，微透一点能看出是悬浮层，又不至于看不清字）；
+  // 两档颜色默认都「跟随」——自定义色只在用户主动选过之后才写进来
+  subtitleBgOpacity: 85,
+  subtitleFontSize: 28,
+  subtitlePlayedFollow: true,
+  subtitlePlayedColor: '',
+  subtitleUnplayedFollow: true,
+  subtitleUnplayedColor: '',
   lyricShowTranslation: true,
   lyricShowRoman: false,
   closeToTray: false,
