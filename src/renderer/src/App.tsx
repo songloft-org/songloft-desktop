@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 
 import { MINI_PANEL_DEFAULT_HEIGHT } from '@shared/ipc'
+import type { SubtitleLyricState } from '@shared/ipc'
+import { findCurrentLine } from '@shared/lyric'
 import type { PlayMode, Song as ServerSong } from '@shared/types'
 
 import { getRandomSongs } from './api/endpoints'
@@ -16,12 +18,12 @@ import { LibraryPane, LikedPane, PlaylistsPane, RecentPane } from './components/
 import { PlayerBar } from './components/PlayerBar'
 import { SettingsPane } from './components/SettingsPanel'
 import { Sidebar } from './components/Sidebar'
-import { SubtitleMode } from './components/SubtitleMode'
 import { ToastHost } from './components/ui/ToastHost'
 import { WinTopBar } from './components/WinTopBar'
 import type { PaneId, Track } from './lib/data'
 import { gradOf } from './lib/grad-of'
 import { rowDuration } from './lib/song-row'
+import { sec } from '@/lib/format'
 import { subscribeCastState, useDlna } from './state/dlna'
 import { useAuth } from './state/useAuth'
 import { primeAudio, usePlayer } from './state/usePlayer'
@@ -57,6 +59,10 @@ function fmtMiniTime(seconds: number): string {
  * 迷你形态的播放条。★ 时间读数（currentTime）只在**这一层**订阅 —— 迷你条每秒
  * 都要刷新读数，如果让 App 根订阅，整棵树（12 个页面槽 + 侧栏 + 播放条）都得跟着
  * 每秒重渲；包一层后每秒重渲只发生在这一小块。其余 props 由父层传（低频变化）。
+ *
+ * 音量 / 收藏 / DLNA / seek 的接线与 PlayerBar **同一套口径**（见 PlayerBar 里的
+ * 说明）：滑条不必按投送分流（applyStatus 已把设备音量写进 player.volume），
+ * 「静音」必须分流（音箱是另一台设备，本机 muted 对它无效）。
  */
 function MiniForm({
   track,
@@ -68,7 +74,11 @@ function MiniForm({
   onMode,
   queueOn,
   onRestore,
-  onQueue
+  onQueue,
+  subtitleOn,
+  onSubtitle,
+  liked,
+  onLike
 }: {
   track: Track
   playing: boolean
@@ -81,11 +91,46 @@ function MiniForm({
   queueOn: boolean
   onRestore: () => void
   onQueue: () => void
+  /** 桌面歌词窗开着没 + 开关（与主播放条同一个独立歌词窗，迷你形态共用同一份推流） */
+  subtitleOn?: boolean
+  onSubtitle?: () => void
+  /** 喜欢（当前曲目收没收藏 + 切换）：与主播放条同一份事实源（usePlaylists.favoriteIds） */
+  liked: boolean
+  onLike: () => void
 }) {
   const currentTime = usePlayer((s) => s.currentTime)
-  const duration = usePlayer((s) => s.duration)
-  // 拿不到时长（刚切歌 / 直播）时退回展示行的时长文本
-  const curTime = fmtMiniTime(currentTime)
+  const playerDuration = usePlayer((s) => s.duration)
+  const seek = usePlayer((s) => s.seek)
+  const seekBy = usePlayer((s) => s.seekBy)
+  const volume = usePlayer((s) => s.volume)
+  const muted = usePlayer((s) => s.muted)
+  const setVolume = usePlayer((s) => s.setVolume)
+  const toggleMute = usePlayer((s) => s.toggleMute)
+  const flushVolume = usePlayer((s) => s.flushVolume)
+
+  const dlnaCasting = useDlna((s) => s.casting)
+  const dlnaDeviceName = useDlna((s) => s.activeDevice?.name ?? '音箱')
+  const dlnaVolume = useDlna((s) => s.status?.volume ?? -1)
+  const dlnaMuted = useDlna((s) => s.mutedOnDevice)
+  const toggleDeviceMute = useDlna((s) => s.toggleDeviceMute)
+  const openDlnaDialog = useDlna((s) => s.openDialog)
+  const volumeOnDevice = dlnaCasting && dlnaVolume >= 0
+  const muteIcon = volumeOnDevice
+    ? dlnaMuted
+      ? 'i-volume-x'
+      : 'i-volume'
+    : muted || volume === 0
+      ? 'i-volume-x'
+      : 'i-volume'
+  const muteOn = muted || (volumeOnDevice && dlnaMuted)
+
+  // 进度：duration 优先播放器实时值（流媒体元数据时长），退曲目元数据 —— 与 PlayerBar 同口径
+  const metaDuration = sec(track.duration)
+  const duration =
+    playerDuration > 0 ? playerDuration : Number.isNaN(metaDuration) ? 0 : metaDuration
+  // 拖动进度条期间时间读数跟手（scrub 由 MiniBar 持有，经 onScrubChange 回报）
+  const [scrubAt, setScrubAt] = useState<number | null>(null)
+  const curTime = fmtMiniTime(scrubAt ?? currentTime)
   const totalTime = duration > 0 ? fmtMiniTime(duration) : track.duration
   return (
     <MiniBar
@@ -103,6 +148,34 @@ function MiniForm({
       onMode={onMode}
       onRestore={onRestore}
       onQueue={onQueue}
+      subtitleOn={subtitleOn}
+      onSubtitle={onSubtitle}
+      coverUrl={track.coverUrl ?? null}
+      position={currentTime}
+      duration={duration}
+      onSeek={seek}
+      onSeekBy={seekBy}
+      onScrubChange={setScrubAt}
+      liked={liked}
+      onLike={onLike}
+      volume={muted ? 0 : volume * 100}
+      onVolume={(v) => setVolume(v / 100)}
+      onVolumeCommit={(v) => {
+        setVolume(v / 100)
+        flushVolume()
+      }}
+      muteIcon={muteIcon}
+      muteOn={muteOn}
+      muteTip={
+        volumeOnDevice ? (dlnaMuted ? '取消音箱静音' : '音箱静音') : muted ? '取消静音' : '静音'
+      }
+      onToggleMute={() => {
+        if (volumeOnDevice) toggleDeviceMute()
+        else toggleMute()
+      }}
+      castOn={dlnaCasting}
+      castTip={dlnaCasting ? `正在投送到「${dlnaDeviceName}」，点击更换` : 'DLNA 投放'}
+      onCast={openDlnaDialog}
     />
   )
 }
@@ -229,11 +302,98 @@ export function App() {
   const showLogin = authStatus === 'unauthenticated' && !guest
   // 迷你形态的队列浮层（同一窗口内的展开态；窗口高度由主进程跟着改）
   const [miniQueueOpen, setMiniQueueOpen] = useState(false)
-  // 桌面歌词：原型是独立的一屏（悬浮歌词条 + 字幕设置面板）。
-  // ★ 主进程还没有字幕窗口，这一轮先以窗口内浮层呈现同一套 UI 供审核；
-  //   接 API 的阶段再换成真正的置顶悬浮窗。
-  const [subtitleOpen, setSubtitleOpen] = useState(false)
-  const [dark, setDark] = useState(false)
+  // 桌面歌词窗（独立 BrowserWindow，见 main/subtitle-window.ts）：这里只管
+  // 「开 / 关 + 把歌词快照推过去」—— 窗口自己不持有任何播放状态。
+  const [subtitleWinOpen, setSubtitleWinOpen] = useState(false)
+
+  /*
+   * 歌词快照推流：订阅播放核心，行号变化 / 歌词更换 / 播放状态变化时推一份三行窗口。
+   * ★ 推轻的那一半（三行文本 + 当前句的逐字时间轴），不是整份歌词 —— 歌词可能上百行，
+   *   每次行进整份重发纯属白烧；歌词窗也只需要画这三行（见 SubtitleLyricState 的说明）。
+   * ★ 进度微调（subtitleLyricOffset）在**这里**换算：pos = currentTime + offset，
+   *   行定位与逐字区间都用 pos —— 歌词窗只做「position 落在哪个区间」的比较，
+   *   不背任何偏移知识。偏移改动经 settingsChanged 到达（本窗的 useSettings 不一定
+   *   同步那份广播），就地更新并 force 补一份。
+   * ★ 当前句带逐字时间轴时**每个 tick 都推**（position 在变，亮起跟着走）；
+   *   纯文本歌词维持原来的「行变了才推」。
+   * ★ 窗口的接线可能比窗口晚到（HMR / 渲染层刷新重装）：挂载时主动问一句开着没
+   *   （与 miniIsOpen 同一条理由），开着就立刻补一份快照。
+   */
+  useEffect(() => {
+    let pushedLine = Number.NaN
+    let pushedPlaying: boolean | null = null
+    let pushedLyrics: unknown = null
+    let pushedPos = Number.NaN
+    let offset = useSettings.getState().settings.subtitleLyricOffset
+
+    const push = (force = false): void => {
+      const s = usePlayer.getState()
+      const lyrics = s.lyrics
+      const lines = lyrics?.lines ?? []
+      const pos = s.currentTime + offset
+      const idx = lines.length ? findCurrentLine(lines, pos) : -1
+      const line = idx >= 0 && idx < lines.length ? lines[idx] : null
+      // 词区间：end = 下一词起点；句尾兜底用下一行起点（没有下一行就多给一拍）
+      const rawWords = line?.words ?? []
+      const words = rawWords.map((w, i) => ({
+        text: w.text,
+        start: w.time,
+        end:
+          i + 1 < rawWords.length
+            ? rawWords[i + 1].time
+            : idx + 1 < lines.length
+              ? lines[idx + 1].time
+              : w.time + 5
+      }))
+      // 逐字行位置每 tick 都在变，必须推；纯文本行维持「行变了才推」
+      const changed =
+        idx !== pushedLine ||
+        s.playing !== pushedPlaying ||
+        lyrics !== pushedLyrics ||
+        pos !== pushedPos ||
+        words.length > 0
+      if (!force && !changed) return
+      pushedLine = idx
+      pushedPlaying = s.playing
+      pushedLyrics = lyrics
+      pushedPos = pos
+      const state: SubtitleLyricState = {
+        prev: idx > 0 ? lines[idx - 1].text : '',
+        cur: line?.text ?? '',
+        next: idx >= 0 && idx + 1 < lines.length ? lines[idx + 1].text : '',
+        hasLyric: lines.length > 0,
+        playing: s.playing,
+        position: pos,
+        words
+      }
+      void window.songloft.subtitle.push(state)
+    }
+
+    void window.songloft.subtitle.isOpen().then((open) => {
+      setSubtitleWinOpen(open)
+      if (open) push(true)
+    })
+    const offOpen = window.songloft.subtitle.onOpen((open) => {
+      setSubtitleWinOpen(open)
+      if (open) push(true)
+    })
+    // 歌词窗报到 ready 时主进程转来「在要快照」：补一份当前的
+    const offRequest = window.songloft.subtitle.onRequest(() => push(true))
+    // 偏移在歌词窗那边改的：广播到达就换算基准更新一份，行定位立刻跟着挪
+    const offSettings = window.songloft.on.settingsChanged((app) => {
+      offset = app.subtitleLyricOffset
+      push(true)
+    })
+    // 播放核心每次状态变化（含 currentTime 的常规跳动）都过一遍 push，由它自己去重
+    const unsub = usePlayer.subscribe(() => push())
+    return () => {
+      offOpen()
+      offRequest()
+      offSettings()
+      unsub()
+    }
+  }, [])
+
   // 扩展页视图记忆：切走再回来仍落在上次打开的视图
   const [extensionView, setExtensionView] = useState<ExtView>('manage')
   // 设置页不进侧边栏：齿轮打开时记住来源页，关闭时回到那里
@@ -245,17 +405,6 @@ export function App() {
       setPane('settings')
     }
   }
-
-  // 字幕屏的歌词默认色要按明暗解析一次（与原型一致）
-  useEffect(() => {
-    const media = window.matchMedia('(prefers-color-scheme: dark)')
-    const resolve = () => {
-      setDark(settings.themeMode === 'dark' || (settings.themeMode === 'auto' && media.matches))
-    }
-    resolve()
-    media.addEventListener('change', resolve)
-    return () => media.removeEventListener('change', resolve)
-  }, [settings.themeMode])
 
   // 皮肤 = data-theme（6 款）；明暗 = data-mode（auto 时由系统偏好解析）
   useEffect(() => {
@@ -484,8 +633,8 @@ export function App() {
                   curIdx={curIdx}
                   onPlayIdx={onPlayIdx}
                   onRemoveIdx={onRemoveIdx}
-                  subtitleOn={subtitleOpen}
-                  onSubtitle={() => setSubtitleOpen((open) => !open)}
+                  subtitleOn={subtitleWinOpen}
+                  onSubtitle={() => void window.songloft.subtitle.setOpen(!subtitleWinOpen)}
                 />
               </div>
 
@@ -502,22 +651,6 @@ export function App() {
               </div>
             </div>
           )}
-
-          {subtitleOpen ? (
-            <div
-              className="absolute inset-0 z-[60] flex items-center justify-center bg-[rgba(0,0,0,.18)] p-6"
-              onClick={(event) => {
-                if (event.target === event.currentTarget) setSubtitleOpen(false)
-              }}
-            >
-              <div
-                className="max-h-full overflow-auto"
-                onClick={(event) => event.stopPropagation()}
-              >
-                <SubtitleMode mode={dark ? 'dark' : 'light'} />
-              </div>
-            </div>
-          ) : null}
 
           {fullPlayer ? (
             /*
@@ -563,8 +696,19 @@ export function App() {
               queueOn={miniQueueOpen}
               onRestore={restoreMainWindow}
               onQueue={toggleMiniQueue}
+              subtitleOn={subtitleWinOpen}
+              onSubtitle={() => void window.songloft.subtitle.setOpen(!subtitleWinOpen)}
+              liked={liked}
+              onLike={onLike}
             />
-            {miniQueueOpen ? <QueuePanel rows={miniRows} onClose={toggleMiniQueue} /> : null}
+            {miniQueueOpen ? (
+              <QueuePanel
+                rows={miniRows}
+                onClose={toggleMiniQueue}
+                onRowClick={onPlayIdx}
+                onRemove={onRemoveIdx}
+              />
+            ) : null}
           </div>
         </div>
       </div>

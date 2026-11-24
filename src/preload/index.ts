@@ -27,6 +27,8 @@ import type {
   MiniWindowLayout,
   RenderCacheReconcileResult,
   ServerEntry,
+  SubtitleLayout,
+  SubtitleLyricState,
   TraySnapshot,
   WindowState
 } from '@shared/ipc'
@@ -83,6 +85,21 @@ const bridge: SongloftBridge = {
     onState: (handler) => subscribe<MiniPlayerSnapshot>(IPC.onMiniState, handler),
     onRequest: (handler) => subscribe<void>(IPC.onMiniRequest, () => handler()),
     onCommand: (handler) => subscribe<MiniCommand>(IPC.onMiniCommand, handler)
+  },
+  subtitle: {
+    setOpen: (open) => ipcRenderer.invoke(IPC.subtitleSetOpen, open) as Promise<void>,
+    isOpen: () => ipcRenderer.invoke(IPC.subtitleIsOpen) as Promise<boolean>,
+    layout: (layout: SubtitleLayout) =>
+      ipcRenderer.invoke(IPC.subtitleLayout, layout) as Promise<void>,
+    ready: () => ipcRenderer.invoke(IPC.subtitleReady) as Promise<void>,
+    push: (state: SubtitleLyricState) =>
+      ipcRenderer.invoke(IPC.subtitlePush, state) as Promise<void>,
+    close: () => ipcRenderer.invoke(IPC.subtitleClose) as Promise<void>,
+    pin: () => ipcRenderer.invoke(IPC.subtitlePin) as Promise<boolean>,
+    onOpen: (handler) => subscribe<boolean>(IPC.onSubtitleOpen, handler),
+    onState: (handler) => subscribe<SubtitleLyricState>(IPC.onSubtitleState, handler),
+    onPin: (handler) => subscribe<boolean>(IPC.onSubtitlePin, handler),
+    onRequest: (handler) => subscribe<void>(IPC.onSubtitleRequest, () => handler())
   },
   cast: {
     devices: (refresh) =>

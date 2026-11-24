@@ -68,7 +68,6 @@ export function HomePane({
         setRecent(songs.filter((s): s is ServerSong => s !== null))
       }
     )
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- 语义就是「可见 id 集合变了才重拉」
   }, [client, idsKey])
   useEffect(() => {
     loadHomeRecent()

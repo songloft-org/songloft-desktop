@@ -400,8 +400,11 @@ export function LibraryPane({ active = true }: { active?: boolean }) {
 
   // ── 服务器曲库：真数据源（getSongs 远端分页） ──────────────────────────────
   // 子标签 → type 组合：「全部」= 本地+网络（多值逗号排掉电台），本地/网络单值
-  const subType: 'local' | 'remote' | ('local' | 'remote')[] =
-    sub === 1 ? 'local' : sub === 2 ? 'remote' : ['local', 'remote']
+  // ★ 包 useMemo：数组分支每次渲染都会新建，喂给 useEffect 依赖会让它每帧重跑
+  const subType: 'local' | 'remote' | ('local' | 'remote')[] = useMemo(
+    () => (sub === 1 ? 'local' : sub === 2 ? 'remote' : ['local', 'remote']),
+    [sub]
+  )
   const serverSort = SERVER_SORTS[Math.min(sortIdx, SERVER_SORTS.length - 1)]
 
   // 播放上下文：曲库按筛选条件区分（同一份筛选下播起来的算一趟，旧 renderer 同口径）
@@ -593,7 +596,7 @@ export function LibraryPane({ active = true }: { active?: boolean }) {
   // 服务器本机文件才有「同时删除本地文件」；确认框打开时焦点默认落在「取消」上，回车不会误删
   useEffect(() => {
     if (delCtx) delCancelRef.current?.focus()
-  }, [delCtx?.id])
+  }, [delCtx])
   const toggleFav = (id: string) => {
     if (!client) {
       notify('未连接服务器')
@@ -2076,7 +2079,7 @@ export function LikedPane({ active = true }: { active?: boolean }) {
   useRmenu(menu, setMenu, menuRef)
   useEffect(() => {
     if (delCtx) delCancelRef.current?.focus() // 默认焦点落在「取消」上，回车不会误删
-  }, [delCtx?.id])
+  }, [delCtx])
 
   const libSongs = useMemo(() => likedSongs.map(songToRow), [likedSongs])
   const songById = (id: string) => libSongs.find((s) => s.id === id) || null

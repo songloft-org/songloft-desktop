@@ -17,17 +17,23 @@ export function windowRole(): WindowRole {
   return cached
 }
 
-/** 是不是迷你窗的某一档身份 */
+/**
+ * 是不是迷你窗的某一档身份（迷你跟随者 / 迷你宿主）。
+ *
+ * ★ 必须点名两个迷你角色，不能写「!== 'main'」：歌词窗（subtitle）也不是迷你窗 ——
+ * 写成非主窗判断的话，入口分流里 MiniApp 会抢在 SubtitleApp 前面渲染，
+ * 歌词窗就变成一条迷你播放器（2026-11-25 踩过）。
+ */
 export function isMiniWindow(): boolean {
-  return windowRole() !== 'main'
+  return windowRole() === 'mini' || windowRole() === 'mini-host'
 }
 
 /**
  * 这一窗是不是**播放器宿主**（主窗口，或本地文件会话里的迷你宿主窗）。
  *
- * 判据是「不是跟随者」而不是「是主窗口」：双击音频文件那一趟里没有主窗口，
- * 迷你窗自己就是播放器（见 state/usePlayer 的分流）。
+ * ★ 必须点名两个宿主角色，不能写「!== 'mini'」：歌词窗（subtitle）也不是宿主 ——
+ * 它是纯显示窗，连播放状态都不持有（见 state/usePlayer 的同一条判据）。
  */
 export function isMiniHost(): boolean {
-  return windowRole() !== 'mini'
+  return windowRole() === 'main' || windowRole() === 'mini-host'
 }

@@ -23,6 +23,8 @@ import type {
   RenderCacheReconcileResult,
   ServerEntry,
   ServerProbeResult,
+  SubtitleLayout,
+  SubtitleLyricState,
   TraySnapshot,
   WindowForm,
   WindowState
@@ -124,6 +126,36 @@ export interface SongloftBridge {
     onRequest(handler: () => void): () => void
     /** 主窗口：收到一条遥控命令 */
     onCommand(handler: (command: MiniCommand) => void): () => void
+  }
+  /**
+   * 桌面歌词窗（独立 BrowserWindow，见 main/subtitle-window.ts）。
+   *
+   * 架构与 mini 一模一样（两边经主进程中转），但**只有一半**：歌词窗不回发任何播放命令，
+   * 它比迷你窗还「哑」—— 只画主窗口算好的三行歌词，主窗口这边也没有要收的命令。
+   */
+  subtitle: {
+    /** 主窗口：开 / 关歌词窗 */
+    setOpen(open: boolean): Promise<void>
+    /** 主窗口：歌词窗**此刻**开着没有（与 mini.isOpen 同一条理由：接线可能比窗口晚到） */
+    isOpen(): Promise<boolean>
+    /** 歌词窗：报一下此刻需要的窗口尺寸（字号变化 / 设置面板开合都会变） */
+    layout(layout: SubtitleLayout): Promise<void>
+    /** 歌词窗：界面就绪了 —— 主进程据此显示窗口，并请主窗口推一份快照过来 */
+    ready(): Promise<void>
+    /** 主窗口：推一份歌词快照（主进程转给歌词窗） */
+    push(state: SubtitleLyricState): Promise<void>
+    /** 歌词窗：关闭自己（标题栏那颗 ×） */
+    close(): Promise<void>
+    /** 歌词窗：切换置顶，返回切换后的状态 */
+    pin(): Promise<boolean>
+    /** 主窗口：歌词窗开没开（按钮高亮、要不要继续推快照都看它） */
+    onOpen(handler: (open: boolean) => void): () => void
+    /** 歌词窗：收到歌词快照 */
+    onState(handler: (state: SubtitleLyricState) => void): () => void
+    /** 歌词窗：置顶状态变了（重载后对齐用） */
+    onPin(handler: (pinned: boolean) => void): () => void
+    /** 主窗口：歌词窗在要快照，请立刻推一份 */
+    onRequest(handler: () => void): () => void
   }
   /**
    * 投送到局域网音箱（DLNA）。

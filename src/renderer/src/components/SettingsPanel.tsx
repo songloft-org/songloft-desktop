@@ -1328,8 +1328,10 @@ export function SettingsPane({
     })
   }
 
-  /** 目录树根一层：进路径排除页签时才拉（树是「点开才需要」的数据） */
-  const loadExTreeRoot = (): void => {
+  /** 目录树根一层：进路径排除页签时才拉（树是「点开才需要」的数据）。
+   *  useCallback：进下面那条 useEffect 的依赖 —— exTreeRoot 未变期间身份稳定，
+   *  拉取在途中不会因重渲染反复触发（tryClient 是模块级函数，不进依赖）。 */
+  const loadExTreeRoot = useCallback((): void => {
     if (exTreeRoot !== null) return
     const client = tryClient()
     if (!client) {
@@ -1342,7 +1344,7 @@ export function SettingsPane({
         setExTreeRootName(res.root)
       })
       .catch(() => setExTreeRoot([]))
-  }
+  }, [exTreeRoot])
 
   const loadExTreeKids = (path: string): void => {
     setExTreeKids((map) => (map[path] !== undefined ? map : { ...map, [path]: null }))
@@ -1359,7 +1361,7 @@ export function SettingsPane({
   // 页签展开即拉根目录；exTreeRoot 换成 [] 后不会重复拉
   useEffect(() => {
     if (settings.exTab === 1 && exOpen) loadExTreeRoot()
-  }, [settings.exTab, exOpen])
+  }, [settings.exTab, exOpen, loadExTreeRoot])
 
   // 排除配置草稿：有修改（dirty）时头部点击不收起，只能走撤销/保存
   const exDirty = JSON.stringify(exTags) !== JSON.stringify(exSaved)

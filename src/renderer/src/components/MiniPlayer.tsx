@@ -1,5 +1,7 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { CoverArt, Icon } from './ui/Icon'
+import { CoverImg } from './ui/CoverImg'
+import { Slider } from './ui/Slider'
 import { Tooltip } from './ui/Tooltip'
 
 /** 播放模式轮换：随机 → 列表循环 → 单曲循环（与原稿全局 script 一致，默认列表循环） */
@@ -45,6 +47,8 @@ const M_BTN = `m-btn ${MBTN_CORE}`
 const M_BTN_PLAY = `m-btn play ${MBTN_CORE}`
 const M_VOL =
   'm-vol [&_.icon]:text-ink-2 [&_.icon]:flex-none [&_.icon]:h-3.5 [&_.icon]:w-3.5 items-center flex flex-1 gap-[5px] min-w-0'
+const M_MUTE =
+  'm-mute cursor-pointer grid flex-none h-4.5 place-items-center w-4.5 [&_.icon]:h-3.5 [&_.icon]:w-3.5 [&.on]:text-accent text-ink-2'
 
 /*
  * 整条都是窗口拖拽区（封面 + 按钮之外的空白都能拖窗口）；
@@ -52,8 +56,14 @@ const M_VOL =
  */
 const MINI_PLAYER =
   'mini-player titlebar bg-surface border-line border-solid border h-12 overflow-hidden relative rounded-[9px] shadow-[var(--shadow)] w-[300px]'
+/*
+ * 进度条：贴在条底的 3px 细线（容器自带 bg-line 轨道），填充 `i` 的宽度由**真实播放
+ * 进度**决定（受控时）；`before` 是向上多出的隐形命中带（同旧版），拖拽 / 点击都在
+ * 这里发生 —— 协议与 PlayerProgress 一致：拖动期间只动本地 scrub、松手才 seek。
+ * ★ 未接真实状态时（原型演示）保持 44% 的静态填充，视觉与原稿一致。
+ */
 const M_PROG =
-  "m-prog [&_i::after]:bg-accent [&_i::after]:content-[''] [&_i::after]:h-1.5 [&_i::after]:absolute [&_i::after]:rounded-full [&_i::after]:right-[-3px] [&_i::after]:top-[-1.5px] [&_i::after]:w-1.5 [&_i]:bg-accent [&_i]:block [&_i]:h-full [&_i]:relative [&_i]:w-[44%] before:-bottom-0.5 before:content-[''] before:left-0 before:absolute before:right-0 before:-top-1 bg-line bottom-0 h-[3px] left-0 absolute right-0 z-4"
+  "m-prog group/prog [&_i]:bg-accent [&_i]:block [&_i]:h-full [&_i]:relative [&_i::after]:bg-accent [&_i::after]:content-[''] [&_i::after]:h-1.5 [&_i::after]:absolute [&_i::after]:rounded-full [&_i::after]:right-[-3px] [&_i::after]:top-[-1.5px] [&_i::after]:w-1.5 [&_i::after]:opacity-0 group-data-[scrubbing=true]/prog:[&_i::after]:opacity-100 group-hover/prog:[&_i::after]:opacity-100 before:absolute before:-bottom-0.5 before:content-[''] before:left-0 before:right-0 before:-top-1 bg-line bottom-0 cursor-pointer h-[3px] left-0 absolute right-0 z-4 [touch-action:none]"
 
 /** 单个迷你播放器条（原稿五个实例的公共结构；hover 换面全靠 class 串里的 CSS 变体，无需 JS） */
 export function MiniBar({
@@ -70,7 +80,27 @@ export function MiniBar({
   onMode,
   onToggle,
   onPrev,
-  onNext
+  onNext,
+  subtitleOn,
+  onSubtitle,
+  coverUrl,
+  position,
+  duration,
+  onSeek,
+  onSeekBy,
+  onScrubChange,
+  liked,
+  onLike,
+  volume,
+  onVolume,
+  onVolumeCommit,
+  muteIcon,
+  muteOn,
+  muteTip,
+  onToggleMute,
+  castOn,
+  castTip,
+  onCast
 }: {
   initialPlaying: boolean
   queueOn: boolean
@@ -91,11 +121,54 @@ export function MiniBar({
   onToggle?: () => void
   onPrev?: () => void
   onNext?: () => void
+  /**
+   * 桌面歌词窗开着没（与主播放条同一颗按钮、同一个独立窗口 —— 迷你形态与主形态
+   * 是同一个 BrowserWindow 同一棵 React 树，歌词快照推流也一直在跑，无需另接）。
+   * 不传 = 原型演示的常亮态。
+   */
+  subtitleOn?: boolean
+  onSubtitle?: () => void
+  /** 服务端封面原始路径（CoverImg 统一拼 token）；不传 / 加载失败露出品牌占位 */
+  coverUrl?: string | null
+  /**
+   * 进度条的真实位置 / 时长（秒）。两者都传且 duration > 0 才可拖拽（协议同
+   * PlayerProgress：拖动只动本地 scrub、松手 onSeek）；不传 = 原型演示的静态 44%。
+   */
+  position?: number
+  duration?: number
+  onSeek?: (seconds: number) => void
+  onSeekBy?: (delta: number) => void
+  /**
+   * 拖动期间的位置回报（秒；松手 / 取消回 null）——调用方拿它让时间读数跟手
+   * （与 PlayerBar 把 scrub 提到调用方是同一件事，只是方向反过来）。
+   */
+  onScrubChange?: (seconds: number | null) => void
+  /** 喜欢（当前曲目收没收藏）。不传 = 原型演示的本地开关 */
+  liked?: boolean
+  onLike?: () => void
+  /**
+   * 音量滑条 0–100（受控）。不传 = 原型演示的静态条。拖动 onChange、松手
+   * onCommit（落盘 / 发给设备，见 ui/Slider）。
+   */
+  volume?: number
+  onVolume?: (v: number) => void
+  onVolumeCommit?: (v: number) => void
+  /** 静音钮的图标与高亮（投送期间由 MiniForm 分流成设备语义，见 PlayerBar 同款口径） */
+  muteIcon?: 'i-volume' | 'i-volume-x'
+  muteOn?: boolean
+  muteTip?: string
+  onToggleMute?: () => void
+  /** DLNA 投送：开着时高亮，tooltip 说明投到哪台设备（点击始终只是打开选择框） */
+  castOn?: boolean
+  castTip?: string
+  onCast?: () => void
 }) {
   const [localModeIdx, setLocalModeIdx] = useState(1)
   const [localPlaying, setLocalPlaying] = useState(initialPlaying)
+  const [localLiked, setLocalLiked] = useState(false)
   const playing = playingProp ?? localPlaying
   const modeIdx = mode ?? localModeIdx
+  const likedOn = liked ?? localLiked
   const togglePlay = () => {
     if (onToggle) onToggle()
     else setLocalPlaying((value) => !value)
@@ -104,11 +177,35 @@ export function MiniBar({
     if (onMode) onMode()
     else setLocalModeIdx((v) => (v + 1) % MODES.length)
   }
+  const toggleLike = () => {
+    if (onLike) onLike()
+    else setLocalLiked((value) => !value)
+  }
+
+  /*
+   * 进度条 scrub：拖动期间只更新本地比例（填充跟手、不碰播放器），松手一次性 seek ——
+   * 与 PlayerProgress 同一条协议（每像素写 currentTime 会丢解码缓冲）。
+   */
+  const progRef = useRef<HTMLDivElement>(null)
+  const dragging = useRef(false)
+  const [scrubRatio, setScrubRatio] = useState<number | null>(null)
+  const canScrub =
+    position !== undefined && duration !== undefined && duration > 0 && onSeek !== undefined
+  const ratioAt = (clientX: number): number => {
+    const el = progRef.current
+    if (!el) return 0
+    const rect = el.getBoundingClientRect()
+    if (rect.width <= 0) return 0
+    return Math.max(0, Math.min(1, (clientX - rect.left) / rect.width))
+  }
+  const ratio = canScrub ? (scrubRatio ?? Math.max(0, Math.min(1, position / duration))) : 0.44
 
   return (
     <div className={MINI_PLAYER}>
       <div className={M_COVER}>
         <CoverArt />
+        {/* 服务端封面（原始路径 → CoverImg 拼 token）；失败回退品牌占位，与主播放条同口径 */}
+        <CoverImg raw={coverUrl} width={96} />
       </div>
       <div className={M_TOP}>
         <Tooltip content="还原为主窗口">
@@ -132,15 +229,34 @@ export function MiniBar({
           </div>
           <div className={M_H}>
             <Tooltip content="喜欢">
-              <button className={M_BTN_LIKE}>
+              <button className={`${M_BTN_LIKE}${likedOn ? ' on' : ''}`} onClick={toggleLike}>
                 <Icon name="i-heart" />
               </button>
             </Tooltip>
             <div className={M_VOL}>
-              <Icon name="i-volume" />
-              <div className="m-volbar [&_i]:bg-accent [&_i]:block [&_i]:h-full [&_i]:w-[64%] bg-line flex-1 h-[3px] min-w-0 overflow-hidden rounded-xs">
-                <i></i>
-              </div>
+              <Tooltip content={muteTip ?? (muteOn ? '取消静音' : '静音')}>
+                <button
+                  className={`${M_MUTE}${muteOn ? ' on' : ''}`}
+                  onClick={() => onToggleMute?.()}
+                >
+                  <Icon name={muteIcon ?? 'i-volume'} />
+                </button>
+              </Tooltip>
+              {volume !== undefined && onVolume !== undefined ? (
+                <div className="flex min-w-0 flex-1 items-center">
+                  <Slider
+                    value={volume}
+                    max={100}
+                    onChange={onVolume}
+                    onCommit={onVolumeCommit}
+                    ariaLabel="音量"
+                  />
+                </div>
+              ) : (
+                <div className="m-volbar [&_i]:bg-accent [&_i]:block [&_i]:h-full [&_i]:w-[64%] bg-line flex-1 h-[3px] min-w-0 overflow-hidden rounded-xs">
+                  <i></i>
+                </div>
+              )}
             </div>
           </div>
         </div>
@@ -150,8 +266,8 @@ export function MiniBar({
               <Icon name={MODES[modeIdx].icon} />
             </button>
           </Tooltip>
-          <Tooltip content="DLNA 投放">
-            <button className={M_BTN_CAST}>
+          <Tooltip content={castTip ?? 'DLNA 投放'}>
+            <button className={`${M_BTN_CAST}${castOn ? ' on' : ''}`} onClick={() => onCast?.()}>
               <Icon name="i-cast" />
             </button>
           </Tooltip>
@@ -174,7 +290,10 @@ export function MiniBar({
         <div className="m-sep bg-line flex-none h-[13px] w-[1px]"></div>
         <div className="m-actions items-center flex flex-none gap-[3px]">
           <Tooltip content="桌面歌词">
-            <button className={`m-btn on ${MBTN_CORE}`}>
+            <button
+              className={`m-btn${(subtitleOn ?? true) ? ' on' : ''} ${MBTN_CORE}`}
+              onClick={() => onSubtitle?.()}
+            >
               <Icon name="i-cc" />
             </button>
           </Tooltip>
@@ -188,8 +307,56 @@ export function MiniBar({
           </Tooltip>
         </div>
       </div>
-      <div className={M_PROG}>
-        <i></i>
+      <div
+        ref={progRef}
+        className={M_PROG}
+        data-scrubbing={scrubRatio !== null}
+        role={canScrub ? 'slider' : undefined}
+        tabIndex={canScrub ? 0 : undefined}
+        aria-label="播放进度"
+        aria-valuemin={0}
+        aria-valuemax={canScrub ? Math.round(duration) : undefined}
+        aria-valuenow={canScrub ? Math.round((scrubRatio ?? 0) * (duration ?? 0)) : undefined}
+        onPointerDown={(e) => {
+          if (!canScrub) return
+          e.preventDefault()
+          progRef.current?.setPointerCapture(e.pointerId)
+          dragging.current = true
+          const r = ratioAt(e.clientX)
+          setScrubRatio(r)
+          onScrubChange?.(r * (duration ?? 0))
+        }}
+        onPointerMove={(e) => {
+          if (!dragging.current) return
+          const r = ratioAt(e.clientX)
+          setScrubRatio(r)
+          onScrubChange?.(r * (duration ?? 0))
+        }}
+        onPointerUp={(e) => {
+          if (!dragging.current || duration === undefined) return
+          dragging.current = false
+          const r = ratioAt(e.clientX)
+          setScrubRatio(null)
+          onScrubChange?.(null)
+          onSeek?.(r * duration)
+        }}
+        onPointerCancel={() => {
+          dragging.current = false
+          setScrubRatio(null)
+          onScrubChange?.(null)
+        }}
+        onKeyDown={(e) => {
+          if (!canScrub) return
+          if (e.key === 'ArrowRight') {
+            e.preventDefault()
+            onSeekBy?.(5)
+          } else if (e.key === 'ArrowLeft') {
+            e.preventDefault()
+            onSeekBy?.(-5)
+          }
+        }}
+      >
+        <i style={{ width: `${Math.max(0, Math.min(1, ratio)) * 100}%` }}></i>
       </div>
     </div>
   )

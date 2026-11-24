@@ -309,7 +309,7 @@ export function FolderTreeView({
   const cur = nodeAt(root, path)
   useEffect(() => {
     if (path.length && !cur) onPath([])
-  }, [path, cur])
+  }, [path, cur, onPath])
   const node = cur || root
   const all = treeStat(root)
   return (

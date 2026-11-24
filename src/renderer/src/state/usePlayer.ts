@@ -41,8 +41,13 @@ import { remotePlayer } from './remotePlayer'
 
 export type { PlayerState }
 
-/** 这个窗口是不是**播放器所在的那个窗口**（宿主）。迷你宿主窗用它决定要装哪一套接线 */
-export const isPlayerHost = windowRole() !== 'mini'
+/**
+ * 这个窗口是不是**播放器所在的那个窗口**（宿主）。迷你宿主窗用它决定要装哪一套接线。
+ *
+ * ★ 必须**点名**宿主角色，不能写「!== 'mini'」：歌词窗（subtitle）也不是宿主 ——
+ * 它是纯显示窗，连播放状态都不持有。将来再加新窗口角色时，先来这一行报到。
+ */
+export const isPlayerHost = windowRole() === 'main' || windowRole() === 'mini-host'
 
 /** 当前窗口的那一份（宿主 = 真播放器，跟随者 = 镜像） */
 export const usePlayer: UseBoundStore<StoreApi<PlayerState>> = isPlayerHost
