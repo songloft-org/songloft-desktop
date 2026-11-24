@@ -257,36 +257,34 @@ function AddRadioModal({
     </div>
   )
 }
-const SORT_SETS: Record<'local' | 'radio' | 'server', [string, string][]> = {
-  local: [
-    ['名称', 'A → Z'],
-    ['时长', '短 → 长'],
-    ['格式', 'A → Z']
-  ],
+const SORT_SETS: Record<'radio' | 'server', [string, string][]> = {
   radio: [
     ['名称', 'A → Z'],
     ['码率', '高 → 低']
   ],
+  // 全部歌曲列表页（曲库 server / 本地收件箱 / 收藏）统一这套七档；默认档 = 加入时间 早 → 晚
   server: [
     ['加入时间', '早 → 晚'],
     ['加入时间', '晚 → 早'],
-    ['加入时间', '新 → 旧'],
-    ['加入时间', '旧 → 新'],
+    ['名称', 'A → Z'],
+    ['歌手', 'A → Z'],
+    ['专辑', 'A → Z'],
     ['时长', '长 → 短'],
     ['年份', '新 → 旧']
   ]
 }
 
 /**
- * 服务端排序档位 → 服务端排序字段（真数据源走后端排序，客户端不再重排）。
+ * 服务端排序档位 → 服务端排序字段（真数据源走后端 sort/order 参数，客户端不再重排）。
  * 档位顺序与 SORT_SETS.server 一一对应；默认档（0）= 加入时间 早 → 晚。
  * 字段全部在后端 songOrderWhitelist（filters.go）内。
  */
 const SERVER_SORTS: { field: SongSortField; order: 'asc' | 'desc' }[] = [
   { field: 'added_at', order: 'asc' },
   { field: 'added_at', order: 'desc' },
-  { field: 'added_at', order: 'desc' },
-  { field: 'added_at', order: 'asc' },
+  { field: 'title', order: 'asc' },
+  { field: 'artist', order: 'asc' },
+  { field: 'album', order: 'asc' },
   { field: 'duration', order: 'desc' },
   { field: 'year', order: 'desc' }
 ]
@@ -495,12 +493,10 @@ export function LibraryPane() {
   const subFiltered = src === 'server' ? serverRows : localBase
   const visible = showHidden ? subFiltered : subFiltered.filter((s) => !s.hid)
   const hiddenCount = subFiltered.filter((s) => s.hid).length
-  const sortKind: 'local' | 'radio' | 'server' =
-    src === 'local' ? 'local' : src === 'radio' ? 'radio' : 'server'
+  const sortKind: 'radio' | 'server' = src === 'radio' ? 'radio' : 'server'
   const sortDefs = SORT_SETS[sortKind]
-  // mock 数据源客户端排序；服务器源已经是服务端排序，不再重排
-  const sortedMock =
-    src === 'server' ? [] : sortSongs(visible, sortIdx, src === 'local' ? 'local' : 'server')
+  // 非服务器源（本地收件箱）客户端排序；服务器源已经是服务端排序，不再重排
+  const sortedMock = src === 'server' ? [] : sortSongs(visible, sortIdx)
   const songs = src === 'server' ? serverRows : sortedMock
   // 无限滚动分页：服务器走远端真分页，mock 数据源切片展示；数据源/子标签/隐藏切换重置
   const mockInf = useInfinite(sortedMock, { resetKey: `${src}:${sub}:${showHidden}` })
