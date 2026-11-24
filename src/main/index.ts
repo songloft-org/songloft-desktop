@@ -181,12 +181,59 @@ if (userDataDir !== systemUserDataDir) app.setPath('userData', userDataDir)
  * ★ 连着 `--disable-gpu` 一起给：崩的是 XWayland 那条 GPU 路径，而这条路的唯一目的是置顶，
  *   用软件合成换它稳定（e2e 那条路也是这么跑的，见 scripts/e2e/run.sh）。
  *
+ * ★ **本机结论（2026-11-24，GNOME 50 / Electron 44）**：三次实测全部无法呈现窗口 ——
+ *   ①裸切 GPU SIGSEGV；②+`--disable-gpu` 软件渲染，`XGetWindowAttributes failed` 黑屏；
+ *   ③再加 `enable-transparent-visuals` + 主窗口延迟 150ms（等合成器）仍旧黑屏。
+ *   transparent 透明窗口在本机 XWayland 上**彻底画不出来**，此路径对本机不可用；
+ *   开关与延迟保留（其它环境可能可用），但别再在本机上花时间。
+ *
  * ★ 必须赶在 app ready 之前设：Chromium 只在启动时读一次平台，运行中改不了 —— 所以它和
  *   SONGLOFT_USER_DATA 一样放在文件顶部这一段。
  */
 if (process.platform === 'linux' && process.env.SONGLOFT_OZONE === 'x11') {
   app.commandLine.appendSwitch('ozone-platform', 'x11')
   app.commandLine.appendSwitch('disable-gpu')
+  // X11 的透明 visual 选择：transparent 窗口拿不到 ARGB visual 时，
+  // 软件呈现器会报 XGetWindowAttributes failed 且窗口画不出来（2026-11-24 实测）。
+  // 强制启用透明 visual 是 X11 透明窗口的经典对策；Wayland 下无此开关的需求。
+  app.commandLine.appendSwitch('enable-transparent-visuals')
+  // 防呆：Wayland 会话下走 XWayland，透明窗口在本机实测无法呈现（见上注释的三次黑屏）。
+  // 不强行覆盖用户的 x11 选择（置顶需求仍可能需要它），但要让黑屏的原因当场可见 ——
+  // 不打这条，现象只是「进程活着、窗口永远不出来」，排查者会从零开始再踩一遍。
+  const waylandSession =
+    process.env.XDG_SESSION_TYPE === 'wayland' || Boolean(process.env.WAYLAND_DISPLAY)
+  if (waylandSession) {
+    console.warn(
+      '[Songloft-Desktop] SONGLOFT_OZONE=x11：Wayland 会话下走的是 XWayland，' +
+        '透明窗口在 GNOME 50+ / Electron 44 上实测无法呈现（窗口将不显示）。' +
+        '原生 Wayland 才是本环境的可用模式；x11 口子仅供纯 X11 会话或置顶调试。'
+    )
+  }
+}
+
+/**
+ * Linux 的截图变暗缓解：外部截图工具（微信截图 / GNOME 截图）截出来的成图里，
+ * 本应用窗口比屏显明显偏暗 —— 屏幕上颜色正常，截图里整体压暗一档。
+ *
+ * 根因在 Chromium 原生 Wayland 的颜色管线（上游 issues.chromium.org/471769943，
+ * vscode#284464 同象）：wp-color-manager-v1 色彩管理协议下的合成与截图走的
+ * 颜色变换不一致，截到的帧带了额外的 gamma / 色调映射。两个开关：
+ *   · `force-color-profile=srgb` —— 强制按 sRGB 处理屏幕色彩，跳过 ICC / 广色域
+ *     映射（本机内屏是 sRGB 色域 LCD，无可感知副作用；X11 下同样无害）。
+ *   · `disable-features=WaylandWpColorManagerV1` —— 禁掉 Wayland 色彩管理协议
+ *     客户端，颜色走 sRGB 直通；协议不存在时 Chromium 自行忽略，无害。
+ *     **只在原生 Wayland 下加**（usesNativeWayland 的判定已把 x11 口子算进去）。
+ *
+ * ★ 若将来还需要 disable 其它 feature，必须合并进**同一个** disable-features 值
+ *   （逗号分隔）—— 后一次 appendSwitch 会整体覆盖前一次。
+ * ★ 与上面 x11 口子同理，必须赶在 app ready 之前设，Chromium 只读一次。
+ * ★ 已桌面验证（2026-11-24）：加开关后原生 Wayland 下截图成图不再偏暗，保留。
+ */
+if (process.platform === 'linux') {
+  app.commandLine.appendSwitch('force-color-profile', 'srgb')
+  if (usesNativeWayland()) {
+    app.commandLine.appendSwitch('disable-features', 'WaylandWpColorManagerV1')
+  }
 }
 
 /**
@@ -928,8 +975,19 @@ if (gotTheLock) {
     if (localSession) {
       openMiniWindow('mini-host')
     } else {
-      mainWindow = createMainWindow(store)
-      attachWindowHandlers(mainWindow)
+      const boot = (): void => {
+        mainWindow = createMainWindow(store)
+        attachWindowHandlers(mainWindow)
+      }
+      /*
+       * X11（XWayland）口子下，透明窗口要**等合成器就绪再创建**（~150ms）：合成器没就绪
+       * 就 new BrowserWindow，transparent 的 ARGB surface 挂不上，窗口整个画不出来
+       * （2026-11-24 实测：XGetWindowAttributes failed，ready-to-show 永不来，只剩 1.5s 兜底）。
+       * Wayland / Windows / macOS 不需要，零延迟直开。延迟期间 mainWindow 为 null 是安全的：
+       * 引用它的都是回调（installAppMenu / 迷你窗接线 / activate），此刻不会被触发。
+       */
+      if (process.env.SONGLOFT_OZONE === 'x11') setTimeout(boot, 150)
+      else boot()
     }
 
     // 托盘支持探测是异步的（DBus 询问），结果供 close 拦截与托盘菜单使用；不等它，越快越好
