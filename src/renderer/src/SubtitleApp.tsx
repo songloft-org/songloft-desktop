@@ -3,6 +3,8 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import {
   SUBTITLE_FONT_SIZE_MAX,
   SUBTITLE_FONT_SIZE_MIN,
+  SUBTITLE_LYRIC_OFFSET_RANGE,
+  SUBTITLE_LYRIC_OFFSET_STEP,
   SUBTITLE_TITLEBAR_OPACITY_FLOOR,
   SUBTITLE_WIDTH,
   type AppSettings,
@@ -13,6 +15,9 @@ import { Tooltip } from './components/ui/Tooltip'
 import { useSettings } from './state/useSettings'
 
 const clamp = (v: number, min: number, max: number): number => Math.min(max, Math.max(min, v))
+
+/** 偏移显示口径：正数带 +，0 原样（滑到 ±10s 封顶） */
+const fmtOffset = (v: number): string => (v > 0 ? `+${v}s` : v < 0 ? `${v}s` : '0s')
 
 /** 颜色输入框在「还没自定义过」（空串）时的兜底色 —— 只影响拾色器初值，不写回设置 */
 const COLOR_FALLBACK = '#888888'
@@ -105,6 +110,9 @@ export function SubtitleApp() {
   const cur = snap?.cur ?? ''
   const next = snap?.next ?? ''
   const hasLyric = snap?.hasLyric ?? false
+  /* position 已含用户偏移；words 是当前句的逐字时间轴（纯文本歌词为空数组） */
+  const position = snap?.position ?? 0
+  const words = snap?.words ?? []
 
   const rowStyle = (px: number): React.CSSProperties => ({
     height: `${px}px`,
@@ -170,7 +178,34 @@ export function SubtitleApp() {
             color: hasLyric ? playedColor : 'var(--color-ink-3)'
           }}
         >
-          {hasLyric ? cur : '暂无歌词'}
+          {hasLyric && words.length > 0
+            ? /* 逐字亮起：已唱整词上主题色；正在唱的词按区间进度做双色渐变填充；
+               没唱到的词用未播放色。position 已含偏移（推流处换算好）。 */
+              words.map((w, i) => {
+                const pct =
+                  position >= w.end
+                    ? 100
+                    : position <= w.start
+                      ? 0
+                      : ((position - w.start) / (w.end - w.start)) * 100
+                const style: React.CSSProperties =
+                  pct >= 100
+                    ? { color: playedColor }
+                    : pct > 0
+                      ? {
+                          color: 'transparent',
+                          background: `linear-gradient(90deg, ${playedColor} ${pct}%, ${unplayedColor} ${pct}%)`,
+                          WebkitBackgroundClip: 'text',
+                          backgroundClip: 'text'
+                        }
+                      : { color: unplayedColor }
+                return (
+                  <span key={i} style={style}>
+                    {w.text}
+                  </span>
+                )
+              })
+            : cur || (hasLyric ? '' : '暂无歌词')}
         </div>
         <div
           className="truncate text-center"
@@ -288,6 +323,50 @@ function SubtitleSettings(props: {
         onFollow={(follow) => onPatch({ subtitleUnplayedFollow: follow })}
         onColor={(color) => onPatch({ subtitleUnplayedColor: color })}
       />
+
+      {/* 进度微调：亮起跟不上 / 抢跑了就 ±0.5s 地挪，直到跟得上嘴。点数值一键归零。 */}
+      <div className="mb-0 flex items-center justify-between">
+        <span className="text-[11px] text-ink-2">进度微调</span>
+        <div className="flex items-center gap-1.5">
+          <button
+            className="grid h-5.5 w-5.5 cursor-pointer place-items-center rounded-[5px] border border-solid border-line bg-surface-2 text-ink-2 hover:border-accent hover:text-accent"
+            title="歌词提前 0.5 秒"
+            onClick={() =>
+              onPatch({
+                subtitleLyricOffset: clamp(
+                  settings.subtitleLyricOffset - SUBTITLE_LYRIC_OFFSET_STEP,
+                  -SUBTITLE_LYRIC_OFFSET_RANGE,
+                  SUBTITLE_LYRIC_OFFSET_RANGE
+                )
+              })
+            }
+          >
+            −
+          </button>
+          <button
+            className="w-9 cursor-pointer text-center text-[10px] font-semibold text-accent"
+            title="点击归零"
+            onClick={() => onPatch({ subtitleLyricOffset: 0 })}
+          >
+            {fmtOffset(settings.subtitleLyricOffset)}
+          </button>
+          <button
+            className="grid h-5.5 w-5.5 cursor-pointer place-items-center rounded-[5px] border border-solid border-line bg-surface-2 text-ink-2 hover:border-accent hover:text-accent"
+            title="歌词延后 0.5 秒"
+            onClick={() =>
+              onPatch({
+                subtitleLyricOffset: clamp(
+                  settings.subtitleLyricOffset + SUBTITLE_LYRIC_OFFSET_STEP,
+                  -SUBTITLE_LYRIC_OFFSET_RANGE,
+                  SUBTITLE_LYRIC_OFFSET_RANGE
+                )
+              })
+            }
+          >
+            +
+          </button>
+        </div>
+      </div>
     </div>
   )
 }

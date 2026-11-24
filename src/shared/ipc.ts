@@ -415,6 +415,9 @@ export const SUBTITLE_FONT_SIZE_MIN = 16
 export const SUBTITLE_FONT_SIZE_MAX = 64
 /** 标题栏不透明度的地板（%）：需求明说「不低于 70%」——拖拽把手太透会抓不住 */
 export const SUBTITLE_TITLEBAR_OPACITY_FLOOR = 70
+/** 歌词进度微调的范围与步进（秒）：±10s、每按一下 0.5s —— 0.5 的二进制表示精确，连按不积累误差 */
+export const SUBTITLE_LYRIC_OFFSET_RANGE = 10
+export const SUBTITLE_LYRIC_OFFSET_STEP = 0.5
 
 /**
  * 歌词窗要显示的歌词快照 —— 主窗口算好推过来的**三行**。
