@@ -345,7 +345,9 @@ export function App() {
     idx: String(index + 1).padStart(2, '0'),
     tt: track.title,
     dur: track.duration.replace(/^0/, ''),
-    cur: index === curIdx
+    cur: index === curIdx,
+    cv: track.coverUrl ?? null,
+    artist: track.artist
   }))
 
   const toggleMiniQueue = () => {

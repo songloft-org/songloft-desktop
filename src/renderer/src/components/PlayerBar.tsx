@@ -268,7 +268,9 @@ export function PlayerBar({
               idx: String(i + 1).padStart(2, '0'),
               tt: t.title,
               dur: t.duration,
-              cur: i === curIdx
+              cur: i === curIdx,
+              cv: t.coverUrl ?? null,
+              artist: t.artist
             }))}
             onRowClick={onPlayIdx}
             onRemove={onRemoveIdx}
