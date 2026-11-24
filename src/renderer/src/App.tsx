@@ -5,6 +5,7 @@ import type { PlayMode, Song as ServerSong } from '@shared/types'
 
 import { getRandomSongs } from './api/endpoints'
 import { BigScreen } from './components/BigScreen'
+import { DlnaDialog } from './components/DlnaDialog'
 import { ExtendedMode } from './components/ExtendedMode'
 import type { ExtView } from './components/ExtensionsPane'
 import { HomePane } from './components/HomePane'
@@ -21,6 +22,7 @@ import { WinTopBar } from './components/WinTopBar'
 import type { PaneId, Track } from './lib/data'
 import { gradOf } from './lib/grad-of'
 import { rowDuration } from './lib/song-row'
+import { subscribeCastState, useDlna } from './state/dlna'
 import { useAuth } from './state/useAuth'
 import { primeAudio, usePlayer } from './state/usePlayer'
 import { usePlaylists } from './state/usePlaylists'
@@ -330,6 +332,15 @@ export function App() {
     return () => window.removeEventListener('keydown', onKey)
   }, [fullPlayer, setFullPlayer])
 
+  // 投送（DLNA）：接住主进程推来的设备状态（2 秒一轮，含「这一首播完了」的一次性事件），
+  // 并接回可能还开着的投送会话 —— 会话在主进程常驻，渲染层刷新 / 重开窗口后
+  // 设备这会儿可能还在放，不接回来界面就会以为没在投送（没有会话时 sync 自己安静退出）
+  useEffect(() => {
+    const disposeCast = subscribeCastState()
+    void useDlna.getState().sync()
+    return disposeCast
+  }, [])
+
   const miniRows: QueueRow[] = queue.map((track, index) => ({
     idx: String(index + 1).padStart(2, '0'),
     tt: track.title,
@@ -528,6 +539,9 @@ export function App() {
               />
             </div>
           ) : null}
+
+          {/* 投送设备选择（控制栏 / 大屏那颗投送钮点出来；自己 portal 到 .win） */}
+          <DlnaDialog />
         </div>
 
         {/*
