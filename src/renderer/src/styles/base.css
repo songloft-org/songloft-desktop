@@ -412,3 +412,23 @@ textarea,
   user-select: text;
   cursor: text;
 }
+
+/* ── Toast 提示条（ToastHost.tsx）────────────────────────────────────────
+   右上角常驻宿主；进场从右侧滑入，离场淡出右移（leaving 由 store 标记，
+   200ms 过渡结束才真正从列表里摘掉 —— 期间占位还在，后面几条不会跳位）。 */
+@keyframes toast-in {
+  from {
+    opacity: 0;
+    transform: translateX(14px);
+  }
+}
+.toast-item {
+  animation: toast-in 0.18s ease-out;
+}
+.toast-item[data-leaving='true'] {
+  opacity: 0;
+  transform: translateX(14px);
+  transition:
+    opacity 0.2s ease-in,
+    transform 0.2s ease-in;
+}

@@ -17,6 +17,7 @@ import { PlayerBar } from './components/PlayerBar'
 import { SettingsPane } from './components/SettingsPanel'
 import { Sidebar } from './components/Sidebar'
 import { SubtitleMode } from './components/SubtitleMode'
+import { ToastHost } from './components/ui/ToastHost'
 import { WinTopBar } from './components/WinTopBar'
 import type { PaneId, Track } from './lib/data'
 import { gradOf } from './lib/grad-of'
@@ -551,6 +552,9 @@ export function App() {
         onThemeMode={(themeMode) => update({ themeMode })}
         onClose={() => setOverlay(null)}
       />
+
+      {/* Toast 宿主（右上角）：迷你形态不挂 —— 迷你条整窗 320px 宽，toast 会盖满它 */}
+      {windowForm !== 'mini' ? <ToastHost /> : null}
     </>
   )
 }
