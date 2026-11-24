@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent } from 'react'
 import type { PlaybackContext, Song as ServerSong } from '@shared/types'
 import { getPlaylistSongs } from '@/api/endpoints'
-import { songToRow } from '@/lib/song-row'
+import { sec as secOf } from '@/lib/format'
+import { songToRow, type LibraryRow } from '@/lib/song-row'
 import { useAuth } from '@/state/useAuth'
 import { usePlayer } from '@/state/usePlayer'
 import { usePlaylists } from '@/state/usePlaylists'
@@ -25,10 +26,13 @@ export type Playlist = {
 }
 
 const SORTS: [string, string][] = [
+  ['加入时间', '早 → 晚'],
+  ['加入时间', '晚 → 早'],
   ['名称', 'A → Z'],
   ['歌手', 'A → Z'],
   ['专辑', 'A → Z'],
-  ['时长', '短 → 长']
+  ['时长', '长 → 短'],
+  ['年份', '新 → 旧']
 ]
 // 与 wbui / MusicPanes 的 DD_ITEM 同一份串（原稿 pdBuildSort 的 dd-item 结构）
 const DD_ITEM =
@@ -271,15 +275,16 @@ export function PlaylistDetail({
       const ka = dim === 'artist' ? a.r : dim === 'album' ? a.b : a.gen || ''
       const kb = dim === 'artist' ? b.r : dim === 'album' ? b.b : b.gen || ''
       if (dim && ka !== kb) return ka.localeCompare(kb, 'zh')
-      if (sortIdx === 1) return a.r.localeCompare(b.r, 'zh')
-      if (sortIdx === 2) return a.b.localeCompare(b.b, 'zh')
-      if (sortIdx === 3) {
-        const sec = (d: string) => {
-          const x = d.split(':')
-          return Number(x[0]) * 60 + Number(x[1])
-        }
-        return sec(a.d) - sec(b.d)
+      // 加入时间 早 → 晚（默认）/ 晚 → 早：缺 added_at 的行一律沉底
+      if (sortIdx === 0 || sortIdx === 1) {
+        const miss = sortIdx === 0 ? Number.POSITIVE_INFINITY : Number.NEGATIVE_INFINITY
+        const ts = (s: LibraryRow) => (s.adAt ? Date.parse(s.adAt) : miss)
+        return sortIdx === 0 ? ts(a) - ts(b) : ts(b) - ts(a)
       }
+      if (sortIdx === 3) return a.r.localeCompare(b.r, 'zh')
+      if (sortIdx === 4) return a.b.localeCompare(b.b, 'zh')
+      if (sortIdx === 5) return secOf(b.d) - secOf(a.d)
+      if (sortIdx === 6) return (b.yr ?? 0) - (a.yr ?? 0)
       return a.t.localeCompare(b.t, 'zh')
     })
 
