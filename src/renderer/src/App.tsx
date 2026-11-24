@@ -407,7 +407,7 @@ export function App() {
                   ) : null}
                   {visitedPanes.has('library') ? (
                     <div
-                      className="page-keep flex min-h-0 flex-1 flex-col"
+                      className="page-keep lib-outer flex min-h-0 flex-1 flex-col overflow-x-hidden overflow-y-auto"
                       data-hidden={pane !== 'library' ? 'true' : undefined}
                     >
                       <LibraryPane active={pane === 'library'} />
@@ -423,7 +423,7 @@ export function App() {
                   ) : null}
                   {visitedPanes.has('liked') ? (
                     <div
-                      className="page-keep flex min-h-0 flex-1 flex-col"
+                      className="page-keep lib-outer flex min-h-0 flex-1 flex-col overflow-x-hidden overflow-y-auto"
                       data-hidden={pane !== 'liked' ? 'true' : undefined}
                     >
                       <LikedPane active={pane === 'liked'} />
@@ -431,7 +431,7 @@ export function App() {
                   ) : null}
                   {visitedPanes.has('recent') ? (
                     <div
-                      className="page-keep flex min-h-0 flex-1 flex-col"
+                      className="page-keep lib-outer flex min-h-0 flex-1 flex-col overflow-x-hidden overflow-y-auto"
                       data-hidden={pane !== 'recent' ? 'true' : undefined}
                     >
                       <RecentPane active={pane === 'recent'} />
