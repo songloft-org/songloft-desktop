@@ -270,12 +270,6 @@ const CACHE_MAX_OPTS = [
   { value: 7, label: '50 GB' },
   { value: 8, label: '100 GB' }
 ] as const satisfies readonly SelectOption[]
-const CACHE_FORMAT_OPTS = [
-  { value: 0, label: '原始（不转码）' },
-  { value: 1, label: 'MP3 320k' },
-  { value: 2, label: 'AAC 256k' },
-  { value: 3, label: 'Opus 160k' }
-] as const satisfies readonly SelectOption[]
 const CLIENT_CACHE_MAX_OPTS = [
   { value: 0, label: '不限制' },
   { value: 1, label: '1 GB' },
@@ -305,23 +299,26 @@ function cacheMaxLabel(bytes: number): string {
 }
 
 /*
- * 缓存转码格式：设计稿的 4 档折算成后端的 format + quality 两维
- * （AAC 落 m4a 容器、Opus 落 ogg 容器；码率只对有损格式生效）。
- * 服务端存着档位外的组合时界面回落显示为「原始」—— 只影响显示，写回不会破坏它。
+ * 落盘转码的两个维度，取值域来自后端（swagger + scan.go 校验）：
+ *   transcode_format ∈ '' / mp3 / m4a / ogg / flac / wav（空 = 不转码，按原格式落盘）
+ *   transcode_quality ∈ '' / 320 / 192 / 128（空或非法 = 最高质量，只对有损格式生效）
+ * 码率下拉只在选了有损格式时出现（与旧版口径一致）。
  */
-const TRANSCODE_COMBOS = [
-  { format: '', quality: '' },
-  { format: 'mp3', quality: '320' },
-  { format: 'm4a', quality: '256' },
-  { format: 'ogg', quality: '160' }
-] as const
-
-function transcodeIdx(cfg: CacheConfig): number {
-  const idx = TRANSCODE_COMBOS.findIndex(
-    (c) => c.format === cfg.transcode_format && c.quality === cfg.transcode_quality
-  )
-  return idx >= 0 ? idx : 0
-}
+const TRANSCODE_FORMAT_OPTS: SelectOption<string>[] = [
+  { value: '', label: '原始（不转码）' },
+  { value: 'mp3', label: 'MP3' },
+  { value: 'm4a', label: 'M4A' },
+  { value: 'ogg', label: 'OGG' },
+  { value: 'flac', label: 'FLAC' },
+  { value: 'wav', label: 'WAV' }
+]
+const TRANSCODE_QUALITY_OPTS: SelectOption<string>[] = [
+  { value: '', label: '最高质量' },
+  { value: '320', label: '320 kbps' },
+  { value: '192', label: '192 kbps' },
+  { value: '128', label: '128 kbps' }
+]
+const LOSSY_FORMATS = new Set(['mp3', 'm4a', 'ogg'])
 const UPDATE_MODE_OPTS = [
   { value: 0, label: '仅检查更新' },
   { value: 1, label: '关闭更新' },
@@ -1875,23 +1872,49 @@ export function SettingsPane({
                 sub="网络歌曲落盘时统一转成这个格式；「原始」按上游原格式存。转码需要后端有 ffmpeg"
               >
                 <div className="sr-ctl">
-                  {/* 4 档折算成后端的 format + quality 两维（AAC→m4a、Opus→ogg） */}
+                  {/* 值直传后端（swagger：format ∈ mp3/m4a/ogg/flac/wav，空 = 不转码） */}
                   <Select
                     label="缓存转码格式"
-                    value={serverCfg ? transcodeIdx(serverCfg) : 0}
-                    options={CACHE_FORMAT_OPTS}
-                    onChange={(idx) =>
+                    value={serverCfg?.transcode_format ?? ''}
+                    options={TRANSCODE_FORMAT_OPTS}
+                    onChange={(format) =>
                       writeCacheConfig(
+                        // 从有损切走时把码率一并清掉：非法码率后端会回落「最高质量」
                         {
-                          transcode_format: TRANSCODE_COMBOS[idx].format,
-                          transcode_quality: TRANSCODE_COMBOS[idx].quality
+                          transcode_format: format,
+                          transcode_quality: LOSSY_FORMATS.has(format)
+                            ? (serverCfg?.transcode_quality ?? '')
+                            : ''
                         },
-                        '缓存转码格式已保存'
+                        format === '' ? '已改为不转码 · 按上游原格式落盘' : '缓存转码格式已保存'
                       )
                     }
                   />
                 </div>
               </Row>
+              {serverCfg && LOSSY_FORMATS.has(serverCfg.transcode_format) ? (
+                <Row
+                  title="转码码率"
+                  tag
+                  sub="只对 MP3 / M4A / OGG 生效；「最高质量」交给编码器自行决定"
+                >
+                  <div className="sr-ctl">
+                    {/* 后端对非法码率的处理就是回落最高质量，这里照样显示成最高质量 */}
+                    <Select
+                      label="转码码率"
+                      value={
+                        ['320', '192', '128'].includes(serverCfg.transcode_quality)
+                          ? serverCfg.transcode_quality
+                          : ''
+                      }
+                      options={TRANSCODE_QUALITY_OPTS}
+                      onChange={(quality) =>
+                        writeCacheConfig({ transcode_quality: quality }, '转码码率已保存')
+                      }
+                    />
+                  </div>
+                </Row>
+              ) : null}
               <Row
                 title="清理缓存"
                 tag
