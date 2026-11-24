@@ -158,8 +158,8 @@ export function PlaylistDetail({
     setDim('')
     setShowHidden(false)
     setPlayId('')
-    const scroller = bodyRef.current?.firstElementChild as HTMLElement | null
-    scroller?.scrollTo(0, 0)
+    // 滚动层=详情根（paneRef）：列表根已切 flow 外滚形态，不再自身可滚
+    paneRef.current?.scrollTo(0, 0)
     loadSongs() // 真数据源：重新拉一遍歌单歌曲
     notify('已重新读取「' + playlist.name + '」')
     window.setTimeout(() => setRefreshing(false), 720)
@@ -340,8 +340,7 @@ export function PlaylistDetail({
     }
     setPlayId(visible[0].id)
     void usePlayer.getState().playSongs(rawSorted, 0, playCtx)
-    const scroller = bodyRef.current?.firstElementChild as HTMLElement | null
-    scroller?.scrollTo(0, 0)
+    paneRef.current?.scrollTo(0, 0)
     notify(
       '播放「' + playlist.name + '」全部 ' + visible.length + ' 首 · 从「' + visible[0].t + '」开始'
     )
@@ -378,9 +377,12 @@ export function PlaylistDetail({
   }
 
   return (
+    /* 滚动层=详情根（与曲库同款外滚形态）：根撑满 page-keep，右缘即窗缘，
+         挂 .lib-outer 复用窗缘滚动条样式组；内容（头部/工具栏/列表/页脚）自然长高，
+         由本层统一滚——列表根用 flow 形态不再自带滚动（见 LibraryList 的 flow 注释）。 */
     <div
       ref={paneRef}
-      className="content on flex-1 overflow-hidden relative px-7.5 py-6.5"
+      className="content on lib-outer flex-1 overflow-x-hidden overflow-y-auto relative px-7.5 py-6.5"
       data-pane="pl-detail"
     >
       <div className="pd-head items-start flex flex-none gap-3.5">
@@ -558,9 +560,10 @@ export function PlaylistDetail({
         </div>
       ) : null}
 
-      <div ref={bodyRef} className="flex flex-1 flex-col min-h-0" id="pd-body">
+      <div ref={bodyRef} className="flex flex-1 flex-col" id="pd-body">
         {visible.length ? (
           <LibraryList
+            flow
             songs={inf.items}
             view={view}
             current={currentId ?? playId}
