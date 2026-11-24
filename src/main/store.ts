@@ -191,6 +191,10 @@ function normalizeUiSettings(raw: Partial<ClientUiSettings> | undefined): Client
   if (typeof raw.lastAccent === 'string' && /^#[0-9a-fA-F]{6}$/.test(raw.lastAccent)) {
     out.lastAccent = raw.lastAccent
   }
+  // 迁移兜底：lastAccent 字段晚于 accent 存在 —— 旧配置里自定义过主题色（accent 非空）
+  // 但记忆值还没来得及写。首次读盘时补记，否则之后切到「跟随主题」清掉 accent，
+  // 那份历史自定义色就永久丢了（取色块从此再也显不出来）。
+  if (out.lastAccent === '' && out.accent !== '') out.lastAccent = out.accent
   // 自定义底色 / 文字色种子，同一条规则（明亮 / 暗黑各一份）
   for (const key of ['surfaceLight', 'surfaceDark', 'inkLight', 'inkDark'] as const) {
     const value = raw[key]
