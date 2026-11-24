@@ -597,7 +597,14 @@ export function App() {
               subtitleOn={subtitleWinOpen}
               onSubtitle={() => void window.songloft.subtitle.setOpen(!subtitleWinOpen)}
             />
-            {miniQueueOpen ? <QueuePanel rows={miniRows} onClose={toggleMiniQueue} /> : null}
+            {miniQueueOpen ? (
+              <QueuePanel
+                rows={miniRows}
+                onClose={toggleMiniQueue}
+                onRowClick={onPlayIdx}
+                onRemove={onRemoveIdx}
+              />
+            ) : null}
           </div>
         </div>
       </div>
