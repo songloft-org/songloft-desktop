@@ -2,15 +2,12 @@ import { useEffect, useRef, useState, type CSSProperties, type PointerEvent } fr
 import { CoverArt, Icon } from './ui/Icon'
 import { CoverImg } from './ui/CoverImg'
 import { MODES } from './PlayerBar'
+import { PlayerProgress } from './PlayerProgress'
+import { Slider } from './ui/Slider'
 import { Tooltip } from './ui/Tooltip'
+import { formatDuration, sec } from '@/lib/format'
+import { usePlayer } from '@/state/usePlayer'
 import type { Track } from '@/lib/data'
-
-/** mock 播放进度：统一「已播 01:24」，按各曲时长换算进度条宽度 */
-const ELAPSED = 84
-const toSecs = (d: string) => {
-  const [m, s] = d.split(':').map(Number)
-  return m * 60 + s
-}
 
 const ICON_BTN =
   'icon-btn [&_.icon]:h-[15px] [&_.icon]:w-[15px] text-ink-2 grid duration-[150ms] h-6.5 hover:bg-surface-2 hover:text-ink place-items-center rounded-md transition-all w-6.5'
@@ -52,6 +49,27 @@ export function BigScreen({
   // —— 进出场：closing 态挂退场动画类，播完再回落；closingRef 防 Esc 连按重入
   const [closing, setClosing] = useState(false)
   const closingRef = useRef(false)
+
+  /*
+   * 进度 / 时间 / 音量（接真播放状态）：与播放条同一套口径 —— scrub 本地持有、
+   * 拖动期间时间行跟手；duration 优先播放器实时值，无则退曲目元数据。
+   */
+  const currentTime = usePlayer((s) => s.currentTime)
+  const playerDuration = usePlayer((s) => s.duration)
+  const seek = usePlayer((s) => s.seek)
+  const seekBy = usePlayer((s) => s.seekBy)
+  const [scrub, setScrub] = useState<number | null>(null)
+  const metaDuration = sec(track.duration)
+  const duration =
+    playerDuration > 0 ? playerDuration : Number.isNaN(metaDuration) ? 0 : metaDuration
+  const position = scrub ?? currentTime
+  const volume = usePlayer((s) => s.volume)
+  const muted = usePlayer((s) => s.muted)
+  const setVolume = usePlayer((s) => s.setVolume)
+  const toggleMute = usePlayer((s) => s.toggleMute)
+  const flushVolume = usePlayer((s) => s.flushVolume)
+  const muteIcon = muted || volume === 0 ? 'i-volume-x' : 'i-volume'
+
   const exit = () => {
     if (closingRef.current) return
     closingRef.current = true
@@ -220,9 +238,14 @@ export function BigScreen({
           </div>
         </div>
         <div className="playbar bg-surface border-line border-t relative z-1">
-          <div className="progress-top [&_i::after]:bg-accent [&_i::after]:content-[''] [&_i::after]:h-2 [&_i::after]:absolute [&_i::after]:rounded-full [&_i::after]:-right-1 [&_i::after]:top-[-2.5px] [&_i::after]:w-2 [&_i]:bg-accent [&_i]:block [&_i]:h-full [&_i]:relative [&_i]:w-[38%] bg-line h-[3px] left-0 absolute right-0 top-[-1px] z-2">
-            <i style={{ width: `${Math.round((ELAPSED / toSecs(track.duration)) * 100)}%` }}></i>
-          </div>
+          <PlayerProgress
+            duration={duration}
+            position={currentTime}
+            scrub={scrub}
+            onScrub={setScrub}
+            onSeek={seek}
+            onSeekBy={seekBy}
+          />
           <div className="ctrl-row [&_.icon-btn]:h-6.5 [&_.icon-btn]:w-6.5 items-center grid gap-3 grid-cols-[1fr_auto_1fr] h-14 pb-0 pt-1.5 px-4">
             <div className="ctrl-left items-center flex gap-2.5 min-w-0">
               <Tooltip content="喜欢">
@@ -267,7 +290,7 @@ export function BigScreen({
             </div>
             <div className="ctrl-right items-end flex flex-col gap-[3px] @max-[640px]/big:items-center">
               <div className="time [&_b]:text-ink-2 [&_b]:font-semibold text-ink-3 text-[11px] whitespace-nowrap">
-                <b>01:24</b> / {track.duration}
+                <b>{formatDuration(position)}</b> / {formatDuration(duration)}
               </div>
               <div className="ctrl-right-actions items-center flex gap-1 @max-[640px]/big:hidden">
                 <Tooltip content="桌面歌词">
@@ -280,10 +303,24 @@ export function BigScreen({
                     <Icon name="i-queue" />
                   </button>
                 </Tooltip>
-                <Icon name="i-volume" className="h-4 w-4" />
-                <div className="volbar [&_i]:bg-accent [&_i]:block [&_i]:h-full [&_i]:w-[60%] bg-line h-[3px] ml-0.5 overflow-hidden rounded-xs w-13">
-                  <i></i>
-                </div>
+                <Tooltip content={muted ? '取消静音' : '静音'}>
+                  <button
+                    className={`icon-btn mute ${ICON_BTN}${muted ? ' on' : ''}`}
+                    onClick={toggleMute}
+                  >
+                    <Icon name={muteIcon} />
+                  </button>
+                </Tooltip>
+                <Slider
+                  value={muted ? 0 : volume * 100}
+                  max={100}
+                  onChange={(v) => setVolume(v / 100)}
+                  onCommit={(v) => {
+                    setVolume(v / 100)
+                    flushVolume()
+                  }}
+                  ariaLabel="音量"
+                />
               </div>
             </div>
           </div>
