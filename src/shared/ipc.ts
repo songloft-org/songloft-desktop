@@ -41,6 +41,11 @@ export const IPC = {
   windowMiniLayout: 'window:mini-layout',
   /** 启动后做一次 1px 尺寸微调：强制 Chromium 重算窗口的拖拽/非拖拽区域 */
   windowNudge: 'window:nudge',
+  /**
+   * 登录态窗口锁：true = 锁死当前尺寸并堵死一切最大化途径（登录页专用），
+   * false = 恢复。作用于发来这条 IPC 的那个窗口（迷你形态恒为解锁态，见 window-form.ts）
+   */
+  windowSetLocked: 'window:set-locked',
   trayUpdate: 'tray:update',
   openExternal: 'shell:open-external',
   /** 弹保存框把文本写盘（导出歌单备份；渲染层没有文件系统权限） */
