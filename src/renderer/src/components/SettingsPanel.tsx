@@ -2,10 +2,13 @@ import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { Switch } from '@headlessui/react'
 import {
+  cleanCache,
   cleanMissingSongs,
   computeFingerprints,
   exportPlaylists,
   findDuplicates,
+  getCacheConfig,
+  getCacheStats,
   getFailedFingerprints,
   getFingerprintProgress,
   getFingerprintStatus,
@@ -13,16 +16,23 @@ import {
   getScanProgress,
   importPlaylists,
   startMetadataRefresh,
-  startScan
+  startScan,
+  updateCacheConfig,
+  validateCacheDir
 } from '@/api/endpoints'
 import type { ApiClient } from '@/api/client'
+import { formatBytes, formatCount } from '@/lib/format'
 import { requireClient, useAuth } from '@/state/useAuth'
 import { isMetadataRefreshRunning, isScanRunning, useLibrary } from '@/state/useLibrary'
 import { Icon } from './ui/Icon'
 import { Select, type SelectOption } from './ui/Select'
 import { Tooltip } from './ui/Tooltip'
 import { DEFAULT_SETTINGS, type Settings } from '@/lib/settings'
+import type { LocalCacheStats } from '@shared/ipc'
 import type {
+  CacheConfig,
+  CacheDirCheck,
+  CacheStats,
   FingerprintProgress,
   FingerprintStatus,
   MetadataRefreshProgress,
@@ -276,6 +286,46 @@ const CLIENT_CACHE_MAX_OPTS = [
   { value: 2, label: '5 GB' },
   { value: 3, label: '10 GB' }
 ] as const satisfies readonly SelectOption[]
+
+/* 服务端缓存上限档位（字节，0 = 不限）：与 CACHE_MAX_OPTS 的档位名按位对应，
+   下拉直接以字节为值读写后端配置（updateCacheConfig 收的就是字节） */
+const CACHE_MAX_BYTES = [
+  0,
+  512 * 1024 ** 2,
+  1024 ** 3,
+  2 * 1024 ** 3,
+  5 * 1024 ** 3,
+  10 * 1024 ** 3,
+  20 * 1024 ** 3,
+  50 * 1024 ** 3,
+  100 * 1024 ** 3
+] as const
+
+/** 上限字节的显示文案：档位内用档位名，档位外退回通用字节格式化 */
+function cacheMaxLabel(bytes: number): string {
+  if (bytes <= 0) return '不限'
+  const idx = (CACHE_MAX_BYTES as readonly number[]).indexOf(bytes)
+  return idx >= 0 ? (CACHE_MAX_OPTS[idx]?.label ?? formatBytes(bytes)) : formatBytes(bytes)
+}
+
+/*
+ * 缓存转码格式：设计稿的 4 档折算成后端的 format + quality 两维
+ * （AAC 落 m4a 容器、Opus 落 ogg 容器；码率只对有损格式生效）。
+ * 服务端存着档位外的组合时界面回落显示为「原始」—— 只影响显示，写回不会破坏它。
+ */
+const TRANSCODE_COMBOS = [
+  { format: '', quality: '' },
+  { format: 'mp3', quality: '320' },
+  { format: 'm4a', quality: '256' },
+  { format: 'ogg', quality: '160' }
+] as const
+
+function transcodeIdx(cfg: CacheConfig): number {
+  const idx = TRANSCODE_COMBOS.findIndex(
+    (c) => c.format === cfg.transcode_format && c.quality === cfg.transcode_quality
+  )
+  return idx >= 0 ? idx : 0
+}
 const UPDATE_MODE_OPTS = [
   { value: 0, label: '仅检查更新' },
   { value: 1, label: '关闭更新' },
@@ -356,10 +406,15 @@ export function SettingsPane({
   const [exTreeOpen, setExTreeOpen] = useState<string[]>([])
   // 排除目录默认折叠：整行头部点击展开/收起（右侧只留「收起/展开」指示）
   const [exOpen, setExOpen] = useState(false)
-  // 缓存目录：'' = 后端默认（data/music_cache）；草稿只在弹窗里改，保存才落值
-  const [cachePath, setCachePath] = useState(settings.cachePath)
+  /* —— 缓存分区的实时状态：服务端配置与占用走 /cache-manage/*，本机占用走主进程 —— */
+  const [serverStats, setServerStats] = useState<CacheStats | null>(null)
+  const [serverCfg, setServerCfg] = useState<CacheConfig | null>(null)
+  const [clientStats, setClientStats] = useState<LocalCacheStats | null>(null)
+  // 缓存目录：草稿只在弹窗里改，保存才落值；「验证」的结论也只在弹窗里有效
   const [cacheDlgOpen, setCacheDlgOpen] = useState(false)
   const [cachePathDraft, setCachePathDraft] = useState('')
+  const [cacheCheck, setCacheCheck] = useState<CacheDirCheck | null>(null)
+  const [cacheChecking, setCacheChecking] = useState(false)
   // 检测重复的下拉菜单：portal 到 body fixed 定位（.set-main 滚动会裁 absolute 浮层）
   const [dupMenu, setDupMenu] = useState<{ x: number; y: number } | null>(null)
   const dupCaretRef = useRef<HTMLButtonElement | null>(null)
@@ -379,8 +434,6 @@ export function SettingsPane({
     )
     setExSaved(saved)
   }, [settings.excludedDirs])
-  useEffect(() => setCachePath(settings.cachePath), [settings.cachePath])
-
   useEffect(
     () => () => {
       window.clearTimeout(timer.current)
@@ -512,6 +565,23 @@ export function SettingsPane({
       .catch(() => undefined)
     void getFingerprintProgress(client)
       .then(setFpProg)
+      .catch(() => undefined)
+  }, [])
+
+  // 缓存占用与配置同理：服务端那份要会话，本机那份随时可读
+  useEffect(() => {
+    const client = tryClient()
+    if (client) {
+      void getCacheStats(client)
+        .then(setServerStats)
+        .catch(() => undefined)
+      void getCacheConfig(client)
+        .then(setServerCfg)
+        .catch(() => undefined)
+    }
+    void window.songloft.cache
+      .stats()
+      .then(setClientStats)
       .catch(() => undefined)
   }, [])
 
@@ -690,20 +760,124 @@ export function SettingsPane({
     })
   }
 
-  // 缓存目录保存：留空 = 回后端默认；行内 sub 跟着 cachePath 走
-  const saveCachePath = () => {
-    const v = cachePathDraft.trim()
-    void update({ cachePath: v })
-      .then(() => {
-        setCachePath(v)
-        setCacheDlgOpen(false)
-        notify(
-          v
-            ? '缓存目录已保存 · 新目录从下次落盘开始使用'
-            : '已保存 · 使用后端默认目录 data/music_cache'
-        )
+  /*
+   * —— 缓存分区 ——
+   * 服务端那份走 /cache-manage/*（要会话）；本机那份走主进程的 cache 桥（与会话无关）。
+   */
+  const loadServerCache = (): void => {
+    const client = tryClient()
+    if (!client) {
+      setServerStats(null)
+      setServerCfg(null)
+      return
+    }
+    void getCacheStats(client)
+      .then(setServerStats)
+      .catch(() => undefined)
+    void getCacheConfig(client)
+      .then(setServerCfg)
+      .catch(() => undefined)
+  }
+
+  // 服务端缓存配置写入：PUT 收完整配置，写完回读，界面永远显示真正落下的值
+  const writeCacheConfig = (
+    patch: Partial<{
+      max_size: number
+      cache_dir: string
+      transcode_format: string
+      transcode_quality: string
+    }>,
+    done: string
+  ): void => {
+    void runServer('cache-cfg', async (client) => {
+      const current = serverCfg
+      if (!current) throw new Error('尚未读到缓存配置，请刷新后重试')
+      await updateCacheConfig(client, {
+        max_size: patch.max_size ?? current.max_size,
+        cache_dir: patch.cache_dir ?? current.cache_dir,
+        transcode_format: patch.transcode_format ?? current.transcode_format,
+        transcode_quality: patch.transcode_quality ?? current.transcode_quality
       })
-      .catch((error: unknown) => notify('保存失败：' + errText(error)))
+      setServerCfg(await getCacheConfig(client))
+      setServerStats(await getCacheStats(client))
+      return done
+    })
+  }
+
+  const cleanServerCache = (): void => {
+    const client = tryClient()
+    if (!client) {
+      notify('这一项要登录服务器后才能使用')
+      return
+    }
+    const used = serverStats?.total_size ?? 0
+    if (
+      !window.confirm(
+        `清理全部服务端缓存（约 ${formatBytes(used)}）？曲库、歌单与播放记录不受影响。`
+      )
+    )
+      return
+    void runServer('cache-clean', async (c) => {
+      await cleanCache(c)
+      setServerStats(await getCacheStats(c))
+      return '服务端缓存已清理 · 下次播放重新拉取'
+    })
+  }
+
+  const cleanClientCache = (): void => {
+    void window.songloft.cache
+      .stats()
+      .then(async (stats) => {
+        if (
+          !window.confirm(
+            `清理本机缓存（约 ${formatBytes(stats.size)}）？封面图与接口响应之后要重新从服务器拉取。`
+          )
+        )
+          return
+        const next = await window.songloft.cache.clear()
+        setClientStats(next)
+        const freed = stats.size - next.size
+        notify(freed > 0 ? `已清理本机缓存 · 释放 ${formatBytes(freed)}` : '已清理本机缓存')
+      })
+      .catch((error: unknown) => notify('清理失败：' + errText(error)))
+  }
+
+  /** 缓存目录弹窗里的「验证」：只问后端这个目录能不能用，不动配置 */
+  const verifyCachePath = (): void => {
+    const client = tryClient()
+    if (!client) {
+      notify('这一项要登录服务器后才能使用')
+      return
+    }
+    const target = cachePathDraft.trim()
+    if (!target) {
+      notify('留空 = 使用后端默认目录')
+      return
+    }
+    setCacheChecking(true)
+    void validateCacheDir(client, target)
+      .then(setCacheCheck)
+      .catch((error: unknown) =>
+        setCacheCheck({
+          valid: false,
+          created: false,
+          total_size: 0,
+          free_size: 0,
+          error: errText(error)
+        })
+      )
+      .finally(() => setCacheChecking(false))
+  }
+
+  // 缓存目录保存：留空 = 回后端默认；写的是服务端 /cache-manage/config，不是本机偏好
+  const saveCachePath = (): void => {
+    writeCacheConfig(
+      { cache_dir: cachePathDraft.trim() },
+      cachePathDraft.trim()
+        ? '缓存目录已保存 · 新目录从下次落盘开始使用'
+        : '已保存 · 使用后端默认目录'
+    )
+    setCacheDlgOpen(false)
   }
 
   const set =
@@ -1425,7 +1599,13 @@ export function SettingsPane({
             <div id="cache-server" className="set-sec">
               <div className="sec-head">
                 <h5>服务器缓存</h5>
-                <button className="btn-soft sm ml-auto" onClick={() => notify('缓存统计已刷新')}>
+                <button
+                  className="btn-soft sm ml-auto"
+                  onClick={() => {
+                    loadServerCache()
+                    notify('缓存统计已刷新')
+                  }}
+                >
                   <Icon name="i-refresh" className="h-3 w-3" />
                   刷新
                 </button>
@@ -1433,32 +1613,49 @@ export function SettingsPane({
               <Row
                 title="占用"
                 tag
-                sub="536 个文件，已用 73%"
+                sub={
+                  serverStats
+                    ? `${formatCount(serverStats.file_count)} 个文件${
+                        serverStats.max_size > 0
+                          ? `，已用 ${Math.min(100, Math.round((serverStats.total_size / serverStats.max_size) * 100))}%`
+                          : '，未设上限'
+                      }`
+                    : '尚未登录服务器'
+                }
                 extra={
                   <>
                     <div className="lib-stat tall">
                       <div>
                         <span>已用</span>
-                        <b>3.65 GB</b>
+                        <b>{serverStats ? formatBytes(serverStats.total_size) : '—'}</b>
                       </div>
                       <div>
                         <span>上限</span>
-                        <b>5 GB</b>
+                        <b>{serverStats ? cacheMaxLabel(serverStats.max_size) : '—'}</b>
                       </div>
                       <div>
                         <span>文件数</span>
-                        <b>536</b>
+                        <b>{serverStats ? formatCount(serverStats.file_count) : '—'}</b>
                       </div>
                     </div>
-                    <div
-                      className="lib-prog"
-                      role="progressbar"
-                      aria-valuenow={73}
-                      aria-valuemin={0}
-                      aria-valuemax={100}
-                    >
-                      <i style={{ width: '73%' }}></i>
-                    </div>
+                    {serverStats && serverStats.max_size > 0 ? (
+                      <div
+                        className="lib-prog"
+                        role="progressbar"
+                        aria-valuenow={Math.min(
+                          100,
+                          Math.round((serverStats.total_size / serverStats.max_size) * 100)
+                        )}
+                        aria-valuemin={0}
+                        aria-valuemax={100}
+                      >
+                        <i
+                          style={{
+                            width: `${Math.min(100, Math.round((serverStats.total_size / serverStats.max_size) * 100))}%`
+                          }}
+                        ></i>
+                      </div>
+                    ) : null}
                   </>
                 }
               />
@@ -1468,22 +1665,50 @@ export function SettingsPane({
                 sub="超出后按最近最少使用淘汰旧文件；选「不限」缓存会一直长下去"
               >
                 <div className="sr-ctl">
-                  {/* 选项值在选项表里显式给出：原生 select 时代靠 value 属性绕过文案取值，现已统一 */}
+                  {/* 直接以字节为值读写 /cache-manage/config：服务端存着档位外的值时补一个当前值选项，别让它显示成别的档 */}
                   <Select
                     label="最大缓存大小"
-                    value={settings.cacheMax}
-                    options={CACHE_MAX_OPTS}
-                    onChange={set('cacheMax')}
+                    value={serverCfg?.max_size ?? 0}
+                    options={
+                      serverCfg &&
+                      !(CACHE_MAX_BYTES as readonly number[]).includes(serverCfg.max_size)
+                        ? [
+                            ...CACHE_MAX_OPTS.map((o, i) => ({
+                              value: CACHE_MAX_BYTES[i],
+                              label: o.label
+                            })),
+                            { value: serverCfg.max_size, label: formatBytes(serverCfg.max_size) }
+                          ]
+                        : CACHE_MAX_OPTS.map((o, i) => ({
+                            value: CACHE_MAX_BYTES[i],
+                            label: o.label
+                          }))
+                    }
+                    onChange={(bytes) =>
+                      writeCacheConfig(
+                        { max_size: bytes },
+                        bytes === 0 ? '已改为不限' : '缓存上限已保存'
+                      )
+                    }
                   />
                 </div>
               </Row>
-              <Row title="缓存目录" tag sub={cachePath || 'data/music_cache（默认）'}>
+              <Row
+                title="缓存目录"
+                tag
+                sub={
+                  serverCfg
+                    ? serverCfg.cache_dir || `${serverCfg.default_cache_dir}（默认）`
+                    : '尚未登录服务器'
+                }
+              >
                 <div className="sr-ctl">
                   {/* 验证 / 恢复默认 / 保存都收进弹窗，行内只留一个入口 */}
                   <button
                     className="lib-primary sm"
                     onClick={() => {
-                      setCachePathDraft(cachePath)
+                      setCachePathDraft(serverCfg?.cache_dir ?? '')
+                      setCacheCheck(null)
                       setCacheDlgOpen(true)
                     }}
                   >
@@ -1498,11 +1723,20 @@ export function SettingsPane({
                 sub="网络歌曲落盘时统一转成这个格式；「原始」按上游原格式存。转码需要后端有 ffmpeg"
               >
                 <div className="sr-ctl">
+                  {/* 4 档折算成后端的 format + quality 两维（AAC→m4a、Opus→ogg） */}
                   <Select
                     label="缓存转码格式"
-                    value={settings.cacheFormat}
+                    value={serverCfg ? transcodeIdx(serverCfg) : 0}
                     options={CACHE_FORMAT_OPTS}
-                    onChange={set('cacheFormat')}
+                    onChange={(idx) =>
+                      writeCacheConfig(
+                        {
+                          transcode_format: TRANSCODE_COMBOS[idx].format,
+                          transcode_quality: TRANSCODE_COMBOS[idx].quality
+                        },
+                        '缓存转码格式已保存'
+                      )
+                    }
                   />
                 </div>
               </Row>
@@ -1513,7 +1747,8 @@ export function SettingsPane({
               >
                 <button
                   className="btn-danger sm"
-                  onClick={() => notify('已提交缓存清理 · 曲库、歌单与播放记录不受影响')}
+                  disabled={act !== null}
+                  onClick={cleanServerCache}
                 >
                   <Icon name="i-trash" className="h-3 w-3" />
                   清理
@@ -1523,39 +1758,68 @@ export function SettingsPane({
             <div id="cache-client" className="set-sec">
               <div className="sec-head">
                 <h5>客户端缓存</h5>
-                <button className="btn-soft sm ml-auto" onClick={() => notify('缓存统计已刷新')}>
+                <button
+                  className="btn-soft sm ml-auto"
+                  onClick={() => {
+                    void window.songloft.cache
+                      .stats()
+                      .then(setClientStats)
+                      .catch(() => undefined)
+                    notify('缓存统计已刷新')
+                  }}
+                >
                   <Icon name="i-refresh" className="h-3 w-3" />
                   刷新
                 </button>
               </div>
               <Row
                 title="占用"
-                sub="已用 10%。封面图与接口响应缓存在本机磁盘上（Chromium 的会话缓存）"
+                sub={
+                  clientStats
+                    ? `${
+                        clientStats.maxSize > 0
+                          ? `已用 ${Math.min(100, Math.round((clientStats.size / clientStats.maxSize) * 100))}% · `
+                          : '未设上限 · '
+                      }封面图与接口响应缓存在本机磁盘上（Chromium 的会话缓存）`
+                    : '正在统计本机缓存占用…'
+                }
                 extra={
                   <>
                     <div className="lib-stat tall">
                       <div>
                         <span>已用</span>
-                        <b>536 MB</b>
+                        <b>{clientStats ? formatBytes(clientStats.size) : '—'}</b>
                       </div>
                       <div>
                         <span>上限</span>
-                        <b>5 GB</b>
+                        <b>{clientStats ? cacheMaxLabel(clientStats.maxSize) : '—'}</b>
                       </div>
                     </div>
-                    <div
-                      className="lib-prog"
-                      role="progressbar"
-                      aria-valuenow={10}
-                      aria-valuemin={0}
-                      aria-valuemax={100}
-                    >
-                      <i style={{ width: '10%' }}></i>
-                    </div>
+                    {clientStats && clientStats.maxSize > 0 ? (
+                      <div
+                        className="lib-prog"
+                        role="progressbar"
+                        aria-valuenow={Math.min(
+                          100,
+                          Math.round((clientStats.size / clientStats.maxSize) * 100)
+                        )}
+                        aria-valuemin={0}
+                        aria-valuemax={100}
+                      >
+                        <i
+                          style={{
+                            width: `${Math.min(100, Math.round((clientStats.size / clientStats.maxSize) * 100))}%`
+                          }}
+                        ></i>
+                      </div>
+                    ) : null}
                   </>
                 }
               />
-              <Row title="最大缓存大小" sub="超出上限后 Chromium 按最近最少使用淘汰文件">
+              <Row
+                title="最大缓存大小"
+                sub="超出上限后 Chromium 按最近最少使用淘汰文件；重启应用后生效"
+              >
                 <div className="sr-ctl">
                   <Select
                     label="最大缓存大小"
@@ -1569,10 +1833,7 @@ export function SettingsPane({
                 title="清理缓存"
                 sub="封面图与接口响应会被清掉，下次用到时重新从服务器拉取；曲库数据、登录状态与设置都不受影响"
               >
-                <button
-                  className="btn-danger sm"
-                  onClick={() => notify('已清理缓存 · 曲库数据、登录状态与设置不受影响')}
-                >
+                <button className="btn-danger sm" onClick={cleanClientCache}>
                   <Icon name="i-trash" className="h-3 w-3" />
                   清理
                 </button>
@@ -1801,7 +2062,7 @@ export function SettingsPane({
                 </Tooltip>
               </div>
               <p className="sd-p">
-                留空表示用后端默认目录（data/music_cache）。
+                留空表示用后端默认目录（{serverCfg?.default_cache_dir || 'data/music_cache'}）。
                 <br />
                 换目录不会自动搬走旧缓存，旧目录里的文件得自己清理。
               </p>
@@ -1809,11 +2070,15 @@ export function SettingsPane({
               <input
                 className="cache-path"
                 type="text"
-                placeholder="data/music_cache（默认）"
+                placeholder={serverCfg?.default_cache_dir || 'data/music_cache（默认）'}
                 autoComplete="off"
                 spellCheck={false}
                 value={cachePathDraft}
-                onChange={(e) => setCachePathDraft(e.target.value)}
+                onChange={(e) => {
+                  setCachePathDraft(e.target.value)
+                  // 改过之后旧的验证结论就不作数了，别让它挂在那儿
+                  setCacheCheck(null)
+                }}
                 onKeyDown={(e) => {
                   if (e.key === 'Enter') {
                     e.preventDefault()
@@ -1821,25 +2086,29 @@ export function SettingsPane({
                   }
                 }}
               />
+              {/* 验证结论：可用给绿字（含是否新建了目录、磁盘余量），不可用给后端的原因 */}
+              {cacheCheck ? (
+                <p
+                  className={`m-0 text-[12px] leading-[1.5] ${
+                    cacheCheck.valid ? 'text-[#35c88c]' : 'text-danger'
+                  }`}
+                >
+                  {cacheCheck.valid
+                    ? `可用${cacheCheck.created ? '（已创建目录）' : ''} · 所在磁盘剩余 ${formatBytes(cacheCheck.free_size)}`
+                    : (cacheCheck.error ?? '这个目录不可用')}
+                </p>
+              ) : null}
               <div className="sd-f">
                 {/* 左侧是路径工具（验证 / 恢复默认），右侧确认对（取消 / 保存） */}
                 <div className="lead">
-                  <button
-                    className="btn-soft"
-                    onClick={() =>
-                      notify(
-                        cachePathDraft.trim()
-                          ? '路径可写 · 验证通过'
-                          : '留空 = 使用后端默认目录 data/music_cache'
-                      )
-                    }
-                  >
-                    验证
+                  <button className="btn-soft" disabled={cacheChecking} onClick={verifyCachePath}>
+                    {cacheChecking ? '验证中…' : '验证'}
                   </button>
                   <button
                     className="btn-soft"
                     onClick={() => {
                       setCachePathDraft('')
+                      setCacheCheck(null)
                       notify('已切回默认目录 · 保存后生效')
                     }}
                   >
