@@ -268,6 +268,8 @@ const SORT_SETS: Record<'local' | 'radio' | 'server', [string, string][]> = {
     ['码率', '高 → 低']
   ],
   server: [
+    ['加入时间', '早 → 晚'],
+    ['加入时间', '晚 → 早'],
     ['加入时间', '新 → 旧'],
     ['加入时间', '旧 → 新'],
     ['时长', '长 → 短'],
@@ -277,10 +279,12 @@ const SORT_SETS: Record<'local' | 'radio' | 'server', [string, string][]> = {
 
 /**
  * 服务端排序档位 → 服务端排序字段（真数据源走后端排序，客户端不再重排）。
- * 档位顺序与 SORT_SETS.server 一一对应；默认档（0）= 最新加入。
+ * 档位顺序与 SORT_SETS.server 一一对应；默认档（0）= 加入时间 早 → 晚。
  * 字段全部在后端 songOrderWhitelist（filters.go）内。
  */
 const SERVER_SORTS: { field: SongSortField; order: 'asc' | 'desc' }[] = [
+  { field: 'added_at', order: 'asc' },
+  { field: 'added_at', order: 'desc' },
   { field: 'added_at', order: 'desc' },
   { field: 'added_at', order: 'asc' },
   { field: 'duration', order: 'desc' },

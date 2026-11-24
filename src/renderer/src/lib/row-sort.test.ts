@@ -29,20 +29,28 @@ describe('sortSongs · server 档位（与 SORT_SETS.server 一一对应）', ()
     row({ t: '去年', adAt: '2025-06-01T00:00:00Z', yr: 2025, d: '03:00' })
   ]
 
-  it('档位 0（默认）：最新加入，新 → 旧，缺 added_at 的行沉底', () => {
-    expect(titles(sortSongs(rows, 0))).toEqual(['新歌', '去年', '旧歌', '无时间'])
+  it('档位 0（默认）：加入时间 早 → 晚，缺 added_at 的行沉底', () => {
+    expect(titles(sortSongs(rows, 0))).toEqual(['旧歌', '去年', '新歌', '无时间'])
   })
 
-  it('档位 1：最早加入，旧 → 新，缺 added_at 的行排最后', () => {
-    expect(titles(sortSongs(rows, 1))).toEqual(['旧歌', '去年', '新歌', '无时间'])
+  it('档位 1：加入时间 晚 → 早，缺 added_at 的行沉底', () => {
+    expect(titles(sortSongs(rows, 1))).toEqual(['新歌', '去年', '旧歌', '无时间'])
   })
 
-  it('档位 2：时长从长到短', () => {
-    expect(titles(sortSongs(rows, 2))).toEqual(['无时间', '新歌', '去年', '旧歌'])
+  it('档位 2：加入时间 新 → 旧（原「最新加入」档保留），缺 added_at 的行沉底', () => {
+    expect(titles(sortSongs(rows, 2))).toEqual(['新歌', '去年', '旧歌', '无时间'])
   })
 
-  it('档位 3：年份从新到旧，无年份视为 0', () => {
-    expect(titles(sortSongs(rows, 3))).toEqual(['新歌', '去年', '旧歌', '无时间'])
+  it('档位 3：加入时间 旧 → 新（原「最早加入」档保留），缺 added_at 的行沉底', () => {
+    expect(titles(sortSongs(rows, 3))).toEqual(['旧歌', '去年', '新歌', '无时间'])
+  })
+
+  it('档位 4：时长从长到短', () => {
+    expect(titles(sortSongs(rows, 4))).toEqual(['无时间', '新歌', '去年', '旧歌'])
+  })
+
+  it('档位 5：年份从新到旧，无年份视为 0', () => {
+    expect(titles(sortSongs(rows, 5))).toEqual(['新歌', '去年', '旧歌', '无时间'])
   })
 
   it('不改变入参数组（纯函数）', () => {
