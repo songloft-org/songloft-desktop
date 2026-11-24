@@ -1,4 +1,4 @@
-import { Fragment, useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { Switch } from '@headlessui/react'
 import {
@@ -48,7 +48,7 @@ import { Icon } from './ui/Icon'
 import { Select, type SelectOption } from './ui/Select'
 import { Tooltip } from './ui/Tooltip'
 import { DEFAULT_SETTINGS, type Settings } from '@/lib/settings'
-import type { AppInfo, LocalCacheStats } from '@shared/ipc'
+import type { AppInfo, LocalCacheStats, SkinId } from '@shared/ipc'
 import { isNewerVersion } from '@shared/version'
 import { REPO_RELEASES_URL, REPO_URL } from '@shared/links'
 import type {
@@ -73,6 +73,42 @@ import type {
 
 /** 主题色色板：与旧版设置页同一组六色（首个即默认皮肤「暮紫」的主色） */
 const ACCENT_PRESETS = ['#7c5cff', '#22a7d6', '#ee5a8a', '#f08a3c', '#3fb27f', '#c9c2b6'] as const
+
+/*
+ * 六款预设的底色 / 文字色（明亮 + 暗黑各一份），「自定义颜色」里文字色的候选来源。
+ * ★ 与 theme.css 的皮肤块**手工同步**：改皮肤 token 时这里要跟着改 ——
+ *   （当初考虑过运行时解析样式表，成本远超 24 个色值的维护成本。）
+ * 亮色底色六款同值（#ffffff），所以底色组不设预设候选（没有信息量），只跟预设 + 自定义。
+ */
+const PRESET_COLORS: Record<
+  SkinId,
+  { light: { surface: string; ink: string }; dark: { surface: string; ink: string } }
+> = {
+  default: {
+    light: { surface: '#ffffff', ink: '#2c2b33' },
+    dark: { surface: '#1e1e22', ink: '#e8e8ec' }
+  },
+  forest: {
+    light: { surface: '#ffffff', ink: '#26332e' },
+    dark: { surface: '#1a221e', ink: '#e2ece6' }
+  },
+  sun: {
+    light: { surface: '#ffffff', ink: '#3a2e24' },
+    dark: { surface: '#242019', ink: '#f0e9df' }
+  },
+  sakura: {
+    light: { surface: '#ffffff', ink: '#382a31' },
+    dark: { surface: '#231c20', ink: '#ede4e8' }
+  },
+  ocean: {
+    light: { surface: '#ffffff', ink: '#22303c' },
+    dark: { surface: '#1d2126', ink: '#e5eaee' }
+  },
+  graphite: {
+    light: { surface: '#ffffff', ink: '#26262b' },
+    dark: { surface: '#1d1d21', ink: '#e7e7eb' }
+  }
+}
 
 const MODE_OPTS = [
   { id: 'auto', label: '跟随系统' },
@@ -1206,6 +1242,30 @@ export function SettingsPane({
       setCustomAccent(settings.accent)
     }
   }, [settings.accent])
+  // 自定义颜色的种子按当前明暗形态读写 —— 在亮色下调的是明亮那份，暗色同理
+  const [appearanceDark, setAppearanceDark] = useState(false)
+  // 「自定义颜色」折叠组的展开态（排除目录同款：整行头部点击开合）
+  const [customOpen, setCustomOpen] = useState(false)
+  useEffect(() => {
+    const media = window.matchMedia('(prefers-color-scheme: dark)')
+    const resolve = () =>
+      setAppearanceDark(
+        settings.themeMode === 'dark' || (settings.themeMode === 'auto' && media.matches)
+      )
+    resolve()
+    media.addEventListener('change', resolve)
+    return () => media.removeEventListener('change', resolve)
+  }, [settings.themeMode])
+  // 文字色的「最近自定义值」（与 customAccent 同一套思路：不跟随候选选择）
+  const [customInk, setCustomInk] = useState('')
+  const inkCandidates = useMemo(
+    () => Object.values(PRESET_COLORS).map((p) => (appearanceDark ? p.dark.ink : p.light.ink)),
+    [appearanceDark]
+  )
+  useEffect(() => {
+    const seed = appearanceDark ? settings.inkDark : settings.inkLight
+    if (seed !== '' && !inkCandidates.includes(seed)) setCustomInk(seed)
+  }, [appearanceDark, inkCandidates, settings.inkDark, settings.inkLight])
   // active 跟着滚动走（scroll-spy），activeSub 在挂了子锚点的分区里指向当前子块
   const [active, setActive] = useState<string>('sec-general')
   const [activeSub, setActiveSub] = useState<string>('')
@@ -2311,6 +2371,138 @@ export function SettingsPane({
                 </div>
               </div>
             </Row>
+            {/* 自定义颜色：在所选皮肤之上覆盖底色 / 文字色两个种子（明暗各存一份），
+                其余层级色由 useSettings 用 color-mix 从生效值派生；留空跟随预设 */}
+            <Row
+              title="自定义颜色"
+              sub="在所选皮肤之上覆盖底色与文字色，其余层级色自动协调；留空跟随预设"
+              onHeaderClick={() => setCustomOpen((v) => !v)}
+            >
+              <span className="sr-ctl">
+                <span className="sr-val">{customOpen ? '收起' : '展开'}</span>
+              </span>
+            </Row>
+            {customOpen ? (
+              <>
+                {/* 底色：六款亮色底全白，预设候选没有信息量 —— 只给「跟随预设 + 自定义」 */}
+                <Row
+                  title="底色"
+                  sub={`面板底色；次级底 / 舞台底 / 边线自动派生 · 正在调整${appearanceDark ? '暗黑' : '明亮'}形态`}
+                >
+                  <div className="sr-ctl flex items-center gap-1.5">
+                    {(() => {
+                      const seed = appearanceDark ? settings.surfaceDark : settings.surfaceLight
+                      const write = (v: string) =>
+                        appearanceDark ? set('surfaceDark')(v) : set('surfaceLight')(v)
+                      return (
+                        <>
+                          <button
+                            className={`${SWATCH} border ${
+                              seed === '' ? 'border-2 border-ink' : 'border-line'
+                            } bg-[linear-gradient(135deg,var(--color-surface)_48%,var(--color-ink)_48%,var(--color-ink)_52%,var(--color-surface)_52%)]`}
+                            aria-label="底色跟随预设"
+                            title="跟随预设"
+                            onClick={() => write('')}
+                          />
+                          <label
+                            className={`relative flex h-[26px] w-[26px] flex-none cursor-pointer items-center justify-center overflow-hidden rounded-[8px] ${
+                              seed !== ''
+                                ? 'border-2 border-solid border-ink'
+                                : 'border border-dashed border-ink-3'
+                            }`}
+                            title="自定义底色"
+                          >
+                            <span
+                              className="absolute inset-0"
+                              style={{
+                                background:
+                                  seed !== '' && !inkCandidates.includes(seed)
+                                    ? seed
+                                    : 'transparent'
+                              }}
+                            />
+                            {seed === '' || inkCandidates.includes(seed) ? (
+                              <Icon name="i-plus" className="relative h-3 w-3 text-ink-3" />
+                            ) : null}
+                            <input
+                              type="color"
+                              aria-label="自定义底色"
+                              value={seed || '#ffffff'}
+                              onChange={(event) => write(event.target.value)}
+                              className="absolute inset-0 h-full w-full cursor-pointer opacity-0"
+                            />
+                          </label>
+                        </>
+                      )
+                    })()}
+                  </div>
+                </Row>
+                {/* 文字色：六款预设的墨色色相不同（紫灰 / 绿灰 / 棕 / 粉 / 蓝灰），可跨皮肤混搭 */}
+                <Row
+                  title="文字色"
+                  sub={`主文字色；次级 / 弱文字自动派生 · 正在调整${appearanceDark ? '暗黑' : '明亮'}形态`}
+                >
+                  <div className="sr-ctl flex flex-wrap items-center gap-1.5">
+                    {(() => {
+                      const seed = appearanceDark ? settings.inkDark : settings.inkLight
+                      const write = (v: string) =>
+                        appearanceDark ? set('inkDark')(v) : set('inkLight')(v)
+                      const isCustom = seed !== '' && !inkCandidates.includes(seed)
+                      return (
+                        <>
+                          <button
+                            className={`${SWATCH} border ${
+                              seed === '' ? 'border-2 border-ink' : 'border-line'
+                            } bg-[linear-gradient(135deg,var(--color-surface)_48%,var(--color-ink)_48%,var(--color-ink)_52%,var(--color-surface)_52%)]`}
+                            aria-label="文字色跟随预设"
+                            title="跟随预设"
+                            onClick={() => write('')}
+                          />
+                          {inkCandidates.map((candidate) => (
+                            <button
+                              key={candidate}
+                              className={`${SWATCH} ${
+                                seed === candidate ? 'border-2 border-ink' : 'border border-line'
+                              }`}
+                              style={{ background: candidate }}
+                              aria-label={`使用文字色 ${candidate}`}
+                              title={candidate}
+                              onClick={() => write(candidate)}
+                            />
+                          ))}
+                          <label
+                            className={`relative flex h-[26px] w-[26px] flex-none cursor-pointer items-center justify-center overflow-hidden rounded-[8px] ${
+                              isCustom
+                                ? 'border-2 border-solid border-ink'
+                                : 'border border-dashed border-ink-3'
+                            }`}
+                            title="自定义文字色"
+                          >
+                            <span
+                              className="absolute inset-0"
+                              style={{ background: customInk || 'transparent' }}
+                            />
+                            {!customInk && (
+                              <Icon name="i-plus" className="relative h-3 w-3 text-ink-3" />
+                            )}
+                            <input
+                              type="color"
+                              aria-label="自定义文字色"
+                              value={customInk || '#2c2b33'}
+                              onChange={(event) => {
+                                setCustomInk(event.target.value)
+                                write(event.target.value)
+                              }}
+                              className="absolute inset-0 h-full w-full cursor-pointer opacity-0"
+                            />
+                          </label>
+                        </>
+                      )
+                    })()}
+                  </div>
+                </Row>
+              </>
+            ) : null}
             <Row title="界面密度" sub="紧凑档把列表行高从 46px 压到 38px，一屏多看几首">
               <div className="sr-ctl">
                 <div className={MODE_SEG} role="group" aria-label="界面密度">
