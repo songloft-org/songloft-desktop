@@ -191,7 +191,8 @@ function normalizeUiSettings(raw: Partial<ClientUiSettings> | undefined): Client
       out.excludedDirs = lists.map((list) => [...list])
     }
   }
-  if (typeof raw.cachePath === 'string') out.cachePath = raw.cachePath
+  // cachePath/cacheMax/cacheFormat 已从 uiSettings 移除：服务端缓存配置的权威来源
+  // 是后端 /cache-manage/config（旧配置文件里的这几个键读盘时直接丢弃）
   return out
 }
 

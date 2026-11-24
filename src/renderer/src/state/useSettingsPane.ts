@@ -80,9 +80,6 @@ function validate(patch: Partial<Settings>): void {
   if (patch.themeMode !== undefined && !['light', 'dark', 'auto'].includes(patch.themeMode)) {
     throw new Error('明暗模式不合法')
   }
-  if (patch.cachePath !== undefined && typeof patch.cachePath !== 'string') {
-    throw new Error('缓存目录必须是文本')
-  }
   if (patch.excludedDirs !== undefined) {
     const dirs = patch.excludedDirs
     if (

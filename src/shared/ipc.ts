@@ -558,8 +558,6 @@ export interface ClientUiSettings {
   writeTags: boolean
   useTagTitle: boolean
   exTab: number
-  cacheMax: number
-  cacheFormat: number
   clientCacheMax: number
   hlsProxy: boolean
   skipTlsVerify: boolean
@@ -567,8 +565,6 @@ export interface ClientUiSettings {
   logLevel: number
   /** 三个页签各自的排除列表：名称 / 路径 / 歌单 */
   excludedDirs: string[][]
-  /** 客户端缓存目录，空串 = 用后端默认 */
-  cachePath: string
 }
 
 /** 设置页档位白名单：主进程读盘归一与渲染层提交前校验共用，避免两边规则漂移 */
@@ -581,8 +577,6 @@ export const UI_SETTING_RANGES = {
   titleSource: [0, 1],
   scanInterval: [0, 7],
   exTab: [0, 2],
-  cacheMax: [0, 8],
-  cacheFormat: [0, 3],
   clientCacheMax: [0, 3],
   updateMode: [0, 2],
   logLevel: [0, 3]
@@ -623,20 +617,13 @@ export const DEFAULT_UI_SETTINGS: ClientUiSettings = {
   writeTags: false,
   useTagTitle: true,
   exTab: 0,
-  cacheMax: 4,
-  cacheFormat: 0,
   clientCacheMax: 2,
   hlsProxy: false,
   skipTlsVerify: false,
   updateMode: 0,
   logLevel: 0,
   // 原型出厂的三份示例排除项（名称 / 路径 / 歌单），照抄保证界面 1:1
-  excludedDirs: [
-    ['@eaDir', 'tmp'],
-    ['music/#recycle', 'music/@eaDir', 'music/故事'],
-    ['downloads']
-  ],
-  cachePath: ''
+  excludedDirs: [['@eaDir', 'tmp'], ['music/#recycle', 'music/@eaDir', 'music/故事'], ['downloads']]
 }
 
 /** 桌面端偏好设置（纯本地，不属于后端 configs） */
