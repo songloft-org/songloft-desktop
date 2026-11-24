@@ -45,16 +45,18 @@ const FEATURES = [
 
 /* 表单元素的共用原子串（原稿 .input / .field-label / .field-hint 的度量） */
 const INPUT =
-  'bg-surface border-line border border-solid duration-[120ms] h-[38px] outline-none px-3 rounded-md text-[12.5px] text-ink transition-[border-color,background] user-select-text w-full placeholder:text-ink-3 focus:bg-surface-2 focus:border-accent'
+  'bg-surface border-line border border-solid duration-[120ms] h-9 outline-none px-3 rounded-md text-[12.5px] text-ink transition-[border-color,background] user-select-text w-full placeholder:text-ink-3 focus:bg-surface-2 focus:border-accent'
 const FIELD_LABEL = 'text-[12.5px] font-medium text-ink-2'
 const FIELD_HINT = 'text-[11.5px] text-ink-3 leading-[1.6]'
 const BTN_SOFT =
-  'bg-surface border-line border border-solid cursor-pointer duration-[120ms] flex-none h-[38px] hover:border-accent hover:text-accent items-center text-ink-2 inline-flex text-[12.5px] gap-1.5 px-3 rounded-md transition-all'
+  'bg-surface border-line border border-solid cursor-pointer duration-[120ms] flex-none h-9 hover:border-accent hover:text-accent items-center text-ink-2 inline-flex text-[12.5px] gap-1.5 px-3 rounded-md transition-all'
 const PROBE_RESULT =
-  'border border-solid flex gap-2 items-center leading-[1.6] px-3 py-2.5 rounded-md text-[12px]'
+  'border border-solid flex gap-2 items-center leading-[1.6] px-3 py-2 rounded-md text-[12px]'
 /** 登录主钮（原稿 data-variant=primary data-size=lg）：比工具条钮大一档 */
 const BTN_PRIMARY =
-  'bg-accent border-0 cursor-pointer duration-[150ms] h-9 hover:brightness-[1.07] items-center disabled:cursor-default disabled:opacity-60 text-white inline-flex justify-center text-[12.5px] gap-1.5 px-4 rounded-[14px] shadow-[0_2px_6px_rgba(127,119,221,.3)] transition-all w-full'
+  'bg-accent border-0 cursor-pointer duration-[150ms] h-8 hover:brightness-[1.07] items-center disabled:cursor-default disabled:opacity-60 text-white inline-flex justify-center text-[12.5px] gap-1.5 px-4 rounded-[14px] shadow-[0_2px_6px_rgba(127,119,221,.3)] transition-all w-full'
+/** 免登录进入：与登录主钮同宽的次级入口（BTN_SOFT 的全宽居中变体） */
+const BTN_GUEST = `${BTN_SOFT} w-full justify-center`
 
 export function LoginPage() {
   const servers = useAuth((s) => s.servers)
@@ -211,12 +213,13 @@ export function LoginPage() {
         返回
       </button>
 
-      {/* 左列：品牌信息垂直居中；渐变底 = accent / 青色两团 radial 压在页面底色上 */}
-      <div className="flex flex-col gap-5 justify-center overflow-hidden p-[60px] bg-[radial-gradient(90%_90%_at_20%_10%,color-mix(in_srgb,var(--color-accent)_34%,transparent),transparent_62%),radial-gradient(80%_70%_at_90%_90%,color-mix(in_srgb,#22c3d6_26%,transparent),transparent_60%),var(--color-surface-2)]">
+      {/* 左列：品牌信息垂直居中；渐变底 = accent / 青色两团 radial 压在页面底色上。
+          窗口矮于 620px 时降级：padding 收缩、特性列表整块让位 —— 表单列是最不能被挤的 */}
+      <div className="flex flex-col gap-5 justify-center overflow-hidden p-[60px] bg-[radial-gradient(90%_90%_at_20%_10%,color-mix(in_srgb,var(--color-accent)_34%,transparent),transparent_62%),radial-gradient(80%_70%_at_90%_90%,color-mix(in_srgb,#22c3d6_26%,transparent),transparent_60%),var(--color-surface-2)] [@media(max-height:620px)]:gap-3 [@media(max-height:620px)]:p-8">
         <img
           src="./icon.png"
           alt=""
-          className="shadow-[var(--shadow)] h-[68px] rounded-md w-[68px]"
+          className="shadow-[var(--shadow)] h-[68px] rounded-md w-[68px] [@media(max-height:620px)]:h-[52px] [@media(max-height:620px)]:w-[52px]"
           onError={(e) => (e.currentTarget.style.visibility = 'hidden')}
         />
         <div>
@@ -226,7 +229,7 @@ export function LoginPage() {
             后端，本地文件、网络歌曲与电台都在一个曲库里管。
           </p>
         </div>
-        <div className="flex flex-col gap-[9px] mt-2">
+        <div className="flex flex-col gap-[9px] mt-2 [@media(max-height:620px)]:hidden">
           {FEATURES.map((feature) => (
             <div key={feature} className="items-center flex gap-[9px] text-[12.5px] text-ink-3">
               <Icon name="i-sparkles" className="text-accent" />
@@ -239,14 +242,14 @@ export function LoginPage() {
       {/* 表单这一列自己纵向滚；滚动条平时不显形（见上）。
           scrollbar-gutter: stable both-edges 让滚动槽一直留着，居中的表单不被它推偏 */}
       <div
-        className="flex overflow-y-auto p-[46px] [scrollbar-gutter:stable_both-edges] [&::-webkit-scrollbar-thumb]:bg-clip-padding-box [&::-webkit-scrollbar-thumb]:bg-transparent [&::-webkit-scrollbar-thumb]:border-transparent [&::-webkit-scrollbar-thumb]:border-solid [&::-webkit-scrollbar-thumb]:border-0.5 [&::-webkit-scrollbar-thumb]:duration-[120ms] [&::-webkit-scrollbar-thumb]:rounded [&::-webkit-scrollbar-thumb]:transition-[background-color] data-[scrollbar=true]:hover:[&::-webkit-scrollbar-thumb]:bg-[rgba(120,115,140,.5)] data-[scrollbar=true]:[&::-webkit-scrollbar-thumb]:bg-[rgba(120,115,140,.34)]"
+        className="flex overflow-y-auto p-8 [scrollbar-gutter:stable_both-edges] [&::-webkit-scrollbar-thumb]:bg-clip-padding-box [&::-webkit-scrollbar-thumb]:bg-transparent [&::-webkit-scrollbar-thumb]:border-transparent [&::-webkit-scrollbar-thumb]:border-solid [&::-webkit-scrollbar-thumb]:border-0.5 [&::-webkit-scrollbar-thumb]:duration-[120ms] [&::-webkit-scrollbar-thumb]:rounded [&::-webkit-scrollbar-thumb]:transition-[background-color] data-[scrollbar=true]:hover:[&::-webkit-scrollbar-thumb]:bg-[rgba(120,115,140,.5)] data-[scrollbar=true]:[&::-webkit-scrollbar-thumb]:bg-[rgba(120,115,140,.34)]"
         data-scrollbar={atEdge || scrolling ? 'true' : undefined}
         onMouseMove={trackEdge}
         onMouseLeave={() => setAtEdge(false)}
         onScroll={trackScroll}
       >
         <form
-          className="flex flex-col gap-4 mb-auto ml-auto mr-auto mt-auto w-[min(390px,100%)]"
+          className="flex flex-col gap-2.5 mb-auto ml-auto mr-auto mt-auto w-[min(390px,100%)]"
           onSubmit={handleSubmit}
         >
           <h2 className="font-semibold m-0 text-[21px] text-ink tracking-[-0.02em]">
@@ -307,8 +310,7 @@ export function LoginPage() {
               </div>
             ) : (
               <div className={FIELD_HINT}>
-                后端默认监听 58091 端口。自签证书的 HTTPS 要先打开下面的证书放行开关，
-                否则探测与登录都会失败。
+                后端默认监听 58091 端口；自签 HTTPS 需先打开下方证书放行
               </div>
             )}
           </div>
@@ -316,9 +318,7 @@ export function LoginPage() {
           <div className="flex items-center justify-between gap-3">
             <div>
               <div className={FIELD_LABEL}>允许自签 / 无效 TLS 证书</div>
-              <div className={FIELD_HINT}>
-                只在内网自建、明确知道风险时打开；打开后本机不再校验证书
-              </div>
+              <div className={FIELD_HINT}>只在内网自建时打开；打开后本机不再校验证书</div>
             </div>
             <Switch
               checked={settings.skipTlsVerify}
@@ -379,6 +379,21 @@ export function LoginPage() {
           <button type="submit" className={BTN_PRIMARY} disabled={busy}>
             {busy ? <Icon name="i-refresh" className="animate-spin" /> : null}
             {busy ? '正在登录…' : '登录'}
+          </button>
+
+          {/* 免登录进入：把「不连服务器也能用」从隐藏事实（返回钮 / guest 位）变成显式入口。
+              动作与左上角「返回」完全同源（closeLogin），只是给了它一个看得见的位置 */}
+          <button
+            type="button"
+            className={BTN_GUEST}
+            disabled={busy}
+            onClick={() => {
+              setLocalError(null)
+              closeLogin()
+            }}
+          >
+            <Icon name="i-play" className="flex-none" />
+            免登录进入
           </button>
 
           {savedLogins.length > 0 ? (
