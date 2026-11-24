@@ -3019,213 +3019,236 @@ export function SettingsPane({
           </div>
         ) : null}
 
-        {resetOpen ? (
-          <div className="set-mask open">
-            <div className="set-dlg" role="dialog" aria-modal="true" aria-labelledby="sr-title">
-              <div className="sd-h">
-                <b id="sr-title">恢复默认设置？</b>
-                <Tooltip content="关闭">
-                  <button className="sd-x" onClick={() => setResetOpen(false)} aria-label="关闭">
-                    <Icon name="i-close" className="h-[13px] w-[13px]" />
-                  </button>
-                </Tooltip>
-              </div>
-              <p className="sd-p">
-                常规 / 播放 / 音乐库 / 缓存 / 网络 / 快捷键六页的选项都会回到初始值，主题回到暮紫。
-                <br />
-                登录状态、访问令牌、曲库与歌单不受影响。
-              </p>
-              <div className="sd-f">
-                <button className="btn-soft" onClick={() => setResetOpen(false)}>
-                  取消
-                </button>
-                <button
-                  className="btn-danger solid"
-                  onClick={() => {
-                    setResetOpen(false)
-                    setExTags(DEFAULT_SETTINGS.excludedDirs.map((list) => [...list]))
-                    setExSaved(DEFAULT_SETTINGS.excludedDirs.map((list) => [...list]))
-                    setExTreeOpen([])
-                    setExInput('')
-                    setActive('sec-general')
-                    setActiveSub('')
-                    mainRef.current?.scrollTo({ top: 0 })
-                    void onReset()
-                      .then(() => notify('已恢复默认设置 · 主题回到暮紫'))
-                      .catch((error: unknown) => notify('恢复默认失败：' + errText(error)))
-                    // 排除项的权威在服务端，且「恢复默认」不该把出厂示例写回服务器：
-                    // 本地先落回示例值，有会话就用服务端真值盖回来
-                    const client = tryClient()
-                    if (client) {
-                      void getMusicPath(client)
-                        .then((mp) => {
-                          setExMusicPath(mp.path)
-                          const lists = [
-                            mp.exclude_dirs,
-                            mp.exclude_paths,
-                            mp.auto_create_exclude_dirs
-                          ]
-                          setExTags(lists.map((l) => [...l]))
-                          setExSaved(lists)
-                        })
-                        .catch(() => undefined)
-                    }
-                  }}
-                >
-                  恢复默认
-                </button>
-              </div>
-            </div>
-          </div>
-        ) : null}
-
-        {cacheDlgOpen ? (
-          <div className="set-mask open">
-            <div
-              className="set-dlg"
-              role="dialog"
-              aria-modal="true"
-              aria-labelledby="cache-dlg-title"
-            >
-              <div className="sd-h">
-                <b id="cache-dlg-title">修改缓存目录</b>
-                <Tooltip content="关闭">
-                  <button className="sd-x" onClick={() => setCacheDlgOpen(false)} aria-label="关闭">
-                    <Icon name="i-close" className="h-[13px] w-[13px]" />
-                  </button>
-                </Tooltip>
-              </div>
-              <p className="sd-p">
-                留空表示用后端默认目录（{serverCfg?.default_cache_dir || 'data/music_cache'}）。
-                <br />
-                换目录不会自动搬走旧缓存，旧目录里的文件得自己清理。
-              </p>
-              {/* Enter 直接保存：路径输入的最高频动作就是输完确认 */}
-              <input
-                className="cache-path"
-                type="text"
-                placeholder={serverCfg?.default_cache_dir || 'data/music_cache（默认）'}
-                autoComplete="off"
-                spellCheck={false}
-                value={cachePathDraft}
-                onChange={(e) => {
-                  setCachePathDraft(e.target.value)
-                  // 改过之后旧的验证结论就不作数了，别让它挂在那儿
-                  setCacheCheck(null)
-                }}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter') {
-                    e.preventDefault()
-                    saveCachePath()
-                  }
-                }}
-              />
-              {/* 验证结论：可用给绿字（含是否新建了目录、磁盘余量），不可用给后端的原因 */}
-              {cacheCheck ? (
-                <p
-                  className={`m-0 text-[12px] leading-[1.5] ${
-                    cacheCheck.valid ? 'text-[#35c88c]' : 'text-danger'
-                  }`}
-                >
-                  {cacheCheck.valid
-                    ? `可用${cacheCheck.created ? '（已创建目录）' : ''} · 所在磁盘剩余 ${formatBytes(cacheCheck.free_size)}`
-                    : (cacheCheck.error ?? '这个目录不可用')}
-                </p>
-              ) : null}
-              <div className="sd-f">
-                {/* 左侧是路径工具（验证 / 恢复默认），右侧确认对（取消 / 保存） */}
-                <div className="lead">
-                  <button className="btn-soft" disabled={cacheChecking} onClick={verifyCachePath}>
-                    {cacheChecking ? '验证中…' : '验证'}
-                  </button>
-                  <button
-                    className="btn-soft"
-                    onClick={() => {
-                      setCachePathDraft('')
-                      setCacheCheck(null)
-                      notify('已切回默认目录 · 保存后生效')
-                    }}
-                  >
-                    恢复默认
-                  </button>
+        {/* 恢复默认确认：全局弹窗（portal 到 body + fixed 全屏遮罩，见 .set-mask 注释） */}
+        {resetOpen
+          ? createPortal(
+              <div className="set-mask open">
+                <div className="set-dlg" role="dialog" aria-modal="true" aria-labelledby="sr-title">
+                  <div className="sd-h">
+                    <b id="sr-title">恢复默认设置？</b>
+                    <Tooltip content="关闭">
+                      <button
+                        className="sd-x"
+                        onClick={() => setResetOpen(false)}
+                        aria-label="关闭"
+                      >
+                        <Icon name="i-close" className="h-[13px] w-[13px]" />
+                      </button>
+                    </Tooltip>
+                  </div>
+                  <p className="sd-p">
+                    常规 / 播放 / 音乐库 / 缓存 / 网络 /
+                    快捷键六页的选项都会回到初始值，主题回到暮紫。
+                    <br />
+                    登录状态、访问令牌、曲库与歌单不受影响。
+                  </p>
+                  <div className="sd-f">
+                    <button className="btn-soft" onClick={() => setResetOpen(false)}>
+                      取消
+                    </button>
+                    <button
+                      className="btn-danger solid"
+                      onClick={() => {
+                        setResetOpen(false)
+                        setExTags(DEFAULT_SETTINGS.excludedDirs.map((list) => [...list]))
+                        setExSaved(DEFAULT_SETTINGS.excludedDirs.map((list) => [...list]))
+                        setExTreeOpen([])
+                        setExInput('')
+                        setActive('sec-general')
+                        setActiveSub('')
+                        mainRef.current?.scrollTo({ top: 0 })
+                        void onReset()
+                          .then(() => notify('已恢复默认设置 · 主题回到暮紫'))
+                          .catch((error: unknown) => notify('恢复默认失败：' + errText(error)))
+                        // 排除项的权威在服务端，且「恢复默认」不该把出厂示例写回服务器：
+                        // 本地先落回示例值，有会话就用服务端真值盖回来
+                        const client = tryClient()
+                        if (client) {
+                          void getMusicPath(client)
+                            .then((mp) => {
+                              setExMusicPath(mp.path)
+                              const lists = [
+                                mp.exclude_dirs,
+                                mp.exclude_paths,
+                                mp.auto_create_exclude_dirs
+                              ]
+                              setExTags(lists.map((l) => [...l]))
+                              setExSaved(lists)
+                            })
+                            .catch(() => undefined)
+                        }
+                      }}
+                    >
+                      恢复默认
+                    </button>
+                  </div>
                 </div>
-                <button className="btn-soft" onClick={() => setCacheDlgOpen(false)}>
-                  取消
-                </button>
-                <button className="lib-primary" onClick={saveCachePath}>
-                  保存
-                </button>
-              </div>
-            </div>
-          </div>
-        ) : null}
+              </div>,
+              document.body
+            )
+          : null}
 
-        {proxyEdit ? (
-          <div className="set-mask open">
-            <div
-              className="set-dlg"
-              role="dialog"
-              aria-modal="true"
-              aria-labelledby="proxy-dlg-title"
-            >
-              <div className="sd-h">
-                <b id="proxy-dlg-title">
-                  {proxyEdit === 'http'
-                    ? 'HTTP 代理'
-                    : proxyEdit === 'github'
-                      ? 'GitHub 加速代理'
-                      : '私网代理白名单'}
-                </b>
-                <Tooltip content="关闭">
-                  <button className="sd-x" onClick={() => setProxyEdit(null)} aria-label="关闭">
-                    <Icon name="i-close" className="h-[13px] w-[13px]" />
-                  </button>
-                </Tooltip>
-              </div>
-              {proxyEdit === 'allow' ? (
-                /* 白名单是一串「每行一条」的值：textarea 才放得下 */
-                <textarea
-                  className="border-line focus:border-accent m-0 w-full rounded-md border border-solid bg-surface p-2 text-[12.5px] text-ink outline-none"
-                  rows={6}
-                  placeholder={'192.168.1.0/24\n10.0.0.8'}
-                  autoComplete="off"
-                  spellCheck={false}
-                  value={proxyDraft}
-                  onChange={(e) => setProxyDraft(e.target.value)}
-                />
-              ) : (
-                <input
-                  className="cache-path"
-                  type="text"
-                  placeholder="http://192.168.1.1:7890"
-                  autoComplete="off"
-                  spellCheck={false}
-                  value={proxyDraft}
-                  onChange={(e) => setProxyDraft(e.target.value)}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter') {
-                      e.preventDefault()
-                      saveProxy()
-                    }
-                  }}
-                />
-              )}
-              <p className="sd-p">
-                {proxyEdit === 'allow'
-                  ? '每条可以是单个 IP 或 CIDR 网段，每行一条。只在命中白名单时后端才允许代理访问私网地址。'
-                  : '留空表示不使用代理。支持 http / https / socks5。'}
-              </p>
-              <div className="sd-f">
-                <button className="btn-soft" onClick={() => setProxyEdit(null)}>
-                  取消
-                </button>
-                <button className="lib-primary" disabled={act !== null} onClick={saveProxy}>
-                  {act === 'proxy' ? '保存中…' : '保存'}
-                </button>
-              </div>
-            </div>
-          </div>
-        ) : null}
+        {cacheDlgOpen
+          ? createPortal(
+              <div className="set-mask open">
+                <div
+                  className="set-dlg"
+                  role="dialog"
+                  aria-modal="true"
+                  aria-labelledby="cache-dlg-title"
+                >
+                  <div className="sd-h">
+                    <b id="cache-dlg-title">修改缓存目录</b>
+                    <Tooltip content="关闭">
+                      <button
+                        className="sd-x"
+                        onClick={() => setCacheDlgOpen(false)}
+                        aria-label="关闭"
+                      >
+                        <Icon name="i-close" className="h-[13px] w-[13px]" />
+                      </button>
+                    </Tooltip>
+                  </div>
+                  <p className="sd-p">
+                    留空表示用后端默认目录（{serverCfg?.default_cache_dir || 'data/music_cache'}）。
+                    <br />
+                    换目录不会自动搬走旧缓存，旧目录里的文件得自己清理。
+                  </p>
+                  {/* Enter 直接保存：路径输入的最高频动作就是输完确认 */}
+                  <input
+                    className="cache-path"
+                    type="text"
+                    placeholder={serverCfg?.default_cache_dir || 'data/music_cache（默认）'}
+                    autoComplete="off"
+                    spellCheck={false}
+                    value={cachePathDraft}
+                    onChange={(e) => {
+                      setCachePathDraft(e.target.value)
+                      // 改过之后旧的验证结论就不作数了，别让它挂在那儿
+                      setCacheCheck(null)
+                    }}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') {
+                        e.preventDefault()
+                        saveCachePath()
+                      }
+                    }}
+                  />
+                  {/* 验证结论：可用给绿字（含是否新建了目录、磁盘余量），不可用给后端的原因 */}
+                  {cacheCheck ? (
+                    <p
+                      className={`m-0 text-[12px] leading-[1.5] ${
+                        cacheCheck.valid ? 'text-[#35c88c]' : 'text-danger'
+                      }`}
+                    >
+                      {cacheCheck.valid
+                        ? `可用${cacheCheck.created ? '（已创建目录）' : ''} · 所在磁盘剩余 ${formatBytes(cacheCheck.free_size)}`
+                        : (cacheCheck.error ?? '这个目录不可用')}
+                    </p>
+                  ) : null}
+                  <div className="sd-f">
+                    {/* 左侧是路径工具（验证 / 恢复默认），右侧确认对（取消 / 保存） */}
+                    <div className="lead">
+                      <button
+                        className="btn-soft"
+                        disabled={cacheChecking}
+                        onClick={verifyCachePath}
+                      >
+                        {cacheChecking ? '验证中…' : '验证'}
+                      </button>
+                      <button
+                        className="btn-soft"
+                        onClick={() => {
+                          setCachePathDraft('')
+                          setCacheCheck(null)
+                          notify('已切回默认目录 · 保存后生效')
+                        }}
+                      >
+                        恢复默认
+                      </button>
+                    </div>
+                    <button className="btn-soft" onClick={() => setCacheDlgOpen(false)}>
+                      取消
+                    </button>
+                    <button className="lib-primary" onClick={saveCachePath}>
+                      保存
+                    </button>
+                  </div>
+                </div>
+              </div>,
+              document.body
+            )
+          : null}
+
+        {proxyEdit
+          ? createPortal(
+              <div className="set-mask open">
+                <div
+                  className="set-dlg"
+                  role="dialog"
+                  aria-modal="true"
+                  aria-labelledby="proxy-dlg-title"
+                >
+                  <div className="sd-h">
+                    <b id="proxy-dlg-title">
+                      {proxyEdit === 'http'
+                        ? 'HTTP 代理'
+                        : proxyEdit === 'github'
+                          ? 'GitHub 加速代理'
+                          : '私网代理白名单'}
+                    </b>
+                    <Tooltip content="关闭">
+                      <button className="sd-x" onClick={() => setProxyEdit(null)} aria-label="关闭">
+                        <Icon name="i-close" className="h-[13px] w-[13px]" />
+                      </button>
+                    </Tooltip>
+                  </div>
+                  {proxyEdit === 'allow' ? (
+                    /* 白名单是一串「每行一条」的值：textarea 才放得下 */
+                    <textarea
+                      className="border-line focus:border-accent m-0 w-full rounded-md border border-solid bg-surface p-2 text-[12.5px] text-ink outline-none"
+                      rows={6}
+                      placeholder={'192.168.1.0/24\n10.0.0.8'}
+                      autoComplete="off"
+                      spellCheck={false}
+                      value={proxyDraft}
+                      onChange={(e) => setProxyDraft(e.target.value)}
+                    />
+                  ) : (
+                    <input
+                      className="cache-path"
+                      type="text"
+                      placeholder="http://192.168.1.1:7890"
+                      autoComplete="off"
+                      spellCheck={false}
+                      value={proxyDraft}
+                      onChange={(e) => setProxyDraft(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') {
+                          e.preventDefault()
+                          saveProxy()
+                        }
+                      }}
+                    />
+                  )}
+                  <p className="sd-p">
+                    {proxyEdit === 'allow'
+                      ? '每条可以是单个 IP 或 CIDR 网段，每行一条。只在命中白名单时后端才允许代理访问私网地址。'
+                      : '留空表示不使用代理。支持 http / https / socks5。'}
+                  </p>
+                  <div className="sd-f">
+                    <button className="btn-soft" onClick={() => setProxyEdit(null)}>
+                      取消
+                    </button>
+                    <button className="lib-primary" disabled={act !== null} onClick={saveProxy}>
+                      {act === 'proxy' ? '保存中…' : '保存'}
+                    </button>
+                  </div>
+                </div>
+              </div>,
+              document.body
+            )
+          : null}
 
         {/* 检测重复的下拉菜单：portal 到 body，caret 按钮右下角对齐（fixed 不受 .set-main 裁切） */}
         {dupMenu
@@ -3275,27 +3298,41 @@ export function SettingsPane({
             )
           : null}
 
-        {/* 重复检测结果 / 指纹失败清单：清单类弹窗（宽度放宽，各自处理 Esc） */}
-        {dupResult ? (
-          <DuplicatesModal result={dupResult} onClose={() => setDupResult(null)} />
-        ) : null}
-        {failedOpen ? (
-          <FailedFingerprintsModal
-            items={failedItems}
-            loading={failedLoading}
-            onRetry={retryFailedFp}
-            onClose={() => setFailedOpen(false)}
-          />
-        ) : null}
+        {/* 重复检测结果 / 指纹失败清单：清单类弹窗（宽度放宽，各自处理 Esc），portal 到 body */}
+        {dupResult
+          ? createPortal(
+              <DuplicatesModal result={dupResult} onClose={() => setDupResult(null)} />,
+              document.body
+            )
+          : null}
+        {failedOpen
+          ? createPortal(
+              <FailedFingerprintsModal
+                items={failedItems}
+                loading={failedLoading}
+                onRetry={retryFailedFp}
+                onClose={() => setFailedOpen(false)}
+              />,
+              document.body
+            )
+          : null}
 
         {/* 两个更新弹窗：客户端更新打开即查；服务端升级先拉进度再查（防止把进行中的进度抹掉） */}
-        {clientUpdateOpen ? (
-          <ClientUpdateModal
-            currentVersion={appInfo?.version ?? ''}
-            onClose={() => setClientUpdateOpen(false)}
-          />
-        ) : null}
-        {serverUpgradeOpen ? <UpgradeModal onClose={() => setServerUpgradeOpen(false)} /> : null}
+        {clientUpdateOpen
+          ? createPortal(
+              <ClientUpdateModal
+                currentVersion={appInfo?.version ?? ''}
+                onClose={() => setClientUpdateOpen(false)}
+              />,
+              document.body
+            )
+          : null}
+        {serverUpgradeOpen
+          ? createPortal(
+              <UpgradeModal onClose={() => setServerUpgradeOpen(false)} />,
+              document.body
+            )
+          : null}
       </div>
 
       <div className={`toast${toast ? ' on' : ''}`}>{toast}</div>
