@@ -65,6 +65,13 @@ export function createMainWindow(store: ConfigStore): BrowserWindow {
      */
     transparent: true,
     backgroundColor: '#00000000',
+    /*
+     * 浮动态的窗口阴影交给系统画（GNOME 合成器 / Windows DWM / macOS），最大化时自动收。
+     * 旧方案是渲染层自绘：窗口四周缩进 10px 透明区画 box-shadow —— Wayland 的缩放热区
+     * 只在窗口矩形边缘，缩进让「贴边贴不满、UI 边缘拖不动缩放」两者无解（2026-11-24 撤）。
+     * 现在 CSS 里窗口矩形 = 可见面（base.css 的 .win），阴影只有系统这一层。
+     */
+    hasShadow: true,
     show: false,
     autoHideMenuBar: true,
     webPreferences: {

@@ -14,10 +14,10 @@ body,
   padding: 0;
 }
 
-/* 窗口阴影要的那一圈透明边距：可见面缩进 --win-inset，缩出来的地方只画阴影。
-   最大化 / 全屏时收成 0，否则四周会露出桌面。 */
+/* 旧版「窗口阴影要的那一圈透明边距」（--win-inset，可见面缩进 10px 画自绘外阴影）已撤：
+   Wayland 的缩放热区由合成器给在窗口矩形边缘，缩进让「贴边贴不满、UI 边缘拖不动」。
+   现在窗口矩形 = 可见面，阴影交给系统（windows.ts 的 hasShadow），见 .win。 */
 html {
-  --win-inset: 10px;
   /* 标题栏高度：满窗播放要把上边界伸到它底下（见 .fullplayer），两处读同一个值 */
   --titlebar-h: 44px;
   /* 播放条高度（h-14）：行窗口化按 --row-h 折算的旧口径已随虚拟化列表移除，
@@ -59,16 +59,9 @@ html {
   color: var(--color-accent);
   font-weight: 600;
 }
-html[data-maximized='true'],
-html[data-fullscreen='true'] {
-  --win-inset: 0px;
-}
-html[data-mini='true'] {
-  --win-inset: 0px;
-}
-
+/* 见 .win 的注释：阴影已交系统，窗口矩形 = 可见面 */
 #root {
-  padding: var(--win-inset);
+  padding: 0;
 }
 
 html,
@@ -96,6 +89,12 @@ html[data-mini='true'] body {
 
 /* ── 窗体 ─────────────────────────────────────────────────────────────────── */
 
+/*
+ * 窗体：窗口矩形 = 可见面（旧版四周缩进 10px 画自绘外阴影的方案已撤 —— Wayland 的
+ * 缩放热区只在窗口矩形边缘，缩进让「贴边贴不满、UI 边缘拖不动缩放」，两者无解）。
+ * 浮动态的阴影交给系统（windows.ts 的 hasShadow），最大化时合成器自动收；外阴影
+ * 不再自绘。圆角保留（transparent 窗口的四角透出桌面），最大化 / 全屏贴满时收直角。
+ */
 .win {
   position: relative;
   display: flex;
@@ -106,7 +105,11 @@ html[data-mini='true'] body {
   background: var(--color-surface);
   border: 1px solid var(--color-line);
   border-radius: 11px;
-  box-shadow: var(--shadow);
+}
+
+html[data-maximized='true'] .win,
+html[data-fullscreen='true'] .win {
+  border-radius: 0;
 }
 
 html[data-maximized='true'] .win,
@@ -195,10 +198,6 @@ html[data-fullscreen='true'] .win {
   border: 0;
   border-radius: 0;
   box-shadow: none;
-}
-
-html[data-form='mini'] #root {
-  padding: 0;
 }
 
 html[data-form='mini'] body {
