@@ -42,12 +42,16 @@ import { menuKeys, ptRect, useRmenu } from './rmenu'
    这里不再重复声明，避免两层规则互相牵制 */
 const CONTENT = 'content on gap-3.5 flex-1 overflow-hidden relative'
 
-/** 页面级外滚容器（曲库/我的收藏/最近播放）：vhead、工具栏、列表、页脚整体在这一层滚，
- *  滚动条贴住窗体右缘（-mr-[26px] 吃掉 .content 的 px-6.5，pr-[26px] 补回内容右界），
- *  滚动条样式与扩展页共用 theme.css 的规则组（挂 .lib-outer 类）；
- *  列表模式表头吸顶由 .lt 的 lt-head sticky top-0 对本层生效。 */
-const PAGE_SCROLL =
-  'lib-outer flex min-h-0 flex-1 flex-col gap-3.5 overflow-x-hidden overflow-y-auto -mr-[26px] pr-[26px] relative'
+/** 列表页（曲库/我的收藏/最近播放）的内容壳：滚动层已上移到 App.tsx 的 page-keep，
+ *  这里不再锁高度/裁剪 —— min-h-full 保证数据少时撑满一屏（页脚贴底），
+ *  数据多时随内容自然长高，滚动交给外层 page-keep。 */
+const LIST_CONTENT = 'content on gap-3.5 min-h-full relative'
+
+/** 列表页内容容器：App.tsx 的 page-keep（挂 .lib-outer）是唯一滚动层，
+ *  滚动条贴住窗体右缘（page-keep 右缘即窗缘，不再需要 -mr/pr 吃 .content 的 px-6.5）；
+ *  这里 flex-1 撑满内容壳，数据多于视口时随内容一起长高。
+ *  列表模式表头吸顶由 .lt 的 lt-head sticky top-0 对 page-keep 生效。 */
+const PAGE_SCROLL = 'flex-1 flex flex-col gap-3.5 relative'
 const VHEAD = 'vhead items-end flex flex-none gap-4 justify-between'
 const V_TITLE = 'vh-title text-ink text-[16px] font-bold tracking-[.2px]'
 const V_SUB = 'vh-sub text-ink-3 text-[10.5px] mt-[3px]'
@@ -783,7 +787,7 @@ export function LibraryPane({ active = true }: { active?: boolean }) {
   }
 
   return (
-    <div className={CONTENT} data-pane="library">
+    <div className={LIST_CONTENT} data-pane="library">
       <div className={PAGE_SCROLL}>
         <div className={VHEAD}>
           <div>
@@ -2237,7 +2241,7 @@ export function LikedPane({ active = true }: { active?: boolean }) {
   }
 
   return (
-    <div className={CONTENT} data-pane="liked">
+    <div className={LIST_CONTENT} data-pane="liked">
       <div className={PAGE_SCROLL}>
         <div className={VHEAD}>
           <div>
@@ -2808,7 +2812,7 @@ export function RecentPane({ active = true }: { active?: boolean }) {
     notify('已清空最近播放记录 · 只删本机记录，收藏还在')
   }
   return (
-    <div className={CONTENT} data-pane="recent">
+    <div className={LIST_CONTENT} data-pane="recent">
       <div className={PAGE_SCROLL}>
         <div className={VHEAD}>
           <div>

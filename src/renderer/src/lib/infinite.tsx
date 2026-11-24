@@ -43,6 +43,61 @@ function scrollParent(el: HTMLElement): HTMLElement | null {
   return null
 }
 
+/**
+ * 滚动条拖拽冻结守卫。
+ *
+ * ★ 问题：拖动**原生滚动条**时若列表追加一页（30 行 ≈ 840px 内容高度骤增），滚动条 thumb
+ *   瞬间缩短跳动，指针与 thumb 的相对位置突变 —— 体感就是鼠标「脱离」滚动条、列表猛跳。
+ *   无限滚动的 IO 哨兵恰好在拖到接近底部时触发追加，正中靶心。
+ * ★ 策略：指针按在滚动条带上（clientX 落在容器右缘的滚动条宽度内）即进入拖拽态；
+ *   期间分页层冻结一切插入（只记 pending），`pointerup` 后经 onDragEnd 一次性落位。
+ *
+ * 用法：`bind(scrollEl)` 挂到滚动容器（哨兵 ref 拿到 scrollParent 后调）；
+ * `dragging` ref 供分页层在「要插入数据」的每个时机自查；`onDragEnd` 做落位。
+ */
+function useScrollbarDragFreeze(
+  dragging: React.MutableRefObject<boolean>,
+  onDragEnd: () => void
+): (el: HTMLElement | null) => void {
+  const endRef = useRef(onDragEnd)
+  endRef.current = onDragEnd
+  const spRef = useRef<HTMLElement | null>(null)
+
+  const down = useCallback((e: PointerEvent) => {
+    const el = spRef.current
+    if (!el || dragging.current) return
+    const sb = el.offsetWidth - el.clientWidth // 纵向滚动条宽度（无滚动条时为 0）
+    if (sb <= 0) return
+    const rect = el.getBoundingClientRect()
+    if (e.clientX < rect.right - sb - 1) return // 不在滚动条带上：普通内容点击，不管
+    dragging.current = true
+  }, [])
+
+  const up = useCallback(() => {
+    if (!dragging.current) return
+    dragging.current = false
+    endRef.current()
+  }, [])
+
+  const bind = useCallback(
+    (el: HTMLElement | null) => {
+      if (spRef.current) {
+        spRef.current.removeEventListener('pointerdown', down)
+        window.removeEventListener('pointerup', up)
+        spRef.current = null
+      }
+      if (el) {
+        el.addEventListener('pointerdown', down)
+        window.addEventListener('pointerup', up)
+        spRef.current = el
+      }
+    },
+    [down, up]
+  )
+
+  return bind
+}
+
 export function useInfinite<T>(
   all: T[],
   opts?: {
@@ -74,6 +129,10 @@ export function useInfinite<T>(
   const timer = useRef<number | null>(null)
   const sentEl = useRef<HTMLElement | null>(null)
   const ioRef = useRef<IntersectionObserver | null>(null)
+  // 滚动条拖拽冻结（见 useScrollbarDragFreeze）：拖拽期间不插入，pending 记账、松手落位
+  const scrollbarDrag = useRef(false)
+  const dragPendingCount = useRef<number | null>(null)
+  const dragPendingMore = useRef(false)
 
   const bump = useCallback((n: number) => {
     countRef.current = n
@@ -85,6 +144,10 @@ export function useInfinite<T>(
   const done = loaded >= total
 
   const loadMore = useCallback(() => {
+    if (scrollbarDrag.current) {
+      dragPendingMore.current = true // 拖滚动条中：松手后再加载（onDragEnd 落位）
+      return
+    }
     if (loadingRef.current) return // 重复加载防护
     const cur = Math.min(countRef.current, allRef.current.length)
     if (cur >= allRef.current.length) return // 已到底
@@ -100,11 +163,30 @@ export function useInfinite<T>(
         setError(true) // 失败：交给页脚重试按钮
         return
       }
+      if (scrollbarDrag.current) {
+        // 模拟延迟恰好在拖拽中到点：冻结插入，目标数量记账、松手一次性落位
+        dragPendingCount.current = Math.min(countRef.current + pageSize, allRef.current.length)
+        setLoading(false)
+        return
+      }
       bump(Math.min(countRef.current + pageSize, allRef.current.length))
       setLoading(false)
       chainCheckRef.current?.()
     }, delay)
   }, [bump, delay, failEvery, pageSize])
+
+  // 松手落位：冻结期间攒下的「待插入数量 / 待加载标记」在这里兑现
+  const bindDragGuard = useScrollbarDragFreeze(scrollbarDrag, () => {
+    if (dragPendingCount.current !== null) {
+      const target = dragPendingCount.current
+      dragPendingCount.current = null
+      bump(target)
+      chainCheckRef.current?.()
+    } else if (dragPendingMore.current) {
+      dragPendingMore.current = false
+      loadMore()
+    }
+  })
 
   // 追加一页后，若哨兵仍在触发区（页数据太少没填满视口），链式补载下一页
   const chainCheckRef = useRef<(() => void) | null>(null)
@@ -143,8 +225,12 @@ export function useInfinite<T>(
       ioRef.current?.disconnect()
       ioRef.current = null
       sentEl.current = el
-      if (!el || typeof IntersectionObserver === 'undefined') return // IO 不可用 → 只剩按钮兜底
+      if (!el || typeof IntersectionObserver === 'undefined') {
+        bindDragGuard(null) // IO 不可用 → 只剩按钮兜底；守卫也一并撤
+        return
+      }
       const root = scrollParent(el)
+      bindDragGuard(root)
       const io = new IntersectionObserver(
         (entries) => {
           for (const e of entries) {
@@ -157,7 +243,7 @@ export function useInfinite<T>(
       io.observe(el)
       ioRef.current = io
     },
-    [loadMore]
+    [loadMore, bindDragGuard]
   )
 
   // 卸载清理：挂起的定时器与观察器一并回收
@@ -229,9 +315,18 @@ export function useInfiniteRemote<T>(opts: {
   const loadingRef = useRef(false)
   const sentEl = useRef<HTMLElement | null>(null)
   const ioRef = useRef<IntersectionObserver | null>(null)
+  // 滚动条拖拽冻结（见 useScrollbarDragFreeze）：拖拽期间请求结果先记账不落位，松手再合并
+  const scrollbarDrag = useRef(false)
+  const dragPendingPage = useRef<{ items: T[]; total: number; token: number } | null>(null)
+  const dragPendingMore = useRef(false)
 
   const run = useCallback(
     (replace: boolean) => {
+      if (scrollbarDrag.current) {
+        // 拖滚动条中：此刻插入一页会让 thumb 跳动（指针体感「脱离」）—— 记账、松手再拉
+        dragPendingMore.current = true
+        return
+      }
       if (loadingRef.current) {
         /*
          * 闸被占着时分两种情况：loadMore 该让（loadAll 在途时它本来就会把余下拉完）；
@@ -251,6 +346,11 @@ export function useInfiniteRemote<T>(opts: {
         .current(replace ? 0 : itemsRef.current.length, limit)
         .then((page) => {
           if (token !== seq.current) return
+          if (scrollbarDrag.current) {
+            // 请求恰好在拖拽中回来：结果先记账、闸保持占用，松手后落位（onDragEnd）
+            dragPendingPage.current = { items: page.items, total: page.total, token }
+            return
+          }
           const next = replace ? page.items : [...itemsRef.current, ...page.items]
           itemsRef.current = next
           totalRef.current = page.total
@@ -263,6 +363,8 @@ export function useInfiniteRemote<T>(opts: {
         })
         .finally(() => {
           if (token !== seq.current) return
+          // 冻结中：闸保持占用（IO 再触发 run 会被入口拦成 pendingMore），松手由 onDragEnd 收尾
+          if (dragPendingPage.current?.token === token) return
           loadingRef.current = false
           setLoading(false)
           // 页太少没填满视口时哨兵仍在触发区：链式补载下一页（此刻 loading 已解除）
@@ -340,6 +442,24 @@ export function useInfiniteRemote<T>(opts: {
     if (near) loadMore()
   }
 
+  // 松手落位：冻结期间攒下的「待合并页 / 待加载标记」在这里兑现
+  const bindDragGuard = useScrollbarDragFreeze(scrollbarDrag, () => {
+    const page = dragPendingPage.current
+    dragPendingPage.current = null
+    if (page && page.token === seq.current) {
+      itemsRef.current = [...itemsRef.current, ...page.items]
+      totalRef.current = page.total
+      setItems(itemsRef.current)
+      setTotal(page.total)
+      loadingRef.current = false
+      setLoading(false)
+      chainCheckRef.current?.()
+    } else if (dragPendingMore.current) {
+      dragPendingMore.current = false
+      loadMore()
+    }
+  })
+
   // 首挂拉第一页；resetKey 变化（查询身份变了）→ 作废在途请求、清空重拉
   const booted = useRef(false)
   useEffect(() => {
@@ -366,8 +486,12 @@ export function useInfiniteRemote<T>(opts: {
       ioRef.current?.disconnect()
       ioRef.current = null
       sentEl.current = el
-      if (!el || typeof IntersectionObserver === 'undefined') return // IO 不可用 → 只剩按钮兜底
+      if (!el || typeof IntersectionObserver === 'undefined') {
+        bindDragGuard(null) // IO 不可用 → 只剩按钮兜底；守卫也一并撤
+        return
+      }
       const root = scrollParent(el)
+      bindDragGuard(root)
       const io = new IntersectionObserver(
         (entries) => {
           for (const e of entries) {
@@ -380,7 +504,7 @@ export function useInfiniteRemote<T>(opts: {
       io.observe(el)
       ioRef.current = io
     },
-    [loadMore]
+    [loadMore, bindDragGuard]
   )
 
   // 卸载：作废在途请求 + 回收观察器
