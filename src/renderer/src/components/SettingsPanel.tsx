@@ -1,4 +1,4 @@
-import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { Fragment, useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { Switch } from '@headlessui/react'
 import {
@@ -48,7 +48,7 @@ import { Icon } from './ui/Icon'
 import { Select, type SelectOption } from './ui/Select'
 import { Tooltip } from './ui/Tooltip'
 import { DEFAULT_SETTINGS, type Settings } from '@/lib/settings'
-import type { AppInfo, LocalCacheStats, SkinId } from '@shared/ipc'
+import type { AppInfo, LocalCacheStats } from '@shared/ipc'
 import { isNewerVersion } from '@shared/version'
 import { REPO_RELEASES_URL, REPO_URL } from '@shared/links'
 import type {
@@ -70,45 +70,6 @@ import type {
 } from '@shared/types'
 
 /* ── 外观分区（主题色 / 明暗）────────────────────────────── */
-
-/** 主题色色板：与旧版设置页同一组六色（首个即默认皮肤「暮紫」的主色） */
-const ACCENT_PRESETS = ['#7c5cff', '#22a7d6', '#ee5a8a', '#f08a3c', '#3fb27f', '#c9c2b6'] as const
-
-/*
- * 六款预设的底色 / 文字色（明亮 + 暗黑各一份），「自定义颜色」里文字色的候选来源。
- * ★ 与 theme.css 的皮肤块**手工同步**：改皮肤 token 时这里要跟着改 ——
- *   （当初考虑过运行时解析样式表，成本远超 24 个色值的维护成本。）
- * 亮色底色六款同值（#ffffff），所以底色组不设预设候选（没有信息量），只跟预设 + 自定义。
- */
-const PRESET_COLORS: Record<
-  SkinId,
-  { light: { surface: string; ink: string }; dark: { surface: string; ink: string } }
-> = {
-  default: {
-    light: { surface: '#ffffff', ink: '#2c2b33' },
-    dark: { surface: '#1e1e22', ink: '#e8e8ec' }
-  },
-  forest: {
-    light: { surface: '#ffffff', ink: '#26332e' },
-    dark: { surface: '#1a221e', ink: '#e2ece6' }
-  },
-  sun: {
-    light: { surface: '#ffffff', ink: '#3a2e24' },
-    dark: { surface: '#242019', ink: '#f0e9df' }
-  },
-  sakura: {
-    light: { surface: '#ffffff', ink: '#382a31' },
-    dark: { surface: '#231c20', ink: '#ede4e8' }
-  },
-  ocean: {
-    light: { surface: '#ffffff', ink: '#22303c' },
-    dark: { surface: '#1d2126', ink: '#e5eaee' }
-  },
-  graphite: {
-    light: { surface: '#ffffff', ink: '#26262b' },
-    dark: { surface: '#1d1d21', ink: '#e7e7eb' }
-  }
-}
 
 const MODE_OPTS = [
   { id: 'auto', label: '跟随系统' },
@@ -1230,18 +1191,13 @@ export function SettingsPane({
   const loggedIn = authStatus === 'authenticated'
   // 外观分区：封面取色的当前值在 useSettings store（player-core 播放时从封面推导）
   const coverAccent = useSettings((s) => s.coverAccent)
-  // 主题色的「自定义」入口：色板选择不影响它，只记录用户最近一次自定义的色值
+  // 主题色的「自定义」入口：只记录用户最近一次自定义的色值
   // （取色器打开时的初始色；为空 = 还没自定义过，显示虚线空框）
   const [customAccent, setCustomAccent] = useState('')
   useEffect(() => {
-    // 从盘里读回的 accent 若不是色板色，就是历史自定义值 —— 还原给取色器当初始色
-    if (
-      settings.accent !== '' &&
-      !(ACCENT_PRESETS as readonly string[]).includes(settings.accent)
-    ) {
-      setCustomAccent(settings.accent)
-    }
-  }, [settings.accent])
+    // 盘里读回的自定义 accent 还原给取色器当初始色
+    if (settings.accent !== '' && !settings.accentFromCover) setCustomAccent(settings.accent)
+  }, [settings.accent, settings.accentFromCover])
   // 自定义颜色的种子按当前明暗形态读写 —— 在亮色下调的是明亮那份，暗色同理
   const [appearanceDark, setAppearanceDark] = useState(false)
   // 「自定义颜色」折叠组的展开态（排除目录同款：整行头部点击开合）
@@ -1256,16 +1212,12 @@ export function SettingsPane({
     media.addEventListener('change', resolve)
     return () => media.removeEventListener('change', resolve)
   }, [settings.themeMode])
-  // 文字色的「最近自定义值」（与 customAccent 同一套思路：不跟随候选选择）
+  // 文字色的「最近自定义值」（与 customAccent 同一套思路：不跟随别的选择被带走）
   const [customInk, setCustomInk] = useState('')
-  const inkCandidates = useMemo(
-    () => Object.values(PRESET_COLORS).map((p) => (appearanceDark ? p.dark.ink : p.light.ink)),
-    [appearanceDark]
-  )
   useEffect(() => {
     const seed = appearanceDark ? settings.inkDark : settings.inkLight
-    if (seed !== '' && !inkCandidates.includes(seed)) setCustomInk(seed)
-  }, [appearanceDark, inkCandidates, settings.inkDark, settings.inkLight])
+    if (seed !== '') setCustomInk(seed)
+  }, [appearanceDark, settings.inkDark, settings.inkLight])
   // active 跟着滚动走（scroll-spy），activeSub 在挂了子锚点的分区里指向当前子块
   const [active, setActive] = useState<string>('sec-general')
   const [activeSub, setActiveSub] = useState<string>('')
@@ -2276,106 +2228,11 @@ export function SettingsPane({
                 </div>
               ))}
             </div>
-            {/* 主题色：跟随封面 / 指定颜色二选一（互斥 segment）；指定颜色时色板才出现在下方 */}
-            <Row
-              title="主题色"
-              sub={
-                settings.accentFromCover
-                  ? coverAccent
-                    ? `当前由封面推导：${coverAccent} —— 换歌时界面色调平滑过渡`
-                    : '播放时从封面提取主色，让界面色调跟着专辑走'
-                  : settings.accent === ''
-                    ? '跟随皮肤自带的那套颜色，也可从下方色板指定'
-                    : `当前指定：${settings.accent}`
-              }
-              extra={
-                settings.accentFromCover ? null : (
-                  <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
-                    {/* 跟随皮肤：对角双色块（空串 accent = 跟随皮肤 token） */}
-                    <button
-                      className={`${SWATCH} border ${
-                        settings.accent === '' ? 'border-2 border-ink' : 'border-line'
-                      } bg-[linear-gradient(135deg,var(--color-surface-2)_48%,var(--color-accent)_48%,var(--color-accent)_52%,var(--color-surface-2)_52%)]`}
-                      aria-label="主题色跟随皮肤"
-                      title="跟随皮肤"
-                      onClick={() => set('accent')('')}
-                    />
-                    {ACCENT_PRESETS.map((preset) => (
-                      <button
-                        key={preset}
-                        className={`${SWATCH} ${
-                          settings.accent.toLowerCase() === preset
-                            ? 'border-2 border-ink'
-                            : 'border border-line'
-                        }`}
-                        style={{ background: preset }}
-                        aria-label={`使用主题色 ${preset}`}
-                        title={preset}
-                        onClick={() => set('accent')(preset)}
-                      />
-                    ))}
-                    {(() => {
-                      /* 自定义块与色板是两类控件：色板选中即变 accent，这里只记录
-                         「最近一次自定义的色」供取色器回填 —— 选色板不会把它带跑。
-                         选中态：当前 accent 来自自定义（非空且不在色板里）。 */
-                      const isCustom =
-                        settings.accent !== '' &&
-                        !(ACCENT_PRESETS as readonly string[]).includes(settings.accent)
-                      return (
-                        <label
-                          className={`relative flex h-[26px] w-[26px] flex-none cursor-pointer items-center justify-center overflow-hidden rounded-[8px] ${
-                            isCustom
-                              ? 'border-2 border-solid border-ink'
-                              : 'border border-dashed border-ink-3'
-                          }`}
-                          title="自定义主题色"
-                        >
-                          <span
-                            className="absolute inset-0"
-                            style={{ background: customAccent || 'transparent' }}
-                          />
-                          {!customAccent && (
-                            <Icon name="i-plus" className="relative h-3 w-3 text-ink-3" />
-                          )}
-                          <input
-                            type="color"
-                            aria-label="自定义主题色"
-                            value={customAccent || '#7c5cff'}
-                            onChange={(event) => {
-                              setCustomAccent(event.target.value)
-                              set('accent')(event.target.value)
-                            }}
-                            className="absolute inset-0 h-full w-full cursor-pointer opacity-0"
-                          />
-                        </label>
-                      )
-                    })()}
-                  </div>
-                )
-              }
-            >
-              <div className="sr-ctl">
-                <div className={MODE_SEG} role="group" aria-label="主题色">
-                  <button
-                    className={settings.accentFromCover ? 'active' : ''}
-                    onClick={() => set('accentFromCover')(true)}
-                  >
-                    跟随封面
-                  </button>
-                  <button
-                    className={settings.accentFromCover ? '' : 'active'}
-                    onClick={() => set('accentFromCover')(false)}
-                  >
-                    指定颜色
-                  </button>
-                </div>
-              </div>
-            </Row>
-            {/* 自定义颜色：在所选皮肤之上覆盖底色 / 文字色两个种子（明暗各存一份），
-                其余层级色由 useSettings 用 color-mix 从生效值派生；留空跟随预设 */}
+            {/* 自定义颜色：在所选皮肤之上覆盖主题色 / 底色 / 文字色（明暗各存一份），
+                其余层级色由 useSettings 用 color-mix 从生效值派生；留空跟随主题 */}
             <Row
               title="自定义颜色"
-              sub="在所选皮肤之上覆盖底色与文字色，其余层级色自动协调；留空跟随预设"
+              sub="在所选皮肤之上覆盖主题色、底色与文字色，其余层级色自动协调；留空跟随主题"
               onHeaderClick={() => setCustomOpen((v) => !v)}
             >
               <span className="sr-ctl">
@@ -2384,7 +2241,78 @@ export function SettingsPane({
             </Row>
             {customOpen ? (
               <>
-                {/* 底色：六款亮色底全白，预设候选没有信息量 —— 只给「跟随预设 + 自定义」 */}
+                {/* 主题色：跟随主题 / 跟随封面 / 自定义三态（互斥 segment）；自定义态取色器在右侧 */}
+                <Row
+                  title="主题色"
+                  sub={
+                    settings.accentFromCover
+                      ? coverAccent
+                        ? `当前由封面推导：${coverAccent} —— 换歌时界面色调平滑过渡`
+                        : '播放时从封面提取主色，让界面色调跟着专辑走'
+                      : settings.accent === ''
+                        ? '跟随主题自带的那套强调色'
+                        : `当前指定：${settings.accent}`
+                  }
+                  extra={
+                    !settings.accentFromCover && settings.accent !== '' ? (
+                      <div className="mt-1.5 flex items-center gap-1.5">
+                        <label
+                          className="relative flex h-[26px] w-[26px] flex-none cursor-pointer items-center justify-center overflow-hidden rounded-[8px] border-2 border-solid border-ink"
+                          title="自定义主题色"
+                        >
+                          <span
+                            className="absolute inset-0"
+                            style={{ background: settings.accent }}
+                          />
+                          <input
+                            type="color"
+                            aria-label="自定义主题色"
+                            value={customAccent || settings.accent}
+                            onChange={(event) => {
+                              setCustomAccent(event.target.value)
+                              set('accent')(event.target.value)
+                            }}
+                            className="absolute inset-0 h-full w-full cursor-pointer opacity-0"
+                          />
+                        </label>
+                      </div>
+                    ) : null
+                  }
+                >
+                  <div className="sr-ctl">
+                    <div className={MODE_SEG} role="group" aria-label="主题色">
+                      <button
+                        className={
+                          !settings.accentFromCover && settings.accent === '' ? 'active' : ''
+                        }
+                        onClick={() => {
+                          set('accentFromCover')(false)
+                          set('accent')('')
+                        }}
+                      >
+                        跟随主题
+                      </button>
+                      <button
+                        className={settings.accentFromCover ? 'active' : ''}
+                        onClick={() => set('accentFromCover')(true)}
+                      >
+                        跟随封面
+                      </button>
+                      <button
+                        className={
+                          !settings.accentFromCover && settings.accent !== '' ? 'active' : ''
+                        }
+                        onClick={() => {
+                          set('accentFromCover')(false)
+                          if (settings.accent === '') set('accent')(customAccent || '#7c5cff')
+                        }}
+                      >
+                        自定义
+                      </button>
+                    </div>
+                  </div>
+                </Row>
+                {/* 底色：只给「跟随主题 + 自定义」两态；亮暗形态各自的种子 */}
                 <Row
                   title="底色"
                   sub={`面板底色；次级底 / 舞台底 / 边线自动派生 · 正在调整${appearanceDark ? '暗黑' : '明亮'}形态`}
@@ -2400,8 +2328,8 @@ export function SettingsPane({
                             className={`${SWATCH} border ${
                               seed === '' ? 'border-2 border-ink' : 'border-line'
                             } bg-[linear-gradient(135deg,var(--color-surface)_48%,var(--color-ink)_48%,var(--color-ink)_52%,var(--color-surface)_52%)]`}
-                            aria-label="底色跟随预设"
-                            title="跟随预设"
+                            aria-label="底色跟随主题"
+                            title="跟随主题"
                             onClick={() => write('')}
                           />
                           <label
@@ -2414,14 +2342,9 @@ export function SettingsPane({
                           >
                             <span
                               className="absolute inset-0"
-                              style={{
-                                background:
-                                  seed !== '' && !inkCandidates.includes(seed)
-                                    ? seed
-                                    : 'transparent'
-                              }}
+                              style={{ background: seed || 'transparent' }}
                             />
-                            {seed === '' || inkCandidates.includes(seed) ? (
+                            {seed === '' ? (
                               <Icon name="i-plus" className="relative h-3 w-3 text-ink-3" />
                             ) : null}
                             <input
@@ -2437,42 +2360,29 @@ export function SettingsPane({
                     })()}
                   </div>
                 </Row>
-                {/* 文字色：六款预设的墨色色相不同（紫灰 / 绿灰 / 棕 / 粉 / 蓝灰），可跨皮肤混搭 */}
+                {/* 文字色：与底色同构（跟随主题 + 自定义两态）；次级 / 弱文字自动派生 */}
                 <Row
                   title="文字色"
                   sub={`主文字色；次级 / 弱文字自动派生 · 正在调整${appearanceDark ? '暗黑' : '明亮'}形态`}
                 >
-                  <div className="sr-ctl flex flex-wrap items-center gap-1.5">
+                  <div className="sr-ctl flex items-center gap-1.5">
                     {(() => {
                       const seed = appearanceDark ? settings.inkDark : settings.inkLight
                       const write = (v: string) =>
                         appearanceDark ? set('inkDark')(v) : set('inkLight')(v)
-                      const isCustom = seed !== '' && !inkCandidates.includes(seed)
                       return (
                         <>
                           <button
                             className={`${SWATCH} border ${
                               seed === '' ? 'border-2 border-ink' : 'border-line'
                             } bg-[linear-gradient(135deg,var(--color-surface)_48%,var(--color-ink)_48%,var(--color-ink)_52%,var(--color-surface)_52%)]`}
-                            aria-label="文字色跟随预设"
-                            title="跟随预设"
+                            aria-label="文字色跟随主题"
+                            title="跟随主题"
                             onClick={() => write('')}
                           />
-                          {inkCandidates.map((candidate) => (
-                            <button
-                              key={candidate}
-                              className={`${SWATCH} ${
-                                seed === candidate ? 'border-2 border-ink' : 'border border-line'
-                              }`}
-                              style={{ background: candidate }}
-                              aria-label={`使用文字色 ${candidate}`}
-                              title={candidate}
-                              onClick={() => write(candidate)}
-                            />
-                          ))}
                           <label
                             className={`relative flex h-[26px] w-[26px] flex-none cursor-pointer items-center justify-center overflow-hidden rounded-[8px] ${
-                              isCustom
+                              seed !== ''
                                 ? 'border-2 border-solid border-ink'
                                 : 'border border-dashed border-ink-3'
                             }`}
@@ -2480,15 +2390,15 @@ export function SettingsPane({
                           >
                             <span
                               className="absolute inset-0"
-                              style={{ background: customInk || 'transparent' }}
+                              style={{ background: seed || 'transparent' }}
                             />
-                            {!customInk && (
+                            {seed === '' ? (
                               <Icon name="i-plus" className="relative h-3 w-3 text-ink-3" />
-                            )}
+                            ) : null}
                             <input
                               type="color"
                               aria-label="自定义文字色"
-                              value={customInk || '#2c2b33'}
+                              value={customInk || seed || '#2c2b33'}
                               onChange={(event) => {
                                 setCustomInk(event.target.value)
                                 write(event.target.value)
