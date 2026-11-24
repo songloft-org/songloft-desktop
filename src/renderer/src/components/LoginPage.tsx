@@ -496,19 +496,19 @@ export function LoginPage() {
   return (
     <div className="relative grid h-full grid-cols-2 grid-rows-[minmax(0,1fr)]">
       {/*
-        返回：回主界面（免登录形态，见 useAuth.closeLogin）。这一页是自己走进来的，
-        所以要能走出去 —— 整页只剩左上角这块空处放它。
+        本地使用：回免登录主界面（useAuth.closeLogin，guest 一位 → 主界面）。
+        这颗钮是「不连服务器」的常驻出口 —— 点它就一定是本地使用，与登录成功与否无关。
         ★ 它叠在下方拖拽条的矩形里：拖拽区域按几何计算（drag 矩形 − no-drag 矩形），
           不标 no-drag 的话点它就变成拖窗口（见 base.css 拖拽区基线的说明）。
       */}
       <button
         type="button"
-        aria-label="返回"
+        aria-label="本地使用"
         className="[-webkit-app-region:no-drag] [&_.icon]:h-[15px] [&_.icon]:w-[15px] absolute cursor-pointer duration-[120ms] flex-none flex gap-[5px] hover:bg-surface-2 hover:text-ink items-center left-[18px] px-[7px] py-[3px] rounded-[5px] text-[10px] text-ink-2 top-4 transition-all z-3"
         onClick={closeLogin}
       >
         <Icon name="i-back" />
-        返回
+        本地使用
       </button>
 
       {/*
