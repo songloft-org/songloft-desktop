@@ -187,6 +187,10 @@ if (userDataDir !== systemUserDataDir) app.setPath('userData', userDataDir)
 if (process.platform === 'linux' && process.env.SONGLOFT_OZONE === 'x11') {
   app.commandLine.appendSwitch('ozone-platform', 'x11')
   app.commandLine.appendSwitch('disable-gpu')
+  // X11 的透明 visual 选择：transparent 窗口拿不到 ARGB visual 时，
+  // 软件呈现器会报 XGetWindowAttributes failed 且窗口画不出来（2026-11-24 实测）。
+  // 强制启用透明 visual 是 X11 透明窗口的经典对策；Wayland 下无此开关的需求。
+  app.commandLine.appendSwitch('enable-transparent-visuals')
 }
 
 /**
@@ -953,8 +957,19 @@ if (gotTheLock) {
     if (localSession) {
       openMiniWindow('mini-host')
     } else {
-      mainWindow = createMainWindow(store)
-      attachWindowHandlers(mainWindow)
+      const boot = (): void => {
+        mainWindow = createMainWindow(store)
+        attachWindowHandlers(mainWindow)
+      }
+      /*
+       * X11（XWayland）口子下，透明窗口要**等合成器就绪再创建**（~150ms）：合成器没就绪
+       * 就 new BrowserWindow，transparent 的 ARGB surface 挂不上，窗口整个画不出来
+       * （2026-11-24 实测：XGetWindowAttributes failed，ready-to-show 永不来，只剩 1.5s 兜底）。
+       * Wayland / Windows / macOS 不需要，零延迟直开。延迟期间 mainWindow 为 null 是安全的：
+       * 引用它的都是回调（installAppMenu / 迷你窗接线 / activate），此刻不会被触发。
+       */
+      if (process.env.SONGLOFT_OZONE === 'x11') setTimeout(boot, 150)
+      else boot()
     }
 
     // 托盘支持探测是异步的（DBus 询问），结果供 close 拦截与托盘菜单使用；不等它，越快越好
