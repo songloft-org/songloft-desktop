@@ -551,6 +551,17 @@ export interface ClientUiSettings {
    * 只存 uiSettings，不与顶层双写（外观模块不消费它，仅设置页用）。
    */
   lastAccent: string
+  /**
+   * 底色 / 文字色的自定义记忆值（#rrggbb；空串 = 从未自定义过），**明亮 / 暗黑各一份**
+   * —— 与 surfaceLight/Dark、inkLight/Dark 的明暗语义对齐（共用一份会让切暗色时错乱）。
+   * 语义同 lastAccent：切「跟随主题」清掉的是种子（surface/ink），这里不清 ——
+   * 取色器块常显记忆值，重新进自定义档回填它，重开设置页 / 重启都不丢。
+   * 只存 uiSettings，不与顶层双写（外观模块不消费，仅设置页用）。
+   */
+  lastSurfaceLight: string
+  lastSurfaceDark: string
+  lastInkLight: string
+  lastInkDark: string
   /*
    * 自定义主题的底色 / 文字色种子（#rrggbb；空串 = 跟随所选皮肤）。
    *
@@ -633,6 +644,11 @@ export const DEFAULT_UI_SETTINGS: ClientUiSettings = {
   accentFromCover: false,
   // 空串 = 从未自定义过（见 ClientUiSettings.lastAccent）
   lastAccent: '',
+  // 同上语义，明暗各一份（见 ClientUiSettings.lastSurfaceLight 注释）
+  lastSurfaceLight: '',
+  lastSurfaceDark: '',
+  lastInkLight: '',
+  lastInkDark: '',
   // 自定义底色 / 文字色种子：空 = 跟随所选皮肤（见 ClientUiSettings.surfaceLight 注释）
   surfaceLight: '',
   surfaceDark: '',

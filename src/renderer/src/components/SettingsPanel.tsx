@@ -80,11 +80,12 @@ const MODE_OPTS = [
 
 // 与标题栏「音乐/扩展」形态切换 segment 同款（WinTopBar/ExtendedMode 的 .segment 类串）
 const MODE_SEG =
-  '[&_button.active]:bg-surface [&_button.active]:text-accent [&_button.active]:font-semibold [&_button.active]:shadow-[0_1px_3px_rgba(0,0,0,.08)] [&_button:not(.active):hover]:text-accent [&_button]:text-ink-3 [&_button]:text-[11px] [&_button]:px-2.5 [&_button]:py-[3px] [&_button]:rounded-[5px] [&_button]:whitespace-nowrap items-center bg-surface-2 border-line border-solid border flex gap-0.5 p-0.5 rounded-[7px]'
+  '[&_button.active]:bg-surface [&_button.active]:text-accent [&_button.active]:font-semibold [&_button.active]:shadow-[0_1px_3px_rgba(0,0,0,.08)] [&_button:not(.active):hover]:text-accent [&_button]:text-ink-3 [&_button]:text-[11px] [&_button]:px-2.5 [&_button]:py-[3px] [&_button]:rounded-[5px] [&_button]:whitespace-nowrap [&_button]:cursor-pointer items-center bg-surface-2 border-line border-solid border flex gap-0.5 p-0.5 rounded-[7px]'
 
-/** 色板小方块：26px 圆角块，选中描 2px 墨色边（旧版同款度量，边框走主题 token） */
-const SWATCH =
-  'h-[26px] w-[26px] rounded-[8px] border-solid cursor-pointer flex-none transition-shadow'
+/** 读当前生效的主题 token 色（<html> 上的皮肤块 / inline 值），带皮肤与明暗语义；取不到回落空串 */
+function cssVar(name: string): string {
+  return getComputedStyle(document.documentElement).getPropertyValue(name).trim()
+}
 
 // 设置页是单页长滚动：导航项不再是切页 Tab，而是锚点——点一下滚到对应 section；
 // 内容较多的分区再挂子锚点（sub）定位到具体分组，子级展开/收起跟随父级高亮（scroll-spy 驱动）。
@@ -1208,13 +1209,8 @@ export function SettingsPane({
     media.addEventListener('change', resolve)
     return () => media.removeEventListener('change', resolve)
   }, [settings.themeMode])
-  // 文字色的「最近自定义值」（本地记忆即可：取色器打开时的初始色，与主题色的
-  // lastAccent 不同 —— 文字色块本身显的是生效种子，不依赖这个值显示）
-  const [customInk, setCustomInk] = useState('')
-  useEffect(() => {
-    const seed = appearanceDark ? settings.inkDark : settings.inkLight
-    if (seed !== '') setCustomInk(seed)
-  }, [appearanceDark, settings.inkDark, settings.inkLight])
+  // 文字色的记忆值不再放本地 state：持久化在 uiSettings（lastInkLight / lastInkDark），
+  // 与底色记忆值、主题色 lastAccent 同一套模式 —— 本地 state 重挂载即清零，块会「变没色」
   // active 跟着滚动走（scroll-spy），activeSub 在挂了子锚点的分区里指向当前子块
   const [active, setActive] = useState<string>('sec-general')
   const [activeSub, setActiveSub] = useState<string>('')
@@ -2277,8 +2273,20 @@ export function SettingsPane({
                         }
                         onClick={() => {
                           set('accentFromCover')(false)
-                          if (settings.accent === '')
-                            set('accent')(settings.lastAccent || '#7c5cff')
+                          if (settings.accent === '') {
+                            // 回填记忆值时**必须同时落 lastAccent**：只写 accent 的话，
+                            // 切到跟随主题/封面时 accent 被清、记忆值还是空 —— 块当场掉色。
+                            // 记忆值也没有时回落**当前皮肤的主色**（而不是写死的暮紫），
+                            // 这样从「跟随主题」进自定义的起点色与界面当前观感一致
+                            const value =
+                              settings.lastAccent || cssVar('--color-accent') || '#7c5cff'
+                            set('lastAccent')(value)
+                            set('accent')(value)
+                          } else if (settings.lastAccent === '') {
+                            // 历史配置里 accent 有值而记忆值缺失（lastAccent 之前不存在）：
+                            // 补记一次，切档才不掉色
+                            set('lastAccent')(settings.accent)
+                          }
                         }}
                       >
                         自定义
@@ -2288,24 +2296,19 @@ export function SettingsPane({
                       const isCustom = !settings.accentFromCover && settings.accent !== ''
                       return (
                         <label
-                          className="relative flex h-[26px] w-[26px] flex-none cursor-pointer items-center justify-center overflow-hidden rounded-[8px]"
+                          className="relative flex h-[26px] w-[26px] flex-none cursor-pointer items-center justify-center overflow-hidden rounded-[8px] shadow-[0_0_0_1px_rgba(0,0,0,.06),0_2px_6px_rgba(0,0,0,.28)]"
                           title="自定义主题色"
                         >
                           {/* 常显最近一次自定义的色（settings.lastAccent，持久化）：切到
-                              跟随主题 / 跟随封面也不掉色；从未自定义过才显示加号空块 */}
+                              跟随主题 / 跟随封面也不掉色；无历史色值时为纯透明块（仍可点） */}
                           <span
                             className="pointer-events-none absolute inset-0"
                             style={{
                               background:
-                                settings.lastAccent || (isCustom ? settings.accent : 'transparent')
+                                settings.lastAccent ||
+                                (isCustom ? settings.accent : cssVar('--color-accent'))
                             }}
                           />
-                          {!settings.lastAccent && (
-                            <Icon
-                              name="i-plus"
-                              className="pointer-events-none relative h-3 w-3 text-ink-3"
-                            />
-                          )}
                           <input
                             type="color"
                             aria-label="自定义主题色"
@@ -2315,6 +2318,9 @@ export function SettingsPane({
                               set('accentFromCover')(false)
                               set('accent')(event.target.value)
                             }}
+                            /* cursor 用 inline 兜底：opacity-0 的原生 color input 上，
+                               cursor-pointer 类在本机 Chromium 下实测不生效（text 光标） */
+                            style={{ cursor: 'pointer' }}
                             className="pointer-events-auto absolute inset-0 h-full w-full cursor-pointer opacity-0"
                           />
                         </label>
@@ -2330,37 +2336,62 @@ export function SettingsPane({
                   <div className="sr-ctl flex items-center gap-1.5">
                     {(() => {
                       const seed = appearanceDark ? settings.surfaceDark : settings.surfaceLight
+                      const remembered = appearanceDark
+                        ? settings.lastSurfaceDark
+                        : settings.lastSurfaceLight
                       const write = (v: string) =>
                         appearanceDark ? set('surfaceDark')(v) : set('surfaceLight')(v)
+                      const writeLast = (v: string) =>
+                        appearanceDark ? set('lastSurfaceDark')(v) : set('lastSurfaceLight')(v)
+                      const isCustom = seed !== ''
                       return (
                         <>
-                          <button
-                            className={`${SWATCH} border ${
-                              seed === '' ? 'border-2 border-ink' : 'border-line'
-                            } bg-[linear-gradient(135deg,var(--color-surface)_48%,var(--color-ink)_48%,var(--color-ink)_52%,var(--color-surface)_52%)]`}
-                            aria-label="底色跟随主题"
-                            title="跟随主题"
-                            onClick={() => write('')}
-                          />
+                          <div className={MODE_SEG} role="group" aria-label="底色">
+                            <button
+                              className={seed === '' ? 'active' : ''}
+                              onClick={() => write('')}
+                            >
+                              跟随主题
+                            </button>
+                            <button
+                              className={isCustom ? 'active' : ''}
+                              onClick={() => {
+                                if (!isCustom) {
+                                  // 回填记忆值时同时落记忆字段（同主题色 lastAccent 的教训：
+                                  // 只写种子不写记忆，切回「跟随主题」就掉色）；记忆值也没有
+                                  // 时回落当前皮肤的底色，起点色与界面观感一致
+                                  const value = remembered || cssVar('--color-surface') || '#ffffff'
+                                  writeLast(value)
+                                  write(value)
+                                } else if (remembered === '') {
+                                  // 旧配置迁移：种子有值而记忆值缺失 → 补记（主进程读盘也兜一层）
+                                  writeLast(seed)
+                                }
+                              }}
+                            >
+                              自定义
+                            </button>
+                          </div>
                           <label
-                            className="relative flex h-[26px] w-[26px] flex-none cursor-pointer items-center justify-center overflow-hidden rounded-[8px]"
+                            className="relative flex h-[26px] w-[26px] flex-none cursor-pointer items-center justify-center overflow-hidden rounded-[8px] shadow-[0_0_0_1px_rgba(0,0,0,.06),0_2px_6px_rgba(0,0,0,.28)]"
                             title="自定义底色"
                           >
                             <span
                               className="pointer-events-none absolute inset-0"
-                              style={{ background: seed || 'transparent' }}
+                              style={{
+                                background:
+                                  remembered || (isCustom ? seed : cssVar('--color-surface'))
+                              }}
                             />
-                            {seed === '' ? (
-                              <Icon
-                                name="i-plus"
-                                className="pointer-events-none relative h-3 w-3 text-ink-3"
-                              />
-                            ) : null}
                             <input
                               type="color"
                               aria-label="自定义底色"
-                              value={seed || '#ffffff'}
-                              onChange={(event) => write(event.target.value)}
+                              value={remembered || seed || '#ffffff'}
+                              onChange={(event) => {
+                                writeLast(event.target.value)
+                                write(event.target.value)
+                              }}
+                              style={{ cursor: 'pointer' }}
                               className="pointer-events-auto absolute inset-0 h-full w-full cursor-pointer opacity-0"
                             />
                           </label>
@@ -2377,40 +2408,59 @@ export function SettingsPane({
                   <div className="sr-ctl flex items-center gap-1.5">
                     {(() => {
                       const seed = appearanceDark ? settings.inkDark : settings.inkLight
+                      const remembered = appearanceDark
+                        ? settings.lastInkDark
+                        : settings.lastInkLight
                       const write = (v: string) =>
                         appearanceDark ? set('inkDark')(v) : set('inkLight')(v)
+                      const writeLast = (v: string) =>
+                        appearanceDark ? set('lastInkDark')(v) : set('lastInkLight')(v)
+                      const isCustom = seed !== ''
                       return (
                         <>
-                          <button
-                            className={`${SWATCH} border ${
-                              seed === '' ? 'border-2 border-ink' : 'border-line'
-                            } bg-[linear-gradient(135deg,var(--color-surface)_48%,var(--color-ink)_48%,var(--color-ink)_52%,var(--color-surface)_52%)]`}
-                            aria-label="文字色跟随主题"
-                            title="跟随主题"
-                            onClick={() => write('')}
-                          />
+                          <div className={MODE_SEG} role="group" aria-label="文字色">
+                            <button
+                              className={seed === '' ? 'active' : ''}
+                              onClick={() => write('')}
+                            >
+                              跟随主题
+                            </button>
+                            <button
+                              className={isCustom ? 'active' : ''}
+                              onClick={() => {
+                                if (!isCustom) {
+                                  // 同底色：回填必须同时落记忆值；记忆值空时回落当前皮肤墨色
+                                  const value = remembered || cssVar('--color-ink') || '#2c2b33'
+                                  writeLast(value)
+                                  write(value)
+                                } else if (remembered === '') {
+                                  // 旧配置迁移：种子有值而记忆值缺失 → 补记
+                                  writeLast(seed)
+                                }
+                              }}
+                            >
+                              自定义
+                            </button>
+                          </div>
                           <label
-                            className="relative flex h-[26px] w-[26px] flex-none cursor-pointer items-center justify-center overflow-hidden rounded-[8px]"
+                            className="relative flex h-[26px] w-[26px] flex-none cursor-pointer items-center justify-center overflow-hidden rounded-[8px] shadow-[0_0_0_1px_rgba(0,0,0,.06),0_2px_6px_rgba(0,0,0,.28)]"
                             title="自定义文字色"
                           >
                             <span
                               className="pointer-events-none absolute inset-0"
-                              style={{ background: seed || 'transparent' }}
+                              style={{
+                                background: remembered || (isCustom ? seed : cssVar('--color-ink'))
+                              }}
                             />
-                            {seed === '' ? (
-                              <Icon
-                                name="i-plus"
-                                className="pointer-events-none relative h-3 w-3 text-ink-3"
-                              />
-                            ) : null}
                             <input
                               type="color"
                               aria-label="自定义文字色"
-                              value={customInk || seed || '#2c2b33'}
+                              value={remembered || seed || '#2c2b33'}
                               onChange={(event) => {
-                                setCustomInk(event.target.value)
+                                writeLast(event.target.value)
                                 write(event.target.value)
                               }}
+                              style={{ cursor: 'pointer' }}
                               className="pointer-events-auto absolute inset-0 h-full w-full cursor-pointer opacity-0"
                             />
                           </label>

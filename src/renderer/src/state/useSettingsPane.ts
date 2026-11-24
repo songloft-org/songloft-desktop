@@ -87,7 +87,17 @@ function validate(patch: Partial<Settings>): void {
     throw new Error('主题色必须是 #rrggbb 形式，或空串（跟随皮肤）')
   }
   // 自定义底色 / 文字色种子：同一条 hex 规则（空串 = 跟随预设）
-  for (const key of ['surfaceLight', 'surfaceDark', 'inkLight', 'inkDark', 'lastAccent'] as const) {
+  for (const key of [
+    'surfaceLight',
+    'surfaceDark',
+    'inkLight',
+    'inkDark',
+    'lastAccent',
+    'lastSurfaceLight',
+    'lastSurfaceDark',
+    'lastInkLight',
+    'lastInkDark'
+  ] as const) {
     const value = patch[key]
     if (value !== undefined && value !== '' && !/^#[0-9a-fA-F]{6}$/.test(value)) {
       throw new Error(`${key} 必须是 #rrggbb 形式，或空串`)
