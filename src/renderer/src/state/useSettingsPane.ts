@@ -36,7 +36,6 @@ import { DEFAULT_SETTINGS, type Settings } from '@/lib/settings'
 import { requireClient } from './useAuth'
 import { useSettings } from './useSettings'
 
-const PLAY_MODES = ['random', 'loop', 'single'] as const
 const QUALITIES = ['original', '320', '192', '128'] as const
 const UPDATE_MODES = ['check', 'off', 'download'] as const
 const CACHE_BYTES = [0, 1024 ** 3, 5 * 1024 ** 3, 10 * 1024 ** 3] as const
@@ -113,8 +112,8 @@ function toAppPatch(settings: Settings): Partial<AppSettings> {
     accent: settings.accent,
     accentFromCover: settings.accentFromCover,
     density: settings.density,
-    volume: settings.volume / 100,
-    playMode: PLAY_MODES[settings.playMode],
+    // 音量与播放模式**不再双写**：真源是 AppSettings 顶层（播放核心随时 patch 落盘），
+    // 设置页已无对应入口，uiSettings 里的镜像字段也已删除
     quality: QUALITIES[settings.quality],
     volumeNormalize: settings.normalize,
     allowInsecureTls: settings.skipTlsVerify,

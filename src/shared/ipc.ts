@@ -556,8 +556,6 @@ export interface ClientUiSettings {
    * 才有意义）。主窗口置顶已移除（大窗口是拿来并排用的）。
    */
   miniAlwaysOnTop: boolean
-  volume: number
-  playMode: number
   quality: number
   normalize: boolean
   autoPlaylist: number
@@ -579,8 +577,6 @@ export interface ClientUiSettings {
 /** 设置页档位白名单：主进程读盘归一与渲染层提交前校验共用，避免两边规则漂移 */
 export const UI_SETTING_RANGES = {
   startup: [0, 1],
-  volume: [0, 100],
-  playMode: [0, 2],
   quality: [0, 3],
   autoPlaylist: [0, 3],
   titleSource: [0, 1],
@@ -620,8 +616,6 @@ export const DEFAULT_UI_SETTINGS: ClientUiSettings = {
   trayIcon: true,
   // 与 AppSettings 顶层那份同名字段同值起步（迷你条开），保存时双写保证不漂移
   miniAlwaysOnTop: true,
-  volume: 100,
-  playMode: 0,
   quality: 0,
   normalize: false,
   autoPlaylist: 0,
@@ -875,7 +869,9 @@ export const DEFAULT_SETTINGS: AppSettings = {
   closeToTray: false,
   // 迷你条默认置顶：见 AppSettings.miniAlwaysOnTop 的说明
   miniAlwaysOnTop: true,
-  volume: 0.8,
+  // 出厂音量 50%；播放中调整会落盘，之后每次启动沿用上次的值（设置页已无「默认音量」入口）
+  volume: 0.5,
+  // 出厂播放模式：列表循环（PLAY_MODES[0]）；播放条上可切，之后每次启动沿用上次（同上）
   playMode: 'loop',
   volumeNormalize: false,
   quality: 'original',
