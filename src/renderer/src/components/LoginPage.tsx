@@ -201,17 +201,45 @@ export function LoginPage() {
     <div className="relative grid h-full grid-cols-2 grid-rows-[minmax(0,1fr)]">
       {/*
         返回：回主界面（免登录形态，见 useAuth.closeLogin）。这一页是自己走进来的，
-        所以要能走出去 —— 右上角是窗口控制、正上方是拖拽区，整页只剩左上角这块空处。
+        所以要能走出去 —— 整页只剩左上角这块空处放它。
+        ★ 它叠在下方拖拽条的矩形里：拖拽区域按几何计算（drag 矩形 − no-drag 矩形），
+          不标 no-drag 的话点它就变成拖窗口（见 base.css 拖拽区基线的说明）。
       */}
       <button
         type="button"
         aria-label="返回"
-        className="[&_.icon]:h-[15px] [&_.icon]:w-[15px] absolute cursor-pointer duration-[120ms] flex-none flex gap-[5px] hover:bg-surface-2 hover:text-ink items-center left-[18px] px-[7px] py-[3px] rounded-[5px] text-[10px] text-ink-2 top-4 transition-all z-1"
+        className="[-webkit-app-region:no-drag] [&_.icon]:h-[15px] [&_.icon]:w-[15px] absolute cursor-pointer duration-[120ms] flex-none flex gap-[5px] hover:bg-surface-2 hover:text-ink items-center left-[18px] px-[7px] py-[3px] rounded-[5px] text-[10px] text-ink-2 top-4 transition-all z-3"
         onClick={closeLogin}
       >
         <Icon name="i-back" />
         返回
       </button>
+
+      {/*
+        登录页的「标题栏」：无边框窗口没有系统标题栏，主界面靠 .titlebar 顶条拖动，
+        这一页整屏覆盖把它盖掉了 —— 补一条同款拖拽区。★ 拖拽判定只认**命中元素自身的
+        矩形**（WinTopBar 的教训：容器在部分平台上不算数），所以这是一片空叶子 div，
+        不包任何子元素；窗口控制与返回钮是它的兄弟、各自显式 no-drag，从区域里让出。
+      */}
+      <div aria-hidden className="titlebar absolute flex-none inset-x-0 top-0 z-2 h-11" />
+
+      {/* 右上角窗口控制：登录页盖掉了主界面的窗控，无边框窗口不能连关闭/最小化都没有。
+          位置对齐 WinTopBar（钮 h-6 垂直居中于 44px 条 → top 10px；右缘 14px） */}
+      <div className="[-webkit-app-region:no-drag] [&_.icon]:h-[13px] [&_.icon]:w-[13px] [&_button.close:hover]:bg-[#E5534B] [&_button.close:hover]:text-white [&_button:hover]:bg-surface-2 [&_button]:text-ink-2 [&_button]:grid [&_button]:h-6 [&_button]:place-items-center [&_button]:rounded-[5px] [&_button]:w-6 absolute flex gap-0.5 right-3.5 top-2.5 z-3">
+        <button aria-label="最小化" onClick={() => void window.songloft.window.minimize()}>
+          <Icon name="i-min" />
+        </button>
+        <button aria-label="最大化" onClick={() => void window.songloft.window.toggleMaximize()}>
+          <Icon name="i-max" />
+        </button>
+        <button
+          aria-label="关闭"
+          className="close"
+          onClick={() => void window.songloft.window.close()}
+        >
+          <Icon name="i-close" />
+        </button>
+      </div>
 
       {/* 左列：品牌信息垂直居中；渐变底 = accent / 青色两团 radial 压在页面底色上。
           窗口矮于 620px 时降级：padding 收缩、特性列表整块让位 —— 表单列是最不能被挤的 */}
