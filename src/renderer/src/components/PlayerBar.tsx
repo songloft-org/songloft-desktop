@@ -1,8 +1,13 @@
 import { useEffect, useRef, useState } from 'react'
 import { CoverArt, Icon } from './ui/Icon'
 import { CoverImg } from './ui/CoverImg'
+import { PlayerProgress } from './PlayerProgress'
 import { QueuePanel } from './QueuePanel'
 import { Tooltip } from './ui/Tooltip'
+import { Slider } from './ui/Slider'
+import { formatDuration, sec } from '@/lib/format'
+import { useDlna } from '@/state/dlna'
+import { usePlayer } from '@/state/usePlayer'
 import type { Track } from '@/lib/data'
 
 export const MODES = [
@@ -52,6 +57,51 @@ export function PlayerBar({
   // 队列浮层：播放条贴窗口底，浮层向上展开；点播放条以外收起，Esc 同效
   const [queueOpen, setQueueOpen] = useState(false)
   const barRef = useRef<HTMLDivElement | null>(null)
+
+  /*
+   * 进度与时间（接真播放状态）：duration 优先用播放器实时值（流媒体的元数据时长），
+   * 没有再退曲目元数据；scrub 由本组件持有，拖动期间时间行跟手（见 PlayerProgress）。
+   */
+  const currentTime = usePlayer((s) => s.currentTime)
+  const playerDuration = usePlayer((s) => s.duration)
+  const seek = usePlayer((s) => s.seek)
+  const seekBy = usePlayer((s) => s.seekBy)
+  const [scrub, setScrub] = useState<number | null>(null)
+  const metaDuration = sec(track.duration)
+  const duration =
+    playerDuration > 0 ? playerDuration : Number.isNaN(metaDuration) ? 0 : metaDuration
+  const position = scrub ?? currentTime
+
+  /* 音量（接真播放状态）：静音或音量为 0 都显示静音图标；Slider 0-100，落盘在松手时 */
+  const volume = usePlayer((s) => s.volume)
+  const muted = usePlayer((s) => s.muted)
+  const setVolume = usePlayer((s) => s.setVolume)
+  const toggleMute = usePlayer((s) => s.toggleMute)
+  const flushVolume = usePlayer((s) => s.flushVolume)
+
+  /*
+   * 投送（DLNA）：那颗投送钮无论投送与否都只是打开选择框（切换/取消出口全在框里点，
+   * 见 DlnaDialog）。投送期间「音量」这个概念的所指已换成设备音量（state/dlna 的
+   * applyStatus 把它写进 player.volume，滑条不必分流），但「静音」要分流 ——
+   * 音箱是另一台设备，本机的 muted 对它无效，只能把音量真的设到最小再还原。
+   * volume < 0 = 这台设备没有 RenderingControl，那还是本机语义。
+   */
+  const dlnaCasting = useDlna((s) => s.casting)
+  const dlnaDeviceName = useDlna((s) => s.activeDevice?.name ?? '音箱')
+  const dlnaVolume = useDlna((s) => s.status?.volume ?? -1)
+  const dlnaMuted = useDlna((s) => s.mutedOnDevice)
+  const toggleDeviceMute = useDlna((s) => s.toggleDeviceMute)
+  const openDlnaDialog = useDlna((s) => s.openDialog)
+  const volumeOnDevice = dlnaCasting && dlnaVolume >= 0
+  const muteIcon = volumeOnDevice
+    ? // 设备上：是否静音由我们这边记着（小爱会把 0 收成 1，回读值判不出静音）
+      dlnaMuted
+      ? 'i-volume-x'
+      : 'i-volume'
+    : muted || volume === 0
+      ? 'i-volume-x'
+      : 'i-volume'
+
   useEffect(() => {
     if (!queueOpen) return
     const onDown = (e: MouseEvent) => {
@@ -67,26 +117,42 @@ export function PlayerBar({
       window.removeEventListener('keydown', onKey)
     }
   }, [queueOpen])
+  /*
+   * 大屏入口（封面缩略图）：hover 浮现半透明蒙版 + 三层向上的静态 ^（.thumb-veil，
+   * 样式在 theme.css）。只有真封面（coverUrl 有值）才算「有歌可展开」—— 占位封面
+   * （无歌 / 封面缺失）不给蒙版、不响应点击、也不挂 tooltip。
+   */
+  const expandable = Boolean(track.coverUrl)
+  const thumb = (
+    <div
+      className={`thumb relative flex-none h-8.5 w-8.5 overflow-hidden rounded-[5px]${expandable ? ' cursor-pointer' : ''}`}
+      onClick={expandable ? onGotoBig : undefined}
+    >
+      <CoverArt />
+      {/* 服务端封面（coverUrl 是原始路径，CoverImg 统一拼 access_token）；失败回退品牌占位 */}
+      <CoverImg raw={track.coverUrl} width={96} />
+      {expandable ? (
+        <span className="thumb-veil" aria-hidden="true">
+          <i />
+          <i />
+          <i />
+        </span>
+      ) : null}
+    </div>
+  )
   return (
     <div ref={barRef} className="playbar bg-surface border-line border-t relative">
-      <div className="progress-top [&_i::after]:bg-accent [&_i::after]:content-[''] [&_i::after]:h-2 [&_i::after]:absolute [&_i::after]:rounded-full [&_i::after]:-right-1 [&_i::after]:top-[-2.5px] [&_i::after]:w-2 [&_i]:bg-accent [&_i]:block [&_i]:h-full [&_i]:relative [&_i]:w-[38%] bg-line h-[3px] left-0 absolute right-0 top-[-1px] z-2">
-        <i></i>
-      </div>
+      <PlayerProgress
+        duration={duration}
+        position={currentTime}
+        scrub={scrub}
+        onScrub={setScrub}
+        onSeek={seek}
+        onSeekBy={seekBy}
+      />
       <div className="ctrl-row [&_.icon-btn]:h-6.5 [&_.icon-btn]:w-6.5 items-center grid gap-3 grid-cols-[1fr_auto_1fr] h-14 pb-0 pt-1.5 px-4">
         <div className="ctrl-left items-center flex gap-2.5 min-w-0">
-          <Tooltip content="点击进入大屏">
-            <div
-              className="thumb [&_.expand-hint]:bg-[rgba(0,0,0,.55)] [&_.expand-hint]:bottom-[1px] [&_.expand-hint]:text-white [&_.expand-hint]:grid [&_.expand-hint]:h-[13px] [&_.expand-hint]:place-items-center [&_.expand-hint]:absolute [&_.expand-hint]:rounded-[3px] [&_.expand-hint]:right-[1px] [&_.expand-hint]:w-[13px] [&_.expand-hint_.icon]:h-[9px] [&_.expand-hint_.icon]:stroke-[2] [&_.expand-hint_.icon]:w-[9px] [&_svg]:h-full [&_svg]:w-full cursor-pointer flex-none h-8.5 overflow-hidden relative rounded-[5px] w-8.5"
-              onClick={onGotoBig}
-            >
-              <CoverArt />
-              {/* 服务端封面（coverUrl 是原始路径，CoverImg 统一拼 access_token）；失败回退品牌占位 */}
-              <CoverImg raw={track.coverUrl} width={96} />
-              <span className="expand-hint">
-                <Icon name="i-expand" />
-              </span>
-            </div>
-          </Tooltip>
+          {expandable ? <Tooltip content="点击进入大屏">{thumb}</Tooltip> : thumb}
           <div className="meta [&_.artist]:text-ink-3 [&_.artist]:text-[11px] [&_.artist]:overflow-hidden [&_.artist]:text-ellipsis [&_.artist]:whitespace-nowrap [&_.song]:text-ink [&_.song]:text-[12px] [&_.song]:font-semibold [&_.song]:overflow-hidden [&_.song]:text-ellipsis [&_.song]:whitespace-nowrap min-w-0">
             <div className="song">{track.title}</div>
             <div className="artist">{track.artist}</div>
@@ -125,15 +191,20 @@ export function PlayerBar({
               <Icon name="i-next" />
             </button>
           </Tooltip>
-          <Tooltip content="DLNA 投放">
-            <button className={ICON_BTN}>
+          <Tooltip
+            content={dlnaCasting ? `正在投送到「${dlnaDeviceName}」，点击更换` : 'DLNA 投放'}
+          >
+            <button
+              className={`icon-btn dlna ${ICON_BTN}${dlnaCasting ? ' on text-accent' : ''}`}
+              onClick={openDlnaDialog}
+            >
               <Icon name="i-cast" />
             </button>
           </Tooltip>
         </div>
         <div className="ctrl-right items-end flex flex-col gap-[3px]">
           <div className="time [&_b]:text-ink-2 [&_b]:font-semibold text-ink-3 text-[11px] whitespace-nowrap">
-            <b>01:24</b> / {track.duration}
+            <b>{formatDuration(position)}</b> / {formatDuration(duration)}
           </div>
           <div className="ctrl-right-actions items-center flex gap-1">
             <Tooltip content="桌面歌词">
@@ -152,10 +223,37 @@ export function PlayerBar({
                 <Icon name="i-queue" />
               </button>
             </Tooltip>
-            <Icon name="i-volume" className="h-4 w-4" />
-            <div className="volbar [&_i]:bg-accent [&_i]:block [&_i]:h-full [&_i]:w-[60%] bg-line h-[3px] ml-0.5 overflow-hidden rounded-xs w-13">
-              <i></i>
-            </div>
+            <Tooltip
+              content={
+                volumeOnDevice
+                  ? dlnaMuted
+                    ? '取消音箱静音'
+                    : '音箱静音'
+                  : muted
+                    ? '取消静音'
+                    : '静音'
+              }
+            >
+              <button
+                className={`icon-btn mute ${ICON_BTN}${muted || dlnaMuted ? ' on' : ''}`}
+                onClick={() => {
+                  if (volumeOnDevice) toggleDeviceMute()
+                  else toggleMute()
+                }}
+              >
+                <Icon name={muteIcon} />
+              </button>
+            </Tooltip>
+            <Slider
+              value={muted ? 0 : volume * 100}
+              max={100}
+              onChange={(v) => setVolume(v / 100)}
+              onCommit={(v) => {
+                setVolume(v / 100)
+                flushVolume()
+              }}
+              ariaLabel="音量"
+            />
           </div>
         </div>
       </div>
@@ -170,7 +268,9 @@ export function PlayerBar({
               idx: String(i + 1).padStart(2, '0'),
               tt: t.title,
               dur: t.duration,
-              cur: i === curIdx
+              cur: i === curIdx,
+              cv: t.coverUrl ?? null,
+              artist: t.artist
             }))}
             onRowClick={onPlayIdx}
             onRemove={onRemoveIdx}

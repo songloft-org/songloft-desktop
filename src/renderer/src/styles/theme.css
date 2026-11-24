@@ -59,23 +59,23 @@
     }
   }
 
-  /* 大屏进出场：display 切换会自动重放入场；退场由 closing 态挂类触发 */
-  --animate-big-in: big-in 0.26s cubic-bezier(0.33, 1, 0.4, 1) both;
+  /* 大屏进出场：底部抽屉语义 —— 进场整块从窗底滑上来（从下往上展开），
+     退场整块向下沉走（从上往下收起）。位移量 = 自身高度（translateY(100%)），
+     滑动露出的空档里是底下主界面，裁切由 .win 的 overflow: hidden 兜住；
+     退场时长与 BigScreen 的 closing setTimeout（220ms）对齐 —— 动画播完才卸载。 */
+  --animate-big-in: big-in 0.32s cubic-bezier(0.33, 1, 0.4, 1) both;
   @keyframes big-in {
     from {
-      opacity: 0;
-      transform: scale(0.965) translateY(12px);
+      transform: translateY(100%);
     }
     to {
-      opacity: 1;
       transform: none;
     }
   }
-  --animate-big-out: big-out 0.18s ease-in both;
+  --animate-big-out: big-out 0.22s ease-in both;
   @keyframes big-out {
     to {
-      opacity: 0;
-      transform: scale(0.97) translateY(10px);
+      transform: translateY(100%);
     }
   }
 }
@@ -333,6 +333,37 @@
   }
   .toast {
     @apply fixed left-[50%] bottom-6.5 z-[300] py-[7px] px-3.5 rounded-full bg-[rgba(44,43,51,.93)] text-white text-[10.5px] tracking-[.2px] opacity-0 [transform:translate(-50%,6px)] transition-all duration-[160ms] pointer-events-none [&.on]:opacity-100 [&.on]:[transform:translate(-50%,0)];
+  }
+
+  /* 播放条封面缩略图的「展开大屏」提示（PlayerBar .thumb）：hover 浮现半透明蒙版，
+     三层向上的静态 ^（不动画）。无真封面（coverUrl 空）时这层整个不渲染（见 PlayerBar）。
+     箭头几何：7px 方块描上+左边框再转 45° = 向上的 ^（旋转后可见的两条边正好是
+     顶角朝上的两道斜线）；三层纵排，层距 = 布局盒 7px − 可见 ^ 高约 5px ≈ 2px，
+     不再用负 margin 也不再动 —— 2026-11-25 按需求撤掉错峰上浮动画。 */
+  .thumb-veil {
+    position: absolute;
+    inset: 0;
+    z-index: 2;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    background: rgba(16, 13, 32, 0.46);
+    opacity: 0;
+    transition: opacity 140ms;
+    pointer-events: none; /* 蒙版不吃事件：点击始终落在缩略图上 */
+  }
+  .thumb:hover .thumb-veil {
+    opacity: 1;
+  }
+  .thumb-veil i {
+    display: block;
+    width: 7px;
+    height: 7px;
+    border-style: solid;
+    border-color: rgba(255, 255, 255, 0.92);
+    border-width: 1.5px 0 0 1.5px; /* 上+左 → 转出向上的 ^ */
+    transform: rotate(45deg);
   }
 
   /* 缩略图封面 hover 时的一层极淡压暗，给「这张卡正在被操作」一个比阴影更直接的反馈。

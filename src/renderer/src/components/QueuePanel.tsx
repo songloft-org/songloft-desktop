@@ -1,8 +1,20 @@
+import { useLayoutEffect, useRef } from 'react'
+
+import { CoverArt } from './ui/Icon'
+import { CoverImg } from './ui/CoverImg'
 import { Icon } from './ui/Icon'
 import { Tooltip } from './ui/Tooltip'
 
-/** 队列浮层行数据：idx 缺省由调用方决定（迷你队列原稿当前曲 idx 为空） */
-export type QueueRow = { idx?: string; tt: string; dur: string; cur?: boolean }
+/** 队列浮层行数据：idx 缺省由调用方决定（迷你队列原稿当前曲 idx 为空）；
+ *  cv 是封面的原始路径（CoverImg 统一拼 access_token），缺了就露品牌占位 */
+export type QueueRow = {
+  idx?: string
+  tt: string
+  dur: string
+  cur?: boolean
+  cv?: string | null
+  artist?: string
+}
 
 /* ---- 队列浮层视觉（与迷你播放器方案 A 同一套）----
    类串从 MiniPlayer.tsx 上移到此共享：主播放器队列浮层与迷你队列共用，
@@ -16,7 +28,7 @@ export const MQ_HEAD =
 export const MQ_LIST =
   'mq-list [&::-webkit-scrollbar-button]:hidden [&::-webkit-scrollbar-button]:h-0 [&::-webkit-scrollbar-button]:w-0 [&::-webkit-scrollbar-corner]:bg-transparent [&::-webkit-scrollbar-thumb]:bg-clip-padding-box [&::-webkit-scrollbar-thumb]:bg-ink-3 [&::-webkit-scrollbar-thumb]:border-transparent [&::-webkit-scrollbar-thumb]:border-solid [&::-webkit-scrollbar-thumb]:border-[2.5px] [&::-webkit-scrollbar-thumb]:duration-[180ms] [&::-webkit-scrollbar-thumb]:opacity-14 [&::-webkit-scrollbar-thumb]:rounded [&::-webkit-scrollbar-thumb]:transition-[opacity] [&::-webkit-scrollbar-track]:bg-transparent [&::-webkit-scrollbar-track]:duration-[180ms] [&::-webkit-scrollbar-track]:rounded [&::-webkit-scrollbar-track]:transition-[background] [&::-webkit-scrollbar]:w-2 flex-1 hover:[&::-webkit-scrollbar-thumb]:opacity-100 hover:[&::-webkit-scrollbar-track]:bg-[rgba(120,115,140,.12)] hover:[scrollbar-color:rgba(120,115,140,.75)_rgba(120,115,140,.12)] min-h-0 order-1 overflow-x-hidden overflow-y-auto px-0 py-1 [scrollbar-color:rgba(120,115,140,.16)_transparent] [scrollbar-width:thin]'
 export const MQ_ROW =
-  "mq-row [&.cur::before]:bg-accent [&.cur::before]:bottom-0 [&.cur::before]:content-[''] [&.cur::before]:left-0 [&.cur::before]:absolute [&.cur::before]:top-0 [&.cur::before]:w-0.5 [&.cur]:bg-[rgba(127,119,221,.12)] [&.cur_.idx]:items-end [&.cur_.idx]:flex [&.cur_.idx]:gap-[1.5px] [&.cur_.idx]:h-[11px] [&.cur_.idx]:justify-end [&.cur_.idx_i:nth-child(1)]:delay-[0s] [&.cur_.idx_i:nth-child(1)]:h-[5px] [&.cur_.idx_i:nth-child(2)]:delay-[.2s] [&.cur_.idx_i:nth-child(2)]:h-[11px] [&.cur_.idx_i:nth-child(3)]:delay-[.45s] [&.cur_.idx_i:nth-child(3)]:h-[7px] [&.cur_.idx_i]:animate-eq [&.cur_.idx_i]:bg-accent [&.cur_.idx_i]:origin-bottom [&.cur_.idx_i]:rounded-[1px] [&.cur_.idx_i]:w-0.5 [&.cur_.tt]:text-accent [&.cur_.tt]:font-semibold [&_.dur]:text-ink-3 [&_.dur]:flex-none [&_.dur]:text-[length:var(--row-fs-micro)] [&_.idx]:text-ink-3 [&_.idx]:flex-none [&_.idx]:text-[length:var(--row-fs-micro)] [&_.idx]:text-right [&_.idx]:w-3.5 [&_.tt]:text-ink-2 [&_.tt]:flex-1 [&_.tt]:min-w-0 [&_.tt]:overflow-hidden [&_.tt]:text-ellipsis [&_.tt]:whitespace-nowrap items-center flex text-[length:var(--row-fs-sub)] gap-[var(--row-gap)] h-[var(--row-h)] hover:bg-surface-2 relative px-[9px] py-0"
+  "mq-row [&.cur::before]:bg-accent [&.cur::before]:bottom-0 [&.cur::before]:content-[''] [&.cur::before]:left-0 [&.cur::before]:absolute [&.cur::before]:top-0 [&.cur::before]:w-0.5 [&.cur]:bg-[rgba(127,119,221,.12)] [&.cur_.idx_.icon]:fill-accent [&.cur_.idx_.icon]:h-[11px] [&.cur_.idx_.icon]:stroke-none [&.cur_.idx_.icon]:w-[11px] [&.cur_.idx]:items-center [&.cur_.idx]:flex [&.cur_.idx]:h-full [&.cur_.idx]:justify-center [&.cur_.tt]:text-accent [&.cur_.tt]:font-semibold [&_.ar]:text-ink-3 [&_.ar]:block [&_.ar]:text-[10px] [&_.ar]:truncate [&_.ar]:leading-[1.25] [&_.cv_svg]:h-full [&_.cv_svg]:w-full [&_.cv]:flex-none [&_.cv]:h-7 [&_.cv]:overflow-hidden [&_.cv]:relative [&_.cv]:rounded-[5px] [&_.cv]:w-7 [&_.dur]:text-ink-3 [&_.dur]:flex-none [&_.dur]:text-[length:var(--row-fs-micro)] [&_.idx]:text-ink-3 [&_.idx]:flex-none [&_.idx]:text-[length:var(--row-fs-micro)] [&_.idx]:text-right [&_.idx]:w-3.5 [&_.tt-col]:min-w-0 [&_.tt-col]:flex-1 [&_.tt]:text-ink-2 [&_.tt]:block [&_.tt]:text-[length:var(--row-fs-sub)] [&_.tt]:truncate [&_.tt]:leading-[1.25] items-center flex text-[length:var(--row-fs-sub)] gap-[var(--row-gap)] h-10 hover:bg-surface-2 relative px-[9px] py-0"
 
 /**
  * 播放队列浮层：迷你队列与主播放器共用。
@@ -40,6 +52,26 @@ export function QueuePanel({
   onRowClick?: (i: number) => void
   onRemove?: (i: number) => void
 }) {
+  const listRef = useRef<HTMLDivElement | null>(null)
+
+  /*
+   * 打开面板时把**当前播放的那一行**滚到列表垂直居中（找得到才滚，没有在放的就不动）。
+   * 所有消费方都是「打开时才挂载」本组件（条件渲染），所以挂载即打开 —— mount 跑一次
+   * useLayoutEffect（绘制前算好，不会闪一下「从头开始」）就够了；打开期间切歌不重新
+   * 定位，那是用户正在看列表的时候，替他滚动反而打断。
+   *
+   * 用 getBoundingClientRect 差值算：行是 position:relative，offsetTop 的参考系不可靠；
+   * 直接改 scrollTop 也不用 scrollIntoView —— 那个会连页面级祖先一起滚。
+   */
+  useLayoutEffect(() => {
+    const list = listRef.current
+    const cur = list?.querySelector<HTMLElement>('.mq-row.cur')
+    if (!list || !cur) return
+    const listRect = list.getBoundingClientRect()
+    const rowRect = cur.getBoundingClientRect()
+    list.scrollTop += rowRect.top - listRect.top - (list.clientHeight - rowRect.height) / 2
+  }, [])
+
   return (
     <div
       className={`${small ? MQ_PANEL_SM : MQ_PANEL}${
@@ -59,23 +91,33 @@ export function QueuePanel({
           </Tooltip>
         ) : null}
       </div>
-      <div className={MQ_LIST}>
+      <div ref={listRef} className={MQ_LIST}>
         {rows.map((row, i) => (
           <div
             key={`${row.tt}-${i}`}
             className={`mq-row${row.cur ? ' cur' : ''}${onRowClick ? ' clickable' : ''} ${MQ_ROW}`}
             onClick={onRowClick ? () => onRowClick(i) : undefined}
           >
+            {/*
+              当前行序号换成播放三角（accent 实心，见 MQ_ROW 的 .cur_.idx_.icon）；
+              沿用旧的「当前行 idx 列另画」结构，非当前行仍是两位序号。
+            */}
             {row.cur ? (
               <span className="idx">
-                <i></i>
-                <i></i>
-                <i></i>
+                <Icon name="i-play" />
               </span>
             ) : (
               <span className="idx">{row.idx ?? ''}</span>
             )}
-            <span className="tt">{row.tt}</span>
+            {/* 封面：有真图用 CoverImg（拼 token），失败/缺图露品牌占位 */}
+            <span className="cv">
+              <CoverArt />
+              <CoverImg raw={row.cv} width={64} />
+            </span>
+            <span className="tt-col">
+              <span className="tt">{row.tt}</span>
+              {row.artist ? <span className="ar">{row.artist}</span> : null}
+            </span>
             <span className="dur">{row.dur}</span>
             {onRemove ? (
               <Tooltip content="从队列移除">

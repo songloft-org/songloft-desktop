@@ -5,6 +5,7 @@ import type { PlayMode, Song as ServerSong } from '@shared/types'
 
 import { getRandomSongs } from './api/endpoints'
 import { BigScreen } from './components/BigScreen'
+import { DlnaDialog } from './components/DlnaDialog'
 import { ExtendedMode } from './components/ExtendedMode'
 import type { ExtView } from './components/ExtensionsPane'
 import { HomePane } from './components/HomePane'
@@ -21,6 +22,7 @@ import { WinTopBar } from './components/WinTopBar'
 import type { PaneId, Track } from './lib/data'
 import { gradOf } from './lib/grad-of'
 import { rowDuration } from './lib/song-row'
+import { subscribeCastState, useDlna } from './state/dlna'
 import { useAuth } from './state/useAuth'
 import { primeAudio, usePlayer } from './state/usePlayer'
 import { usePlaylists } from './state/usePlaylists'
@@ -330,11 +332,22 @@ export function App() {
     return () => window.removeEventListener('keydown', onKey)
   }, [fullPlayer, setFullPlayer])
 
+  // 投送（DLNA）：接住主进程推来的设备状态（2 秒一轮，含「这一首播完了」的一次性事件），
+  // 并接回可能还开着的投送会话 —— 会话在主进程常驻，渲染层刷新 / 重开窗口后
+  // 设备这会儿可能还在放，不接回来界面就会以为没在投送（没有会话时 sync 自己安静退出）
+  useEffect(() => {
+    const disposeCast = subscribeCastState()
+    void useDlna.getState().sync()
+    return disposeCast
+  }, [])
+
   const miniRows: QueueRow[] = queue.map((track, index) => ({
     idx: String(index + 1).padStart(2, '0'),
     tt: track.title,
     dur: track.duration.replace(/^0/, ''),
-    cur: index === curIdx
+    cur: index === curIdx,
+    cv: track.coverUrl ?? null,
+    artist: track.artist
   }))
 
   const toggleMiniQueue = () => {
@@ -460,7 +473,10 @@ export function App() {
                   onToggle={onToggle}
                   liked={liked}
                   onLike={onLike}
-                  onGotoBig={() => setFullPlayer(true)}
+                  onGotoBig={() => {
+                    // 没有歌时大屏没有内容可亮（curTrack 只是 EMPTY_TRACK 占位），入口不响应
+                    if (curSong) setFullPlayer(true)
+                  }}
                   track={curTrack}
                   onPrev={onPrev}
                   onNext={onNext}
@@ -506,8 +522,9 @@ export function App() {
           {fullPlayer ? (
             /*
              * 大屏铺满整窗（inset-0 随窗口/分辨率缩放自适应，无留边无黑边）。
-             * 毛玻璃（backdrop-blur）糊的正是底下这层主界面 —— backdrop-filter
-             * 只能模糊同一窗口里它下面的内容，这里恰好满足（见 windows.ts 的平台限制注）。
+             * 毛玻璃 = 不透明底 + 当前封面糊成的大色块（BigScreen 内，旧 renderer
+             * 满窗播放的同款做法）—— 不用 backdrop-filter：透明无边框窗口在
+             * Wayland / iGPU 上整窗采样不可靠，最大化时几乎必挂。
              */
             <div className="absolute inset-0 z-50">
               <BigScreen
@@ -524,6 +541,9 @@ export function App() {
               />
             </div>
           ) : null}
+
+          {/* 投送设备选择（控制栏 / 大屏那颗投送钮点出来；自己 portal 到 .win） */}
+          <DlnaDialog />
         </div>
 
         {/*

@@ -1,16 +1,16 @@
-import { useEffect, useRef, useState, type CSSProperties, type PointerEvent } from 'react'
+import { useEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent } from 'react'
 import { CoverArt, Icon } from './ui/Icon'
 import { CoverImg } from './ui/CoverImg'
 import { MODES } from './PlayerBar'
+import { PlayerProgress } from './PlayerProgress'
+import { Slider } from './ui/Slider'
 import { Tooltip } from './ui/Tooltip'
+import { formatDuration, sec } from '@/lib/format'
+import { buildCoverUrl } from '@/lib/url'
+import { useAuth } from '@/state/useAuth'
+import { useDlna } from '@/state/dlna'
+import { usePlayer } from '@/state/usePlayer'
 import type { Track } from '@/lib/data'
-
-/** mock 播放进度：统一「已播 01:24」，按各曲时长换算进度条宽度 */
-const ELAPSED = 84
-const toSecs = (d: string) => {
-  const [m, s] = d.split(':').map(Number)
-  return m * 60 + s
-}
 
 const ICON_BTN =
   'icon-btn [&_.icon]:h-[15px] [&_.icon]:w-[15px] text-ink-2 grid duration-[150ms] h-6.5 hover:bg-surface-2 hover:text-ink place-items-center rounded-md transition-all w-6.5'
@@ -52,6 +52,56 @@ export function BigScreen({
   // —— 进出场：closing 态挂退场动画类，播完再回落；closingRef 防 Esc 连按重入
   const [closing, setClosing] = useState(false)
   const closingRef = useRef(false)
+
+  /*
+   * 进度 / 时间 / 音量（接真播放状态）：与播放条同一套口径 —— scrub 本地持有、
+   * 拖动期间时间行跟手；duration 优先播放器实时值，无则退曲目元数据。
+   */
+  const currentTime = usePlayer((s) => s.currentTime)
+  const playerDuration = usePlayer((s) => s.duration)
+  const seek = usePlayer((s) => s.seek)
+  const seekBy = usePlayer((s) => s.seekBy)
+  const [scrub, setScrub] = useState<number | null>(null)
+  const metaDuration = sec(track.duration)
+  const duration =
+    playerDuration > 0 ? playerDuration : Number.isNaN(metaDuration) ? 0 : metaDuration
+  const position = scrub ?? currentTime
+  const volume = usePlayer((s) => s.volume)
+  const muted = usePlayer((s) => s.muted)
+  const setVolume = usePlayer((s) => s.setVolume)
+  const toggleMute = usePlayer((s) => s.toggleMute)
+  const flushVolume = usePlayer((s) => s.flushVolume)
+  const muteIcon = muted || volume === 0 ? 'i-volume-x' : 'i-volume'
+
+  /* 投送（DLNA）：与播放条同一颗语义 —— 点它只开选择框，投送中高亮并提示当前设备 */
+  const dlnaCasting = useDlna((s) => s.casting)
+  const dlnaDeviceName = useDlna((s) => s.activeDevice?.name ?? '音箱')
+  const openDlnaDialog = useDlna((s) => s.openDialog)
+
+  /*
+   * 背景：同一张封面糊成的大色块（旧 renderer `.fullplayer-bg` 的同款做法，见
+   * .Trash-0/renderer-ui2-20261123 的 FullPlayer / components.css:1090）。
+   *
+   * ★ 为什么不用 backdrop-filter 的毛玻璃：大屏是透明无边框窗口里的全窗浮层，
+   *   backdrop-filter 要整窗采样底下主界面 —— 这条链在 Wayland / iGPU 上不可靠
+   *   （经常整层失效只剩半透明底色，窗口越大越明显，最大化时几乎必挂）。
+   *   改成「不透明底 + 一张 96px 小图糊开」：模糊只发生在小图上，任何窗口尺寸
+   *   都稳定，观感即旧版满窗播放的那层氛围。
+   *
+   * 只问 96px：它要被糊到 60px 以上，给原图纯粹是白拉几百 KB。解构两个字符串当
+   * 依赖：useAuth 的组合选择器每次返回新对象，直接依赖会每帧重算。
+   */
+  const bgBaseUrl = useAuth((s) => s.client?.getMediaBaseUrl() ?? s.baseUrl ?? '')
+  const bgAccessToken = useAuth((s) => s.accessToken)
+  const coverBgUrl = useMemo(
+    () =>
+      track.coverUrl && bgBaseUrl
+        ? buildCoverUrl(track.coverUrl, { baseUrl: bgBaseUrl, accessToken: bgAccessToken }, 96)
+        : '',
+    [track.coverUrl, bgBaseUrl, bgAccessToken]
+  )
+
+  // 退场动画播完才卸载：延时 = --animate-big-out 的 0.22s（见 theme.css）
   const exit = () => {
     if (closingRef.current) return
     closingRef.current = true
@@ -60,7 +110,7 @@ export function BigScreen({
       closingRef.current = false
       setClosing(false)
       onBack?.()
-    }, 170)
+    }, 220)
   }
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -113,13 +163,22 @@ export function BigScreen({
 
   return (
     // 容器声明必须放在 win 外层：容器查询查不到容器自身，挂在 win 上的
-    // 高度降档（@max-[640px]/big:h-...）会永远失效
-    <div className="@container/big">
+    // 高度降档（@max-[640px]/big:h-...）会永远失效。
+    // h-full：App 里的 overlay 是 absolute inset-0（高度定值），这一层若不给高度
+    // 就是 auto，内层 .bigscreen 的 h-full 解析不出来 —— 大屏塌成内容高，底下主界面露出
+    <div className="@container/big h-full">
       <div
-        className={`bigscreen [&.rel]:relative overflow-hidden bg-surface/68 backdrop-blur-2xl backdrop-saturate-150 [&_.ctrl-row]:pl-15 [&_.ctrl-row]:pr-15 [&_.playbar]:bg-transparent flex h-full flex-col relative ${closing ? 'animate-big-out' : 'animate-big-in'}`}
+        className={`bigscreen [&.rel]:relative overflow-hidden bg-surface shadow-[inset_0_1px_0_0_rgba(255,255,255,.16)] [&_.ctrl-row]:pl-15 [&_.ctrl-row]:pr-15 [&_.playbar]:bg-transparent flex h-full flex-col relative ${closing ? 'animate-big-out' : 'animate-big-in'}`}
       >
-        {/* 沉浸氛围层：accent 光晕两团 + 顶部 accent-soft 渐弱洗色，全部读主题 token，明暗/换肤自适应 */}
+        {/* 沉浸氛围层：糊封面大色块（旧 renderer 同款：inset 负值糊掉自己的四边、
+            opacity 0.5 只当氛围不抢内容；无封面时露 surface 纯底）+ accent 光晕两团
+            + 顶部 accent-soft 渐弱洗色，全部读主题 token，明暗/换肤自适应 */}
         <div className="pointer-events-none absolute inset-0 z-0">
+          <div
+            aria-hidden="true"
+            className="absolute inset-[-10%] bg-cover bg-center opacity-50 [filter:blur(64px)_saturate(1.3)]"
+            style={coverBgUrl ? { backgroundImage: `url("${coverBgUrl}")` } : undefined}
+          />
           <div className="bg-accent/14 blur-3xl h-[320px] rounded-full w-[320px] absolute -left-20 -top-10"></div>
           <div className="bg-accent/10 blur-3xl h-[280px] rounded-full w-[280px] absolute bottom-0 -right-14"></div>
           <div className="bg-[linear-gradient(180deg,var(--color-accent-soft)_0%,transparent_45%)] h-full opacity-60 absolute inset-0 w-full"></div>
@@ -132,19 +191,21 @@ export function BigScreen({
             <Icon name="i-chev-down" />
             退出大屏
           </button>
+          {/* 窗口控制：与 WinTopBar 同一颗 class 串、同三个动作 —— 大屏盖住了顶栏，
+              这三颗是全窗唯一能最小化 / 最大化 / 关闭的入口，缺了点击就没人响应 */}
           <div className="win-ctrls [&_.icon]:h-[13px] [&_.icon]:w-[13px] [&_button.close:hover]:bg-[#E5534B] [&_button.close:hover]:text-white [&_button:hover]:bg-surface-2 [&_button]:text-ink-2 [&_button]:grid [&_button]:h-6 [&_button]:place-items-center [&_button]:rounded-[5px] [&_button]:w-6 items-center flex gap-0.5 ml-0.5">
             <Tooltip content="最小化">
-              <button>
+              <button onClick={() => void window.songloft.window.minimize()}>
                 <Icon name="i-min" />
               </button>
             </Tooltip>
             <Tooltip content="最大化">
-              <button>
+              <button onClick={() => void window.songloft.window.toggleMaximize()}>
                 <Icon name="i-max" />
               </button>
             </Tooltip>
             <Tooltip content="关闭">
-              <button className="close">
+              <button className="close" onClick={() => void window.songloft.window.close()}>
                 <Icon name="i-close" />
               </button>
             </Tooltip>
@@ -216,9 +277,14 @@ export function BigScreen({
           </div>
         </div>
         <div className="playbar bg-surface border-line border-t relative z-1">
-          <div className="progress-top [&_i::after]:bg-accent [&_i::after]:content-[''] [&_i::after]:h-2 [&_i::after]:absolute [&_i::after]:rounded-full [&_i::after]:-right-1 [&_i::after]:top-[-2.5px] [&_i::after]:w-2 [&_i]:bg-accent [&_i]:block [&_i]:h-full [&_i]:relative [&_i]:w-[38%] bg-line h-[3px] left-0 absolute right-0 top-[-1px] z-2">
-            <i style={{ width: `${Math.round((ELAPSED / toSecs(track.duration)) * 100)}%` }}></i>
-          </div>
+          <PlayerProgress
+            duration={duration}
+            position={currentTime}
+            scrub={scrub}
+            onScrub={setScrub}
+            onSeek={seek}
+            onSeekBy={seekBy}
+          />
           <div className="ctrl-row [&_.icon-btn]:h-6.5 [&_.icon-btn]:w-6.5 items-center grid gap-3 grid-cols-[1fr_auto_1fr] h-14 pb-0 pt-1.5 px-4">
             <div className="ctrl-left items-center flex gap-2.5 min-w-0">
               <Tooltip content="喜欢">
@@ -255,15 +321,18 @@ export function BigScreen({
                   <Icon name="i-next" />
                 </button>
               </Tooltip>
-              <Tooltip content="DLNA">
-                <button className={`${ICON_BTN} @max-[640px]/big:hidden`}>
+              <Tooltip content={dlnaCasting ? `正在投送到「${dlnaDeviceName}」，点击更换` : 'DLNA'}>
+                <button
+                  className={`${ICON_BTN} @max-[640px]/big:hidden${dlnaCasting ? ' on text-accent' : ''}`}
+                  onClick={openDlnaDialog}
+                >
                   <Icon name="i-cast" />
                 </button>
               </Tooltip>
             </div>
             <div className="ctrl-right items-end flex flex-col gap-[3px] @max-[640px]/big:items-center">
               <div className="time [&_b]:text-ink-2 [&_b]:font-semibold text-ink-3 text-[11px] whitespace-nowrap">
-                <b>01:24</b> / {track.duration}
+                <b>{formatDuration(position)}</b> / {formatDuration(duration)}
               </div>
               <div className="ctrl-right-actions items-center flex gap-1 @max-[640px]/big:hidden">
                 <Tooltip content="桌面歌词">
@@ -276,10 +345,24 @@ export function BigScreen({
                     <Icon name="i-queue" />
                   </button>
                 </Tooltip>
-                <Icon name="i-volume" className="h-4 w-4" />
-                <div className="volbar [&_i]:bg-accent [&_i]:block [&_i]:h-full [&_i]:w-[60%] bg-line h-[3px] ml-0.5 overflow-hidden rounded-xs w-13">
-                  <i></i>
-                </div>
+                <Tooltip content={muted ? '取消静音' : '静音'}>
+                  <button
+                    className={`icon-btn mute ${ICON_BTN}${muted ? ' on' : ''}`}
+                    onClick={toggleMute}
+                  >
+                    <Icon name={muteIcon} />
+                  </button>
+                </Tooltip>
+                <Slider
+                  value={muted ? 0 : volume * 100}
+                  max={100}
+                  onChange={(v) => setVolume(v / 100)}
+                  onCommit={(v) => {
+                    setVolume(v / 100)
+                    flushVolume()
+                  }}
+                  ariaLabel="音量"
+                />
               </div>
             </div>
           </div>
