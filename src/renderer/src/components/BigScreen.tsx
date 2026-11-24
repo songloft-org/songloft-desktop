@@ -95,6 +95,7 @@ export function BigScreen({
     [track.coverUrl, bgBaseUrl, bgAccessToken]
   )
 
+  // 退场动画播完才卸载：延时 = --animate-big-out 的 0.22s（见 theme.css）
   const exit = () => {
     if (closingRef.current) return
     closingRef.current = true
@@ -103,7 +104,7 @@ export function BigScreen({
       closingRef.current = false
       setClosing(false)
       onBack?.()
-    }, 170)
+    }, 220)
   }
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {

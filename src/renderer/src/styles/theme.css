@@ -59,23 +59,23 @@
     }
   }
 
-  /* 大屏进出场：display 切换会自动重放入场；退场由 closing 态挂类触发 */
-  --animate-big-in: big-in 0.26s cubic-bezier(0.33, 1, 0.4, 1) both;
+  /* 大屏进出场：底部抽屉语义 —— 进场整块从窗底滑上来（从下往上展开），
+     退场整块向下沉走（从上往下收起）。位移量 = 自身高度（translateY(100%)），
+     滑动露出的空档里是底下主界面，裁切由 .win 的 overflow: hidden 兜住；
+     退场时长与 BigScreen 的 closing setTimeout（220ms）对齐 —— 动画播完才卸载。 */
+  --animate-big-in: big-in 0.32s cubic-bezier(0.33, 1, 0.4, 1) both;
   @keyframes big-in {
     from {
-      opacity: 0;
-      transform: scale(0.965) translateY(12px);
+      transform: translateY(100%);
     }
     to {
-      opacity: 1;
       transform: none;
     }
   }
-  --animate-big-out: big-out 0.18s ease-in both;
+  --animate-big-out: big-out 0.22s ease-in both;
   @keyframes big-out {
     to {
-      opacity: 0;
-      transform: scale(0.97) translateY(10px);
+      transform: translateY(100%);
     }
   }
 }
