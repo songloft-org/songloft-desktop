@@ -80,7 +80,7 @@ const MODE_OPTS = [
 
 // 与标题栏「音乐/扩展」形态切换 segment 同款（WinTopBar/ExtendedMode 的 .segment 类串）
 const MODE_SEG =
-  '[&_button.active]:bg-surface [&_button.active]:text-accent [&_button.active]:font-semibold [&_button.active]:shadow-[0_1px_3px_rgba(0,0,0,.08)] [&_button:not(.active):hover]:text-accent [&_button]:text-ink-3 [&_button]:text-[11px] [&_button]:px-2.5 [&_button]:py-[3px] [&_button]:rounded-[5px] [&_button]:whitespace-nowrap items-center bg-surface-2 border-line border-solid border flex gap-0.5 p-0.5 rounded-[7px]'
+  '[&_button.active]:bg-surface [&_button.active]:text-accent [&_button.active]:font-semibold [&_button.active]:shadow-[0_1px_3px_rgba(0,0,0,.08)] [&_button:not(.active):hover]:text-accent [&_button]:text-ink-3 [&_button]:text-[11px] [&_button]:px-2.5 [&_button]:py-[3px] [&_button]:rounded-[5px] [&_button]:whitespace-nowrap [&_button]:cursor-pointer items-center bg-surface-2 border-line border-solid border flex gap-0.5 p-0.5 rounded-[7px]'
 
 /** 色板小方块：26px 圆角块，选中描 2px 墨色边（旧版同款度量，边框走主题 token） */
 const SWATCH =
@@ -2292,7 +2292,7 @@ export function SettingsPane({
                           title="自定义主题色"
                         >
                           {/* 常显最近一次自定义的色（settings.lastAccent，持久化）：切到
-                              跟随主题 / 跟随封面也不掉色；从未自定义过才显示加号空块 */}
+                              跟随主题 / 跟随封面也不掉色；无历史色值时为纯透明块（仍可点） */}
                           <span
                             className="pointer-events-none absolute inset-0"
                             style={{
@@ -2300,12 +2300,6 @@ export function SettingsPane({
                                 settings.lastAccent || (isCustom ? settings.accent : 'transparent')
                             }}
                           />
-                          {!settings.lastAccent && (
-                            <Icon
-                              name="i-plus"
-                              className="pointer-events-none relative h-3 w-3 text-ink-3"
-                            />
-                          )}
                           <input
                             type="color"
                             aria-label="自定义主题色"
