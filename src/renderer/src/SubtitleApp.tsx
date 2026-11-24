@@ -1,0 +1,293 @@
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+
+import {
+  SUBTITLE_FONT_SIZE_MAX,
+  SUBTITLE_FONT_SIZE_MIN,
+  SUBTITLE_TITLEBAR_OPACITY_FLOOR,
+  SUBTITLE_WIDTH,
+  type AppSettings,
+  type SubtitleLyricState
+} from '@shared/ipc'
+import { Icon } from './components/ui/Icon'
+import { Tooltip } from './components/ui/Tooltip'
+import { useSettings } from './state/useSettings'
+
+const clamp = (v: number, min: number, max: number): number => Math.min(max, Math.max(min, v))
+
+/** 颜色输入框在「还没自定义过」（空串）时的兜底色 —— 只影响拾色器初值，不写回设置 */
+const COLOR_FALLBACK = '#888888'
+
+/**
+ * 桌面歌词窗的根（`#subtitle` 那一窗，见 main/subtitle-window.ts）。
+ *
+ * ★ 它是**纯显示**窗：歌词是主窗口算好推来的三行（SubtitleLyricState），这里一个播放
+ *   状态都不持有 —— 所以不 import usePlayer（那份东西在这一窗会指向镜像/核心，都是多余）。
+ *
+ * ★ 标题栏与歌词背景**两块底色、两个透明度**：
+ *   · 歌词背景 = subtitleBgOpacity，用户说了算（可以透到 0）；
+ *   · 标题栏 = max(subtitleBgOpacity, 70%) —— 跟随背景但不低于 70%：拖拽把手太透抓不住。
+ *
+ * ★ 颜色规则（需求原文）：已播放 + 当前句用**主题色**（--color-accent），未播放句用
+ *   **默认字色**（--color-ink）；设置面板里两档各可切「跟随主题 / 自定义」。
+ *
+ * ★ 窗口尺寸由**渲染层量好报上去**（subtitle.layout）：字号变化、设置面板开合都会改变
+ *   所需高度，ResizeObserver 一有变化就重报，主进程照着钉 min=max。
+ */
+export function SubtitleApp() {
+  const rootRef = useRef<HTMLDivElement>(null)
+
+  /** 主窗口推来的歌词快照（null = 还没收到第一份） */
+  const [snap, setSnap] = useState<SubtitleLyricState | null>(null)
+  /** 置顶状态（主进程在 ready 后推来对齐；标题栏那颗图钉切换） */
+  const [pinned, setPinned] = useState(true)
+  const [settingsOpen, setSettingsOpen] = useState(false)
+
+  const settings = useSettings((s) => s.settings)
+
+  const bgOpacity = clamp(settings.subtitleBgOpacity, 0, 100) / 100
+  const fs = clamp(settings.subtitleFontSize, SUBTITLE_FONT_SIZE_MIN, SUBTITLE_FONT_SIZE_MAX)
+  /* 标题栏跟随背景透明度，但钳在地板上（70%）——拖拽把手太透抓不住 */
+  const titlebarOpacity = Math.max(bgOpacity, SUBTITLE_TITLEBAR_OPACITY_FLOOR / 100)
+
+  /* 两档颜色：「跟随」指向主题 token（明暗 / 换肤自动跟着变），自定义用存的那个色 */
+  const playedColor =
+    settings.subtitlePlayedFollow || !settings.subtitlePlayedColor
+      ? 'var(--color-accent)'
+      : settings.subtitlePlayedColor
+  const unplayedColor =
+    settings.subtitleUnplayedFollow || !settings.subtitleUnplayedColor
+      ? 'var(--color-ink)'
+      : settings.subtitleUnplayedColor
+
+  /* 就绪 + 三条订阅（快照 / 置顶 / 别的窗口改出来的设置） */
+  useEffect(() => {
+    void useSettings
+      .getState()
+      .load()
+      .catch(() => undefined)
+    const offSettings = window.songloft.on.settingsChanged((app) =>
+      useSettings.getState().apply(app)
+    )
+    const offState = window.songloft.subtitle.onState(setSnap)
+    const offPin = window.songloft.subtitle.onPin(setPinned)
+    // ready 之后主进程才显示窗口、才会来要快照 —— 越早报到越好
+    void window.songloft.subtitle.ready()
+    return () => {
+      offSettings()
+      offState()
+      offPin()
+    }
+  }, [])
+
+  /* 尺寸一变就报给主进程（面板开合、字号变化都算）：窗口矩形 = 可见面，量多少报多少 */
+  useLayoutEffect(() => {
+    const el = rootRef.current
+    if (!el) return
+    const report = (): void => {
+      // uiScale（CSS zoom）会让「CSS 像素」与「窗口 DIP」差一个倍率，报上去之前换算回来
+      const zoom = Number.parseFloat(getComputedStyle(document.documentElement).zoom || '1') || 1
+      void window.songloft.subtitle.layout({
+        width: Math.ceil(el.offsetWidth * zoom),
+        height: Math.ceil(el.offsetHeight * zoom)
+      })
+    }
+    report()
+    const ro = new ResizeObserver(report)
+    ro.observe(el)
+    return () => ro.disconnect()
+  }, [])
+
+  const patch = (p: Partial<AppSettings>): void => {
+    void useSettings.getState().patch(p)
+  }
+
+  const prev = snap?.prev ?? ''
+  const cur = snap?.cur ?? ''
+  const next = snap?.next ?? ''
+  const hasLyric = snap?.hasLyric ?? false
+
+  const rowStyle = (px: number): React.CSSProperties => ({
+    height: `${px}px`,
+    lineHeight: `${px}px`
+  })
+
+  return (
+    <div ref={rootRef} className="flex flex-col overflow-hidden" style={{ width: SUBTITLE_WIDTH }}>
+      {/* 标题栏：整条 drag 区（.subtitle-titlebar），按钮自己摘出来 —— 拖拽移动窗口就靠它 */}
+      <div
+        className="subtitle-titlebar flex h-9 flex-none items-center gap-1 border-b px-2.5 py-[7px]"
+        style={{
+          background: `rgba(var(--lyr-bg-rgb), ${titlebarOpacity})`,
+          borderColor: 'rgba(var(--lyr-brd-rgb), 0.08)'
+        }}
+      >
+        <span className="mr-1.5 grid place-items-center text-[var(--lyr-btn)]">
+          <Icon name="i-grip" />
+        </span>
+        <Tooltip content={pinned ? '取消置顶' : '置顶'}>
+          <button
+            className={pinned ? 'text-accent' : 'text-[var(--lyr-btn)]'}
+            onClick={() => void window.songloft.subtitle.pin()}
+          >
+            <Icon name="i-pin" />
+          </button>
+        </Tooltip>
+        <Tooltip content="设置">
+          <button
+            className={settingsOpen ? 'text-accent' : 'text-[var(--lyr-btn)]'}
+            onClick={() => setSettingsOpen((v) => !v)}
+          >
+            <Icon name="i-gear" />
+          </button>
+        </Tooltip>
+        <div className="flex-1" />
+        <Tooltip content="关闭">
+          <button
+            className="text-[var(--lyr-btn)]"
+            onClick={() => void window.songloft.subtitle.close()}
+          >
+            <Icon name="i-close" />
+          </button>
+        </Tooltip>
+      </div>
+
+      {/* 歌词区：三行定高（上一句 / 当前句 / 下一句），当前句居中、略大一号 */}
+      <div
+        className="flex flex-none flex-col items-stretch px-5"
+        style={{ background: `rgba(var(--lyr-bg-rgb), ${bgOpacity})` }}
+      >
+        <div
+          className="truncate text-center"
+          style={{ ...rowStyle(fs * 1.5), fontSize: `${fs}px`, color: unplayedColor }}
+        >
+          {prev}
+        </div>
+        <div
+          className="truncate text-center font-semibold"
+          style={{
+            ...rowStyle((fs + 4) * 1.5),
+            fontSize: `${fs + 4}px`,
+            color: hasLyric ? playedColor : 'var(--color-ink-3)'
+          }}
+        >
+          {hasLyric ? cur : '暂无歌词'}
+        </div>
+        <div
+          className="truncate text-center"
+          style={{ ...rowStyle(fs * 1.5), fontSize: `${fs}px`, color: unplayedColor }}
+        >
+          {next}
+        </div>
+      </div>
+
+      {settingsOpen ? <SubtitleSettings settings={settings} onPatch={patch} /> : null}
+    </div>
+  )
+}
+
+/** 「跟随主题 / 自定义」一行：两档切换 + 自定义时的拾色器 */
+function FollowRow(props: {
+  label: string
+  follow: boolean
+  color: string
+  onFollow: (follow: boolean) => void
+  onColor: (color: string) => void
+}) {
+  const { label, follow, color, onFollow, onColor } = props
+  return (
+    <div className="mb-3.5 flex items-center justify-between">
+      <span className="text-[11px] text-ink-2">{label}</span>
+      <div className="flex items-center gap-2">
+        <div className="flex overflow-hidden rounded-[5px] border border-line">
+          <button
+            className={follow ? 'bg-accent-soft text-accent' : 'bg-surface-2 text-ink-3'}
+            onClick={() => onFollow(true)}
+          >
+            跟随主题
+          </button>
+          <button
+            className={!follow ? 'bg-accent-soft text-accent' : 'bg-surface-2 text-ink-3'}
+            onClick={() => onFollow(false)}
+          >
+            自定义
+          </button>
+        </div>
+        {!follow ? (
+          <input
+            type="color"
+            className="color-pick h-5.5 w-5.5 cursor-pointer overflow-hidden rounded-[5px] border border-line bg-none p-0 [&::-webkit-color-swatch]:rounded-[3px] [&::-webkit-color-swatch]:border-0 [&::-webkit-color-swatch-wrapper]:p-0.5"
+            value={color || COLOR_FALLBACK}
+            onChange={(e) => onColor(e.target.value)}
+          />
+        ) : null}
+      </div>
+    </div>
+  )
+}
+
+/** 歌词窗自己的设置面板（gear 拉出来，嵌在窗口底部 —— 窗口跟着长高） */
+function SubtitleSettings(props: {
+  settings: AppSettings
+  onPatch: (patch: Partial<AppSettings>) => void
+}) {
+  const { settings, onPatch } = props
+  const fs = clamp(settings.subtitleFontSize, SUBTITLE_FONT_SIZE_MIN, SUBTITLE_FONT_SIZE_MAX)
+  const bg = clamp(settings.subtitleBgOpacity, 0, 100)
+
+  return (
+    <div
+      className="flex-none border-t p-4"
+      style={{
+        background: 'rgb(var(--lyr-bg-rgb))',
+        borderColor: 'rgba(var(--lyr-brd-rgb), 0.08)'
+      }}
+    >
+      <h4 className="mb-3.5 text-[12px] text-ink">字幕设置</h4>
+
+      <div className="mb-3.5 flex items-center justify-between">
+        <span className="text-[11px] text-ink-2">字号</span>
+        <div className="flex flex-1 items-center justify-end gap-2">
+          <input
+            type="range"
+            min={SUBTITLE_FONT_SIZE_MIN}
+            max={SUBTITLE_FONT_SIZE_MAX}
+            value={fs}
+            className="h-[3px] w-[110px] cursor-pointer accent-accent"
+            onChange={(e) => onPatch({ subtitleFontSize: Number(e.target.value) })}
+          />
+          <span className="w-6.5 text-right text-[10px] font-semibold text-accent">{fs}</span>
+        </div>
+      </div>
+
+      <div className="mb-3.5 flex items-center justify-between">
+        <span className="text-[11px] text-ink-2">背景透明度</span>
+        <div className="flex flex-1 items-center justify-end gap-2">
+          <input
+            type="range"
+            min={0}
+            max={100}
+            value={bg}
+            className="h-[3px] w-[110px] cursor-pointer accent-accent"
+            onChange={(e) => onPatch({ subtitleBgOpacity: Number(e.target.value) })}
+          />
+          <span className="w-6.5 text-right text-[10px] font-semibold text-accent">{bg}</span>
+        </div>
+      </div>
+
+      <FollowRow
+        label="已播放颜色"
+        follow={settings.subtitlePlayedFollow}
+        color={settings.subtitlePlayedColor}
+        onFollow={(follow) => onPatch({ subtitlePlayedFollow: follow })}
+        onColor={(color) => onPatch({ subtitlePlayedColor: color })}
+      />
+      <FollowRow
+        label="未播放颜色"
+        follow={settings.subtitleUnplayedFollow}
+        color={settings.subtitleUnplayedColor}
+        onFollow={(follow) => onPatch({ subtitleUnplayedFollow: follow })}
+        onColor={(color) => onPatch({ subtitleUnplayedColor: color })}
+      />
+    </div>
+  )
+}
