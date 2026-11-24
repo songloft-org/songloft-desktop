@@ -145,17 +145,30 @@ function ServerSelect({
       if (!boxRef.current?.contains(t) && !popRef.current?.contains(t)) setOpen(false)
     }
     const onKey = (e: KeyboardEvent) => {
+      /*
+       * ★ 键盘劫持的范围必须跟着焦点走，否则会吃掉整个表单：
+       *   焦点不在 combobox 触发器 / 面板里时（账号、密码框打字），一个键都不劫持 ——
+       *   之前 Space 在这里被全局拦成「确认高亮项」，在账号框按空格 = 表单被清空重填，
+       *   体感就是「手动模式下没法输入」。Esc 是唯一保留的全局键（只关面板，无副作用）。
+       */
+      const ae = document.activeElement
+      const inBox = boxRef.current?.contains(ae) ?? false
+      const inPop = popRef.current?.contains(ae) ?? false
       if (e.key === 'Escape') {
         e.stopPropagation()
         setOpen(false)
-      } else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+        return
+      }
+      if (!inBox && !inPop) return
+      if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
         e.preventDefault()
         const n = manualIdx + 1
         setHi((i) => (e.key === 'ArrowDown' ? (i + 1) % n : (i - 1 + n) % n))
-      } else if (e.key === 'Enter' || e.key === ' ') {
-        // 焦点在面板里的动作钮上：放行给按钮自己的 Enter，不抢成「确认高亮项」
-        const t = document.activeElement
-        if (popRef.current?.contains(t) && t instanceof HTMLElement && t.dataset.act) return
+        return
+      }
+      if (e.key === 'Enter') {
+        // 面板内按钮自己响应 Enter（条目 / 动作钮的原生 click），不抢
+        if (inPop) return
         e.preventDefault()
         if (hi === manualIdx) {
           onManual()
@@ -164,9 +177,11 @@ function ServerSelect({
           if (server) onPick(server)
         }
         setOpen(false)
-      } else if (e.key === 'Tab') {
-        setOpen(false)
+        return
       }
+      // Space：一律放行 —— 触发器里是普通字符，面板条目聚焦时交给按钮原生激活
+      if (e.key === ' ') return
+      if (e.key === 'Tab') setOpen(false)
     }
     // 任意滚动（右列表单自滚 / 窗口滚）都收起：fixed 定位不跟随滚动容器
     const onScroll = (e: Event) => {
@@ -314,7 +329,7 @@ function ServerSelect({
               }}
             >
               <Icon name="i-plus" className="h-3.5 w-3.5 flex-none" />
-              手动输入服务器地址
+              手动输入
             </button>
           </div>,
           document.body
@@ -352,7 +367,17 @@ export function LoginPage() {
   // StrictMode 的双挂载是成对的开关，无副作用。
   useEffect(() => {
     void window.songloft.window.setLocked(true)
-    return () => void window.songloft.window.setLocked(false)
+    /*
+     * ★ 挂载后必须补一次 nudge：App 首帧那次 nudge 算的是主界面的拖拽区域，登录页是
+     *   后来才整屏换上去的 —— no-drag 的「本地使用」钮 / 窗控没进新算的区域，
+     *   按下会被吞成拖窗口（点不动的「无反应」）。任何一次尺寸变化都会让 Chromium
+     *   重算，1px 往返用户看不见（疗法与 App.tsx 首帧那一次相同）。
+     */
+    const timer = window.setTimeout(() => void window.songloft.window.nudge(), 100)
+    return () => {
+      window.clearTimeout(timer)
+      void window.songloft.window.setLocked(false)
+    }
   }, [])
 
   const [url, setUrl] = useState('')
