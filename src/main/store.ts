@@ -187,6 +187,10 @@ function normalizeUiSettings(raw: Partial<ClientUiSettings> | undefined): Client
   if (typeof raw.accent === 'string' && /^#[0-9a-fA-F]{6}$/.test(raw.accent)) {
     out.accent = raw.accent
   }
+  // 最近自定义主题色（持久化记忆值，见 ClientUiSettings.lastAccent）：同一条 hex 规则
+  if (typeof raw.lastAccent === 'string' && /^#[0-9a-fA-F]{6}$/.test(raw.lastAccent)) {
+    out.lastAccent = raw.lastAccent
+  }
   // 自定义底色 / 文字色种子，同一条规则（明亮 / 暗黑各一份）
   for (const key of ['surfaceLight', 'surfaceDark', 'inkLight', 'inkDark'] as const) {
     const value = raw[key]

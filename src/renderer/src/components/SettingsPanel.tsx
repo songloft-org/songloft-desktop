@@ -1192,13 +1192,8 @@ export function SettingsPane({
   const loggedIn = authStatus === 'authenticated'
   // 外观分区：封面取色的当前值在 useSettings store（player-core 播放时从封面推导）
   const coverAccent = useSettings((s) => s.coverAccent)
-  // 主题色的「自定义」入口：只记录用户最近一次自定义的色值
-  // （取色器打开时的初始色；为空 = 还没自定义过，显示虚线空框）
-  const [customAccent, setCustomAccent] = useState('')
-  useEffect(() => {
-    // 盘里读回的自定义 accent 还原给取色器当初始色
-    if (settings.accent !== '' && !settings.accentFromCover) setCustomAccent(settings.accent)
-  }, [settings.accent, settings.accentFromCover])
+  // 主题色取色器的记忆值不再放本地 state：settings.lastAccent 持久化在 uiSettings 里
+  // （切档 / 重开设置页 / 重启应用都不丢 —— 本地 state 一重挂载就清零，块会「变没色」）
   // 自定义颜色的种子按当前明暗形态读写 —— 在亮色下调的是明亮那份，暗色同理
   const [appearanceDark, setAppearanceDark] = useState(false)
   // 「自定义颜色」折叠组的展开态（排除目录同款：整行头部点击开合）
@@ -1213,7 +1208,8 @@ export function SettingsPane({
     media.addEventListener('change', resolve)
     return () => media.removeEventListener('change', resolve)
   }, [settings.themeMode])
-  // 文字色的「最近自定义值」（与 customAccent 同一套思路：不跟随别的选择被带走）
+  // 文字色的「最近自定义值」（本地记忆即可：取色器打开时的初始色，与主题色的
+  // lastAccent 不同 —— 文字色块本身显的是生效种子，不依赖这个值显示）
   const [customInk, setCustomInk] = useState('')
   useEffect(() => {
     const seed = appearanceDark ? settings.inkDark : settings.inkLight
@@ -2281,7 +2277,8 @@ export function SettingsPane({
                         }
                         onClick={() => {
                           set('accentFromCover')(false)
-                          if (settings.accent === '') set('accent')(customAccent || '#7c5cff')
+                          if (settings.accent === '')
+                            set('accent')(settings.lastAccent || '#7c5cff')
                         }}
                       >
                         自定义
@@ -2298,16 +2295,17 @@ export function SettingsPane({
                           }`}
                           title="自定义主题色"
                         >
-                          {/* 常显最近一次自定义的色（customAccent）：切到跟随主题 / 跟随封面
-                              也不掉色，只是边框回虚线表示「当前未生效」；从未自定义过才空框 */}
+                          {/* 常显最近一次自定义的色（settings.lastAccent，持久化）：切到
+                              跟随主题 / 跟随封面也不掉色，只是边框回虚线表示「当前未生效」；
+                              从未自定义过才空框 */}
                           <span
                             className="pointer-events-none absolute inset-0"
                             style={{
                               background:
-                                customAccent || (isCustom ? settings.accent : 'transparent')
+                                settings.lastAccent || (isCustom ? settings.accent : 'transparent')
                             }}
                           />
-                          {!customAccent && (
+                          {!settings.lastAccent && (
                             <Icon
                               name="i-plus"
                               className="pointer-events-none relative h-3 w-3 text-ink-3"
@@ -2316,9 +2314,9 @@ export function SettingsPane({
                           <input
                             type="color"
                             aria-label="自定义主题色"
-                            value={customAccent || settings.accent || '#7c5cff'}
+                            value={settings.lastAccent || settings.accent || '#7c5cff'}
                             onChange={(event) => {
-                              setCustomAccent(event.target.value)
+                              set('lastAccent')(event.target.value)
                               set('accentFromCover')(false)
                               set('accent')(event.target.value)
                             }}

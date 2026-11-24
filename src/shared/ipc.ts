@@ -544,6 +544,13 @@ export interface ClientUiSettings {
   accent: string
   /** 主题色跟随封面取色（与 AppSettings 顶层同名双写） */
   accentFromCover: boolean
+  /**
+   * 最近一次自定义的主题色（#rrggbb；空串 = 从未自定义过）。**持久化的记忆值**：
+   * 切到「跟随主题 / 跟随封面」会清 accent，但这里不清 —— 取色器块常显它、
+   * 重新进自定义档时回填它，设置页重开 / 应用重启都不丢。
+   * 只存 uiSettings，不与顶层双写（外观模块不消费它，仅设置页用）。
+   */
+  lastAccent: string
   /*
    * 自定义主题的底色 / 文字色种子（#rrggbb；空串 = 跟随所选皮肤）。
    *
@@ -624,6 +631,8 @@ export const DEFAULT_UI_SETTINGS: ClientUiSettings = {
   // 空串 = 跟随皮肤（见 ClientUiSettings.accent；与 AppSettings.accent 默认一致）
   accent: '',
   accentFromCover: false,
+  // 空串 = 从未自定义过（见 ClientUiSettings.lastAccent）
+  lastAccent: '',
   // 自定义底色 / 文字色种子：空 = 跟随所选皮肤（见 ClientUiSettings.surfaceLight 注释）
   surfaceLight: '',
   surfaceDark: '',
