@@ -197,6 +197,18 @@ if (process.platform === 'linux' && process.env.SONGLOFT_OZONE === 'x11') {
   // 软件呈现器会报 XGetWindowAttributes failed 且窗口画不出来（2026-11-24 实测）。
   // 强制启用透明 visual 是 X11 透明窗口的经典对策；Wayland 下无此开关的需求。
   app.commandLine.appendSwitch('enable-transparent-visuals')
+  // 防呆：Wayland 会话下走 XWayland，透明窗口在本机实测无法呈现（见上注释的三次黑屏）。
+  // 不强行覆盖用户的 x11 选择（置顶需求仍可能需要它），但要让黑屏的原因当场可见 ——
+  // 不打这条，现象只是「进程活着、窗口永远不出来」，排查者会从零开始再踩一遍。
+  const waylandSession =
+    process.env.XDG_SESSION_TYPE === 'wayland' || Boolean(process.env.WAYLAND_DISPLAY)
+  if (waylandSession) {
+    console.warn(
+      '[Songloft-Desktop] SONGLOFT_OZONE=x11：Wayland 会话下走的是 XWayland，' +
+        '透明窗口在 GNOME 50+ / Electron 44 上实测无法呈现（窗口将不显示）。' +
+        '原生 Wayland 才是本环境的可用模式；x11 口子仅供纯 X11 会话或置顶调试。'
+    )
+  }
 }
 
 /**
