@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react'
+import { Fragment, useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { Switch } from '@headlessui/react'
 import {
@@ -6,6 +6,7 @@ import {
   cleanCache,
   cleanMissingSongs,
   computeFingerprints,
+  confirmServerUploadUpgrade,
   deleteSong,
   exportPlaylists,
   exportServerLogs,
@@ -22,18 +23,21 @@ import {
   getMusicPath,
   getProxyAllowlist,
   getScanProgress,
+  getServerUpgradeProgress,
   importPlaylists,
   setGithubProxy,
   setHttpProxy,
   setProxyAllowlist,
   startMetadataRefresh,
   startScan,
+  startServerUpgrade,
   updateCacheConfig,
   updateMusicPath,
+  uploadServerBinary,
   validateCacheDir
 } from '@/api/endpoints'
 import type { ApiClient } from '@/api/client'
-import { formatBytes, formatCount, formatRelative, formatVersion } from '@/lib/format'
+import { formatBytes, formatCount, formatDate, formatRelative, formatVersion } from '@/lib/format'
 import { requireClient, useAuth } from '@/state/useAuth'
 import { isMetadataRefreshRunning, isScanRunning, useLibrary } from '@/state/useLibrary'
 import { useClientUpdate } from '@/state/useClientUpdate'
@@ -44,6 +48,7 @@ import { Tooltip } from './ui/Tooltip'
 import { DEFAULT_SETTINGS, type Settings } from '@/lib/settings'
 import type { AppInfo, LocalCacheStats } from '@shared/ipc'
 import { isNewerVersion } from '@shared/version'
+import { REPO_RELEASES_URL } from '@shared/links'
 import type {
   CacheConfig,
   CacheDirCheck,
@@ -55,7 +60,11 @@ import type {
   FingerprintProgress,
   FingerprintStatus,
   MetadataRefreshProgress,
-  ScanProgress
+  ScanProgress,
+  ServerUpdateTarget,
+  ServerUpgradeCheck,
+  ServerUpgradeProgress,
+  UploadedServerBinary
 } from '@shared/types'
 
 // 设置页是单页长滚动：导航项不再是切页 Tab，而是锚点——点一下滚到对应 section；
@@ -580,6 +589,573 @@ function FailedFingerprintsModal({
   )
 }
 
+/* ─────────────────────── 更新弹窗（客户端 / 服务端） ─────────────────────── */
+
+/**
+ * AppImage、免安装 zip、tar.gz 这类**没有安装语义**：没有「装」这一步，拉起安装程序
+ * 也接不住，所以「立即更新」只对安装器形态摆出来（挑包口径见 shared/update.ts 的
+ * installableExtensions —— AppImage 宿主挑的是 .appimage，正好落进免安装那一半）。
+ */
+const INSTALLER_EXTENSIONS = ['.exe', '.dmg', '.deb'] as const
+
+function isInstallerFile(name: string): boolean {
+  const lower = name.toLowerCase()
+  return INSTALLER_EXTENSIONS.some((ext) => lower.endsWith(ext))
+}
+
+/** 弹窗里共用的「标题 + 值」统计行 */
+function StatRow({ label, value }: { label: string; value: ReactNode }) {
+  return (
+    <div className="flex justify-between gap-3 border-b border-line py-1 text-[12px] text-ink-2 last:border-b-0">
+      <span className="flex-none">{label}</span>
+      <span className="min-w-0 truncate text-right text-ink">{value}</span>
+    </div>
+  )
+}
+
+/** 客户端更新：查 → 下 → 交给系统安装；状态全在 useClientUpdate，弹窗只是它的观察窗 */
+function ClientUpdateModal({
+  currentVersion,
+  onClose
+}: {
+  currentVersion: string
+  onClose: () => void
+}) {
+  const { check, checking, error, downloading, progress, file, downloadError, installing } =
+    useClientUpdate()
+  const checkNow = useClientUpdate((s) => s.checkNow)
+  const download = useClientUpdate((s) => s.download)
+  const cancel = useClientUpdate((s) => s.cancel)
+  const revealFile = useClientUpdate((s) => s.revealFile)
+  const install = useClientUpdate((s) => s.installPending)
+
+  // 每次打开都重新查一次：上一次的结果可能是几分钟前的，而这里本来就只有一个入口
+  useEffect(() => {
+    void checkNow()
+  }, [checkNow])
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose()
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [onClose])
+
+  const newer = check !== null && isNewerVersion(check.latestTag, currentVersion)
+  const released = formatDate(check?.publishedAt)
+  const asset = check?.asset ?? null
+  const percent =
+    progress && progress.total > 0
+      ? Math.min(100, Math.round((progress.received / progress.total) * 100))
+      : null
+  const canDownload = newer && asset !== null && !downloading && file === null
+
+  // 下载到的文件名与 check.asset 同源（主进程就是按它落的名）；asset 不在时从路径兜底
+  const downloadedName = check?.asset?.name ?? file?.path.split(/[\\/]/).pop() ?? ''
+  const installer = file !== null && isInstallerFile(downloadedName)
+
+  return (
+    <div className="set-mask open">
+      <div
+        className="set-dlg"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="cu-title"
+        style={{ width: 'min(470px, 94vw)' }}
+      >
+        <div className="sd-h">
+          <b id="cu-title">客户端更新</b>
+          <button className="sd-x" onClick={onClose} aria-label="关闭">
+            <Icon name="i-close" className="h-[13px] w-[13px]" />
+          </button>
+        </div>
+        {/* 当前版本永远有：它来自本机，不必等网络 */}
+        <div className="mb-2.5 flex flex-col">
+          <StatRow label="当前版本" value={formatVersion(currentVersion)} />
+          {check?.latestTag ? (
+            <StatRow label="最新版本" value={formatVersion(check.latestTag)} />
+          ) : null}
+          {released ? <StatRow label="发布时间" value={released} /> : null}
+          {/* 安装包这一行只有在「挑到了本机那份」时才摆：挑不到时说「有 XXX MB」只会误导 */}
+          {newer && asset ? (
+            <StatRow
+              label="安装包"
+              value={`${asset.name}${asset.size > 0 ? ` · ${formatBytes(asset.size)}` : ''}`}
+            />
+          ) : null}
+        </div>
+        <div
+          className={`flex items-center gap-1.5 rounded-md px-2 py-1.5 text-[11.5px] leading-[1.5] ${
+            error || downloadError
+              ? 'bg-[rgba(229,83,75,.08)] text-danger'
+              : 'bg-surface-2 text-ink-2'
+          }`}
+        >
+          <Icon
+            name={
+              error || downloadError
+                ? 'i-alert'
+                : checking
+                  ? 'i-refresh'
+                  : newer
+                    ? 'i-sparkles'
+                    : 'i-check'
+            }
+            className={`h-3.5 w-3.5 flex-none${checking ? ' animate-spin' : ''}`}
+          />
+          <span className="min-w-0 flex-1">
+            {error ??
+              downloadError ??
+              (checking
+                ? '正在检查 GitHub 上的最新版本…'
+                : newer
+                  ? asset
+                    ? `有新版本 ${formatVersion(check.latestTag)}，可以下载安装包`
+                    : `有新版本 ${formatVersion(check?.latestTag ?? '')}，但这次的发布里没有本机可用的安装包，到发布页看`
+                  : '已经是最新版本')}
+          </span>
+        </div>
+        {downloading ? (
+          <div className="mt-3">
+            <div
+              className="lib-prog"
+              role="progressbar"
+              aria-valuenow={percent ?? 0}
+              aria-valuemin={0}
+              aria-valuemax={100}
+            >
+              <i style={{ width: `${percent ?? 0}%` }} />
+            </div>
+            <div className="mt-1.5 flex items-center justify-between gap-3">
+              <span className="text-[11px] text-ink-3">
+                {percent !== null ? `${percent}% · ` : ''}
+                {formatBytes(progress?.received ?? 0)}
+                {progress && progress.total > 0 ? ` / ${formatBytes(progress.total)}` : ''}
+              </span>
+              <button className="btn-soft sm flex-none" onClick={cancel}>
+                取消
+              </button>
+            </div>
+          </div>
+        ) : null}
+        {file ? (
+          <>
+            <div className="mt-2.5 flex items-center gap-1.5 rounded-md bg-surface-2 px-2 py-1.5 text-[11.5px] text-ink-2">
+              <Icon name="i-check" className="text-[#35c88c] h-3.5 w-3.5 flex-none" />
+              <span className="min-w-0 truncate">安装包已保存到 {file.path}</span>
+            </div>
+            <p className="sd-p mb-0 mt-1.5">
+              {installer
+                ? '点「立即更新」会启动系统安装程序并关闭应用。也可以到所在文件夹手动安装，应用不会自己替换自身的二进制。'
+                : '这份安装包没有安装语义（AppImage / 免安装版）：到所在文件夹里运行或解压来用新版，应用不会自己替换自身的二进制。'}
+            </p>
+          </>
+        ) : null}
+        <div className="sd-f">
+          {/* 检查失败时也给这条路：网络能到发布页而查不到 API 是常见情形（代理只挑了 API） */}
+          <button
+            className={canDownload ? 'btn-soft' : 'lib-primary'}
+            onClick={() =>
+              void window.songloft.shell.openExternal(check?.latestUrl || REPO_RELEASES_URL)
+            }
+          >
+            <Icon name="i-link" className="h-3 w-3" />
+            打开发布页
+          </button>
+          {canDownload ? (
+            <button className="lib-primary" onClick={() => void download()}>
+              <Icon name="i-download" className="h-3 w-3" />
+              下载安装包
+            </button>
+          ) : null}
+          {/* 只有安装器形态才接得进系统安装程序；免安装形态只给「打开所在文件夹」 */}
+          {installer ? (
+            <button
+              className={canDownload ? 'btn-soft' : 'lib-primary'}
+              disabled={installing}
+              onClick={() => void install()}
+            >
+              <Icon name="i-restore" className="h-3 w-3" />
+              {installing ? '正在启动安装程序…' : '立即更新'}
+            </button>
+          ) : null}
+          {file ? (
+            <button className="btn-soft" disabled={installing} onClick={() => void revealFile()}>
+              <Icon name="i-folder" className="h-3 w-3" />
+              打开所在文件夹
+            </button>
+          ) : null}
+          <button className="btn-soft" onClick={onClose}>
+            关闭
+          </button>
+        </div>
+      </div>
+    </div>
+  )
+}
+
+/** 进度状态 → 文案。取值见 ServerUpgradeProgress */
+const UPGRADE_STATUS_LABEL: Record<string, string> = {
+  idle: '空闲',
+  uploading: '正在上传',
+  downloading: '正在下载升级包',
+  testing: '正在校验',
+  replacing: '正在替换二进制',
+  resetting: '正在回退',
+  restarting: '正在重启服务',
+  failed: '升级失败'
+}
+
+/**
+ * 「已经收工」的状态。
+ *
+ * ★ 协议里**没有** completed —— 后端换完二进制就 exit(0) 交给容器重启，那一帧的 status 是
+ *   restarting。拿 completed 当完成判据会永远等不到。
+ */
+const UPGRADE_DONE_STATUS = new Set(['restarting', 'completed'])
+
+/** 通道名（后端给的是 stable / dev） */
+function channelLabel(channel: string): string {
+  if (channel === 'stable') return '正式版'
+  if (channel === 'dev') return '测试版'
+  return channel || '未知通道'
+}
+
+/**
+ * 服务端升级。
+ *
+ * 两条路：让服务端自己去 GitHub 拉（Docker 部署可用），或者把本地那份二进制传上去。
+ * 上传刻意分两段（上传校验 → 确认替换）：先让服务端把文件读一遍、把版本与通道报回来，
+ * 由人确认「这确实是我要装的那份」，再落地。跨通道升级尤其需要这一道 —— 装错了会把通道切过去。
+ */
+function UpgradeModal({ onClose }: { onClose: () => void }) {
+  const [check, setCheck] = useState<ServerUpgradeCheck | null>(null)
+  const [checking, setChecking] = useState(true)
+  const [error, setError] = useState<string | null>(null)
+  const [selected, setSelected] = useState(0)
+  /** 上传完成、等着人确认的那份文件 */
+  const [uploaded, setUploaded] = useState<UploadedServerBinary | null>(null)
+  const [uploadPercent, setUploadPercent] = useState<number | null>(null)
+  const [starting, setStarting] = useState(false)
+  const [progress, setProgress] = useState<ServerUpgradeProgress | null>(null)
+  const fileRef = useRef<HTMLInputElement>(null)
+  /** GitHub 代理：检查与升级都得显式带给后端（后端不会去读自己存的那份配置） */
+  const proxyRef = useRef('')
+
+  const runCheck = useCallback((): void => {
+    setChecking(true)
+    setError(null)
+    // 已经收工的进度（失败 / 重启完）别再占着版面：重新检查就是要回到「能不能升」这一页，
+    // 但**正在跑**的那份要留着 —— 打开弹窗时它会先被拉回来，清掉就等于把进度抹了
+    setProgress((prev) =>
+      prev && (UPGRADE_DONE_STATUS.has(prev.status) || prev.status === 'failed') ? null : prev
+    )
+    void checkServerUpgrade(requireClient(), proxyRef.current)
+      .then((next) => {
+        setCheck(next)
+        setSelected(0)
+      })
+      .catch((err: unknown) => setError(err instanceof Error ? err.message : '检查更新失败'))
+      .finally(() => setChecking(false))
+  }, [])
+
+  useEffect(() => {
+    // 升级可能是上次打开弹窗时起的（甚至是别的客户端起的）：先问一句进度，
+    // 否则关掉再打开，进度条会从零开始，看着像又升了一遍
+    void getServerUpgradeProgress(requireClient())
+      .then((next) => {
+        if (next.status !== 'idle') setProgress(next)
+      })
+      .catch(() => undefined)
+    // 代理取回来再查：墙内没有它，/upgrade/check 会一直等到超时（后端不会自动读那项配置）
+    void getGithubProxy(requireClient())
+      .catch(() => '')
+      .then((value) => {
+        proxyRef.current = value
+        runCheck()
+      })
+  }, [runCheck])
+
+  // Esc 也能关（升级在服务端后台跑，关掉不会中断它）
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose()
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [onClose])
+
+  const status = progress?.status ?? 'idle'
+  const done = UPGRADE_DONE_STATUS.has(status)
+  const failed = status === 'failed'
+  const running = progress !== null && !done && !failed
+  const busy = checking || starting || uploadPercent !== null || running
+
+  // 只要还在跑就一直问，1 秒一次：后端那几步都是秒级推进，再密没必要
+  useEffect(() => {
+    if (!running) return
+    const pollRef = window.setInterval(() => {
+      void getServerUpgradeProgress(requireClient())
+        .then((next) => {
+          // idle 是「还没开始」：刚点完升级时后端还在调度，丢掉这一帧，别把进度打回去
+          if (next.status !== 'idle') setProgress(next)
+        })
+        // 升级成功后服务端会 exit，重启那几秒连不上是正常的，别把弹窗画成失败
+        .catch(() => undefined)
+    }, 1000)
+    return () => window.clearInterval(pollRef)
+  }, [running])
+
+  const targets = check?.updates ?? []
+  /*
+   * 老后端只给扁平的 latest_version / release_notes（没有 updates）。那时退回一条，
+   * 通道按 stable 走 —— 后端自己挑扁平字段时也是「优先 stable，其次 dev」。
+   */
+  const fallback: ServerUpdateTarget[] =
+    check?.has_update && check.latest_version
+      ? [{ type: 'stable', version: check.latest_version, release_notes: check.release_notes }]
+      : []
+  const list = targets.length > 0 ? targets : fallback
+  const target = list[selected] ?? list[0]
+
+  const canUpload = (check?.is_docker ?? true) && !busy && progress === null
+  const canStartOnline =
+    Boolean(check?.is_docker && check.has_update && target) && !busy && progress === null
+
+  const onFile = (event: React.ChangeEvent<HTMLInputElement>): void => {
+    const picked = event.target.files?.[0]
+    // 清掉 value：同一个文件想再选一次时，change 也得照样触发
+    event.target.value = ''
+    if (!picked) return
+    setError(null)
+    setUploaded(null)
+    setUploadPercent(0)
+    void uploadServerBinary(requireClient(), picked, (sent, total) => {
+      setUploadPercent(total > 0 ? Math.round((sent / total) * 100) : 0)
+    })
+      .then((info) => {
+        setUploaded(info)
+        toast('已上传，等待确认', 'success', info.version ? formatVersion(info.version) : undefined)
+      })
+      .catch((err: unknown) => setError(err instanceof Error ? err.message : '上传失败'))
+      .finally(() => setUploadPercent(null))
+  }
+
+  const startOnline = (): void => {
+    if (!target) return
+    setStarting(true)
+    setError(null)
+    void startServerUpgrade(requireClient(), target.type, proxyRef.current)
+      .then(() =>
+        setProgress({
+          status: 'downloading',
+          progress: 0,
+          current_step: '已请求升级，等待服务端开始'
+        })
+      )
+      .catch((err: unknown) => setError(err instanceof Error ? err.message : '升级请求失败'))
+      .finally(() => setStarting(false))
+  }
+
+  const confirmUpload = (): void => {
+    setStarting(true)
+    setError(null)
+    void confirmServerUploadUpgrade(requireClient())
+      .then(() => {
+        setUploaded(null)
+        setProgress({ status: 'replacing', progress: 0, current_step: '已确认，正在替换二进制' })
+      })
+      .catch((err: unknown) => setError(err instanceof Error ? err.message : '确认失败'))
+      .finally(() => setStarting(false))
+  }
+
+  const percent = progress ? Math.min(100, Math.max(0, progress.progress)) : 0
+
+  return (
+    <div className="set-mask open">
+      <div
+        className="set-dlg"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="up-title"
+        style={{ width: 'min(470px, 94vw)' }}
+      >
+        <div className="sd-h">
+          <b id="up-title">服务端更新</b>
+          <button className="sd-x" onClick={onClose} aria-label="关闭">
+            <Icon name="i-close" className="h-[13px] w-[13px]" />
+          </button>
+        </div>
+
+        {error ? (
+          <div className="mb-2.5 flex items-center gap-1.5 rounded-md bg-[rgba(229,83,75,.08)] px-2 py-1.5 text-[11.5px] leading-[1.5] text-danger">
+            <Icon name="i-alert" className="h-3.5 w-3.5 flex-none" />
+            <span className="min-w-0 flex-1">{error}</span>
+          </div>
+        ) : null}
+
+        {uploaded ? (
+          <>
+            <div
+              className={`flex items-center gap-1.5 rounded-md px-2 py-1.5 text-[11.5px] leading-[1.5] ${
+                uploaded.channel_mismatch
+                  ? 'bg-[rgba(229,83,75,.08)] text-danger'
+                  : 'bg-surface-2 text-ink-2'
+              }`}
+            >
+              <Icon
+                name={uploaded.channel_mismatch ? 'i-alert' : 'i-check'}
+                className="h-3.5 w-3.5 flex-none"
+              />
+              <span className="min-w-0 flex-1">
+                已上传 {channelLabel(uploaded.channel)} {formatVersion(uploaded.version)}
+                {uploaded.build_type ? ` · ${uploaded.build_type}` : ''}
+              </span>
+            </div>
+            <p className="sd-p mt-1.5">
+              {uploaded.channel_mismatch
+                ? `这份文件走 ${channelLabel(uploaded.channel)} 通道，而服务端现在跑的是 ${channelLabel(uploaded.current_channel)}（${formatVersion(uploaded.current_version)}）—— 装上去会把通道一起切过去。`
+                : `服务端现在是 ${formatVersion(uploaded.current_version)}，确认后替换并重启。`}
+            </p>
+            {uploaded.build_time ? (
+              <p className="sd-p mt-0">文件构建时间 {uploaded.build_time}</p>
+            ) : null}
+          </>
+        ) : progress ? (
+          <>
+            <div className="mb-2 flex flex-col">
+              <StatRow label="状态" value={UPGRADE_STATUS_LABEL[status] ?? status} />
+              <StatRow label="进度" value={`${Math.round(percent)}%`} />
+            </div>
+            <div
+              className="lib-prog"
+              role="progressbar"
+              aria-valuenow={Math.round(percent)}
+              aria-valuemin={0}
+              aria-valuemax={100}
+            >
+              <i
+                style={{
+                  width: `${percent}%`,
+                  background: failed ? 'var(--color-danger)' : undefined
+                }}
+              />
+            </div>
+            {progress.current_step ? (
+              <p className="sd-p mt-2 mb-0">{progress.current_step}</p>
+            ) : null}
+            {done ? (
+              <p className="sd-p mt-1.5 mb-0">服务端正在重启，界面会短暂连不上，稍后自动恢复。</p>
+            ) : null}
+            {running ? (
+              <p className="sd-p mt-1.5 mb-0">升级在服务端后台进行，关掉这个弹窗不会中断它。</p>
+            ) : null}
+          </>
+        ) : checking ? (
+          <div className="flex items-center gap-1.5 rounded-md bg-surface-2 px-2 py-1.5 text-[11.5px] text-ink-2">
+            <Icon name="i-refresh" className="h-3.5 w-3.5 flex-none animate-spin" />
+            <span>正在检查服务端版本…</span>
+          </div>
+        ) : check ? (
+          <>
+            <div className="mb-2 flex flex-col">
+              <StatRow
+                label="当前版本"
+                value={`${formatVersion(check.current_version)}${check.current_channel ? ` · ${channelLabel(check.current_channel)}` : ''}`}
+              />
+              <StatRow label="部署方式" value={check.current_build_type || '未知'} />
+            </div>
+            {list.length === 0 ? (
+              <p className="sd-p mb-0">已是最新版本。</p>
+            ) : (
+              <>
+                <div className="mb-2 flex gap-1.5" role="group" aria-label="升级通道">
+                  {list.map((item, index) => (
+                    <button
+                      key={item.type}
+                      type="button"
+                      aria-pressed={selected === index}
+                      className={selected === index ? 'lib-primary sm' : 'btn-soft sm'}
+                      onClick={() => setSelected(index)}
+                    >
+                      {channelLabel(item.type)} {formatVersion(item.version)}
+                    </button>
+                  ))}
+                </div>
+                {target?.release_notes ? (
+                  <div className="max-h-[30vh] overflow-y-auto whitespace-pre-wrap rounded-md bg-surface-2 p-2 text-[11.5px] leading-[1.6] text-ink-2">
+                    {target.release_notes}
+                  </div>
+                ) : null}
+                {target?.build_time ? (
+                  <p className="sd-p mt-1.5 mb-0">文件构建时间 {target.build_time}</p>
+                ) : null}
+              </>
+            )}
+            {!check.is_docker ? (
+              <p className="sd-p mt-1.5 mb-0">
+                服务端不是 Docker
+                部署：在线升级与上传都用不了，到发布页拿新版本、在服务器上替换二进制。
+              </p>
+            ) : null}
+          </>
+        ) : null}
+
+        {/* footer：uploaded 态给「取消 / 确认升级」，其余按可用动作给钮 */}
+        {uploaded ? (
+          <div className="sd-f">
+            <button className="btn-soft" disabled={starting} onClick={() => setUploaded(null)}>
+              取消
+            </button>
+            <button className="btn-danger solid" disabled={starting} onClick={confirmUpload}>
+              <Icon
+                name={starting ? 'i-refresh' : 'i-upload'}
+                className={`h-3 w-3${starting ? ' animate-spin' : ''}`}
+              />
+              确认升级
+            </button>
+          </div>
+        ) : (
+          <div className="sd-f">
+            {/* 升级是服务端的后台任务，关掉弹窗不会中断它 —— 所以关闭永远可用，别把人锁在里面 */}
+            <button className="btn-soft" onClick={onClose}>
+              关闭
+            </button>
+            {canUpload ? (
+              <button className="btn-soft" disabled={busy} onClick={() => fileRef.current?.click()}>
+                <Icon
+                  name="i-upload"
+                  className={`h-3 w-3${uploadPercent !== null ? ' animate-spin' : ''}`}
+                />
+                {uploadPercent === null ? '上传升级' : `上传中 ${uploadPercent}%`}
+              </button>
+            ) : null}
+            {canStartOnline ? (
+              <button className="lib-primary" disabled={busy} onClick={startOnline}>
+                <Icon
+                  name={starting ? 'i-refresh' : 'i-download'}
+                  className={`h-3 w-3${starting ? ' animate-spin' : ''}`}
+                />
+                立即升级
+              </button>
+            ) : null}
+            {error !== null || failed ? (
+              <button className="btn-soft" disabled={busy} onClick={runCheck}>
+                <Icon name="i-refresh" className="h-3 w-3" />
+                重新检查
+              </button>
+            ) : null}
+          </div>
+        )}
+
+        {/* 选文件必须由点击直接触发，所以这个 input 一直挂着、只是看不见 */}
+        <input ref={fileRef} type="file" hidden onChange={onFile} />
+      </div>
+    </div>
+  )
+}
+
 export function SettingsPane({
   settings,
   update,
@@ -646,6 +1222,9 @@ export function SettingsPane({
   const [proxyDraft, setProxyDraft] = useState('')
   /* —— 关于分区：本机运行信息（版本号、许可行共用） —— */
   const [appInfo, setAppInfo] = useState<AppInfo | null>(null)
+  /** 两个更新弹窗：客户端更新状态在 useClientUpdate，服务端升级在弹窗内部 */
+  const [clientUpdateOpen, setClientUpdateOpen] = useState(false)
+  const [serverUpgradeOpen, setServerUpgradeOpen] = useState(false)
   // 检测重复的下拉菜单：portal 到 body fixed 定位（.set-main 滚动会裁 absolute 浮层）
   const [dupMenu, setDupMenu] = useState<{ x: number; y: number } | null>(null)
   const dupCaretRef = useRef<HTMLButtonElement | null>(null)
@@ -1232,39 +1811,16 @@ export function SettingsPane({
 
   /*
    * —— 关于分区：两个「检查更新」+ 导出日志 ——
-   * 服务端只做检查（在线升级 / 上传二进制是整套弹窗，见汇报里的待裁决项）；
-   * 客户端检查直接用 useClientUpdate 的 checkNow（代理由它自己读服务端配置）。
+   * 都改为打开弹窗：客户端更新的查/下/装状态在 useClientUpdate（弹窗是观察窗），
+   * 服务端升级的检查/在线升级/上传二进制/进度盯梢在 UpgradeModal 内部。
    */
-  const checkServerVersion = (): void => {
-    void runServer('srv-check', async (client) => {
-      // 检查升级必须显式带上 GitHub 代理：后端不会读自己存的那份配置（漏了墙内干等超时）
-      const githubProxy = await getGithubProxy(client).catch(() => '')
-      const check = await checkServerUpgrade(client, githubProxy)
-      return check.has_update
-        ? `有新版本 ${formatVersion(check.latest_version)}（当前 ${formatVersion(check.current_version)}）`
-        : `已是最新版本（${formatVersion(check.current_version)}）`
-    })
-  }
-
-  const checkClientVersion = (): void => {
-    if (useClientUpdate.getState().checking) return
-    void useClientUpdate
-      .getState()
-      .checkNow()
-      .then(() => {
-        const state = useClientUpdate.getState()
-        if (state.error) {
-          notify('检查失败：' + state.error)
-          return
-        }
-        const latest = state.check?.latestTag ?? ''
-        const current = appInfo?.version ?? ''
-        if (latest && isNewerVersion(latest, current)) {
-          notify(`有新版本 ${formatVersion(latest)} · 可到发布页下载`)
-        } else {
-          notify('已是最新版本')
-        }
-      })
+  const openServerUpgrade = (): void => {
+    const client = tryClient()
+    if (!client) {
+      notify('这一项要登录服务器后才能使用')
+      return
+    }
+    setServerUpgradeOpen(true)
   }
 
   const exportLogs = (): void => {
@@ -2371,23 +2927,15 @@ export function SettingsPane({
                   <span className="sr-val">
                     {backendVersion ? formatVersion(backendVersion) : '—'}
                   </span>
-                  <button
-                    className="btn-soft sm"
-                    disabled={act !== null}
-                    onClick={checkServerVersion}
-                  >
-                    {act === 'srv-check' ? '检查中…' : '检查更新'}
+                  <button className="btn-soft sm" onClick={openServerUpgrade}>
+                    检查更新
                   </button>
                 </div>
               </Row>
               <Row title="客户端版本" sub="桌面端版本与更新状态">
                 <div className="sr-ctl">
                   <span className="sr-val">{appInfo ? formatVersion(appInfo.version) : '—'}</span>
-                  <button
-                    className="btn-soft sm"
-                    disabled={useClientUpdate.getState().checking}
-                    onClick={checkClientVersion}
-                  >
+                  <button className="btn-soft sm" onClick={() => setClientUpdateOpen(true)}>
                     检查更新
                   </button>
                 </div>
@@ -2739,6 +3287,15 @@ export function SettingsPane({
             onClose={() => setFailedOpen(false)}
           />
         ) : null}
+
+        {/* 两个更新弹窗：客户端更新打开即查；服务端升级先拉进度再查（防止把进行中的进度抹掉） */}
+        {clientUpdateOpen ? (
+          <ClientUpdateModal
+            currentVersion={appInfo?.version ?? ''}
+            onClose={() => setClientUpdateOpen(false)}
+          />
+        ) : null}
+        {serverUpgradeOpen ? <UpgradeModal onClose={() => setServerUpgradeOpen(false)} /> : null}
       </div>
 
       <div className={`toast${toast ? ' on' : ''}`}>{toast}</div>
