@@ -2241,7 +2241,8 @@ export function SettingsPane({
             </Row>
             {customOpen ? (
               <>
-                {/* 主题色：跟随主题 / 跟随封面 / 自定义三态（互斥 segment）；自定义态取色器在右侧 */}
+                {/* 主题色：跟随主题 / 跟随封面 / 自定义三态（互斥 segment）；
+                    取色器块并排在 segment 右侧，选中/虚线态与底色、文字色的自定义块同构 */}
                 <Row
                   title="主题色"
                   sub={
@@ -2253,33 +2254,8 @@ export function SettingsPane({
                         ? '跟随主题自带的那套强调色'
                         : `当前指定：${settings.accent}`
                   }
-                  extra={
-                    !settings.accentFromCover && settings.accent !== '' ? (
-                      <div className="mt-1.5 flex items-center gap-1.5">
-                        <label
-                          className="relative flex h-[26px] w-[26px] flex-none cursor-pointer items-center justify-center overflow-hidden rounded-[8px] border-2 border-solid border-ink"
-                          title="自定义主题色"
-                        >
-                          <span
-                            className="absolute inset-0"
-                            style={{ background: settings.accent }}
-                          />
-                          <input
-                            type="color"
-                            aria-label="自定义主题色"
-                            value={customAccent || settings.accent}
-                            onChange={(event) => {
-                              setCustomAccent(event.target.value)
-                              set('accent')(event.target.value)
-                            }}
-                            className="absolute inset-0 h-full w-full cursor-pointer opacity-0"
-                          />
-                        </label>
-                      </div>
-                    ) : null
-                  }
                 >
-                  <div className="sr-ctl">
+                  <div className="sr-ctl flex items-center gap-1.5">
                     <div className={MODE_SEG} role="group" aria-label="主题色">
                       <button
                         className={
@@ -2310,6 +2286,40 @@ export function SettingsPane({
                         自定义
                       </button>
                     </div>
+                    {(() => {
+                      const isCustom = !settings.accentFromCover && settings.accent !== ''
+                      return (
+                        <label
+                          className={`relative flex h-[26px] w-[26px] flex-none cursor-pointer items-center justify-center overflow-hidden rounded-[8px] ${
+                            isCustom
+                              ? 'border-2 border-solid border-ink'
+                              : 'border border-dashed border-ink-3'
+                          }`}
+                          title="自定义主题色"
+                        >
+                          <span
+                            className="absolute inset-0"
+                            style={{
+                              background: isCustom ? settings.accent : 'transparent'
+                            }}
+                          />
+                          {!isCustom && (
+                            <Icon name="i-plus" className="relative h-3 w-3 text-ink-3" />
+                          )}
+                          <input
+                            type="color"
+                            aria-label="自定义主题色"
+                            value={customAccent || settings.accent || '#7c5cff'}
+                            onChange={(event) => {
+                              setCustomAccent(event.target.value)
+                              set('accentFromCover')(false)
+                              set('accent')(event.target.value)
+                            }}
+                            className="absolute inset-0 h-full w-full cursor-pointer opacity-0"
+                          />
+                        </label>
+                      )
+                    })()}
                   </div>
                 </Row>
                 {/* 底色：只给「跟随主题 + 自定义」两态；亮暗形态各自的种子 */}
