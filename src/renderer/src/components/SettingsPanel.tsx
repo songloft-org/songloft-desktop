@@ -2288,16 +2288,11 @@ export function SettingsPane({
                       const isCustom = !settings.accentFromCover && settings.accent !== ''
                       return (
                         <label
-                          className={`relative flex h-[26px] w-[26px] flex-none cursor-pointer items-center justify-center overflow-hidden rounded-[8px] ${
-                            isCustom
-                              ? 'border-2 border-solid border-ink'
-                              : 'border border-dashed border-ink-3'
-                          }`}
+                          className="relative flex h-[26px] w-[26px] flex-none cursor-pointer items-center justify-center overflow-hidden rounded-[8px]"
                           title="自定义主题色"
                         >
                           {/* 常显最近一次自定义的色（settings.lastAccent，持久化）：切到
-                              跟随主题 / 跟随封面也不掉色，只是边框回虚线表示「当前未生效」；
-                              从未自定义过才空框 */}
+                              跟随主题 / 跟随封面也不掉色；从未自定义过才显示加号空块 */}
                           <span
                             className="pointer-events-none absolute inset-0"
                             style={{
@@ -2348,26 +2343,25 @@ export function SettingsPane({
                             onClick={() => write('')}
                           />
                           <label
-                            className={`relative flex h-[26px] w-[26px] flex-none cursor-pointer items-center justify-center overflow-hidden rounded-[8px] ${
-                              seed !== ''
-                                ? 'border-2 border-solid border-ink'
-                                : 'border border-dashed border-ink-3'
-                            }`}
+                            className="relative flex h-[26px] w-[26px] flex-none cursor-pointer items-center justify-center overflow-hidden rounded-[8px]"
                             title="自定义底色"
                           >
                             <span
-                              className="absolute inset-0"
+                              className="pointer-events-none absolute inset-0"
                               style={{ background: seed || 'transparent' }}
                             />
                             {seed === '' ? (
-                              <Icon name="i-plus" className="relative h-3 w-3 text-ink-3" />
+                              <Icon
+                                name="i-plus"
+                                className="pointer-events-none relative h-3 w-3 text-ink-3"
+                              />
                             ) : null}
                             <input
                               type="color"
                               aria-label="自定义底色"
                               value={seed || '#ffffff'}
                               onChange={(event) => write(event.target.value)}
-                              className="absolute inset-0 h-full w-full cursor-pointer opacity-0"
+                              className="pointer-events-auto absolute inset-0 h-full w-full cursor-pointer opacity-0"
                             />
                           </label>
                         </>
@@ -2396,19 +2390,18 @@ export function SettingsPane({
                             onClick={() => write('')}
                           />
                           <label
-                            className={`relative flex h-[26px] w-[26px] flex-none cursor-pointer items-center justify-center overflow-hidden rounded-[8px] ${
-                              seed !== ''
-                                ? 'border-2 border-solid border-ink'
-                                : 'border border-dashed border-ink-3'
-                            }`}
+                            className="relative flex h-[26px] w-[26px] flex-none cursor-pointer items-center justify-center overflow-hidden rounded-[8px]"
                             title="自定义文字色"
                           >
                             <span
-                              className="absolute inset-0"
+                              className="pointer-events-none absolute inset-0"
                               style={{ background: seed || 'transparent' }}
                             />
                             {seed === '' ? (
-                              <Icon name="i-plus" className="relative h-3 w-3 text-ink-3" />
+                              <Icon
+                                name="i-plus"
+                                className="pointer-events-none relative h-3 w-3 text-ink-3"
+                              />
                             ) : null}
                             <input
                               type="color"
@@ -2418,7 +2411,7 @@ export function SettingsPane({
                                 setCustomInk(event.target.value)
                                 write(event.target.value)
                               }}
-                              className="absolute inset-0 h-full w-full cursor-pointer opacity-0"
+                              className="pointer-events-auto absolute inset-0 h-full w-full cursor-pointer opacity-0"
                             />
                           </label>
                         </>
