@@ -191,10 +191,26 @@ function normalizeUiSettings(raw: Partial<ClientUiSettings> | undefined): Client
   if (typeof raw.lastAccent === 'string' && /^#[0-9a-fA-F]{6}$/.test(raw.lastAccent)) {
     out.lastAccent = raw.lastAccent
   }
+  // 底色 / 文字色的记忆值，同一条 hex 规则（明暗各一份）
+  for (const key of [
+    'lastSurfaceLight',
+    'lastSurfaceDark',
+    'lastInkLight',
+    'lastInkDark'
+  ] as const) {
+    const value = raw[key]
+    if (typeof value === 'string' && /^#[0-9a-fA-F]{6}$/.test(value)) out[key] = value
+  }
   // 迁移兜底：lastAccent 字段晚于 accent 存在 —— 旧配置里自定义过主题色（accent 非空）
   // 但记忆值还没来得及写。首次读盘时补记，否则之后切到「跟随主题」清掉 accent，
   // 那份历史自定义色就永久丢了（取色块从此再也显不出来）。
   if (out.lastAccent === '' && out.accent !== '') out.lastAccent = out.accent
+  // 同款兜底 ×4：种子有值（自定义过底色 / 文字色）而记忆值缺失 → 首次读盘补记
+  if (out.lastSurfaceLight === '' && out.surfaceLight !== '')
+    out.lastSurfaceLight = out.surfaceLight
+  if (out.lastSurfaceDark === '' && out.surfaceDark !== '') out.lastSurfaceDark = out.surfaceDark
+  if (out.lastInkLight === '' && out.inkLight !== '') out.lastInkLight = out.inkLight
+  if (out.lastInkDark === '' && out.inkDark !== '') out.lastInkDark = out.inkDark
   // 自定义底色 / 文字色种子，同一条规则（明亮 / 暗黑各一份）
   for (const key of ['surfaceLight', 'surfaceDark', 'inkLight', 'inkDark'] as const) {
     const value = raw[key]
