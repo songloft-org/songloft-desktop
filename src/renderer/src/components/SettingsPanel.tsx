@@ -48,7 +48,7 @@ import { Tooltip } from './ui/Tooltip'
 import { DEFAULT_SETTINGS, type Settings } from '@/lib/settings'
 import type { AppInfo, LocalCacheStats } from '@shared/ipc'
 import { isNewerVersion } from '@shared/version'
-import { REPO_RELEASES_URL } from '@shared/links'
+import { REPO_RELEASES_URL, REPO_URL, UPSTREAM_URL } from '@shared/links'
 import type {
   CacheConfig,
   CacheDirCheck,
@@ -2999,6 +2999,21 @@ export function SettingsPane({
               >
                 <div className="sr-ctl">
                   <span className="sr-val">MIT</span>
+                  {/* 与旧版 ABOUT_LINKS 对齐：本仓库 / 原项目，主进程 shell 打开系统浏览器 */}
+                  <button
+                    className="btn-soft sm"
+                    onClick={() => void window.songloft.shell.openExternal(REPO_URL)}
+                  >
+                    <Icon name="i-link" className="h-3 w-3" />
+                    本仓库
+                  </button>
+                  <button
+                    className="btn-soft sm"
+                    onClick={() => void window.songloft.shell.openExternal(UPSTREAM_URL)}
+                  >
+                    <Icon name="i-link" className="h-3 w-3" />
+                    原项目
+                  </button>
                 </div>
               </Row>
             </div>
