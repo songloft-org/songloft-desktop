@@ -190,6 +190,31 @@ if (process.platform === 'linux' && process.env.SONGLOFT_OZONE === 'x11') {
 }
 
 /**
+ * Linux 的截图变暗缓解：外部截图工具（微信截图 / GNOME 截图）截出来的成图里，
+ * 本应用窗口比屏显明显偏暗 —— 屏幕上颜色正常，截图里整体压暗一档。
+ *
+ * 根因在 Chromium 原生 Wayland 的颜色管线（上游 issues.chromium.org/471769943，
+ * vscode#284464 同象）：wp-color-manager-v1 色彩管理协议下的合成与截图走的
+ * 颜色变换不一致，截到的帧带了额外的 gamma / 色调映射。两个开关：
+ *   · `force-color-profile=srgb` —— 强制按 sRGB 处理屏幕色彩，跳过 ICC / 广色域
+ *     映射（本机内屏是 sRGB 色域 LCD，无可感知副作用；X11 下同样无害）。
+ *   · `disable-features=WaylandWpColorManagerV1` —— 禁掉 Wayland 色彩管理协议
+ *     客户端，颜色走 sRGB 直通；协议不存在时 Chromium 自行忽略，无害。
+ *     **只在原生 Wayland 下加**（usesNativeWayland 的判定已把 x11 口子算进去）。
+ *
+ * ★ 若将来还需要 disable 其它 feature，必须合并进**同一个** disable-features 值
+ *   （逗号分隔）—— 后一次 appendSwitch 会整体覆盖前一次。
+ * ★ 与上面 x11 口子同理，必须赶在 app ready 之前设，Chromium 只读一次。
+ * ★ 待桌面验证（2026-11-24）：成图若不再偏暗则保留；无效则连同注释一起撤。
+ */
+if (process.platform === 'linux') {
+  app.commandLine.appendSwitch('force-color-profile', 'srgb')
+  if (usesNativeWayland()) {
+    app.commandLine.appendSwitch('disable-features', 'WaylandWpColorManagerV1')
+  }
+}
+
+/**
  * 当前这份会话是**原生 Wayland** 吗。
  *
  * ★ 只有一处用它（collapseWindow），但那一处不这么判就会错：Wayland 下把窗口 hide() 掉再
