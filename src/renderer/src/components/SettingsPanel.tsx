@@ -2,33 +2,43 @@ import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { Switch } from '@headlessui/react'
 import {
+  checkServerUpgrade,
   cleanCache,
   cleanMissingSongs,
   computeFingerprints,
   exportPlaylists,
+  exportServerLogs,
   findDuplicates,
   getCacheConfig,
   getCacheStats,
   getFailedFingerprints,
   getFingerprintProgress,
   getFingerprintStatus,
+  getGithubProxy,
+  getHttpProxy,
   getMetadataRefreshProgress,
+  getProxyAllowlist,
   getScanProgress,
   importPlaylists,
+  setGithubProxy,
+  setHttpProxy,
+  setProxyAllowlist,
   startMetadataRefresh,
   startScan,
   updateCacheConfig,
   validateCacheDir
 } from '@/api/endpoints'
 import type { ApiClient } from '@/api/client'
-import { formatBytes, formatCount } from '@/lib/format'
+import { formatBytes, formatCount, formatVersion } from '@/lib/format'
 import { requireClient, useAuth } from '@/state/useAuth'
 import { isMetadataRefreshRunning, isScanRunning, useLibrary } from '@/state/useLibrary'
+import { useClientUpdate } from '@/state/useClientUpdate'
 import { Icon } from './ui/Icon'
 import { Select, type SelectOption } from './ui/Select'
 import { Tooltip } from './ui/Tooltip'
 import { DEFAULT_SETTINGS, type Settings } from '@/lib/settings'
-import type { LocalCacheStats } from '@shared/ipc'
+import type { AppInfo, LocalCacheStats } from '@shared/ipc'
+import { isNewerVersion } from '@shared/version'
 import type {
   CacheConfig,
   CacheDirCheck,
@@ -385,6 +395,7 @@ export function SettingsPane({
   const serverName = useAuth((s) => s.serverName)
   const baseUrl = useAuth((s) => s.baseUrl)
   const openLogin = useAuth((s) => s.openLogin)
+  const backendVersion = useAuth((s) => s.backendVersion)
   const loggedIn = authStatus === 'authenticated'
   // active 跟着滚动走（scroll-spy），activeSub 在挂了子锚点的分区里指向当前子块
   const [active, setActive] = useState<string>('sec-general')
@@ -415,6 +426,16 @@ export function SettingsPane({
   const [cachePathDraft, setCachePathDraft] = useState('')
   const [cacheCheck, setCacheCheck] = useState<CacheDirCheck | null>(null)
   const [cacheChecking, setCacheChecking] = useState(false)
+  /* —— 网络代理的当前值（null = 尚未读到 / 未登录）与「修改」弹窗 —— */
+  const [proxies, setProxies] = useState<{
+    http: string | null
+    github: string | null
+    allow: string[] | null
+  }>({ http: null, github: null, allow: null })
+  const [proxyEdit, setProxyEdit] = useState<'http' | 'github' | 'allow' | null>(null)
+  const [proxyDraft, setProxyDraft] = useState('')
+  /* —— 关于分区：本机运行信息（版本号、许可行共用） —— */
+  const [appInfo, setAppInfo] = useState<AppInfo | null>(null)
   // 检测重复的下拉菜单：portal 到 body fixed 定位（.set-main 滚动会裁 absolute 浮层）
   const [dupMenu, setDupMenu] = useState<{ x: number; y: number } | null>(null)
   const dupCaretRef = useRef<HTMLButtonElement | null>(null)
@@ -495,17 +516,18 @@ export function SettingsPane({
   }
 
   useEffect(() => {
-    if (!resetOpen && !cacheDlgOpen && !dupMenu) return
+    if (!resetOpen && !cacheDlgOpen && !dupMenu && !proxyEdit) return
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         setResetOpen(false)
         setCacheDlgOpen(false)
         setDupMenu(null)
+        setProxyEdit(null)
       }
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [resetOpen, cacheDlgOpen, dupMenu])
+  }, [resetOpen, cacheDlgOpen, dupMenu, proxyEdit])
 
   // 检测重复菜单：点外/任意滚动收起（fixed 定位不跟随滚动容器）
   useEffect(() => {
@@ -578,10 +600,18 @@ export function SettingsPane({
       void getCacheConfig(client)
         .then(setServerCfg)
         .catch(() => undefined)
+      // 代理三项与缓存配置同一批读：都要会话，一次带齐
+      void Promise.all([getHttpProxy(client), getGithubProxy(client), getProxyAllowlist(client)])
+        .then(([http, github, allow]) => setProxies({ http, github, allow }))
+        .catch(() => undefined)
     }
     void window.songloft.cache
       .stats()
       .then(setClientStats)
+      .catch(() => undefined)
+    void window.songloft.app
+      .info()
+      .then(setAppInfo)
       .catch(() => undefined)
   }, [])
 
@@ -867,6 +897,97 @@ export function SettingsPane({
         })
       )
       .finally(() => setCacheChecking(false))
+  }
+
+  /*
+   * —— 网络代理：三个「修改」都走弹窗，保存后回读当前值 ——
+   * 白名单按行拆：空行与首尾空白丢弃，这是后端语义里「一条一条放行」的自然写法。
+   */
+  const openProxyEdit = (kind: 'http' | 'github' | 'allow'): void => {
+    setProxyDraft(
+      kind === 'http'
+        ? (proxies.http ?? '')
+        : kind === 'github'
+          ? (proxies.github ?? '')
+          : (proxies.allow ?? []).join('\n')
+    )
+    setProxyEdit(kind)
+  }
+
+  const saveProxy = (): void => {
+    const kind = proxyEdit
+    if (!kind) return
+    void runServer('proxy', async (client) => {
+      if (kind === 'http') {
+        const value = proxyDraft.trim()
+        await setHttpProxy(client, value)
+        setProxies((p) => ({ ...p, http: value }))
+        return value ? 'HTTP 代理已保存 · 后端外链访问走新地址' : '已清空 HTTP 代理 · 外链直连'
+      }
+      if (kind === 'github') {
+        const value = proxyDraft.trim()
+        await setGithubProxy(client, value)
+        setProxies((p) => ({ ...p, github: value }))
+        return value ? 'GitHub 加速代理已保存 · 仅检查更新时使用' : '已清空 GitHub 加速代理'
+      }
+      const list = proxyDraft
+        .split('\n')
+        .map((line) => line.trim())
+        .filter(Boolean)
+      await setProxyAllowlist(client, list)
+      setProxies((p) => ({ ...p, allow: list }))
+      return list.length > 0
+        ? `私网代理白名单已保存 · 放行 ${list.length} 条`
+        : '已清空白名单 · 恢复默认 SSRF 防护'
+    }).then(() => setProxyEdit(null))
+  }
+
+  /*
+   * —— 关于分区：两个「检查更新」+ 导出日志 ——
+   * 服务端只做检查（在线升级 / 上传二进制是整套弹窗，见汇报里的待裁决项）；
+   * 客户端检查直接用 useClientUpdate 的 checkNow（代理由它自己读服务端配置）。
+   */
+  const checkServerVersion = (): void => {
+    void runServer('srv-check', async (client) => {
+      // 检查升级必须显式带上 GitHub 代理：后端不会读自己存的那份配置（漏了墙内干等超时）
+      const githubProxy = await getGithubProxy(client).catch(() => '')
+      const check = await checkServerUpgrade(client, githubProxy)
+      return check.has_update
+        ? `有新版本 ${formatVersion(check.latest_version)}（当前 ${formatVersion(check.current_version)}）`
+        : `已是最新版本（${formatVersion(check.current_version)}）`
+    })
+  }
+
+  const checkClientVersion = (): void => {
+    if (useClientUpdate.getState().checking) return
+    void useClientUpdate
+      .getState()
+      .checkNow()
+      .then(() => {
+        const state = useClientUpdate.getState()
+        if (state.error) {
+          notify('检查失败：' + state.error)
+          return
+        }
+        const latest = state.check?.latestTag ?? ''
+        const current = appInfo?.version ?? ''
+        if (latest && isNewerVersion(latest, current)) {
+          notify(`有新版本 ${formatVersion(latest)} · 可到发布页下载`)
+        } else {
+          notify('已是最新版本')
+        }
+      })
+  }
+
+  const exportLogs = (): void => {
+    void runServer('log-export', async (client) => {
+      const text = await exportServerLogs(client)
+      const saved = await window.songloft.files.save(
+        `songloft-backend-logs-${dateStamp().replace(/-/g, '')}.log`,
+        text
+      )
+      return saved.saved ? '后端日志已导出（已逐行脱敏）' : '已取消导出'
+    })
   }
 
   // 缓存目录保存：留空 = 回后端默认；写的是服务端 /cache-manage/config，不是本机偏好
@@ -1850,21 +1971,31 @@ export function SettingsPane({
               <Row
                 title="HTTP 代理"
                 tag
-                sub="未设置（直连）。填了之后后端访问外链（如导入歌单、抓取封面）都走它"
+                sub={
+                  proxies.http
+                    ? `当前：${proxies.http}`
+                    : proxies.http === null
+                      ? '尚未登录服务器'
+                      : '未设置（直连）。填了之后后端访问外链（如导入歌单、抓取封面）都走它'
+                }
               >
-                <button
-                  className="btn-soft sm"
-                  onClick={() => notify('HTTP 代理设置已保存 · 后端外链访问走新地址')}
-                >
+                <button className="btn-soft sm" onClick={() => openProxyEdit('http')}>
                   <Icon name="i-pencil" className="h-3 w-3" />
                   修改
                 </button>
               </Row>
-              <Row title="GitHub 加速代理" tag sub="未设置。只在检查服务器更新时用到">
-                <button
-                  className="btn-soft sm"
-                  onClick={() => notify('GitHub 加速代理设置已保存 · 仅检查更新时使用')}
-                >
+              <Row
+                title="GitHub 加速代理"
+                tag
+                sub={
+                  proxies.github
+                    ? `当前：${proxies.github}`
+                    : proxies.github === null
+                      ? '尚未登录服务器'
+                      : '未设置。只在检查服务器更新时用到'
+                }
+              >
+                <button className="btn-soft sm" onClick={() => openProxyEdit('github')}>
                   <Icon name="i-pencil" className="h-3 w-3" />
                   修改
                 </button>
@@ -1872,12 +2003,15 @@ export function SettingsPane({
               <Row
                 title="私网代理白名单"
                 tag
-                sub="未设置。后端默认拒绝纯代理私网/回环地址（这是 SSRF 防护），要代理内网资源才需要在这里放行"
+                sub={
+                  proxies.allow && proxies.allow.length > 0
+                    ? `已放行 ${proxies.allow.length} 条：${proxies.allow.join('、')}`
+                    : proxies.allow === null
+                      ? '尚未登录服务器'
+                      : '未设置。后端默认拒绝纯代理私网/回环地址（这是 SSRF 防护），要代理内网资源才需要在这里放行'
+                }
               >
-                <button
-                  className="btn-soft sm"
-                  onClick={() => notify('私网代理白名单已保存 · 仅放行列出的内网地址')}
-                >
+                <button className="btn-soft sm" onClick={() => openProxyEdit('allow')}>
                   <Icon name="i-pencil" className="h-3 w-3" />
                   修改
                 </button>
@@ -1916,14 +2050,28 @@ export function SettingsPane({
               </div>
               <Row title="服务器版本" sub="后端服务的版本与更新提示，升级方式随版本说明给出">
                 <div className="sr-ctl">
-                  <span className="sr-val">1.4.2</span>
-                  <button className="btn-soft sm">检查更新</button>
+                  <span className="sr-val">
+                    {backendVersion ? formatVersion(backendVersion) : '—'}
+                  </span>
+                  <button
+                    className="btn-soft sm"
+                    disabled={act !== null}
+                    onClick={checkServerVersion}
+                  >
+                    {act === 'srv-check' ? '检查中…' : '检查更新'}
+                  </button>
                 </div>
               </Row>
               <Row title="客户端版本" sub="桌面端版本与更新状态">
                 <div className="sr-ctl">
-                  <span className="sr-val">1.4.2</span>
-                  <button className="btn-soft sm">检查更新</button>
+                  <span className="sr-val">{appInfo ? formatVersion(appInfo.version) : '—'}</span>
+                  <button
+                    className="btn-soft sm"
+                    disabled={useClientUpdate.getState().checking}
+                    onClick={checkClientVersion}
+                  >
+                    检查更新
+                  </button>
                 </div>
               </Row>
               <Row
@@ -1958,15 +2106,18 @@ export function SettingsPane({
                 title="导出日志"
                 sub={
                   <>
-                    打包成压缩包，只含日志与配置，不含音频内容
+                    导出后端最近 10 MiB 落盘日志（纯文本，已逐行脱敏，不含音频内容）
                     <br />
                     报障时连同上面的版本号一起发过来
                   </>
                 }
               >
                 <div className="sr-ctl">
-                  <button className="btn-soft sm">
-                    <Icon name="i-download" className="h-3 w-3" />
+                  <button className="btn-soft sm" disabled={act !== null} onClick={exportLogs}>
+                    <Icon
+                      name="i-download"
+                      className={`h-3 w-3${act === 'log-export' ? ' animate-spin' : ''}`}
+                    />
                     导出日志
                   </button>
                 </div>
@@ -1978,7 +2129,7 @@ export function SettingsPane({
               </div>
               <Row
                 title="开源许可"
-                sub="SONGLOFT 1.4.2 · 构建于 2026-11-21 · 图标来自 Lucide（ISC）"
+                sub={`SONGLOFT ${appInfo?.version ?? ''} · 图标来自 Lucide（ISC）`}
               >
                 <div className="sr-ctl">
                   <span className="sr-val">MIT</span>
@@ -2120,6 +2271,73 @@ export function SettingsPane({
                 </button>
                 <button className="lib-primary" onClick={saveCachePath}>
                   保存
+                </button>
+              </div>
+            </div>
+          </div>
+        ) : null}
+
+        {proxyEdit ? (
+          <div className="set-mask open">
+            <div
+              className="set-dlg"
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby="proxy-dlg-title"
+            >
+              <div className="sd-h">
+                <b id="proxy-dlg-title">
+                  {proxyEdit === 'http'
+                    ? 'HTTP 代理'
+                    : proxyEdit === 'github'
+                      ? 'GitHub 加速代理'
+                      : '私网代理白名单'}
+                </b>
+                <Tooltip content="关闭">
+                  <button className="sd-x" onClick={() => setProxyEdit(null)} aria-label="关闭">
+                    <Icon name="i-close" className="h-[13px] w-[13px]" />
+                  </button>
+                </Tooltip>
+              </div>
+              {proxyEdit === 'allow' ? (
+                /* 白名单是一串「每行一条」的值：textarea 才放得下 */
+                <textarea
+                  className="border-line focus:border-accent m-0 w-full rounded-md border border-solid bg-surface p-2 text-[12.5px] text-ink outline-none"
+                  rows={6}
+                  placeholder={'192.168.1.0/24\n10.0.0.8'}
+                  autoComplete="off"
+                  spellCheck={false}
+                  value={proxyDraft}
+                  onChange={(e) => setProxyDraft(e.target.value)}
+                />
+              ) : (
+                <input
+                  className="cache-path"
+                  type="text"
+                  placeholder="http://192.168.1.1:7890"
+                  autoComplete="off"
+                  spellCheck={false}
+                  value={proxyDraft}
+                  onChange={(e) => setProxyDraft(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      e.preventDefault()
+                      saveProxy()
+                    }
+                  }}
+                />
+              )}
+              <p className="sd-p">
+                {proxyEdit === 'allow'
+                  ? '每条可以是单个 IP 或 CIDR 网段，每行一条。只在命中白名单时后端才允许代理访问私网地址。'
+                  : '留空表示不使用代理。支持 http / https / socks5。'}
+              </p>
+              <div className="sd-f">
+                <button className="btn-soft" onClick={() => setProxyEdit(null)}>
+                  取消
+                </button>
+                <button className="lib-primary" disabled={act !== null} onClick={saveProxy}>
+                  {act === 'proxy' ? '保存中…' : '保存'}
                 </button>
               </div>
             </div>
