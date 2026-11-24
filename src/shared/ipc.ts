@@ -605,7 +605,8 @@ export const UI_BOOLEAN_KEYS = [
 
 export const DEFAULT_UI_SETTINGS: ClientUiSettings = {
   theme: 'default',
-  themeMode: 'light',
+  // 出厂「跟随系统」：与 AppSettings.theme 默认 'system' 同值（双写映射 auto→system）
+  themeMode: 'auto',
   // 空串 = 跟随皮肤（见 ClientUiSettings.accent；与 AppSettings.accent 默认一致）
   accent: '',
   accentFromCover: false,

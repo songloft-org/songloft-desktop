@@ -1194,6 +1194,18 @@ export function SettingsPane({
   const loggedIn = authStatus === 'authenticated'
   // 外观分区：封面取色的当前值在 useSettings store（player-core 播放时从封面推导）
   const coverAccent = useSettings((s) => s.coverAccent)
+  // 主题色的「自定义」入口：色板选择不影响它，只记录用户最近一次自定义的色值
+  // （取色器打开时的初始色；为空 = 还没自定义过，显示虚线空框）
+  const [customAccent, setCustomAccent] = useState('')
+  useEffect(() => {
+    // 从盘里读回的 accent 若不是色板色，就是历史自定义值 —— 还原给取色器当初始色
+    if (
+      settings.accent !== '' &&
+      !(ACCENT_PRESETS as readonly string[]).includes(settings.accent)
+    ) {
+      setCustomAccent(settings.accent)
+    }
+  }, [settings.accent])
   // active 跟着滚动走（scroll-spy），activeSub 在挂了子锚点的分区里指向当前子块
   const [active, setActive] = useState<string>('sec-general')
   const [activeSub, setActiveSub] = useState<string>('')
@@ -2162,7 +2174,7 @@ export function SettingsPane({
             </Row>
             {/* 皮肤卡：与原「换肤」浮层同一套 theme-card / tp-* 样式（theme.css），344px 双列。
                 「配色皮肤」信息行已删——卡片自带名字与勾选态，标题行是冗余的。 */}
-            <div className="theme-grid grid gap-2.5 w-[344px] max-w-full grid-cols-[1fr_1fr]">
+            <div className="theme-grid mx-auto grid gap-2.5 w-[344px] max-w-full grid-cols-[1fr_1fr]">
               {themes.map((t) => (
                 <div
                   key={t.id}
@@ -2242,13 +2254,42 @@ export function SettingsPane({
                         onClick={() => set('accent')(preset)}
                       />
                     ))}
-                    <input
-                      type="color"
-                      aria-label="自定义主题色"
-                      value={settings.accent || '#7c5cff'}
-                      onChange={(event) => set('accent')(event.target.value)}
-                      className="h-[26px] w-[34px] cursor-pointer border-0 bg-transparent p-0"
-                    />
+                    {(() => {
+                      /* 自定义块与色板是两类控件：色板选中即变 accent，这里只记录
+                         「最近一次自定义的色」供取色器回填 —— 选色板不会把它带跑。
+                         选中态：当前 accent 来自自定义（非空且不在色板里）。 */
+                      const isCustom =
+                        settings.accent !== '' &&
+                        !(ACCENT_PRESETS as readonly string[]).includes(settings.accent)
+                      return (
+                        <label
+                          className={`relative flex h-[26px] w-[26px] flex-none cursor-pointer items-center justify-center overflow-hidden rounded-[8px] ${
+                            isCustom
+                              ? 'border-2 border-solid border-ink'
+                              : 'border border-dashed border-ink-3'
+                          }`}
+                          title="自定义主题色"
+                        >
+                          <span
+                            className="absolute inset-0"
+                            style={{ background: customAccent || 'transparent' }}
+                          />
+                          {!customAccent && (
+                            <Icon name="i-plus" className="relative h-3 w-3 text-ink-3" />
+                          )}
+                          <input
+                            type="color"
+                            aria-label="自定义主题色"
+                            value={customAccent || '#7c5cff'}
+                            onChange={(event) => {
+                              setCustomAccent(event.target.value)
+                              set('accent')(event.target.value)
+                            }}
+                            className="absolute inset-0 h-full w-full cursor-pointer opacity-0"
+                          />
+                        </label>
+                      )
+                    })()}
                   </div>
                 )
               }
