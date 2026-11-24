@@ -435,13 +435,15 @@ html[data-mini='true'] #root {
 }
 
 /* ── 桌面歌词窗 ──────────────────────────────────────────────────────────────
-   标题栏整条可拖拽移动窗口；里面的按钮显式摘出拖拽区 —— Chromium 收集拖拽区
-   不看遮挡与 z-index，no-drag 必须落在每个交互件上（.bigscreen 那条的同一课）。 */
-.subtitle-titlebar {
+   舞台（.subtitle-stage，完全透明的容器）整片是系统级拖拽区 —— 拖空白处移动
+   整个窗口；字幕块与悬浮菜单显式摘出（它们自己用 pointer 事件做「舞台内自由
+   拖动」，见 SubtitleApp）。Chromium 收集拖拽区不看遮挡与 z-index，no-drag
+   必须落在每个浮块上（.bigscreen 那条的同一课）。 */
+.subtitle-stage {
   -webkit-app-region: drag;
 }
-.subtitle-titlebar button,
-.subtitle-titlebar input {
+.subtitle-card,
+.subtitle-menu {
   -webkit-app-region: no-drag;
 }
 
