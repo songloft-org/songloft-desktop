@@ -6,6 +6,7 @@ import {
   cleanCache,
   cleanMissingSongs,
   computeFingerprints,
+  deleteSong,
   exportPlaylists,
   exportServerLogs,
   findDuplicates,
@@ -32,10 +33,11 @@ import {
   validateCacheDir
 } from '@/api/endpoints'
 import type { ApiClient } from '@/api/client'
-import { formatBytes, formatCount, formatVersion } from '@/lib/format'
+import { formatBytes, formatCount, formatRelative, formatVersion } from '@/lib/format'
 import { requireClient, useAuth } from '@/state/useAuth'
 import { isMetadataRefreshRunning, isScanRunning, useLibrary } from '@/state/useLibrary'
 import { useClientUpdate } from '@/state/useClientUpdate'
+import { toast } from '@/state/useToasts'
 import { Icon } from './ui/Icon'
 import { Select, type SelectOption } from './ui/Select'
 import { Tooltip } from './ui/Tooltip'
@@ -47,6 +49,9 @@ import type {
   CacheDirCheck,
   CacheStats,
   DirEntry,
+  DuplicatesResult,
+  DuplicateSong,
+  FailedFingerprint,
   FingerprintProgress,
   FingerprintStatus,
   MetadataRefreshProgress,
@@ -363,6 +368,218 @@ const REFRESH_STATUS_LABEL: Record<string, string> = {
   failed: '执行失败'
 }
 
+/*
+ * —— 设置页的两个清单弹窗（旧版 DuplicatesModal / FailedFingerprintsModal 的移植）——
+ * 视觉沿用本面板的 set-dlg 弹窗口径；清单类内容 330px 装不下，宽度放宽到 620px。
+ */
+
+/** 重复检测结果：逐组列出同一指纹的副本，可单条删除曲库记录（只删记录，不动本地文件） */
+function DuplicatesModal({ result, onClose }: { result: DuplicatesResult; onClose: () => void }) {
+  const [busyId, setBusyId] = useState<number | null>(null)
+  const [removed, setRemoved] = useState<number[]>([])
+
+  // Esc 关闭：清单弹窗自己的生命线，不依赖面板那份合并的 Escape effect
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose()
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [onClose])
+
+  const deleteDuplicate = (song: DuplicateSong) => {
+    if (!window.confirm(`从曲库删除记录「${song.title}」？（不会删除本地文件）`)) return
+    const client = tryClient()
+    if (!client) {
+      toast('这一项要登录服务器后才能使用', 'error')
+      return
+    }
+    setBusyId(song.id)
+    void deleteSong(client, song.id, false)
+      .then(() => {
+        setRemoved((prev) => [...prev, song.id])
+        toast('已从曲库删除该记录', 'success')
+        // 删记录也是曲库变了：列表、歌单计数、统计跟一遍
+        useLibrary.getState().invalidate()
+      })
+      .catch((error: unknown) =>
+        toast('删除失败', 'error', error instanceof Error ? error.message : undefined)
+      )
+      .finally(() => setBusyId(null))
+  }
+
+  return (
+    <div className="set-mask open">
+      <div
+        className="set-dlg"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="dup-res-title"
+        style={{ width: 'min(620px, 94vw)' }}
+      >
+        <div className="sd-h">
+          <b id="dup-res-title">{`重复歌曲：${result.total_groups} 组 / ${result.total_duplicates} 首`}</b>
+          <button className="sd-x" onClick={onClose} aria-label="关闭">
+            <Icon name="i-close" className="h-[13px] w-[13px]" />
+          </button>
+        </div>
+        {result.groups.length === 0 ? (
+          <>
+            <Icon name="i-check" className="text-[#35c88c] mx-auto my-4 h-7 w-7" />
+            <p className="sd-p text-center">
+              没有发现重复 —— 要么曲库本来就干净，要么指纹还没算完（指纹没算完时这个结果不可靠）
+            </p>
+          </>
+        ) : (
+          <>
+            <p className="sd-p">
+              同一指纹说明是同一段音频的不同副本。删除只移除曲库记录，不会删本地文件；留哪一份请自己决定（一般留码率更高的）。
+            </p>
+            <div className="mt-0 max-h-[46vh] overflow-y-auto pr-1">
+              {result.groups.map((group, groupIndex) => (
+                <div key={group.fingerprint || groupIndex} className="mb-4">
+                  <div className="mb-1.5 text-[11.5px] font-semibold text-ink-2">
+                    第 {groupIndex + 1} 组 · {group.songs.length} 个副本
+                  </div>
+                  {group.songs.map((song) => (
+                    <div
+                      key={song.id}
+                      className="flex items-center justify-between gap-3 border-b border-line px-2.5 py-2 last:border-b-0"
+                      style={{ opacity: removed.includes(song.id) ? 0.4 : 1 }}
+                    >
+                      <div className="min-w-0">
+                        <div className="truncate text-[12.5px] text-ink">
+                          {song.title}
+                          {song.artist ? (
+                            <span className="text-ink-3"> — {song.artist}</span>
+                          ) : null}
+                        </div>
+                        <div className="truncate text-[11px] text-ink-3">
+                          {song.format ? song.format.toUpperCase() : '?'} ·{' '}
+                          {Math.round(song.bit_rate / 1000)}kbps · {formatBytes(song.file_size)} ·{' '}
+                          {song.file_path}
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        className="btn-danger sm flex-none"
+                        disabled={busyId === song.id || removed.includes(song.id)}
+                        onClick={() => deleteDuplicate(song)}
+                      >
+                        <Icon name="i-trash" className="h-3 w-3" />
+                        {removed.includes(song.id)
+                          ? '已删除'
+                          : busyId === song.id
+                            ? '删除中…'
+                            : '删这条'}
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              ))}
+            </div>
+          </>
+        )}
+        <div className="sd-f">
+          <button className="lib-primary" onClick={onClose}>
+            关闭
+          </button>
+        </div>
+      </div>
+    </div>
+  )
+}
+
+/** 后端给的是 unix 秒（0 = 没试过），转成 formatRelative 认的 ISO 串 */
+function unixSecondsToIso(seconds: number): string {
+  return seconds > 0 ? new Date(seconds * 1000).toISOString() : ''
+}
+
+/** 指纹计算失败清单：逐条列原因，「重试这些歌曲」清掉失败标记后重算 */
+function FailedFingerprintsModal({
+  items,
+  loading,
+  onRetry,
+  onClose
+}: {
+  items: FailedFingerprint[]
+  loading: boolean
+  onRetry: () => void
+  onClose: () => void
+}) {
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose()
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [onClose])
+
+  return (
+    <div className="set-mask open">
+      <div
+        className="set-dlg"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="fp-fail-title"
+        style={{ width: 'min(620px, 94vw)' }}
+      >
+        <div className="sd-h">
+          <b id="fp-fail-title">{loading ? '指纹计算失败' : `指纹计算失败：${items.length} 首`}</b>
+          <button className="sd-x" onClick={onClose} aria-label="关闭">
+            <Icon name="i-close" className="h-[13px] w-[13px]" />
+          </button>
+        </div>
+        {loading ? (
+          <p className="sd-p">正在读取失败清单…</p>
+        ) : items.length === 0 ? (
+          <>
+            <Icon name="i-check" className="text-[#35c88c] mx-auto my-4 h-7 w-7" />
+            <p className="sd-p text-center">没有失败的歌曲 · 当前所有本地歌曲都算出了指纹</p>
+          </>
+        ) : (
+          <>
+            <p className="sd-p">
+              这些歌曲反复算不出指纹，后端已记下「试过了」—— 不会每轮扫描再把它们捞出来白跑
+              ffmpeg。常见原因：文件损坏、没有音轨、格式不受支持。文件修好后点「重试这些歌曲」。
+            </p>
+            <div className="mt-0 max-h-[46vh] overflow-y-auto pr-1">
+              {items.map((item) => (
+                <div key={item.id} className="mb-2 last:mb-0">
+                  <div className="truncate text-[12.5px] text-ink">
+                    {item.title}
+                    {item.artist ? <span className="text-ink-3"> — {item.artist}</span> : null}
+                  </div>
+                  <div className="truncate text-[11px] text-ink-3">
+                    {item.file_path}
+                    {item.attempted_at > 0
+                      ? ` · ${formatRelative(unixSecondsToIso(item.attempted_at))}`
+                      : ''}
+                  </div>
+                  <div className="text-danger truncate text-[11px]">{item.error || '未知原因'}</div>
+                </div>
+              ))}
+            </div>
+          </>
+        )}
+        <div className="sd-f">
+          <button className="btn-soft" onClick={onClose}>
+            关闭
+          </button>
+          <button
+            className="lib-primary"
+            disabled={loading || items.length === 0}
+            onClick={onRetry}
+          >
+            <Icon name="i-refresh" className="h-3 w-3" />
+            重试这些歌曲
+          </button>
+        </div>
+      </div>
+    </div>
+  )
+}
+
 export function SettingsPane({
   settings,
   update,
@@ -619,6 +836,12 @@ export function SettingsPane({
       —— 按钮禁用与转圈都看它，防止连点 */
   const [act, setAct] = useState<string | null>(null)
   const [checkingDup, setCheckingDup] = useState(false)
+  /** 重复检测结果弹窗：检测完成就打开（没有重复也打开，给空态说明） */
+  const [dupResult, setDupResult] = useState<DuplicatesResult | null>(null)
+  /** 指纹失败清单弹窗：打开即拉清单，loading 期间空表 */
+  const [failedOpen, setFailedOpen] = useState(false)
+  const [failedItems, setFailedItems] = useState<FailedFingerprint[]>([])
+  const [failedLoading, setFailedLoading] = useState(false)
 
   const scanning = isScanRunning(scan?.status)
   const refreshing = isMetadataRefreshRunning(meta?.status)
@@ -775,7 +998,7 @@ export function SettingsPane({
     })
   }
 
-  /** 检测重复：后端要逐首比对指纹，慢，所以按钮上给转圈 */
+  /** 检测重复：后端要逐首比对指纹，慢，所以按钮上给转圈；结果进弹窗逐组列出 */
   const checkDup = () => {
     if (checkingDup) return
     const client = tryClient()
@@ -785,14 +1008,8 @@ export function SettingsPane({
     }
     setCheckingDup(true)
     void findDuplicates(client)
-      .then((result) =>
-        notify(
-          result.total_groups === 0
-            ? '没有发现重复（指纹没算完时这个结果不可靠）'
-            : `发现重复：${result.total_groups} 组 / ${result.total_duplicates} 首`
-        )
-      )
-      .catch((error) => notify('检测失败：' + errText(error)))
+      .then(setDupResult)
+      .catch((error: unknown) => notify('检测失败：' + errText(error)))
       .finally(() => setCheckingDup(false))
   }
 
@@ -819,17 +1036,25 @@ export function SettingsPane({
     startFingerprint({ recomputeAll: true })
   }
 
-  /** 失败清单：这里只报摘要；逐条详情与重试要弹窗（见汇报里的待裁决项） */
+  /** 失败清单：弹窗逐条列原因，弹窗里的「重试这些歌曲」接 retryFailed 重算 */
   const showFailedFp = () => {
-    void runServer('fp-failed', async (client) => {
-      const items = await getFailedFingerprints(client)
-      return items.length === 0
-        ? '没有失败的歌曲 · 当前所有本地歌曲都算出了指纹'
-        : `指纹计算失败 ${items.length} 首：${items
-            .slice(0, 3)
-            .map((item) => item.title)
-            .join('、')}${items.length > 3 ? ' 等' : ''}`
-    })
+    const client = tryClient()
+    if (!client) {
+      notify('这一项要登录服务器后才能使用')
+      return
+    }
+    setFailedOpen(true)
+    setFailedLoading(true)
+    void getFailedFingerprints(client)
+      .then(setFailedItems)
+      .catch(() => setFailedItems([]))
+      .finally(() => setFailedLoading(false))
+  }
+
+  /** 弹窗里的「重试这些歌曲」：清掉失败标记重算（computeFingerprints retryFailed） */
+  const retryFailedFp = () => {
+    setFailedOpen(false)
+    startFingerprint({ retryFailed: true })
   }
 
   const exportPlaylistsToFile = () => {
@@ -2501,6 +2726,19 @@ export function SettingsPane({
               document.body
             )
           : null}
+
+        {/* 重复检测结果 / 指纹失败清单：清单类弹窗（宽度放宽，各自处理 Esc） */}
+        {dupResult ? (
+          <DuplicatesModal result={dupResult} onClose={() => setDupResult(null)} />
+        ) : null}
+        {failedOpen ? (
+          <FailedFingerprintsModal
+            items={failedItems}
+            loading={failedLoading}
+            onRetry={retryFailedFp}
+            onClose={() => setFailedOpen(false)}
+          />
+        ) : null}
       </div>
 
       <div className={`toast${toast ? ' on' : ''}`}>{toast}</div>
