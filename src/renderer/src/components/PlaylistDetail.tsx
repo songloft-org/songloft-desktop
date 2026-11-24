@@ -6,6 +6,7 @@ import { useAuth } from '@/state/useAuth'
 import { usePlayer } from '@/state/usePlayer'
 import { usePlaylists } from '@/state/usePlaylists'
 import { LibraryList } from './LibraryCore'
+import { CoverImg } from './ui/CoverImg'
 import { RMI, RMH } from '@/lib/wbui'
 import { Icon } from './ui/Icon'
 import { Tooltip } from './ui/Tooltip'
@@ -19,6 +20,8 @@ export type Playlist = {
   meta: string
   cv: number
   hid?: boolean
+  /** 服务端封面原始路径（cover_url）：有值时大图叠真图，渐变只作兜底 */
+  coverUrl?: string
 }
 
 const SORTS: [string, string][] = [
@@ -30,8 +33,6 @@ const SORTS: [string, string][] = [
 // 与 wbui / MusicPanes 的 DD_ITEM 同一份串（原稿 pdBuildSort 的 dd-item 结构）
 const DD_ITEM =
   'dd-item [&.on]:bg-accent-soft [&.on]:font-semibold [&.on]:text-accent [&.on_.ck]:opacity-100 [&.on_.hint]:opacity-72 [&.on_.hint]:text-accent [&_.ck]:flex-none [&_.ck]:h-[11px] [&_.ck]:opacity-0 [&_.ck]:text-accent [&_.ck]:w-[11px] [&_.hint]:flex-none [&_.hint]:tabular-nums [&_.hint]:text-[9px] [&_.hint]:text-ink-3 [&_.nm]:flex-1 [&_.nm]:min-w-0 [&_.nm]:overflow-hidden [&_.nm]:text-ellipsis [&_.nm]:whitespace-nowrap duration-[100ms] flex gap-1.5 hover:bg-surface-2 hover:text-ink items-center pb-[5px] pl-1.5 pr-2 pt-[5px] rounded-md text-[10.5px] text-ink-2 text-left transition-all w-full'
-// 封面色表：[封面色类, 中文名]（原稿 WBUI.GRAD 第 1/2 列），卡片用的是同一份
-const CVG_NAMES = ['黄橙', '紫', '绿', '珊瑚']
 
 const BTN_SOLID =
   'btn-solid [&_.icon]:h-3 [&_.icon]:w-3 items-center bg-accent border-transparent border-solid border flex duration-[150ms] flex-none gap-1.5 hover:brightness-[1.07] px-3 py-[5px] rounded-[14px] shadow-[0_2px_6px_rgba(127,119,221,.3)] text-[10.5px] text-white transition-all'
@@ -56,7 +57,8 @@ export function PlaylistDetail({
   onRename,
   onToggleHide,
   onTogglePin,
-  onDelete
+  onDelete,
+  onCover
 }: {
   playlist: Playlist
   pinned: boolean
@@ -67,6 +69,8 @@ export function PlaylistDetail({
   onToggleHide: () => void
   onTogglePin: () => void
   onDelete: () => void
+  /** 点大图换封面：走父级的文件选择 + 上传（真封面） */
+  onCover?: () => void
 }) {
   const [name, setName] = useState(playlist.name)
   const [q, setQ] = useState('')
@@ -90,8 +94,6 @@ export function PlaylistDetail({
   const [edHint, setEdHint] = useState('列表和详情标题都用这个名字，最多 24 个字')
   const edNameRef = useRef<HTMLInputElement>(null)
   const edFromRef = useRef('')
-  // 封面色序号：playlist.cv 来自父级（prop 只读），换封面用本地态覆盖显示（原稿 PD.cv）
-  const [cv, setCv] = useState(playlist.cv)
   const paneRef = useRef<HTMLDivElement>(null)
   const bodyRef = useRef<HTMLDivElement>(null)
   const menuRef = useRef<HTMLDivElement>(null)
@@ -332,12 +334,8 @@ export function PlaylistDetail({
       '播放「' + playlist.name + '」全部 ' + visible.length + ' 首 · 从「' + visible[0].t + '」开始'
     )
   }
-  // 大图换封面：四套渐变循环 g1→g2→g3→g4→g1；卡片封面由父级渲染，短暂不同步（原稿 #pd-cv click）
-  const cycleCover = () => {
-    const n = (cv + 1) % 4
-    setCv(n)
-    notify('封面已换成「' + CVG_NAMES[n] + '」')
-  }
+  // 大图换封面走父级的文件上传（POST /playlists/{id}/cover），上传成功后
+  // store 更新 playlists → coverUrl 变化 → 封面自动换新，这里不落本地态
   // ---- 编辑信息：改名 / 改描述（原稿 edOpen/edSave 口径）----
   useEffect(() => {
     if (!editing) return
@@ -378,11 +376,13 @@ export function PlaylistDetail({
           <button
             className="pd-cv group [&:hover_.pd-cvov]:opacity-100 [&:focus-visible_.pd-cvov]:opacity-100 border-0 cursor-pointer flex-none h-[92px] m-0 overflow-hidden p-0 relative rounded-[10px] shadow-[0_4px_14px_rgba(40,35,80,.16)] w-[92px]"
             aria-label="更换封面"
-            onClick={cycleCover}
+            onClick={() => onCover?.()}
           >
             <span
-              className={`pd-cvbg after:bg-[radial-gradient(circle_at_68%_18%,rgba(255,255,255,.28),transparent_62%)] after:content-[''] after:inset-0 after:absolute block h-full relative w-full g${(cv % 4) + 1}`}
-            ></span>
+              className={`pd-cvbg after:bg-[radial-gradient(circle_at_68%_18%,rgba(255,255,255,.28),transparent_62%)] after:content-[''] after:inset-0 after:absolute block h-full relative w-full g${(playlist.cv % 4) + 1}`}
+            >
+              <CoverImg raw={playlist.coverUrl} width={256} />
+            </span>
             <span className="pd-cvov [&_.icon]:h-[15px] [&_.icon]:w-[15px] absolute bg-[rgba(12,10,24,.56)] duration-[160ms] flex flex-col font-normal gap-[3px] inset-0 items-center justify-center opacity-0 text-[9px] text-white tracking-[.2px] transition-opacity">
               <Icon name="i-camera" />
               更换封面
@@ -773,7 +773,7 @@ export function PlaylistDetail({
 
             <div className="cf-song items-center bg-surface-2 flex gap-[9px] min-w-0 px-2 py-[7px] rounded-[9px]">
               <span
-                className={`cf-cv g${(cv % 4) + 1} bg-[linear-gradient(135deg,#F6D365,#F9A03F)] flex-none h-8.5 rounded-[7px] shadow-[inset_0_0_0_1px_rgba(255,255,255,.16)] w-8.5`}
+                className={`cf-cv g${(playlist.cv % 4) + 1} bg-[linear-gradient(135deg,#F6D365,#F9A03F)] flex-none h-8.5 rounded-[7px] shadow-[inset_0_0_0_1px_rgba(255,255,255,.16)] w-8.5`}
               ></span>
               <span className="cf-info [&_b]:text-ink [&_b]:text-[11.5px] [&_b]:font-semibold [&_b]:overflow-hidden [&_b]:text-ellipsis [&_b]:whitespace-nowrap [&_span]:text-ink-2 [&_span]:text-[9.5px] [&_span]:overflow-hidden [&_span]:text-ellipsis [&_span]:whitespace-nowrap flex flex-1 flex-col gap-[1px] min-w-0">
                 <b>{playlist.name}</b>

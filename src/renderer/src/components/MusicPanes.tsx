@@ -1320,6 +1320,7 @@ export function PlaylistsPane() {
           name: p.name,
           desc: p.description ?? '',
           meta: net > 0 ? `${loc} 本地 · ${net} 网络` : `${loc} 本地`,
+          coverUrl: p.cover_url ?? undefined,
           grad: gradOf(p.name),
           cv: Number(gradOf(p.name).slice(1)) || 1,
           hid: p.labels.includes('hidden'),
@@ -1473,6 +1474,7 @@ export function PlaylistsPane() {
         onToggleHide={() => void usePlaylists.getState().setHidden(detail.pl.id, !detail.hid)}
         onTogglePin={() => void usePlaylists.getState().setPinned(detail.pl.id, !detail.pinned)}
         onDelete={() => setDelReq([detail.pl.id])} // 详情组件即将卸载，toast 由父级出（原稿 4685）
+        onCover={() => pickCover(detail.pl.id)}
       />
     )
   }
