@@ -14,7 +14,16 @@ const NAV =
 const PLAYLIST_ITEM =
   '[&_.swatch]:flex-none [&_.swatch]:h-3.5 [&_.swatch]:rounded-[3px] [&_.swatch]:w-3.5 cursor-pointer items-center text-ink-2 flex duration-[120ms] flex-none text-[11px] gap-2 hover:bg-[rgba(127,119,221,.07)] hover:text-ink px-[9px] py-1.5 rounded-md transition-all whitespace-nowrap'
 
-export function Sidebar({ active, onChange }: { active: PaneId; onChange: (id: PaneId) => void }) {
+export function Sidebar({
+  active,
+  onChange,
+  onOpenPlaylist
+}: {
+  active: PaneId
+  onChange: (id: PaneId) => void
+  /** 点歌单项：进歌单页并直接打开这首歌单的详情（App 负责把请求递给 PlaylistsPane） */
+  onOpenPlaylist?: (id: number) => void
+}) {
   /*
    * 歌单列表 = 真实服务端数据。「我的歌单」只收用户自建的普通歌单 —— 内置收藏 / 电台收藏
    * 与其它 built_in 都不进导航（过滤口径统一走 regularPlaylists，别在组件里另写一份）。
@@ -60,7 +69,7 @@ export function Sidebar({ active, onChange }: { active: PaneId; onChange: (id: P
                 className={PLAYLIST_ITEM}
                 data-pl={p.id}
                 title={p.name}
-                onClick={() => onChange('playlists')}
+                onClick={() => (onOpenPlaylist ? onOpenPlaylist(p.id) : onChange('playlists'))}
               >
                 {/* 有服务端封面用真图（CoverImg 失败自动隐藏），否则色块按歌单名散列到品牌渐变 */}
                 <span className={`swatch ${gradOf(p.name)} relative overflow-hidden`}>
