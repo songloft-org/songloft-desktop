@@ -67,6 +67,29 @@ export function PlayerBar({
       window.removeEventListener('keydown', onKey)
     }
   }, [queueOpen])
+  /*
+   * 大屏入口（封面缩略图）：hover 浮现半透明蒙版 + 三层向上箭头错峰上浮（.thumb-veil，
+   * 样式在 theme.css）。只有真封面（coverUrl 有值）才算「有歌可展开」—— 占位封面
+   * （无歌 / 封面缺失）不给蒙版、不响应点击、也不挂 tooltip。
+   */
+  const expandable = Boolean(track.coverUrl)
+  const thumb = (
+    <div
+      className={`thumb relative flex-none h-8.5 w-8.5 overflow-hidden rounded-[5px]${expandable ? ' cursor-pointer' : ''}`}
+      onClick={expandable ? onGotoBig : undefined}
+    >
+      <CoverArt />
+      {/* 服务端封面（coverUrl 是原始路径，CoverImg 统一拼 access_token）；失败回退品牌占位 */}
+      <CoverImg raw={track.coverUrl} width={96} />
+      {expandable ? (
+        <span className="thumb-veil" aria-hidden="true">
+          <i />
+          <i />
+          <i />
+        </span>
+      ) : null}
+    </div>
+  )
   return (
     <div ref={barRef} className="playbar bg-surface border-line border-t relative">
       <div className="progress-top [&_i::after]:bg-accent [&_i::after]:content-[''] [&_i::after]:h-2 [&_i::after]:absolute [&_i::after]:rounded-full [&_i::after]:-right-1 [&_i::after]:top-[-2.5px] [&_i::after]:w-2 [&_i]:bg-accent [&_i]:block [&_i]:h-full [&_i]:relative [&_i]:w-[38%] bg-line h-[3px] left-0 absolute right-0 top-[-1px] z-2">
@@ -74,19 +97,7 @@ export function PlayerBar({
       </div>
       <div className="ctrl-row [&_.icon-btn]:h-6.5 [&_.icon-btn]:w-6.5 items-center grid gap-3 grid-cols-[1fr_auto_1fr] h-14 pb-0 pt-1.5 px-4">
         <div className="ctrl-left items-center flex gap-2.5 min-w-0">
-          <Tooltip content="点击进入大屏">
-            <div
-              className="thumb [&_.expand-hint]:bg-[rgba(0,0,0,.55)] [&_.expand-hint]:bottom-[1px] [&_.expand-hint]:text-white [&_.expand-hint]:grid [&_.expand-hint]:h-[13px] [&_.expand-hint]:place-items-center [&_.expand-hint]:absolute [&_.expand-hint]:rounded-[3px] [&_.expand-hint]:right-[1px] [&_.expand-hint]:w-[13px] [&_.expand-hint_.icon]:h-[9px] [&_.expand-hint_.icon]:stroke-[2] [&_.expand-hint_.icon]:w-[9px] [&_svg]:h-full [&_svg]:w-full cursor-pointer flex-none h-8.5 overflow-hidden relative rounded-[5px] w-8.5"
-              onClick={onGotoBig}
-            >
-              <CoverArt />
-              {/* 服务端封面（coverUrl 是原始路径，CoverImg 统一拼 access_token）；失败回退品牌占位 */}
-              <CoverImg raw={track.coverUrl} width={96} />
-              <span className="expand-hint">
-                <Icon name="i-expand" />
-              </span>
-            </div>
-          </Tooltip>
+          {expandable ? <Tooltip content="点击进入大屏">{thumb}</Tooltip> : thumb}
           <div className="meta [&_.artist]:text-ink-3 [&_.artist]:text-[11px] [&_.artist]:overflow-hidden [&_.artist]:text-ellipsis [&_.artist]:whitespace-nowrap [&_.song]:text-ink [&_.song]:text-[12px] [&_.song]:font-semibold [&_.song]:overflow-hidden [&_.song]:text-ellipsis [&_.song]:whitespace-nowrap min-w-0">
             <div className="song">{track.title}</div>
             <div className="artist">{track.artist}</div>
