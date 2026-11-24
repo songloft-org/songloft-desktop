@@ -86,6 +86,13 @@ function validate(patch: Partial<Settings>): void {
   ) {
     throw new Error('主题色必须是 #rrggbb 形式，或空串（跟随皮肤）')
   }
+  // 自定义底色 / 文字色种子：同一条 hex 规则（空串 = 跟随预设）
+  for (const key of ['surfaceLight', 'surfaceDark', 'inkLight', 'inkDark'] as const) {
+    const value = patch[key]
+    if (value !== undefined && value !== '' && !/^#[0-9a-fA-F]{6}$/.test(value)) {
+      throw new Error(`${key} 必须是 #rrggbb 形式，或空串（跟随预设）`)
+    }
+  }
   if (patch.density !== undefined && !['comfortable', 'compact'].includes(patch.density)) {
     throw new Error('界面密度不合法')
   }
@@ -112,6 +119,11 @@ function toAppPatch(settings: Settings): Partial<AppSettings> {
     accent: settings.accent,
     accentFromCover: settings.accentFromCover,
     density: settings.density,
+    // 自定义底色 / 文字色种子同名双写（消费见 useSettings 的派生，权威在 uiSettings）
+    surfaceLight: settings.surfaceLight,
+    surfaceDark: settings.surfaceDark,
+    inkLight: settings.inkLight,
+    inkDark: settings.inkDark,
     // 音量与播放模式**不再双写**：真源是 AppSettings 顶层（播放核心随时 patch 落盘），
     // 设置页已无对应入口，uiSettings 里的镜像字段也已删除
     quality: QUALITIES[settings.quality],

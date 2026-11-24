@@ -187,6 +187,11 @@ function normalizeUiSettings(raw: Partial<ClientUiSettings> | undefined): Client
   if (typeof raw.accent === 'string' && /^#[0-9a-fA-F]{6}$/.test(raw.accent)) {
     out.accent = raw.accent
   }
+  // 自定义底色 / 文字色种子，同一条规则（明亮 / 暗黑各一份）
+  for (const key of ['surfaceLight', 'surfaceDark', 'inkLight', 'inkDark'] as const) {
+    const value = raw[key]
+    if (typeof value === 'string' && /^#[0-9a-fA-F]{6}$/.test(value)) out[key] = value
+  }
   if (raw.density === 'comfortable' || raw.density === 'compact') out.density = raw.density
   if (Array.isArray(raw.excludedDirs) && raw.excludedDirs.length === 3) {
     const lists = raw.excludedDirs
@@ -253,6 +258,11 @@ export class ConfigStore {
       settings.accent = settings.uiSettings.accent
       settings.accentFromCover = settings.uiSettings.accentFromCover
       settings.density = settings.uiSettings.density
+      // 自定义底色 / 文字色种子同口径：权威在 uiSettings，顶层是消费镜像
+      settings.surfaceLight = settings.uiSettings.surfaceLight
+      settings.surfaceDark = settings.uiSettings.surfaceDark
+      settings.inkLight = settings.uiSettings.inkLight
+      settings.inkDark = settings.uiSettings.inkDark
       /*
        * 迷你窗那两块面板从前**共用**一份底色浓度与高度，现在各存一份（见 AppSettings）：
        * 老配置里那两个单份的值接给两块 —— 用户拖出来的高度、调好的浓度不该因为这次拆分被打回

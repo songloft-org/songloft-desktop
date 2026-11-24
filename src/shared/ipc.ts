@@ -544,6 +544,20 @@ export interface ClientUiSettings {
   accent: string
   /** 主题色跟随封面取色（与 AppSettings 顶层同名双写） */
   accentFromCover: boolean
+  /*
+   * 自定义主题的底色 / 文字色种子（#rrggbb；空串 = 跟随所选皮肤）。
+   *
+   * ★ **明亮 / 暗黑各存一份**：这两个色是有明暗语义的（亮色形态白底黑字、暗色形态深底
+   *   亮字），共用一对种子会让切暗色时底色失效。
+   * ★ 只有这两个是种子，其余派生色（surface-2 / stage / line / ink-2 / ink-3）由
+   *   useSettings 用 color-mix 从种子自动协调（见 applyToDocument）—— 预设的精细配色
+   *   保留在预设档，自定义档走中性协调。
+   * ★ 与 AppSettings 顶层同名双写（顶层由 store 读盘时对齐回 uiSettings，见 store.ts）。
+   */
+  surfaceLight: string
+  surfaceDark: string
+  inkLight: string
+  inkDark: string
   /** 界面密度：紧凑档把列表行高 46px 压到 38px（与 AppSettings 顶层同名双写） */
   density: 'comfortable' | 'compact'
   startup: number
@@ -610,6 +624,11 @@ export const DEFAULT_UI_SETTINGS: ClientUiSettings = {
   // 空串 = 跟随皮肤（见 ClientUiSettings.accent；与 AppSettings.accent 默认一致）
   accent: '',
   accentFromCover: false,
+  // 自定义底色 / 文字色种子：空 = 跟随所选皮肤（见 ClientUiSettings.surfaceLight 注释）
+  surfaceLight: '',
+  surfaceDark: '',
+  inkLight: '',
+  inkDark: '',
   density: 'comfortable',
   startup: 0,
   rememberProgress: true,
@@ -651,6 +670,15 @@ export interface AppSettings {
   accent: string
   /** 主题色是否跟随封面取色 */
   accentFromCover: boolean
+  /*
+   * 自定义主题的底色 / 文字色种子，明亮 / 暗黑各一份（#rrggbb；空串 = 跟随皮肤）。
+   * 权威在 uiSettings（同 accent：store 读盘对齐、toAppPatch 双写），
+   * 派生关系见 renderer 的 applyToDocument。
+   */
+  surfaceLight: string
+  surfaceDark: string
+  inkLight: string
+  inkDark: string
   /** 界面密度 */
   density: 'comfortable' | 'compact'
   /** 玻璃质感强度 0–100（标题栏 / 侧栏 / 右侧抽屉共用的那层「统一浓度」） */
@@ -845,6 +873,11 @@ export const DEFAULT_SETTINGS: AppSettings = {
   accent: '',
   // 默认不跟封面取色：六皮肤是这一版界面的主要识别点，一播放就整窗换色会把它抹掉
   accentFromCover: false,
+  // 自定义底色 / 文字色种子：空 = 跟随皮肤（见 AppSettings.surfaceLight 注释）
+  surfaceLight: '',
+  surfaceDark: '',
+  inkLight: '',
+  inkDark: '',
   density: 'comfortable',
   glassIntensity: 62,
   // 两个整窗浓度都默认实心：透明窗口只是提供可能，要不要真透由用户拧滑块决定
