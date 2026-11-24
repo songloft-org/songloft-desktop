@@ -2298,14 +2298,20 @@ export function SettingsPane({
                           }`}
                           title="自定义主题色"
                         >
+                          {/* 常显最近一次自定义的色（customAccent）：切到跟随主题 / 跟随封面
+                              也不掉色，只是边框回虚线表示「当前未生效」；从未自定义过才空框 */}
                           <span
-                            className="absolute inset-0"
+                            className="pointer-events-none absolute inset-0"
                             style={{
-                              background: isCustom ? settings.accent : 'transparent'
+                              background:
+                                customAccent || (isCustom ? settings.accent : 'transparent')
                             }}
                           />
-                          {!isCustom && (
-                            <Icon name="i-plus" className="relative h-3 w-3 text-ink-3" />
+                          {!customAccent && (
+                            <Icon
+                              name="i-plus"
+                              className="pointer-events-none relative h-3 w-3 text-ink-3"
+                            />
                           )}
                           <input
                             type="color"
@@ -2316,7 +2322,7 @@ export function SettingsPane({
                               set('accentFromCover')(false)
                               set('accent')(event.target.value)
                             }}
-                            className="absolute inset-0 h-full w-full cursor-pointer opacity-0"
+                            className="pointer-events-auto absolute inset-0 h-full w-full cursor-pointer opacity-0"
                           />
                         </label>
                       )
