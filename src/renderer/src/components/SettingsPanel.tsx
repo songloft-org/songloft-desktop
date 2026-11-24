@@ -262,11 +262,6 @@ const STARTUP_OPTS = [
   { value: 0, label: '恢复上次播放' },
   { value: 1, label: '打开首页' }
 ] as const satisfies readonly SelectOption[]
-const PLAY_MODE_OPTS = [
-  { value: 0, label: '随机播放' },
-  { value: 1, label: '列表循环' },
-  { value: 2, label: '单曲循环' }
-] as const satisfies readonly SelectOption[]
 const QUALITY_OPTS = [
   { value: 0, label: '原始' },
   { value: 1, label: '较高 320k' },
@@ -2284,28 +2279,6 @@ export function SettingsPane({
 
           <section id="sec-play" className="set-pane on mb-8" aria-label="播放">
             <SecTitle label="播放" />
-            <Row title="默认音量" sub={`新会话的初始音量：${settings.volume}%`}>
-              <div className="sr-ctl">
-                <input
-                  type="range"
-                  min="0"
-                  max="100"
-                  value={settings.volume}
-                  onChange={(e) => set('volume')(Number(e.target.value))}
-                />
-                <span className="sr-val">{settings.volume}%</span>
-              </div>
-            </Row>
-            <Row title="播放模式" sub="关掉窗口重开后沿用">
-              <div className="sr-ctl">
-                <Select
-                  label="播放模式"
-                  value={settings.playMode}
-                  options={PLAY_MODE_OPTS}
-                  onChange={set('playMode')}
-                />
-              </div>
-            </Row>
             <Row title="音质上限" sub="只有后端配了对应转码等级才有效；「原始」表示不做任何处理">
               <div className="sr-ctl">
                 <Select
