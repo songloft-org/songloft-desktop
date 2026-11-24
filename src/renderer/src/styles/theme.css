@@ -347,6 +347,19 @@
     @apply opacity-100;
   }
 
+  /* 多选选中态（歌单详情等启用「Ctrl/Shift+点击」选择模型的列表，旧 renderer 同语义）：
+     行给一层比 .on 播放态更淡的 accent 底 —— .on 还带文字染色，语义是「正在播」，
+     .sel 只是「在选中集里」，弱一档才不会喧宾夺主；缩略图卡给封面描 accent 环，
+     与 .on 的选中圈同口径。 */
+  .lt-row.sel {
+    background: color-mix(in srgb, var(--color-accent) 10%, transparent);
+  }
+  .gs-card.sel .gs-cv {
+    box-shadow:
+      0 0 0 2px var(--color-accent),
+      0 6px 16px rgba(40, 35, 80, 0.2);
+  }
+
   /* 收藏激活态的「圆形阴影」：不是 drop-shadow（那会贴着心形轮廓走），而是按钮大小的一团
      从中心往外衰减的暗雾，压在 21px 按钮背后。
      ① 必须放在独立的 ::before 上（inset:-9px，39px 见方）：如果把渐变直接写成按钮的
