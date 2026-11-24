@@ -9,23 +9,28 @@
  *   1. **服务器地址是一等公民** —— songloft 后端不是云服务，地址必须手填；
  *   2. **探测按钮**：填完地址先点一下，能立刻分出「地址错了」「服务没起来」
  *      「地址对但需要 TLS 放行」三种情况，而不是登录失败后盲猜；
- *   3. **已保存的登录列表**：登录按钮下面列出**本机还存着凭据**的那几台服务器（含各自的
- *      账号名），点一条就用本机凭据直接进去 —— 多台 NAS 之间切换，不该每次重敲地址与密码。
- *      退出登录会连同凭据一起把那一行摘掉（条目还留着，地址仍预填在表单里，见 savedLogins）。
+ *   3. **服务器下拉框**：表单第一字段是服务器选择 —— 本机存过的服务器全部列出（有凭据的
+ *      标账号名徽标），选一条即预填表单；条目上的两颗动作钮分别「用本机凭据直接进入」与
+ *      「移除」，面板末项「手动填写新服务器…」是新增登录的入口（多台 NAS 之间切换，
+ *      不该每次重敲地址与密码）。
  *
  * 版式是原稿 .login 那套（components.css 3731 起）的原子类重写：左品牌列垂直居中，
  * 右表单列自己纵向滚（滚动条平时不显形，指针到右缘或刚滚过才出来）。
  */
 
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 
 import { Switch } from '@headlessui/react'
+import { createPortal } from 'react-dom'
+
+import type { ServerEntry } from '@shared/ipc'
 
 import { useAuth } from '@/state/useAuth'
+import { useSettings } from '@/state/useSettings'
 import { useSettingsPane } from '@/state/useSettingsPane'
+import { useCloseOnSurfaceChange } from '@/state/useSurfaceClose'
 import { toast } from '@/state/useToasts'
 import { Icon } from './ui/Icon'
-import { Tooltip } from './ui/Tooltip'
 
 const DEFAULT_URL = 'http://localhost:58091'
 
@@ -55,6 +60,262 @@ const PROBE_RESULT =
 /** 登录主钮（原稿 data-variant=primary data-size=lg）：与「本地使用」同排，吃掉全部剩余宽度 */
 const BTN_PRIMARY =
   'bg-accent border-0 cursor-pointer duration-[150ms] flex-1 h-8 hover:brightness-[1.07] items-center disabled:cursor-default disabled:opacity-60 text-white inline-flex justify-center text-[12.5px] gap-1.5 px-4 rounded-[14px] shadow-[0_2px_6px_rgba(127,119,221,.3)] transition-all'
+
+/** 服务器下拉触发器：INPUT 的度量（h-9 / 圆角 6 / surface 底 + line 边），内容双行左对齐 */
+const SEL_TRIGGER =
+  'bg-surface border-line border border-solid cursor-pointer duration-[120ms] flex h-9 items-center gap-2 outline-none px-3 rounded-md text-left transition-[border-color,background] w-full'
+
+/* 下拉条目的图标动作钮（直进 / 移除）：透明底小方钮，随条目高亮显形 */
+const SEL_ACT =
+  'bg-transparent border-0 cursor-pointer duration-[120ms] flex h-6 flex-none hover:bg-surface-2 items-center justify-center p-1 rounded transition-opacity [&_.icon]:h-[13px] [&_.icon]:w-[13px] w-6'
+
+/*
+ * 服务器选择下拉（登录页专用）。
+ *
+ * 为什么不直接用 ui/Select：那个的 value 是 number、面向设置档位，这里要 URL 值 +
+ * 面板内动作钮（凭据直进 / 移除）+ 特殊的「手动填写」项 —— 硬扩会把设置面板那个
+ * 简单出口复杂化。但视觉与交互基建全部沿用它的口径：sel-pop 浮层（surface 底 +
+ * line 边 + 8px 圆角 + 同款阴影）、portal 到 body 的 fixed 定位（表单列
+ * overflow-y-auto 会裁 absolute 浮层）、点外 / Esc / 滚动收起、键盘 ↑↓ + Enter、
+ * useCloseOnSurfaceChange 切面收起。键盘焦点落在面板动作钮上时 Enter 放行给按钮
+ * 自己（data-act 标记），否则 Enter 一律确认当前高亮项。
+ */
+function ServerSelect({
+  servers,
+  accounts,
+  selectedUrl,
+  manual,
+  manualUrl,
+  busy,
+  onPick,
+  onQuick,
+  onRemove,
+  onManual
+}: {
+  servers: ServerEntry[]
+  /** 服务器 URL → 本机保存的账号名（有凭据的才有条目；用于徽标与直进钮的显隐） */
+  accounts: Record<string, string>
+  selectedUrl: string | null
+  manual: boolean
+  manualUrl: string
+  busy: boolean
+  onPick: (server: ServerEntry) => void
+  onQuick: (server: ServerEntry) => void
+  onRemove: (server: ServerEntry) => void
+  onManual: () => void
+}) {
+  const [open, setOpen] = useState(false)
+  // 键盘高亮：打开时落在当前选中项，方向键移动、Enter 确认；鼠标 hover 同步它
+  const [hi, setHi] = useState(0)
+  const [pos, setPos] = useState<{ left: number; top: number; width: number } | null>(null)
+  const btnRef = useRef<HTMLButtonElement | null>(null)
+  const popRef = useRef<HTMLDivElement | null>(null)
+
+  // 高亮索引与 items 数组对齐：已保存服务器占 0..n-1，「手动填写」固定是末项
+  const manualIdx = servers.length
+  const curIdx = manual ? manualIdx : servers.findIndex((s) => s.url === selectedUrl)
+
+  // 依据触发器矩形定弹层位置：下方放不下且上方放得下时向上翻（ui/Select 同款）
+  const place = () => {
+    const b = btnRef.current?.getBoundingClientRect()
+    const p = popRef.current
+    if (!b || !p) return
+    const up = window.innerHeight - b.bottom - 8 < p.offsetHeight + 4 && b.top - 8 > p.offsetHeight
+    setPos({
+      left: Math.max(8, Math.min(b.left, window.innerWidth - p.offsetWidth - 8)),
+      top: up ? b.top - p.offsetHeight - 4 : b.bottom + 4,
+      width: b.width
+    })
+  }
+
+  useLayoutEffect(() => {
+    if (open) place()
+  }, [open])
+
+  useCloseOnSurfaceChange(() => setOpen(false))
+
+  useEffect(() => {
+    if (!open) return
+    const onDown = (e: MouseEvent) => {
+      const t = e.target as Node
+      if (!btnRef.current?.contains(t) && !popRef.current?.contains(t)) setOpen(false)
+    }
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.stopPropagation()
+        setOpen(false)
+        btnRef.current?.focus()
+      } else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+        e.preventDefault()
+        const n = manualIdx + 1
+        setHi((i) => (e.key === 'ArrowDown' ? (i + 1) % n : (i - 1 + n) % n))
+      } else if (e.key === 'Enter' || e.key === ' ') {
+        // 焦点在面板里的动作钮上：放行给按钮自己的 Enter，不抢成「确认高亮项」
+        const t = document.activeElement
+        if (popRef.current?.contains(t) && t instanceof HTMLElement && t.dataset.act) return
+        e.preventDefault()
+        if (hi === manualIdx) {
+          onManual()
+        } else {
+          const server = servers[hi]
+          if (server) onPick(server)
+        }
+        setOpen(false)
+        btnRef.current?.focus()
+      } else if (e.key === 'Tab') {
+        setOpen(false)
+      }
+    }
+    // 任意滚动（右列表单自滚 / 窗口滚）都收起：fixed 定位不跟随滚动容器
+    const onScroll = (e: Event) => {
+      if (!popRef.current?.contains(e.target as Node)) setOpen(false)
+    }
+    window.addEventListener('mousedown', onDown)
+    window.addEventListener('keydown', onKey, true)
+    window.addEventListener('scroll', onScroll, true)
+    return () => {
+      window.removeEventListener('mousedown', onDown)
+      window.removeEventListener('keydown', onKey, true)
+      window.removeEventListener('scroll', onScroll, true)
+    }
+  }, [open, hi, manualIdx, servers, onPick, onManual])
+
+  const toggle = () => {
+    if (!open) setHi(curIdx < 0 ? manualIdx : curIdx)
+    setOpen((v) => !v)
+  }
+
+  const cur = curIdx >= 0 ? servers[curIdx] : null
+
+  return (
+    <>
+      <button
+        ref={btnRef}
+        type="button"
+        className={`${SEL_TRIGGER}${open ? ' border-accent bg-surface-2' : ''}`}
+        aria-haspopup="listbox"
+        aria-expanded={open}
+        aria-label="选择服务器"
+        onClick={toggle}
+      >
+        <span className="flex min-w-0 flex-1 flex-col items-start gap-[2px]">
+          {cur ? (
+            <>
+              <span className="w-full truncate text-[12.5px] text-ink">{cur.name}</span>
+              <span className="w-full truncate text-[11px] text-ink-3">{cur.url}</span>
+            </>
+          ) : (
+            <>
+              <span className="text-[12.5px] text-ink">手动填写新服务器</span>
+              <span className="w-full truncate text-[11px] text-ink-3">
+                {manualUrl || '输入后端地址，探测后登录'}
+              </span>
+            </>
+          )}
+        </span>
+        <Icon
+          name="i-chev-down"
+          className={`h-3 w-3 flex-none text-ink-3 transition-transform duration-150${open ? ' rotate-180' : ''}`}
+        />
+      </button>
+      {open &&
+        createPortal(
+          <div
+            ref={popRef}
+            className="sel-pop"
+            role="listbox"
+            aria-label="已保存的服务器"
+            style={
+              pos
+                ? { left: pos.left, top: pos.top, width: pos.width, maxWidth: 'none' }
+                : { visibility: 'hidden' }
+            }
+          >
+            {servers.map((server, i) => {
+              const account = accounts[server.url]
+              return (
+                <div
+                  key={server.url}
+                  className={`flex flex-none gap-0.5 items-center px-1 py-0.5 rounded-md${i === hi ? ' bg-surface-2' : ''}`}
+                  onMouseEnter={() => setHi(i)}
+                >
+                  <button
+                    type="button"
+                    role="option"
+                    aria-selected={selectedUrl === server.url}
+                    className="border-0 bg-transparent cursor-pointer flex-1 flex flex-col gap-[2px] items-start min-w-0 p-0.5 text-left transition-none"
+                    onClick={() => {
+                      onPick(server)
+                      setOpen(false)
+                      btnRef.current?.focus()
+                    }}
+                  >
+                    <span className="flex w-full gap-1.5 items-center min-w-0 text-[12.5px] text-ink">
+                      <span className="min-w-0 truncate">{server.name}</span>
+                      {account ? (
+                        <span className="bg-accent-soft flex-none px-1.5 py-[1px] rounded text-[10px] text-accent">
+                          {account}
+                        </span>
+                      ) : null}
+                    </span>
+                    <span className="w-full truncate text-[11px] text-ink-3">{server.url}</span>
+                  </button>
+                  {/* 两颗动作钮随条目高亮显形（鼠标 hover 与键盘导航共用同一份 hi） */}
+                  {account ? (
+                    <button
+                      type="button"
+                      data-act="1"
+                      aria-label={`用本机凭据直接进入 ${server.name}`}
+                      disabled={busy}
+                      className={`${SEL_ACT} ${i === hi ? 'opacity-100 hover:text-accent' : 'opacity-0'} focus-visible:opacity-100`}
+                      onClick={() => {
+                        setOpen(false)
+                        onQuick(server)
+                      }}
+                    >
+                      <Icon name="i-play" />
+                    </button>
+                  ) : null}
+                  <button
+                    type="button"
+                    data-act="1"
+                    aria-label={`移除 ${server.name}`}
+                    disabled={busy}
+                    className={`${SEL_ACT} ${i === hi ? 'opacity-100 hover:text-danger' : 'opacity-0'} focus-visible:opacity-100`}
+                    onClick={() => {
+                      setOpen(false)
+                      onRemove(server)
+                    }}
+                  >
+                    <Icon name="i-trash" />
+                  </button>
+                </div>
+              )
+            })}
+            {servers.length > 0 ? (
+              <div aria-hidden className="bg-line mx-1 my-0.5 h-[1px] flex-none" />
+            ) : null}
+            <button
+              type="button"
+              role="option"
+              aria-selected={manual}
+              className={`border-0 bg-transparent cursor-pointer flex flex-none gap-2 items-center px-2 py-1.5 rounded-md text-left transition-none${manualIdx === hi ? ' bg-surface-2' : ''}`}
+              onMouseEnter={() => setHi(manualIdx)}
+              onClick={() => {
+                onManual()
+                setOpen(false)
+                btnRef.current?.focus()
+              }}
+            >
+              <Icon name="i-plus" className="h-3.5 w-3.5 flex-none text-ink-3" />
+              <span className="text-[12.5px] text-ink-2">手动填写新服务器…</span>
+            </button>
+          </div>,
+          document.body
+        )}
+    </>
+  )
+}
 
 export function LoginPage() {
   const servers = useAuth((s) => s.servers)
@@ -91,15 +352,39 @@ export function LoginPage() {
   /** 各已保存服务器上登录过的账号名（服务器 URL → 账号名） */
   const [accounts, setAccounts] = useState<Record<string, string>>({})
 
-  // 服务器列表异步到达时，第一次填充默认地址（用户已经改过就别动）
+  /*
+   * 服务器字段是下拉框选择，手动输入是其中的一种模式：
+   *   saved  = 选中了一台已保存服务器（地址 / 备注名由它派生，表单隐藏地址与备注字段）
+   *   manual = 手动填写新服务器（地址 + 探测 + 备注名，即原来的输入方式）
+   * 初始模式按「有没有已保存服务器」定；没有的话直接 manual（DEFAULT_URL 由初始 url 兜底）。
+   */
+  const [mode, setMode] = useState<'saved' | 'manual'>(servers.length > 0 ? 'saved' : 'manual')
+  /** saved 模式下选中的服务器 URL（null = 尚未选定，等 servers 到达后按默认规则挑一台） */
+  const [selectedUrl, setSelectedUrl] = useState<string | null>(null)
+  // 当前登录的服务器（AppSettings，不是 UI 档位）：进「切换账号」时默认选中它
+  const activeServerUrl = useSettings((s) => s.settings.activeServerUrl)
+
+  /*
+   * 默认选中（只在尚未选定过时执行一次逻辑）：优先「当前登录的那台」——从设置
+   * 「切换账号」进来时表单就是当前服务器；没有会话则 servers[0]。选中即预填表单。
+   */
   useEffect(() => {
-    setUrl((current) => (current === DEFAULT_URL && servers[0] ? servers[0].url : current))
-  }, [servers])
+    if (selectedUrl) return
+    const target =
+      (activeServerUrl ? servers.find((s) => s.url === activeServerUrl) : undefined) ?? servers[0]
+    if (!target) return
+    setMode('saved')
+    setSelectedUrl(target.url)
+    setUrl(target.url)
+    setName(target.name)
+    setProbeResult(null)
+    setLocalError(null)
+  }, [servers, selectedUrl, activeServerUrl])
 
   /*
    * 账号名那一份快照的重读时机（原稿同款口径）：它同时是「哪些服务器还有凭据」的判据
    * （键集即信息），所以退出登录之后必须重读 —— 凭据抹掉了而 servers 不变，只按 servers
-   * 重读的话，刚退出的那台还会以「已保存的登录」挂在页面下方。
+   * 重读的话，刚退出的那台还会挂着「凭据直进」的动作钮与账号徽标。
    */
   useEffect(() => {
     void window.songloft.servers
@@ -108,8 +393,10 @@ export function LoginPage() {
       .catch(() => undefined)
   }, [servers])
 
-  /** 把一台服务器填进表单（地址、备注名、已知的账号名） */
-  const fillForm = (server: (typeof servers)[number]): void => {
+  /** 选定一台已保存服务器：填表（地址、备注名、已知的账号名）+ 切 saved 模式 */
+  const pickSaved = (server: (typeof servers)[number]): void => {
+    setMode('saved')
+    setSelectedUrl(server.url)
     setUrl(server.url)
     setName(server.name)
     const account = accounts[server.url]
@@ -118,14 +405,32 @@ export function LoginPage() {
     setLocalError(null)
   }
 
+  /** 切手动模式：清空表单，让「新增一台服务器」从空白开始（地址、备注名都重新填） */
+  const pickManual = (): void => {
+    setMode('manual')
+    setSelectedUrl(null)
+    setUrl('')
+    setName('')
+    setUsername('')
+    setProbeResult(null)
+    setLocalError(null)
+  }
+
   /**
-   * 点一条已保存的登录：先填表单，再用本机凭据直接进。
+   * 下拉条目的「凭据直进」：先选定填表，再用本机凭据直接进。
    * 凭据过期或已被清掉时 switchServer 会停在登录页，那时表单里已经是对应地址与账号，
    * 用户只需要补一个密码。
    */
   const quickLogin = (server: (typeof servers)[number]): void => {
-    fillForm(server)
+    pickSaved(server)
     void switchServer(server.url)
+  }
+
+  /** 下拉条目的「移除」：删的是当前选中项的话，表单回退到手动模式 */
+  const removeSaved = (server: (typeof servers)[number]): void => {
+    if (!window.confirm(`移除「${server.name}」及其本机凭据？`)) return
+    if (selectedUrl === server.url) pickManual()
+    void forgetServer(server.url)
   }
 
   const handleProbe = async (): Promise<void> => {
@@ -172,13 +477,6 @@ export function LoginPage() {
   }
 
   const message = localError ?? error
-
-  /*
-   * 「已保存的登录」到底有哪几条：判据是**本机还有没有那台服务器的凭据**，不是 servers 里
-   * 有没有它 —— 退出登录抹掉凭据但条目留着（地址与备注名还有用），只认 servers 的话，
-   * 刚退出的那台会继续挂在这儿，而那一块自己写着「点一条就用本机凭据直接进入」。
-   */
-  const savedLogins = servers.filter((server) => server.url in accounts)
 
   /** 指针到右边缘没有：clientX 与 rect.right 都是窗口内绝对坐标，与滚动位置无关 */
   const trackEdge = (event: React.MouseEvent<HTMLDivElement>): void => {
@@ -282,64 +580,85 @@ export function LoginPage() {
             连接到服务器
           </h2>
           <div className="mt-[-8px] mb-1 text-[12.5px] text-ink-3">
-            填后端地址与账号，凭据只保存在本机
+            选择服务器或手动填写地址，凭据只保存在本机
           </div>
 
+          {/* 服务器：下拉选择（本机存过的服务器 + 「手动填写」项），见 ServerSelect。
+              saved 模式下地址由选中的服务器派生（触发器第二行），不再重复展示 */}
           <div className="flex flex-col gap-1.5">
-            <label className={FIELD_LABEL} htmlFor="server-url">
-              服务器地址
-            </label>
-            <div className="flex gap-2">
-              <input
-                id="server-url"
-                className={INPUT}
-                value={url}
-                placeholder={DEFAULT_URL}
-                spellCheck={false}
-                autoCapitalize="off"
-                onChange={(event) => {
-                  setUrl(event.target.value)
-                  setProbeResult(null)
-                }}
-              />
-              <button
-                type="button"
-                className={BTN_SOFT}
-                disabled={probing}
-                onClick={() => void handleProbe()}
-              >
-                <Icon
-                  name={probing ? 'i-refresh' : 'i-wifi'}
-                  className={probing ? 'animate-spin' : ''}
-                />
-                探测
-              </button>
-            </div>
-
-            {probeResult ? (
-              <div
-                className={`${PROBE_RESULT} ${
-                  probeResult.ok
-                    ? 'border-[rgba(53,200,140,.4)] text-[#35c88c]'
-                    : 'border-[rgba(200,98,92,.4)] text-danger'
-                }`}
-              >
-                <Icon name={probeResult.ok ? 'i-check' : 'i-alert'} className="flex-none" />
-                <span>
-                  {probeResult.ok
-                    ? `连接正常${probeResult.version ? ` · 后端 ${probeResult.version}` : ''}${
-                        probeResult.healthy ? '' : '（健康检查未通过）'
-                      }`
-                    : (probeResult.error ?? '无法连接')}
-                  {probeResult.elapsedMs > 0 ? ` · ${probeResult.elapsedMs}ms` : ''}
-                </span>
-              </div>
-            ) : (
-              <div className={FIELD_HINT}>
-                后端默认监听 58091 端口；自签 HTTPS 需先打开下方证书放行
-              </div>
-            )}
+            <label className={FIELD_LABEL}>服务器</label>
+            <ServerSelect
+              servers={servers}
+              accounts={accounts}
+              selectedUrl={selectedUrl}
+              manual={mode === 'manual'}
+              manualUrl={url}
+              busy={busy}
+              onPick={pickSaved}
+              onQuick={quickLogin}
+              onRemove={removeSaved}
+              onManual={pickManual}
+            />
           </div>
+
+          {/* 手动模式才有地址输入与探测：地址行 + 探测三态 */}
+          {mode === 'manual' ? (
+            <div className="flex flex-col gap-1.5">
+              <label className={FIELD_LABEL} htmlFor="server-url">
+                服务器地址
+              </label>
+              <div className="flex gap-2">
+                <input
+                  id="server-url"
+                  className={INPUT}
+                  value={url}
+                  placeholder={DEFAULT_URL}
+                  spellCheck={false}
+                  autoCapitalize="off"
+                  onChange={(event) => {
+                    setUrl(event.target.value)
+                    setProbeResult(null)
+                  }}
+                />
+                <button
+                  type="button"
+                  className={BTN_SOFT}
+                  disabled={probing}
+                  onClick={() => void handleProbe()}
+                >
+                  <Icon
+                    name={probing ? 'i-refresh' : 'i-wifi'}
+                    className={probing ? 'animate-spin' : ''}
+                  />
+                  探测
+                </button>
+              </div>
+
+              {probeResult ? (
+                <div
+                  className={`${PROBE_RESULT} ${
+                    probeResult.ok
+                      ? 'border-[rgba(53,200,140,.4)] text-[#35c88c]'
+                      : 'border-[rgba(200,98,92,.4)] text-danger'
+                  }`}
+                >
+                  <Icon name={probeResult.ok ? 'i-check' : 'i-alert'} className="flex-none" />
+                  <span>
+                    {probeResult.ok
+                      ? `连接正常${probeResult.version ? ` · 后端 ${probeResult.version}` : ''}${
+                          probeResult.healthy ? '' : '（健康检查未通过）'
+                        }`
+                      : (probeResult.error ?? '无法连接')}
+                    {probeResult.elapsedMs > 0 ? ` · ${probeResult.elapsedMs}ms` : ''}
+                  </span>
+                </div>
+              ) : (
+                <div className={FIELD_HINT}>
+                  后端默认监听 58091 端口；自签 HTTPS 需先打开下方证书放行
+                </div>
+              )}
+            </div>
+          ) : null}
 
           <div className="flex items-center justify-between gap-3">
             <div>
@@ -382,18 +701,21 @@ export function LoginPage() {
             </div>
           </div>
 
-          <div className="flex flex-col gap-1.5">
-            <label className={FIELD_LABEL} htmlFor="login-name">
-              备注名（可选）
-            </label>
-            <input
-              id="login-name"
-              className={INPUT}
-              value={name}
-              placeholder="例如：家里的 NAS"
-              onChange={(event) => setName(event.target.value)}
-            />
-          </div>
+          {/* 备注名只在手动模式出现：已保存服务器的备注名已经定过，表单里再放一个只会让人想改 */}
+          {mode === 'manual' ? (
+            <div className="flex flex-col gap-1.5">
+              <label className={FIELD_LABEL} htmlFor="login-name">
+                备注名（可选）
+              </label>
+              <input
+                id="login-name"
+                className={INPUT}
+                value={name}
+                placeholder="例如：家里的 NAS"
+                onChange={(event) => setName(event.target.value)}
+              />
+            </div>
+          ) : null}
 
           {message ? (
             <div className={`${PROBE_RESULT} border-[rgba(200,98,92,.4)] text-danger`}>
@@ -424,59 +746,6 @@ export function LoginPage() {
               本地使用
             </button>
           </div>
-
-          {savedLogins.length > 0 ? (
-            <>
-              <div className="bg-line flex-none h-[1px] my-1 w-full"></div>
-              <div className="flex flex-col gap-2.5">
-                <div>
-                  <div className={FIELD_LABEL}>已保存的登录</div>
-                  <div className={FIELD_HINT}>点一条就用本机凭据直接进入，不用再输密码</div>
-                </div>
-                <div className="flex flex-col gap-1.5">
-                  {savedLogins.map((server) => {
-                    const account = accounts[server.url]
-                    return (
-                      <div
-                        key={server.url}
-                        className="border-line border border-solid duration-[120ms] flex gap-1.5 hover:border-accent hover:bg-surface-2 items-center bg-surface px-2.5 py-0.5 rounded-md transition-[border-color,background]"
-                      >
-                        <button
-                          type="button"
-                          className="border-0 bg-transparent cursor-pointer disabled:cursor-default disabled:opacity-60 flex-1 flex flex-col gap-[3px] items-start min-w-0 p-2 text-left transition-none"
-                          disabled={busy}
-                          onClick={() => quickLogin(server)}
-                        >
-                          <span className="flex gap-1.5 items-center min-w-0 w-full text-[13px] text-ink">
-                            <span className="min-w-0 truncate">{server.name}</span>
-                            <span className="bg-accent-soft flex-none px-1.5 py-[1px] rounded text-[10px] text-accent">
-                              {account || '未记录账号'}
-                            </span>
-                          </span>
-                          <span className="text-[11.5px] text-ink-3 w-full truncate">
-                            {server.url}
-                          </span>
-                        </button>
-                        <Tooltip content={`移除 ${server.name} 及其本机凭据`}>
-                          <button
-                            type="button"
-                            aria-label={`移除 ${server.name}`}
-                            className="[&_.icon]:h-[15px] [&_.icon]:w-[15px] bg-transparent border-0 cursor-pointer duration-[120ms] flex-none flex hover:text-danger items-center justify-center p-1.5 text-ink-3 rounded transition-colors"
-                            onClick={() => {
-                              if (window.confirm(`移除「${server.name}」及其本机凭据？`))
-                                void forgetServer(server.url)
-                            }}
-                          >
-                            <Icon name="i-trash" />
-                          </button>
-                        </Tooltip>
-                      </div>
-                    )
-                  })}
-                </div>
-              </div>
-            </>
-          ) : null}
         </form>
       </div>
     </div>
