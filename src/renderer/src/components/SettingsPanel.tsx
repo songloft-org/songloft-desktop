@@ -1,11 +1,33 @@
 import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { Switch } from '@headlessui/react'
-import { useAuth } from '@/state/useAuth'
+import {
+  cleanMissingSongs,
+  computeFingerprints,
+  exportPlaylists,
+  findDuplicates,
+  getFailedFingerprints,
+  getFingerprintProgress,
+  getFingerprintStatus,
+  getMetadataRefreshProgress,
+  getScanProgress,
+  importPlaylists,
+  startMetadataRefresh,
+  startScan
+} from '@/api/endpoints'
+import type { ApiClient } from '@/api/client'
+import { requireClient, useAuth } from '@/state/useAuth'
+import { isMetadataRefreshRunning, isScanRunning, useLibrary } from '@/state/useLibrary'
 import { Icon } from './ui/Icon'
 import { Select, type SelectOption } from './ui/Select'
 import { Tooltip } from './ui/Tooltip'
 import { DEFAULT_SETTINGS, type Settings } from '@/lib/settings'
+import type {
+  FingerprintProgress,
+  FingerprintStatus,
+  MetadataRefreshProgress,
+  ScanProgress
+} from '@shared/types'
 
 // 设置页是单页长滚动：导航项不再是切页 Tab，而是锚点——点一下滚到对应 section；
 // 内容较多的分区再挂子锚点（sub）定位到具体分组，子级展开/收起跟随父级高亮（scroll-spy 驱动）。
@@ -270,6 +292,32 @@ function errText(error: unknown): string {
   return error instanceof Error ? error.message : String(error)
 }
 
+/** 没登录时返回 null：服务端动作的统一守卫，调用方负责把「要用先登录」说出口 */
+function tryClient(): ApiClient | null {
+  try {
+    return requireClient()
+  } catch {
+    return null
+  }
+}
+
+/** 备份文件名里的日期戳：2026-11-24 */
+function dateStamp(): string {
+  const now = new Date()
+  const pad = (value: number): string => String(value).padStart(2, '0')
+  return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`
+}
+
+/** 元数据刷新的状态 → 文案（取值见 MetadataRefreshStatus） */
+const REFRESH_STATUS_LABEL: Record<string, string> = {
+  idle: '空闲',
+  running: '进行中',
+  cancelling: '正在取消',
+  done: '已完成',
+  cancelled: '已取消',
+  failed: '执行失败'
+}
+
 export function SettingsPane({
   settings,
   update,
@@ -429,6 +477,217 @@ export function SettingsPane({
     setToast(msg)
     window.clearTimeout(timer.current)
     timer.current = window.setTimeout(() => setToast(''), 1800)
+  }
+
+  /*
+   * —— 服务端任务的实时状态：进页各读一次，在跑才轮询（口径照旧版设置页）。
+   * 这些任务是**服务端的全局单例**：可能上一次会话、或另一台客户端起的还在跑，
+   * 所以不能只靠「刚点过按钮」来判断在跑。
+   */
+  const [scan, setScan] = useState<ScanProgress | null>(null)
+  const [meta, setMeta] = useState<MetadataRefreshProgress | null>(null)
+  const [fpStatus, setFpStatus] = useState<FingerprintStatus | null>(null)
+  const [fpProg, setFpProg] = useState<FingerprintProgress | null>(null)
+  /** 一次性动作的 busy 占位（扫描 / 清理 / 备份 / 指纹…共用一颗）
+      —— 按钮禁用与转圈都看它，防止连点 */
+  const [act, setAct] = useState<string | null>(null)
+  const [checkingDup, setCheckingDup] = useState(false)
+
+  const scanning = isScanRunning(scan?.status)
+  const refreshing = isMetadataRefreshRunning(meta?.status)
+  const fpRunning = fpProg?.status === 'running'
+
+  // 进页先各读一次：面板可能比任务晚到，不读就会把「明明在扫」画成空闲
+  useEffect(() => {
+    const client = tryClient()
+    if (!client) return
+    void getScanProgress(client)
+      .then(setScan)
+      .catch(() => undefined)
+    void getMetadataRefreshProgress(client)
+      .then(setMeta)
+      .catch(() => undefined)
+    void getFingerprintStatus(client)
+      .then(setFpStatus)
+      .catch(() => undefined)
+    void getFingerprintProgress(client)
+      .then(setFpProg)
+      .catch(() => undefined)
+  }, [])
+
+  // 三路轮询各自只在「自己那件事在跑」时挂着，停下就清掉定时器
+  useEffect(() => {
+    if (!scanning) return
+    const t = window.setInterval(() => {
+      const client = tryClient()
+      if (!client) return
+      void getScanProgress(client)
+        .then(setScan)
+        .catch(() => undefined)
+    }, 1200)
+    return () => window.clearInterval(t)
+  }, [scanning])
+
+  useEffect(() => {
+    if (!refreshing) return
+    const t = window.setInterval(() => {
+      const client = tryClient()
+      if (!client) return
+      void getMetadataRefreshProgress(client)
+        .then(setMeta)
+        .catch(() => undefined)
+    }, 2000)
+    return () => window.clearInterval(t)
+  }, [refreshing])
+
+  useEffect(() => {
+    if (!fpRunning) return
+    const t = window.setInterval(() => {
+      const client = tryClient()
+      if (!client) return
+      void getFingerprintProgress(client)
+        .then((next) => {
+          setFpProg(next)
+          // 轮询是唯一知道「跑完了」的地方：看到非 running 就把统计重读一次，
+          // 否则「已算 N」会停在任务开始前的旧数字
+          if (next.status !== 'running') {
+            const c = tryClient()
+            if (c)
+              void getFingerprintStatus(c)
+                .then(setFpStatus)
+                .catch(() => undefined)
+          }
+        })
+        .catch(() => undefined)
+    }, 1500)
+    return () => window.clearInterval(t)
+  }, [fpRunning])
+
+  /** 服务端一次性动作的统一跑法：登录守卫 → busy 占位 → 成功/失败都落进提示 */
+  const runServer = async (
+    key: string,
+    action: (client: ApiClient) => Promise<string>
+  ): Promise<void> => {
+    const client = tryClient()
+    if (!client) {
+      notify('这一项要登录服务器后才能使用')
+      return
+    }
+    setAct(key)
+    try {
+      notify(await action(client))
+    } catch (error) {
+      notify('操作失败：' + errText(error))
+    } finally {
+      setAct(null)
+    }
+  }
+
+  const rescan = (reimport: boolean) => {
+    void runServer(reimport ? 'force' : 'scan', async (client) => {
+      await startScan(client, reimport)
+      // 扫完要同步各处的曲库副本：守望交给 useLibrary（它一直跟到任务结束）
+      useLibrary.getState().watchTasks()
+      setScan(await getScanProgress(client))
+      return reimport ? '已提交全量扫描 · 会重读已入库文件的元数据' : '已提交重新扫描 · 只扫新文件'
+    })
+  }
+
+  const refreshMeta = () => {
+    void runServer('refresh', async (client) => {
+      await startMetadataRefresh(client)
+      useLibrary.getState().watchTasks()
+      setMeta(await getMetadataRefreshProgress(client))
+      return '已开始刷新元数据（后台进行）'
+    })
+  }
+
+  const cleanMissing = () => {
+    void runServer('clean', async (client) => {
+      const result = await cleanMissingSongs(client)
+      if (result.total === 0) return '没有需要清理的记录'
+      // 删掉记录也是曲库变了：列表、歌单计数、统计那几处副本要跟上
+      useLibrary.getState().invalidate()
+      return `清理完成：共 ${result.total} 条（文件不存在 ${result.file_not_found}，在排除目录 ${result.in_excluded_dir}）`
+    })
+  }
+
+  /** 检测重复：后端要逐首比对指纹，慢，所以按钮上给转圈 */
+  const checkDup = () => {
+    if (checkingDup) return
+    const client = tryClient()
+    if (!client) {
+      notify('这一项要登录服务器后才能使用')
+      return
+    }
+    setCheckingDup(true)
+    void findDuplicates(client)
+      .then((result) =>
+        notify(
+          result.total_groups === 0
+            ? '没有发现重复（指纹没算完时这个结果不可靠）'
+            : `发现重复：${result.total_groups} 组 / ${result.total_duplicates} 首`
+        )
+      )
+      .catch((error) => notify('检测失败：' + errText(error)))
+      .finally(() => setCheckingDup(false))
+  }
+
+  /** 触发一轮指纹计算并立刻把进度接上（重试 / 全量共用） */
+  const startFingerprint = (options: { retryFailed?: boolean; recomputeAll?: boolean }) => {
+    void runServer('fp', async (client) => {
+      await computeFingerprints(client, options)
+      setFpProg(await getFingerprintProgress(client))
+      return options.recomputeAll
+        ? '已开始全量重算 · 重建全部指纹，耗时长'
+        : '已开始重试识别 · 只处理上次识别失败的曲目'
+    })
+  }
+
+  /** 全量重算会清空已有指纹，先说清后果再动手 */
+  const recomputeAll = () => {
+    if (!tryClient()) {
+      notify('这一项要登录服务器后才能使用')
+      return
+    }
+    const total = fpStatus?.total ?? 0
+    if (!window.confirm(`清空并重算全部 ${total} 首的指纹？期间检测结果不可用，耗时可能很长。`))
+      return
+    startFingerprint({ recomputeAll: true })
+  }
+
+  /** 失败清单：这里只报摘要；逐条详情与重试要弹窗（见汇报里的待裁决项） */
+  const showFailedFp = () => {
+    void runServer('fp-failed', async (client) => {
+      const items = await getFailedFingerprints(client)
+      return items.length === 0
+        ? '没有失败的歌曲 · 当前所有本地歌曲都算出了指纹'
+        : `指纹计算失败 ${items.length} 首：${items
+            .slice(0, 3)
+            .map((item) => item.title)
+            .join('、')}${items.length > 3 ? ' 等' : ''}`
+    })
+  }
+
+  const exportPlaylistsToFile = () => {
+    void runServer('export', async (client) => {
+      const data = await exportPlaylists(client)
+      // 端点说明这份备份是「序列化好的 JSON」：字符串直接写盘，对象才需要 stringify
+      const text = typeof data === 'string' ? data : JSON.stringify(data, null, 2)
+      const saved = await window.songloft.files.save(`songloft-playlists-${dateStamp()}.json`, text)
+      return saved.saved ? '歌单备份已导出' : '已取消导出'
+    })
+  }
+
+  const importPlaylistsFromFile = () => {
+    void runServer('import', async (client) => {
+      const file = await window.songloft.files.open()
+      if (!file) return '已取消导入'
+      const result = await importPlaylists(client, file.name, file.contents)
+      // 导入改了歌单数据：侧栏那份副本跟一遍
+      useLibrary.getState().invalidate()
+      return `导入完成：新建 ${result.playlists_created} · 合并 ${result.playlists_merged} · 匹配 ${result.songs_matched} 首`
+    })
   }
 
   // 缓存目录保存：留空 = 回后端默认；行内 sub 跟着 cachePath 走
@@ -940,32 +1199,49 @@ export function SettingsPane({
               <Row
                 title="扫描进度"
                 tag
-                sub="completed: 1541/1541 · 导入 0 / 跳过 1541 / 失败 0"
+                sub={
+                  scan
+                    ? scanning
+                      ? `${scan.status} · ${scan.scanned_files}/${scan.total_files} · 导入 ${scan.imported_files} / 跳过 ${scan.skipped_files} / 失败 ${scan.failed_files}`
+                      : `上次扫描：导入 ${scan.imported_files} / 跳过 ${scan.skipped_files} / 失败 ${scan.failed_files}`
+                    : '尚未登录服务器，或还没有扫描记录'
+                }
                 extra={
                   <>
-                    <div
-                      className="lib-prog"
-                      role="progressbar"
-                      aria-valuenow={100}
-                      aria-valuemin={0}
-                      aria-valuemax={100}
-                    >
-                      <i style={{ width: '100%' }}></i>
-                    </div>
+                    {scanning && scan && scan.total_files > 0 ? (
+                      <div
+                        className="lib-prog"
+                        role="progressbar"
+                        aria-valuenow={Math.floor((scan.scanned_files * 100) / scan.total_files)}
+                        aria-valuemin={0}
+                        aria-valuemax={100}
+                      >
+                        <i
+                          style={{
+                            width: `${Math.floor((scan.scanned_files * 100) / scan.total_files)}%`
+                          }}
+                        ></i>
+                      </div>
+                    ) : null}
                     <div className="lib-btns">
                       <Tooltip content="扫描尚未入库的新文件（已在库里的按修改时间跳过）">
                         <button
                           className="lib-primary"
-                          onClick={() => notify('已提交重新扫描 · 只扫新文件')}
+                          disabled={act !== null || scanning}
+                          onClick={() => rescan(false)}
                         >
-                          <Icon name="i-refresh" className="h-3 w-3" />
+                          <Icon
+                            name="i-refresh"
+                            className={`h-3 w-3${act === 'scan' ? ' animate-spin' : ''}`}
+                          />
                           重新扫描
                         </button>
                       </Tooltip>
                       <Tooltip content="忽略缓存：已入库的文件也重新读一遍元数据（改了「标题来源」就该跑它），慢">
                         <button
                           className="btn-soft"
-                          onClick={() => notify('已提交全量扫描 · 会重读已入库文件的元数据')}
+                          disabled={act !== null || scanning}
+                          onClick={() => rescan(true)}
                         >
                           全量扫描
                         </button>
@@ -986,15 +1262,46 @@ export function SettingsPane({
               <Row
                 title="刷新进度"
                 tag
-                sub="上次刷新已完成：成功 601 首，失败 312 首"
+                sub={
+                  meta
+                    ? refreshing
+                      ? `刷新中 · 已完成 ${meta.processed}/${meta.total}${
+                          meta.failed > 0 ? `，失败 ${meta.failed}` : ''
+                        }`
+                      : meta.status === 'idle'
+                        ? '尚未刷新过 · 重新探测元数据缺失的歌曲，只补空缺'
+                        : `上次刷新${REFRESH_STATUS_LABEL[meta.status] ?? meta.status}：成功 ${Math.max(
+                            0,
+                            meta.processed - meta.failed
+                          )} 首${meta.failed > 0 ? `，失败 ${meta.failed} 首` : ''}`
+                    : '尚未登录服务器'
+                }
                 extra={
-                  <button
-                    className="lib-primary wide"
-                    onClick={() => notify('已提交元数据刷新 · 用音频标签覆盖标题')}
-                  >
-                    <Icon name="i-refresh" className="h-3 w-3" />
-                    刷新元数据
-                  </button>
+                  refreshing && meta && meta.total > 0 ? (
+                    <div
+                      className="lib-prog"
+                      role="progressbar"
+                      aria-valuenow={Math.floor((meta.processed * 100) / meta.total)}
+                      aria-valuemin={0}
+                      aria-valuemax={100}
+                    >
+                      <i
+                        style={{ width: `${Math.floor((meta.processed * 100) / meta.total)}%` }}
+                      ></i>
+                    </div>
+                  ) : (
+                    <button
+                      className="lib-primary wide"
+                      disabled={act !== null}
+                      onClick={refreshMeta}
+                    >
+                      <Icon
+                        name="i-refresh"
+                        className={`h-3 w-3${act === 'refresh' ? ' animate-spin' : ''}`}
+                      />
+                      刷新元数据
+                    </button>
+                  )
                 }
               />
             </div>
@@ -1008,10 +1315,7 @@ export function SettingsPane({
                 tag
                 sub="把数据库里文件已经不存在的记录清掉（不动任何文件）"
               >
-                <button
-                  className="btn-soft sm"
-                  onClick={() => notify('已开始清理失效歌曲 · 只删索引不动文件')}
-                >
+                <button className="btn-soft sm" disabled={act !== null} onClick={cleanMissing}>
                   <Icon name="i-trash" className="h-3 w-3" />
                   开始清理
                 </button>
@@ -1022,31 +1326,37 @@ export function SettingsPane({
                 sub="同一段音频的不同副本指纹相同，靠它才能认出改过名的重复。指纹没算完时检测结果不完整。"
                 extra={
                   <>
-                    {/* 全宽变体：四项统计一行排开，与下方全宽按钮组对齐 */}
+                    {/* 全宽变体：四项统计一行排开，与下方全宽按钮组对齐（数字来自指纹状态接口） */}
                     <div className="lib-stat wide">
                       <div>
                         <span>本地歌曲</span>
-                        <b>1541</b>
+                        <b>{fpStatus ? fpStatus.total : '—'}</b>
                       </div>
                       <div>
                         <span>已算指纹</span>
-                        <b>1540</b>
+                        <b>{fpStatus ? fpStatus.computed : '—'}</b>
                       </div>
                       <div>
                         <span>待计算</span>
-                        <b>0</b>
+                        <b>{fpStatus ? fpStatus.missing : '—'}</b>
                       </div>
                       <div>
                         <span>失败</span>
-                        <b className="bad">1</b>
+                        <b className={fpStatus && fpStatus.failed > 0 ? 'bad' : ''}>
+                          {fpStatus ? fpStatus.failed : '—'}
+                        </b>
                       </div>
                     </div>
                     <div className="lib-btns split">
                       <button
                         className="lib-primary join"
-                        onClick={() => notify('已开始检测重复歌曲 · 按音频指纹比对')}
+                        disabled={checkingDup || act !== null}
+                        onClick={checkDup}
                       >
-                        <Icon name="i-fingerprint" className="h-3 w-3" />
+                        <Icon
+                          name="i-fingerprint"
+                          className={`h-3 w-3${checkingDup ? ' animate-spin' : ''}`}
+                        />
                         检测重复
                       </button>
                       <Tooltip content="更多检测选项">
@@ -1080,9 +1390,13 @@ export function SettingsPane({
               <Row title="导出歌单" tag sub="把全部歌单（含曲目顺序）打包成一个 JSON 文件存到本地">
                 <button
                   className="lib-primary sm"
-                  onClick={() => notify('已开始导出歌单 · 曲目顺序一并写入')}
+                  disabled={act !== null}
+                  onClick={exportPlaylistsToFile}
                 >
-                  <Icon name="i-download" className="h-3 w-3" />
+                  <Icon
+                    name="i-download"
+                    className={`h-3 w-3${act === 'export' ? ' animate-spin' : ''}`}
+                  />
                   导出
                 </button>
               </Row>
@@ -1093,9 +1407,13 @@ export function SettingsPane({
               >
                 <button
                   className="btn-soft sm"
-                  onClick={() => notify('已读取备份文件 · 同名歌单按合并策略处理')}
+                  disabled={act !== null}
+                  onClick={importPlaylistsFromFile}
                 >
-                  <Icon name="i-upload" className="h-3 w-3" />
+                  <Icon
+                    name="i-upload"
+                    className={`h-3 w-3${act === 'import' ? ' animate-spin' : ''}`}
+                  />
                   导入
                 </button>
               </Row>
@@ -1550,9 +1868,10 @@ export function SettingsPane({
               >
                 <button
                   role="menuitem"
+                  disabled={act !== null || (fpStatus?.failed ?? 0) === 0}
                   onClick={() => {
                     setDupMenu(null)
-                    notify('已重试识别 · 只处理上次识别失败的曲目')
+                    startFingerprint({ retryFailed: true })
                   }}
                 >
                   <Icon name="i-refresh" className="h-3 w-3" />
@@ -1560,9 +1879,10 @@ export function SettingsPane({
                 </button>
                 <button
                   role="menuitem"
+                  disabled={act !== null || (fpStatus?.failed ?? 0) === 0}
                   onClick={() => {
                     setDupMenu(null)
-                    notify('失败详情 · 上次识别失败 0 条')
+                    showFailedFp()
                   }}
                 >
                   <Icon name="i-info" className="h-3 w-3" />
@@ -1571,9 +1891,10 @@ export function SettingsPane({
                 <i className="dup-sep" />
                 <button
                   role="menuitem"
+                  disabled={act !== null}
                   onClick={() => {
                     setDupMenu(null)
-                    notify('已开始全量重算 · 重建全部指纹，耗时长')
+                    recomputeAll()
                   }}
                 >
                   <Icon name="i-sparkles" className="h-3 w-3" />
