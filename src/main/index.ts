@@ -87,7 +87,13 @@ import {
   type TrayDeps
 } from './tray'
 import { createMainWindow } from './windows'
-import { applyFormOnTop, forgetWindowForm, setMiniFormLayout, setWindowForm } from './window-form'
+import {
+  applyFormOnTop,
+  forgetWindowForm,
+  setMiniFormLayout,
+  setWindowForm,
+  setWindowLoginLock
+} from './window-form'
 
 /**
  * ★ Linux 桌面集成身份（Wayland 的 app_id / X11 的 WM_CLASS）。
@@ -635,6 +641,11 @@ function registerIpcHandlers(): void {
   ipcMain.handle(IPC.windowMiniLayout, (event, layout: MiniWindowLayout) => {
     const win = senderWindow(event)
     if (win) setMiniFormLayout(win, layout)
+  })
+  /* 登录态窗口锁：登录页挂载时锁、离开时解锁（见 window-form.ts setWindowLoginLock） */
+  ipcMain.handle(IPC.windowSetLocked, (event, locked: boolean) => {
+    const win = senderWindow(event)
+    if (win) setWindowLoginLock(win, locked)
   })
   /*
    * 强制重算拖拽区域：Chromium 在首帧算出的 draggable region 偶尔会把

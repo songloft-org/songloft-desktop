@@ -65,6 +65,45 @@ function releaseMaximize(win: BrowserWindow): void {
   win.setFullScreenable(true)
 }
 
+/*
+ * 登录态窗口锁（渲染层 LoginPage 挂载时 true、离开时 false）。
+ *
+ * 与迷你形态的 enforceNonMaximized 同一套思路，但记账独立（antiMaxHandlers 是迷你态
+ * 的）：登录页与迷你条在时间上不重叠（迷你钮在主界面里，登录页没有），分开记不串账。
+ *
+ * locked = true：
+ *   · 先 unmaximize —— 从主界面「切换账号」进来时窗口可能是最大化状态，登录页不该停在上面；
+ *   · setMaximizable(false)：双击 drag 区 / 拖到屏幕边缘的吸附 / Win+上 / 窗口菜单
+ *     的最大化项，Windows 上由它一并禁掉，macOS 禁 zoom；
+ *   · setResizable(false)：拖边拉伸手滑也进不来 —— 窗口保持进入时那一份尺寸；
+ *   · maximize 事件兜底还原：Wayland 下部分合成器（Mutter 的边缘平铺）不一定尊重
+ *     maximizable，与迷你态同一份双保险。
+ * locked = false：全部原样放开（登录成功 / 本地使用离开登录页时）。
+ */
+const loginLockHandlers = new Map<number, () => void>()
+
+export function setWindowLoginLock(win: BrowserWindow, locked: boolean): void {
+  if (win.isDestroyed()) return
+  if (locked) {
+    if (win.isMaximized()) win.unmaximize()
+    win.setMaximizable(false)
+    win.setFullScreenable(false)
+    win.setResizable(false)
+    const block = (): void => {
+      if (!win.isDestroyed() && win.isMaximized()) win.unmaximize()
+    }
+    win.on('maximize', block)
+    loginLockHandlers.set(win.id, block)
+    return
+  }
+  const block = loginLockHandlers.get(win.id)
+  if (block) win.removeListener('maximize', block)
+  loginLockHandlers.delete(win.id)
+  win.setMaximizable(true)
+  win.setFullScreenable(true)
+  win.setResizable(true)
+}
+
 function formOf(win: BrowserWindow): WindowForm {
   return currentForm.get(win.id) ?? 'main'
 }

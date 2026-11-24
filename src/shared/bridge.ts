@@ -68,6 +68,12 @@ export interface SongloftBridge {
     minimize(): Promise<void>
     toggleMaximize(): Promise<boolean>
     close(): Promise<void>
+    /**
+     * 登录态窗口锁（登录页挂载时 true、离开时 false）：锁死当前尺寸、堵死一切最大化
+     * 途径（双击 drag 区 / 拖边吸附 / 系统快捷键 / 窗口菜单），恢复时全数放开。
+     * 迷你形态的「非最大化」是主进程自己管的（window-form.ts），不经过这条路。
+     */
+    setLocked(locked: boolean): Promise<void>
     getState(): Promise<WindowState>
     /**
      * 切换窗口形态：`mini` = 同一窗口缩成迷你条，`main` = 还原。

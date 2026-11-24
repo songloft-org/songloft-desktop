@@ -343,6 +343,14 @@ export function LoginPage() {
   // 离开这一页（登录成功、或按本地使用）时把定时器收掉，别让它再去动一个已经卸下的组件
   useEffect(() => () => window.clearTimeout(hideTimer.current), [])
 
+  // 登录态窗口锁：这一页显示期间锁死尺寸、堵死一切最大化途径（双击 drag 区 / 拖边
+  // 吸附 / 系统快捷键，见 main/window-form.ts 的 setWindowLoginLock）；离开时恢复。
+  // StrictMode 的双挂载是成对的开关，无副作用。
+  useEffect(() => {
+    void window.songloft.window.setLocked(true)
+    return () => void window.songloft.window.setLocked(false)
+  }, [])
+
   const [url, setUrl] = useState('')
   const [name, setName] = useState('')
   // 刻意留空：预填「admin」会让人顺手回车，撞上「用户名或密码不正确」才发现用户名错了
@@ -536,14 +544,12 @@ export function LoginPage() {
       */}
       <div aria-hidden className="titlebar absolute flex-none inset-x-0 top-0 z-2 h-11" />
 
-      {/* 右上角窗口控制：登录页盖掉了主界面的窗控，无边框窗口不能连关闭/最小化都没有。
+      {/* 右上角窗口控制：登录页盖掉了主界面的窗控；最大化按钮不设 —— 登录态窗口
+          已锁死尺寸（window:set-locked），放一颗点了没反应的钮只会让人困惑。
           位置对齐 WinTopBar（钮 h-6 垂直居中于 44px 条 → top 10px；右缘 14px） */}
       <div className="[-webkit-app-region:no-drag] [&_.icon]:h-[13px] [&_.icon]:w-[13px] [&_button.close:hover]:bg-[#E5534B] [&_button.close:hover]:text-white [&_button:hover]:bg-surface-2 [&_button]:text-ink-2 [&_button]:grid [&_button]:h-6 [&_button]:place-items-center [&_button]:rounded-[5px] [&_button]:w-6 absolute flex gap-0.5 right-3.5 top-2.5 z-3">
         <button aria-label="最小化" onClick={() => void window.songloft.window.minimize()}>
           <Icon name="i-min" />
-        </button>
-        <button aria-label="最大化" onClick={() => void window.songloft.window.toggleMaximize()}>
-          <Icon name="i-max" />
         </button>
         <button
           aria-label="关闭"
