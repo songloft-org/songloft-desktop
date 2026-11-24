@@ -47,9 +47,9 @@ const FEATURES = [
 /* 表单元素的共用原子串 */
 
 /** 带图标的字段框：底/边/聚焦态在容器上，input 本体透明。
-    卡片化表单里的层次反转：常态暗一档（surface-2），聚焦亮起（surface）+ accent 边 */
+    非禁用一律白底（surface），禁用（has-[:disabled]）才转灰（surface-2）；聚焦 accent 边 */
 const ICON_FIELD =
-  'bg-surface-2 border-line border border-solid duration-[120ms] flex h-9 items-center gap-2 px-3 rounded-md text-[12.5px] transition-[border-color,background] w-full focus-within:bg-surface focus-within:border-accent'
+  'bg-surface border-line border border-solid duration-[120ms] flex h-9 items-center gap-2 px-3 rounded-md text-[12.5px] transition-[border-color,background] w-full focus-within:border-accent has-[:disabled]:bg-surface-2'
 
 /** ICON_FIELD 里的裸 input：无边无底，尺寸交给容器 */
 const FIELD_INPUT =
@@ -640,17 +640,32 @@ export function LoginPage() {
               onManual={pickManual}
             />
 
-            {/* 备注名：地址为空时禁用（还没指到任何服务器，备注无处附着） */}
-            <div className={`${ICON_FIELD}${url.trim() ? '' : ' opacity-70'}`}>
-              <Icon name="i-folder" className="h-3.5 w-3.5 flex-none text-ink-3" />
-              <input
-                className={FIELD_INPUT}
-                value={name}
-                placeholder="备注名  可选，例如「音乐服务器」"
-                disabled={!url.trim()}
-                onChange={(event) => setName(event.target.value)}
-              />
-            </div>
+            {/* 备注名：手动模式是「草稿态」——虚线 + 略矮，与正式字段区分；
+                已选中服务器（saved）跟随它的备注名，实线正常高。
+                地址为空（还没指到任何服务器）时禁用 */}
+            {mode === 'manual' ? (
+              <div className={`${ICON_FIELD} h-8 border-dashed${url.trim() ? '' : ' opacity-70'}`}>
+                <Icon name="i-tag" className="h-3.5 w-3.5 flex-none text-ink-3" />
+                <input
+                  className={FIELD_INPUT}
+                  value={name}
+                  placeholder="备注名  可选，例如「音乐服务器」"
+                  disabled={!url.trim()}
+                  onChange={(event) => setName(event.target.value)}
+                />
+              </div>
+            ) : (
+              <div className={`${ICON_FIELD}${url.trim() ? '' : ' opacity-70'}`}>
+                <Icon name="i-tag" className="h-3.5 w-3.5 flex-none text-ink-3" />
+                <input
+                  className={FIELD_INPUT}
+                  value={name}
+                  placeholder="备注名  可选，例如「音乐服务器」"
+                  disabled={!url.trim() || hasCreds}
+                  onChange={(event) => setName(event.target.value)}
+                />
+              </div>
+            )}
           </div>
 
           {/* 状态行：探测结果 > 登录错误 > 免密提示 > 手动输入 hint，行高恒定不跳版 */}
@@ -690,7 +705,7 @@ export function LoginPage() {
             <div className={FIELD_HINT}>手动输入服务器地址，用账号密码登录后会自动保存 Token</div>
           )}
 
-          {/* 账号：本机存过这台的凭据时右侧亮锁（账号名跟着凭据存的） */}
+          {/* 账号：选中已保存的凭据时只读（账号名跟着凭据存的，不在此处改） */}
           <div className="flex flex-col gap-1.5">
             <label className="flex items-baseline gap-1.5" htmlFor="login-user">
               <span className={FIELD_LABEL}>账号</span>
@@ -704,17 +719,14 @@ export function LoginPage() {
                 value={username}
                 placeholder="请输入账号"
                 autoComplete="username"
+                disabled={hasCreds}
                 onChange={(event) => setUsername(event.target.value)}
               />
-              {hasCreds ? (
-                <span title="本机已保存这台服务器的登录凭据">
-                  <Icon name="i-lock" className="h-3.5 w-3.5 flex-none text-ink-3" />
-                </span>
-              ) : null}
             </div>
           </div>
 
-          {/* 密码：眼睛切换明文；有凭据且密码留空时亮锁（免密分支的视觉暗示） */}
+          {/* 密码：眼睛切换明文。选中已保存的凭据时只读且显示假圆点 —— 本机只存 Token
+              不存明文密码，这一格只是「凭据已就位」的视觉；提交走免密分支用不上它 */}
           <div className="flex flex-col gap-1.5">
             <label className="flex items-baseline gap-1.5" htmlFor="login-pass">
               <span className={FIELD_LABEL}>密码</span>
@@ -725,17 +737,14 @@ export function LoginPage() {
               <input
                 id="login-pass"
                 className={FIELD_INPUT}
-                type={showPassword ? 'text' : 'password'}
-                value={password}
+                type={showPassword && !hasCreds ? 'text' : 'password'}
+                value={hasCreds ? '••••••••••••' : password}
                 placeholder="请输入密码"
                 autoComplete="current-password"
+                disabled={hasCreds}
                 onChange={(event) => setPassword(event.target.value)}
               />
-              {hasCreds && !password ? (
-                <span title="留空密码即用本机保存的 Token 免密登录">
-                  <Icon name="i-lock" className="h-3.5 w-3.5 flex-none text-ink-3" />
-                </span>
-              ) : (
+              {!hasCreds ? (
                 <button
                   type="button"
                   aria-label={showPassword ? '隐藏密码' : '显示密码'}
@@ -744,7 +753,7 @@ export function LoginPage() {
                 >
                   <Icon name={showPassword ? 'i-eye-off' : 'i-eye'} className="h-3.5 w-3.5" />
                 </button>
-              )}
+              ) : null}
             </div>
           </div>
 
@@ -775,8 +784,8 @@ export function LoginPage() {
               </div>
               <div className="mt-[2px] text-[11px] leading-[1.5] text-ink-3">
                 {tlsOn
-                  ? '已跳过证书校验，可连接使用自签名或已过期证书的服务端'
-                  : '自签名 / 过期证书也可登录，仅建议用于内网与测试环境'}
+                  ? '已跳过证书校验，可连接自签名或过期服务端'
+                  : '自签名 / 过期证书也可登录，仅限内网使用'}
               </div>
             </div>
             <Switch
@@ -784,6 +793,7 @@ export function LoginPage() {
               onChange={(checked) => void update({ skipTlsVerify: checked })}
               className={`switch flex-none${settings.skipTlsVerify ? ' on' : ''}`}
               style={tlsOn ? { background: '#d69e2e' } : undefined}
+              disabled={hasCreds}
               aria-label="忽略证书校验"
             />
           </div>
