@@ -46,9 +46,10 @@ const FEATURES = [
 
 /* 表单元素的共用原子串 */
 
-/** 带图标的字段框：底/边/聚焦态在容器上，input 本体透明（focus-within 统一换面） */
+/** 带图标的字段框：底/边/聚焦态在容器上，input 本体透明。
+    卡片化表单里的层次反转：常态暗一档（surface-2），聚焦亮起（surface）+ accent 边 */
 const ICON_FIELD =
-  'bg-surface border-line border border-solid duration-[120ms] flex h-9 items-center gap-2 px-3 rounded-md text-[12.5px] transition-[border-color,background] w-full focus-within:bg-surface-2 focus-within:border-accent'
+  'bg-surface-2 border-line border border-solid duration-[120ms] flex h-9 items-center gap-2 px-3 rounded-md text-[12.5px] transition-[border-color,background] w-full focus-within:bg-surface focus-within:border-accent'
 
 /** ICON_FIELD 里的裸 input：无边无底，尺寸交给容器 */
 const FIELD_INPUT =
@@ -189,7 +190,7 @@ function ServerSelect({
     <>
       {/* 触发器 = 可编辑 combobox：globe + 地址 input + 备注 pill + 展开钮。
           聚焦或点展开钮都会带出面板；直接打字走 onEditUrl（父组件会把选中态清掉） */}
-      <div ref={boxRef} className={`${ICON_FIELD}${open ? ' border-accent bg-surface-2' : ''}`}>
+      <div ref={boxRef} className={`${ICON_FIELD}${open ? ' border-accent bg-surface' : ''}`}>
         <Icon name="i-globe" className="h-3.5 w-3.5 flex-none text-ink-3" />
         <input
           className={FIELD_INPUT}
@@ -519,7 +520,11 @@ export function LoginPage() {
   }
 
   return (
-    <div className="relative grid h-full grid-cols-2 grid-rows-[minmax(0,1fr)]">
+    /*
+     * 整页底色：surface-2 上压两团极淡的 accent / 青色 radial —— 右列不再是刺眼的大片
+     * 纯白，与左列的品牌渐变同一语言（左列浓、右列淡，视觉重心仍在表单）。
+     */
+    <div className="relative grid h-full grid-cols-2 grid-rows-[minmax(0,1fr)] bg-[radial-gradient(110%_90%_at_85%_0%,color-mix(in_srgb,var(--color-accent)_9%,transparent),transparent_55%),radial-gradient(90%_80%_at_10%_100%,color-mix(in_srgb,#22c3d6_7%,transparent),transparent_55%),var(--color-surface-2)]">
       {/*
         本地使用：回免登录主界面（useAuth.closeLogin，guest 一位 → 主界面）。
         这颗钮是「不连服务器」的常驻出口 —— 点它就一定是本地使用，与登录成功与否无关。
@@ -596,7 +601,7 @@ export function LoginPage() {
         onScroll={trackScroll}
       >
         <form
-          className="flex flex-col gap-3 mb-auto ml-auto mr-auto mt-auto w-[min(390px,100%)]"
+          className="flex flex-col gap-3.5 mb-auto ml-auto mr-auto mt-auto w-[min(390px,100%)] rounded-xl border-line border border-solid bg-surface p-7 shadow-[var(--shadow)]"
           onSubmit={handleSubmit}
         >
           <h2 className="font-semibold m-0 text-[21px] text-ink tracking-[-0.02em]">
