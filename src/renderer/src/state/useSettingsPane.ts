@@ -80,6 +80,16 @@ function validate(patch: Partial<Settings>): void {
   if (patch.themeMode !== undefined && !['light', 'dark', 'auto'].includes(patch.themeMode)) {
     throw new Error('明暗模式不合法')
   }
+  if (
+    patch.accent !== undefined &&
+    patch.accent !== '' &&
+    !/^#[0-9a-fA-F]{6}$/.test(patch.accent)
+  ) {
+    throw new Error('强调色必须是 #rrggbb 形式，或空串（跟随皮肤）')
+  }
+  if (patch.density !== undefined && !['comfortable', 'compact'].includes(patch.density)) {
+    throw new Error('界面密度不合法')
+  }
   if (patch.excludedDirs !== undefined) {
     const dirs = patch.excludedDirs
     if (
@@ -98,6 +108,11 @@ function toAppPatch(settings: Settings): Partial<AppSettings> {
     uiSettings: settings,
     skin: settings.theme,
     theme: settings.themeMode === 'auto' ? 'system' : settings.themeMode,
+    // 外观三项同名双写：applyToDocument（useSettings）读的是顶层那一份，
+    // 而权威在 uiSettings —— 主进程读盘时会把顶层对齐回 uiSettings（见 store.ts load）
+    accent: settings.accent,
+    accentFromCover: settings.accentFromCover,
+    density: settings.density,
     volume: settings.volume / 100,
     playMode: PLAY_MODES[settings.playMode],
     quality: QUALITIES[settings.quality],

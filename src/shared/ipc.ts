@@ -537,6 +537,15 @@ export type SkinId = 'default' | 'forest' | 'sun' | 'sakura' | 'ocean' | 'graphi
 export interface ClientUiSettings {
   theme: SkinId
   themeMode: 'light' | 'dark' | 'auto'
+  /**
+   * 强调色覆盖（#rrggbb）。**空串 = 跟随皮肤**（常态）——皮肤各自带一套 accent token。
+   * 与 AppSettings 顶层同名双写；「跟随封面」开着时它被封面主色临时压过（见 useSettings）。
+   */
+  accent: string
+  /** 强调色跟随封面取色（与 AppSettings 顶层同名双写） */
+  accentFromCover: boolean
+  /** 界面密度：紧凑档把列表行高 46px 压到 38px（与 AppSettings 顶层同名双写） */
+  density: 'comfortable' | 'compact'
   startup: number
   rememberProgress: boolean
   autoNext: boolean
@@ -585,6 +594,7 @@ export const UI_SETTING_RANGES = {
 export type UiRangeKey = keyof typeof UI_SETTING_RANGES
 
 export const UI_BOOLEAN_KEYS = [
+  'accentFromCover',
   'rememberProgress',
   'autoNext',
   'trayIcon',
@@ -600,6 +610,10 @@ export const UI_BOOLEAN_KEYS = [
 export const DEFAULT_UI_SETTINGS: ClientUiSettings = {
   theme: 'default',
   themeMode: 'light',
+  // 空串 = 跟随皮肤（见 ClientUiSettings.accent；与 AppSettings.accent 默认一致）
+  accent: '',
+  accentFromCover: false,
+  density: 'comfortable',
   startup: 0,
   rememberProgress: true,
   autoNext: true,
