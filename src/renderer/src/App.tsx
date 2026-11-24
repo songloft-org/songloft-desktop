@@ -69,7 +69,9 @@ function MiniForm({
   onMode,
   queueOn,
   onRestore,
-  onQueue
+  onQueue,
+  subtitleOn,
+  onSubtitle
 }: {
   track: Track
   playing: boolean
@@ -82,6 +84,9 @@ function MiniForm({
   queueOn: boolean
   onRestore: () => void
   onQueue: () => void
+  /** 桌面歌词窗开着没 + 开关（与主播放条同一个独立歌词窗，迷你形态共用同一份推流） */
+  subtitleOn?: boolean
+  onSubtitle?: () => void
 }) {
   const currentTime = usePlayer((s) => s.currentTime)
   const duration = usePlayer((s) => s.duration)
@@ -104,6 +109,8 @@ function MiniForm({
       onMode={onMode}
       onRestore={onRestore}
       onQueue={onQueue}
+      subtitleOn={subtitleOn}
+      onSubtitle={onSubtitle}
     />
   )
 }
@@ -587,6 +594,8 @@ export function App() {
               queueOn={miniQueueOpen}
               onRestore={restoreMainWindow}
               onQueue={toggleMiniQueue}
+              subtitleOn={subtitleWinOpen}
+              onSubtitle={() => void window.songloft.subtitle.setOpen(!subtitleWinOpen)}
             />
             {miniQueueOpen ? <QueuePanel rows={miniRows} onClose={toggleMiniQueue} /> : null}
           </div>

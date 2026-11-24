@@ -70,7 +70,9 @@ export function MiniBar({
   onMode,
   onToggle,
   onPrev,
-  onNext
+  onNext,
+  subtitleOn,
+  onSubtitle
 }: {
   initialPlaying: boolean
   queueOn: boolean
@@ -91,6 +93,13 @@ export function MiniBar({
   onToggle?: () => void
   onPrev?: () => void
   onNext?: () => void
+  /**
+   * 桌面歌词窗开着没（与主播放条同一颗按钮、同一个独立窗口 —— 迷你形态与主形态
+   * 是同一个 BrowserWindow 同一棵 React 树，歌词快照推流也一直在跑，无需另接）。
+   * 不传 = 原型演示的常亮态。
+   */
+  subtitleOn?: boolean
+  onSubtitle?: () => void
 }) {
   const [localModeIdx, setLocalModeIdx] = useState(1)
   const [localPlaying, setLocalPlaying] = useState(initialPlaying)
@@ -174,7 +183,10 @@ export function MiniBar({
         <div className="m-sep bg-line flex-none h-[13px] w-[1px]"></div>
         <div className="m-actions items-center flex flex-none gap-[3px]">
           <Tooltip content="桌面歌词">
-            <button className={`m-btn on ${MBTN_CORE}`}>
+            <button
+              className={`m-btn${(subtitleOn ?? true) ? ' on' : ''} ${MBTN_CORE}`}
+              onClick={() => onSubtitle?.()}
+            >
               <Icon name="i-cc" />
             </button>
           </Tooltip>
