@@ -38,9 +38,11 @@ import {
 } from '@/api/endpoints'
 import type { ApiClient } from '@/api/client'
 import { formatBytes, formatCount, formatDate, formatRelative, formatVersion } from '@/lib/format'
+import { themes } from '@/lib/data'
 import { requireClient, useAuth } from '@/state/useAuth'
 import { isMetadataRefreshRunning, isScanRunning, useLibrary } from '@/state/useLibrary'
 import { useClientUpdate } from '@/state/useClientUpdate'
+import { useSettings } from '@/state/useSettings'
 import { toast } from '@/state/useToasts'
 import { Icon } from './ui/Icon'
 import { Select, type SelectOption } from './ui/Select'
@@ -67,10 +69,30 @@ import type {
   UploadedServerBinary
 } from '@shared/types'
 
+/* ── 外观分区（强调色 / 明暗）────────────────────────────── */
+
+/** 固定强调色色板：与旧版设置页同一组六色（首个即默认皮肤「暮紫」的主色） */
+const ACCENT_PRESETS = ['#7c5cff', '#22a7d6', '#ee5a8a', '#f08a3c', '#3fb27f', '#c9c2b6'] as const
+
+const MODE_OPTS = [
+  { id: 'auto', label: '跟随系统' },
+  { id: 'light', label: '明亮' },
+  { id: 'dark', label: '暗黑' }
+] as const
+
+// 与标题栏「音乐/扩展」形态切换 segment 同款（WinTopBar/ExtendedMode 的 .segment 类串）
+const MODE_SEG =
+  '[&_button.active]:bg-surface [&_button.active]:text-accent [&_button.active]:font-semibold [&_button.active]:shadow-[0_1px_3px_rgba(0,0,0,.08)] [&_button:not(.active):hover]:text-accent [&_button]:text-ink-3 [&_button]:text-[11px] [&_button]:px-2.5 [&_button]:py-[3px] [&_button]:rounded-[5px] [&_button]:whitespace-nowrap items-center bg-surface-2 border-line border-solid border flex gap-0.5 p-0.5 rounded-[7px]'
+
+/** 色板小方块：26px 圆角块，选中描 2px 墨色边（旧版同款度量，边框走主题 token） */
+const SWATCH =
+  'h-[26px] w-[26px] rounded-[8px] border-solid cursor-pointer flex-none transition-shadow'
+
 // 设置页是单页长滚动：导航项不再是切页 Tab，而是锚点——点一下滚到对应 section；
 // 内容较多的分区再挂子锚点（sub）定位到具体分组，子级展开/收起跟随父级高亮（scroll-spy 驱动）。
 const NAV = [
   { id: 'sec-general', label: '常规', icon: 'i-gear' },
+  { id: 'sec-appearance', label: '外观', icon: 'i-palette' },
   { id: 'sec-play', label: '播放', icon: 'i-play' },
   {
     id: 'sec-library',
@@ -1175,6 +1197,8 @@ export function SettingsPane({
   const openLogin = useAuth((s) => s.openLogin)
   const backendVersion = useAuth((s) => s.backendVersion)
   const loggedIn = authStatus === 'authenticated'
+  // 外观分区：封面取色的当前值在 useSettings store（player-core 播放时从封面推导）
+  const coverAccent = useSettings((s) => s.coverAccent)
   // active 跟着滚动走（scroll-spy），activeSub 在挂了子锚点的分区里指向当前子块
   const [active, setActive] = useState<string>('sec-general')
   const [activeSub, setActiveSub] = useState<string>('')
@@ -2122,6 +2146,140 @@ export function SettingsPane({
                 恢复默认
               </button>
             </div>
+          </section>
+
+          <section id="sec-appearance" className="set-pane on mb-8" aria-label="外观">
+            <SecTitle label="外观" />
+            <Row title="主题模式" sub="跟随系统时随系统的浅色 / 深色偏好实时切换">
+              <div className="sr-ctl">
+                <div className={MODE_SEG} role="group" aria-label="主题模式">
+                  {MODE_OPTS.map((m) => (
+                    <button
+                      key={m.id}
+                      className={settings.themeMode === m.id ? 'active' : ''}
+                      onClick={() => set('themeMode')(m.id)}
+                    >
+                      {m.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            </Row>
+            {/* 皮肤卡：与原「换肤」浮层同一套 theme-card / tp-* 样式（theme.css），344px 双列 */}
+            <Row title="配色皮肤" sub="对所有形态与插件全局生效">
+              <div className="sr-ctl">
+                <span className="sr-val">
+                  {themes.find((t) => t.id === settings.theme)?.label ?? ''}
+                </span>
+              </div>
+            </Row>
+            <div className="theme-grid grid gap-2.5 w-[344px] max-w-full grid-cols-[1fr_1fr]">
+              {themes.map((t) => (
+                <div
+                  key={t.id}
+                  className={`theme-card${settings.theme === t.id ? ' active' : ''}`}
+                  onClick={() => set('theme')(t.id)}
+                >
+                  <div className={`tp tp-${t.id}${settings.themeMode === 'dark' ? ' dk' : ''}`}>
+                    <div className="tp-top">
+                      <i></i>
+                      <i></i>
+                      <i></i>
+                    </div>
+                    <div className="tp-bd">
+                      <div className="tp-side">
+                        <i></i>
+                        <i></i>
+                        <i></i>
+                      </div>
+                      <div className="tp-main">
+                        <div className="tp-head">
+                          <i className="tp-cv"></i>
+                          <span className="tp-tx">
+                            <i></i>
+                            <i></i>
+                          </span>
+                        </div>
+                        <i className="tp-prog">
+                          <i></i>
+                        </i>
+                        <i className="tp-line"></i>
+                        <i className="tp-line s"></i>
+                      </div>
+                    </div>
+                  </div>
+                  <div className="tn">
+                    {t.label}
+                    <Icon name="i-check" className="check" />
+                  </div>
+                </div>
+              ))}
+            </div>
+            <Row
+              title="强调色跟随封面"
+              sub={
+                coverAccent
+                  ? `当前由封面推导：${coverAccent} —— 换歌时界面色调平滑过渡`
+                  : '播放时从封面提取主色，让界面色调跟着专辑走'
+              }
+            >
+              <Toggle on={settings.accentFromCover} onChange={set('accentFromCover')} />
+            </Row>
+            <Row
+              title="固定强调色"
+              sub="关闭「跟随封面」后生效；选「跟随皮肤」回到皮肤自带的那套颜色"
+            >
+              <div className="sr-ctl flex flex-wrap items-center gap-1.5">
+                {/* 跟随皮肤：对角双色块（空串 accent = 跟随皮肤 token） */}
+                <button
+                  className={`${SWATCH} border ${
+                    settings.accent === '' ? 'border-2 border-ink' : 'border-line'
+                  } bg-[linear-gradient(135deg,var(--color-surface-2)_48%,var(--color-accent)_48%,var(--color-accent)_52%,var(--color-surface-2)_52%)]`}
+                  aria-label="强调色跟随皮肤"
+                  title="跟随皮肤"
+                  onClick={() => set('accent')('')}
+                />
+                {ACCENT_PRESETS.map((preset) => (
+                  <button
+                    key={preset}
+                    className={`${SWATCH} ${
+                      settings.accent.toLowerCase() === preset
+                        ? 'border-2 border-ink'
+                        : 'border border-line'
+                    }`}
+                    style={{ background: preset }}
+                    aria-label={`使用强调色 ${preset}`}
+                    title={preset}
+                    onClick={() => set('accent')(preset)}
+                  />
+                ))}
+                <input
+                  type="color"
+                  aria-label="自定义强调色"
+                  value={settings.accent || '#7c5cff'}
+                  onChange={(event) => set('accent')(event.target.value)}
+                  className="h-[26px] w-[34px] cursor-pointer border-0 bg-transparent p-0"
+                />
+              </div>
+            </Row>
+            <Row title="界面密度" sub="紧凑档把列表行高从 46px 压到 38px，一屏多看几首">
+              <div className="sr-ctl">
+                <div className={MODE_SEG} role="group" aria-label="界面密度">
+                  <button
+                    className={settings.density === 'comfortable' ? 'active' : ''}
+                    onClick={() => set('density')('comfortable')}
+                  >
+                    舒适
+                  </button>
+                  <button
+                    className={settings.density === 'compact' ? 'active' : ''}
+                    onClick={() => set('density')('compact')}
+                  >
+                    紧凑
+                  </button>
+                </div>
+              </div>
+            </Row>
           </section>
 
           <section id="sec-play" className="set-pane on mb-8" aria-label="播放">
