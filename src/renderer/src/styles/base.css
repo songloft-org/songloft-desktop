@@ -20,14 +20,28 @@ html {
   --win-inset: 10px;
   /* 标题栏高度：满窗播放要把上边界伸到它底下（见 .fullplayer），两处读同一个值 */
   --titlebar-h: 44px;
-  /* 播放条高度（h-14）与歌曲行高：行窗口化按 --row-h 折算，两块读同一份 */
+  /* 播放条高度（h-14）：行窗口化按 --row-h 折算的旧口径已随虚拟化列表移除，
+     现在 --row-h 只服务列表行的密度样式（wbui.ts 的 ROW/MQ_ROW） */
   --playerbar-h: 56px;
-  --row-h: 46px;
+  /* ── 界面密度（data-density）──「舒适」档的基线（= 重建后的实际度量）：
+     行高 28 / 行内封面 26 / 列间距 10 / 主字 11 / 次字 10 / 微字 9.5 */
+  --row-h: 28px;
+  --row-cover: 26px;
+  --row-gap: 10px;
+  --row-fs: 11px;
+  --row-fs-sub: 10px;
+  --row-fs-micro: 9.5px;
 }
 
-/* 紧凑密度：只压行高与控件高度，字号不动（字号一变小，10.5px 那档就读不清了） */
+/* 紧凑密度：行高 / 封面 / 间距 / 字号一起收 —— 两个字号的差额各让 1px，
+   保证 9-10px 那档缩下去仍读得清（9.5 → 8.5 是底线，再小就糊了） */
 html[data-density='compact'] {
-  --row-h: 38px;
+  --row-h: 24px;
+  --row-cover: 20px;
+  --row-gap: 7px;
+  --row-fs: 10px;
+  --row-fs-sub: 9px;
+  --row-fs-micro: 8.5px;
 }
 
 /* 原型里的 chip 是拼在 className 上的一长串任意值；页面里要用同一个观感，

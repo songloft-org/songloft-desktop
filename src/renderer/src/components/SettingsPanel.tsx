@@ -2503,7 +2503,10 @@ export function SettingsPane({
                 </Row>
               </>
             ) : null}
-            <Row title="界面密度" sub="紧凑档把列表行高从 46px 压到 38px，一屏多看几首">
+            <Row
+              title="界面密度"
+              sub="紧凑档收紧行高、封面、列间距与字号，一屏多看几首；两档即时切换"
+            >
               <div className="sr-ctl">
                 <div className={MODE_SEG} role="group" aria-label="界面密度">
                   <button

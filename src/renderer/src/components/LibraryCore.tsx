@@ -18,7 +18,7 @@ export function ListHead({
   withTime?: boolean
 }) {
   return (
-    <div className="lt-head [&_.c-a]:h-0 [&_.c-act]:h-0 [&_.c-bd]:h-0 [&_span]:text-ink-3 [&_span]:text-[9px] [&_span]:tracking-[.4px] [&_span]:whitespace-nowrap items-center flex flex-none gap-2.5 h-4 mb-0.5 px-1.5 py-0">
+    <div className="lt-head [&_.c-a]:h-0 [&_.c-act]:h-0 [&_.c-bd]:h-0 [&_span]:text-ink-3 [&_span]:text-[9px] [&_span]:tracking-[.4px] [&_span]:whitespace-nowrap items-center flex flex-none gap-[var(--row-gap)] h-4 mb-0.5 px-1.5 py-0">
       <span className="c-n">#</span>
       <span className="c-a"></span>
       <span className="c-t">歌曲</span>
