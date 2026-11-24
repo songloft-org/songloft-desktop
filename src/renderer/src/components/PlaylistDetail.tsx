@@ -14,7 +14,10 @@ import { Tooltip } from './ui/Tooltip'
 import { menuKeys, ptRect, useRmenu } from './rmenu'
 import { InfiniteFoot, useInfinite } from '@/lib/infinite'
 import { markFresh, useStaleReload } from '@/lib/stale'
+import { useSelectAllShortcut } from '@/lib/use-select-all-shortcut'
+import { toast as pushToast } from '@/state/useToasts'
 import { useDismissOnOutside } from '@/lib/use-dismiss-on-outside'
+import { SelectionBar } from './SelectionBar'
 
 export type Playlist = {
   key: string
@@ -160,6 +163,7 @@ export function PlaylistDetail({
     setPlayId('')
     // 滚动层=详情根（paneRef）：列表根已切 flow 外滚形态，不再自身可滚
     paneRef.current?.scrollTo(0, 0)
+    clearSel() // 重新读取后行集可能整个换掉，选中集一并作废
     loadSongs() // 真数据源：重新拉一遍歌单歌曲
     notify('已重新读取「' + playlist.name + '」')
     window.setTimeout(() => setRefreshing(false), 720)
@@ -194,6 +198,12 @@ export function PlaylistDetail({
     // 本地先摘掉（界面即时反馈），后端成功与否 store 自带 toast
     setRawSongs((list) => list.filter((x) => String(x.id) !== id))
     if (playId === id) setPlayId('')
+    setSelIds((prev) => {
+      if (!prev.has(id)) return prev
+      const next = new Set(prev)
+      next.delete(id)
+      return next
+    })
     void usePlaylists.getState().removeSong(plId, Number(id))
     notify('已从歌单移除「' + s.t + '」')
   }
@@ -295,9 +305,88 @@ export function PlaylistDetail({
       return a.t.localeCompare(b.t, 'zh')
     })
 
-  // 无限滚动分页（详情列表为 LT 内滚形态：滚动容器是列表根自身，哨兵由 footer 渲染在根内）。
-  // 换歌单 / 改搜索 / 隐藏切换重置；纯排序与分类分组不重置。
+  // 无限滚动分页（详情列表为外滚形态：滚动层是详情根自身，列表根 flow 不自带滚动，
+  // 哨兵由 footer 渲染在根内）。换歌单 / 改搜索 / 隐藏切换重置；纯排序与分类分组不重置。
   const inf = useInfinite(visible, { resetKey: `${playlist.key}:${q}:${String(showHidden)}` })
+
+  // ── 多选（旧 renderer PlaylistDetailPage 同款模型：行选中集 + 「全选整份筛选」一态）──
+  // 生效中的选中集是**推导**而不是快照：allPicked 时 pickedIds 直接含全部可见行，
+  // 无限滚动往后渲染的新行天然在选中范围里（「二次全选后，滚动继续加载的歌曲
+  // 也处于选中状态」就是这么成立的）。
+  const [selIds, setSelIds] = useState<Set<string>>(new Set())
+  const [allPicked, setAllPicked] = useState(false)
+  const clearSel = useCallback(() => {
+    setSelIds(new Set())
+    setAllPicked(false)
+  }, [])
+  // 换歌单 / 改搜索 / 隐藏切换：resetKey 变了，行与选中集的对应关系作废，整体清空
+  // （排序 / 分类只是重排同一批行，id 语义仍然成立，不清）
+  useEffect(clearSel, [q, showHidden, playlist.key, clearSel])
+
+  const pickedIds = useMemo(
+    () => (allPicked ? new Set(visible.map((s) => s.id)) : selIds),
+    [allPicked, visible, selIds]
+  )
+  /** 选中集的歌（按可见行序）——播放 / 入队的顺序就是列表顺序 */
+  const pickedSongs = useMemo(
+    () => visible.filter((s) => pickedIds.has(s.id)),
+    [visible, pickedIds]
+  )
+  const pickedRaw = useMemo(() => {
+    const byId = new Map(rawSongs.map((s) => [String(s.id), s]))
+    return pickedSongs.map((r) => byId.get(r.id)).filter((s): s is ServerSong => s !== undefined)
+  }, [pickedSongs, rawSongs])
+  const pickedFavAll = pickedSongs.length > 0 && pickedSongs.every((s) => favs.has(s.id))
+
+  // Ctrl/⌘+A 两段式全选（lib/use-select-all-shortcut，旧 renderer 同口径）：整份筛选虽然
+  // 都在手（≤500 一次拉全），但无限滚动只渲染了前几页 ——「第一下选已渲染的，再按一次
+  // 扩到整份」的分层照旧成立。
+  useSelectAllShortcut({
+    active: Boolean(active),
+    loaded: inf.loaded,
+    total: inf.total,
+    hasMore: !inf.done,
+    onSelectAllRows: () => {
+      setAllPicked(false)
+      setSelIds(new Set(inf.items.map((s) => s.id)))
+    },
+    onSelectAllIds: () => {
+      setAllPicked(true)
+      setSelIds(new Set(visible.map((s) => s.id)))
+    },
+    tip: (message) => pushToast(message)
+  })
+
+  // ── 多选操作条的动作（播放 / 入队按可见行序；收藏与移除复用本页既有口径）──
+  const playPicked = () => {
+    if (!pickedRaw.length) return
+    setPlayId(pickedSongs[0].id)
+    void usePlayer.getState().playSongs(pickedRaw, 0, playCtx)
+    notify('播放选中的 ' + pickedSongs.length + ' 首 · 从「' + pickedSongs[0].t + '」开始')
+  }
+  const queuePicked = () => {
+    if (!pickedRaw.length) return
+    usePlayer.getState().addToQueue(pickedRaw, 'end')
+    notify('已把选中的 ' + pickedSongs.length + ' 首加入播放队列')
+  }
+  const favPicked = () => {
+    const target = !pickedFavAll
+    for (const row of pickedSongs) {
+      void usePlaylists.getState().setFavorite(Number(row.id), target)
+    }
+    notify(target ? '已收藏选中的 ' + pickedSongs.length + ' 首' : '已取消收藏选中的歌曲')
+  }
+  const removePicked = () => {
+    const ids = new Set(pickedSongs.map((s) => s.id))
+    // 本地先摘掉（界面即时反馈），后端成功与否 store 自带 toast
+    setRawSongs((list) => list.filter((x) => !ids.has(String(x.id))))
+    if (playId && ids.has(playId)) setPlayId('')
+    for (const row of pickedSongs) {
+      void usePlaylists.getState().removeSong(plId, Number(row.id))
+    }
+    clearSel()
+    notify('已从歌单移除 ' + pickedSongs.length + ' 首')
+  }
 
   const total = live.length
   const loc = live.filter((s) => s.src === 'loc').length
@@ -568,12 +657,20 @@ export function PlaylistDetail({
             view={view}
             current={currentId ?? playId}
             selected={null}
+            selection={pickedIds}
+            /* 单击 / Ctrl / Shift 的选中语义在库层裁决（见 LibraryList.rowClick）；
+               手动点选即退出「全选整份筛选」，选中集以最后一次操作为准 */
+            onSelectionChange={(ids) => {
+              setAllPicked(false)
+              setSelIds(new Set(ids))
+            }}
+            /* 多选模型接管了单击（不再点亮 playId 高亮）；起播由双击 / 菜单承担 */
+            onSelect={() => undefined}
             withSrc
             withAct
             favs={favs}
             moreId={menu?.id}
             footer={<InfiniteFoot inf={inf} />}
-            onSelect={(id) => setPlayId((p) => (p === id ? '' : id))}
             onPlay={(id) => {
               setPlayId(id)
               playRow(id)
@@ -593,6 +690,21 @@ export function PlaylistDetail({
           </div>
         )}
       </div>
+
+      {/* 多选操作条：≥2 首才出现（单项时行上的按钮 / 右键菜单都够用）；
+          sticky 在滚动层（详情根）底部，滚到哪都钉在窗底 */}
+      {pickedSongs.length > 1 ? (
+        <SelectionBar
+          count={pickedSongs.length}
+          selectAll={allPicked}
+          favAll={pickedFavAll}
+          onPlay={playPicked}
+          onQueue={queuePicked}
+          onFav={favPicked}
+          onRemove={removePicked}
+          onClear={clearSel}
+        />
+      ) : null}
 
       {editing ? (
         <div
