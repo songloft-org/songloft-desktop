@@ -233,6 +233,19 @@ html[data-form='mini'] body {
   visibility: hidden;
 }
 
+/*
+ * 页面保活容器：pane 一旦访问过就常驻挂载，切走只 display:none（DOM 与组件 state 全保留，
+ * 分页进度 / 滚动位置 / 筛选状态都不丢，切回零请求）。display:none 而非 visibility:hidden：
+ * 不参与布局，无限滚动的 IO 哨兵在隐藏期间也不会误触发。
+ */
+.page-keep {
+  min-width: 0;
+}
+
+.page-keep[data-hidden='true'] {
+  display: none;
+}
+
 /* 标题栏压在满窗播放之上：满窗是原生面上的浮层，但标题栏是唯一的拖拽区与关闭入口，
    不能被它吃掉。满窗时标题栏换成透明底，让两块的底色是**同一张**。 */
 .win-topbar {
