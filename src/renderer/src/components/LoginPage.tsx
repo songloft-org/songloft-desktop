@@ -29,6 +29,7 @@ import { useSettingsPane } from '@/state/useSettingsPane'
 import { useCloseOnSurfaceChange } from '@/state/useSurfaceClose'
 import { toast } from '@/state/useToasts'
 import { Icon } from './ui/Icon'
+import { Tooltip } from './ui/Tooltip'
 
 /** 指针离右边缘多近算「到了右边缘」（px）：滚动条本身 10px 宽，再留一点余量 */
 const SCROLL_EDGE = 24
@@ -266,7 +267,8 @@ function ServerSelect({
                     type="button"
                     role="option"
                     aria-selected={selectedUrl === server.url}
-                    className="border-0 bg-transparent cursor-pointer flex flex-1 flex-col gap-[2px] items-start min-w-0 p-0 text-left transition-none"
+                    disabled={busy}
+                    className="border-0 bg-transparent cursor-pointer disabled:cursor-default disabled:opacity-60 flex flex-1 flex-col gap-[2px] items-start min-w-0 p-0 text-left transition-none"
                     onClick={() => {
                       onPick(server)
                       setOpen(false)
@@ -303,7 +305,8 @@ function ServerSelect({
               type="button"
               role="option"
               aria-selected={!cur}
-              className={`border-0 bg-transparent cursor-pointer flex w-full flex-none gap-1.5 items-center justify-center px-2 py-2 text-[12px] text-accent transition-none${manualIdx === hi ? ' bg-surface-2' : ''}`}
+              disabled={busy}
+              className={`border-0 bg-transparent cursor-pointer disabled:cursor-default disabled:opacity-60 flex w-full flex-none gap-1.5 items-center justify-center px-2 py-2 text-[12px] text-accent transition-none${manualIdx === hi ? ' bg-surface-2' : ''}`}
               onMouseEnter={() => setHi(manualIdx)}
               onClick={() => {
                 onManual()
@@ -618,15 +621,17 @@ export function LoginPage() {
                 <span className={FIELD_LABEL}>服务器地址</span>
                 <span className={FIELD_LABEL_EN}>Server URL</span>
               </label>
-              <button
-                type="button"
-                className={BTN_LINK}
-                disabled={probing}
-                onClick={() => void handleProbe()}
-              >
-                {probing ? <Icon name="i-refresh" className="h-3 w-3 animate-spin" /> : null}
-                {probing ? '测试中…' : '测试连接'}
-              </button>
+              <Tooltip content="只测连通性，不登录">
+                <button
+                  type="button"
+                  className={BTN_LINK}
+                  disabled={probing}
+                  onClick={() => void handleProbe()}
+                >
+                  {probing ? <Icon name="i-refresh" className="h-3 w-3 animate-spin" /> : null}
+                  {probing ? '测试中…' : '测试连接'}
+                </button>
+              </Tooltip>
             </div>
             <ServerSelect
               servers={servers}
