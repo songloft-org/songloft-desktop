@@ -118,7 +118,7 @@ export function BigScreen({
     // 就是 auto，内层 .bigscreen 的 h-full 解析不出来 —— 大屏塌成内容高，底下主界面露出
     <div className="@container/big h-full">
       <div
-        className={`bigscreen [&.rel]:relative overflow-hidden bg-surface/68 backdrop-blur-2xl backdrop-saturate-150 [&_.ctrl-row]:pl-15 [&_.ctrl-row]:pr-15 [&_.playbar]:bg-transparent flex h-full flex-col relative ${closing ? 'animate-big-out' : 'animate-big-in'}`}
+        className={`bigscreen [&.rel]:relative overflow-hidden bg-surface/55 shadow-[inset_0_1px_0_0_rgba(255,255,255,.16)] backdrop-blur-2xl backdrop-saturate-150 [&_.ctrl-row]:pl-15 [&_.ctrl-row]:pr-15 [&_.playbar]:bg-transparent flex h-full flex-col relative ${closing ? 'animate-big-out' : 'animate-big-in'}`}
       >
         {/* 沉浸氛围层：accent 光晕两团 + 顶部 accent-soft 渐弱洗色，全部读主题 token，明暗/换肤自适应 */}
         <div className="pointer-events-none absolute inset-0 z-0">
@@ -134,19 +134,21 @@ export function BigScreen({
             <Icon name="i-chev-down" />
             退出大屏
           </button>
+          {/* 窗口控制：与 WinTopBar 同一颗 class 串、同三个动作 —— 大屏盖住了顶栏，
+              这三颗是全窗唯一能最小化 / 最大化 / 关闭的入口，缺了点击就没人响应 */}
           <div className="win-ctrls [&_.icon]:h-[13px] [&_.icon]:w-[13px] [&_button.close:hover]:bg-[#E5534B] [&_button.close:hover]:text-white [&_button:hover]:bg-surface-2 [&_button]:text-ink-2 [&_button]:grid [&_button]:h-6 [&_button]:place-items-center [&_button]:rounded-[5px] [&_button]:w-6 items-center flex gap-0.5 ml-0.5">
             <Tooltip content="最小化">
-              <button>
+              <button onClick={() => void window.songloft.window.minimize()}>
                 <Icon name="i-min" />
               </button>
             </Tooltip>
             <Tooltip content="最大化">
-              <button>
+              <button onClick={() => void window.songloft.window.toggleMaximize()}>
                 <Icon name="i-max" />
               </button>
             </Tooltip>
             <Tooltip content="关闭">
-              <button className="close">
+              <button className="close" onClick={() => void window.songloft.window.close()}>
                 <Icon name="i-close" />
               </button>
             </Tooltip>
