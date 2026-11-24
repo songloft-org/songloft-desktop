@@ -1,8 +1,11 @@
 import { useEffect, useRef, useState } from 'react'
 import { CoverArt, Icon } from './ui/Icon'
 import { CoverImg } from './ui/CoverImg'
+import { PlayerProgress } from './PlayerProgress'
 import { QueuePanel } from './QueuePanel'
 import { Tooltip } from './ui/Tooltip'
+import { formatDuration, sec } from '@/lib/format'
+import { usePlayer } from '@/state/usePlayer'
 import type { Track } from '@/lib/data'
 
 export const MODES = [
@@ -52,6 +55,21 @@ export function PlayerBar({
   // 队列浮层：播放条贴窗口底，浮层向上展开；点播放条以外收起，Esc 同效
   const [queueOpen, setQueueOpen] = useState(false)
   const barRef = useRef<HTMLDivElement | null>(null)
+
+  /*
+   * 进度与时间（接真播放状态）：duration 优先用播放器实时值（流媒体的元数据时长），
+   * 没有再退曲目元数据；scrub 由本组件持有，拖动期间时间行跟手（见 PlayerProgress）。
+   */
+  const currentTime = usePlayer((s) => s.currentTime)
+  const playerDuration = usePlayer((s) => s.duration)
+  const seek = usePlayer((s) => s.seek)
+  const seekBy = usePlayer((s) => s.seekBy)
+  const [scrub, setScrub] = useState<number | null>(null)
+  const metaDuration = sec(track.duration)
+  const duration =
+    playerDuration > 0 ? playerDuration : Number.isNaN(metaDuration) ? 0 : metaDuration
+  const position = scrub ?? currentTime
+
   useEffect(() => {
     if (!queueOpen) return
     const onDown = (e: MouseEvent) => {
@@ -92,9 +110,14 @@ export function PlayerBar({
   )
   return (
     <div ref={barRef} className="playbar bg-surface border-line border-t relative">
-      <div className="progress-top [&_i::after]:bg-accent [&_i::after]:content-[''] [&_i::after]:h-2 [&_i::after]:absolute [&_i::after]:rounded-full [&_i::after]:-right-1 [&_i::after]:top-[-2.5px] [&_i::after]:w-2 [&_i]:bg-accent [&_i]:block [&_i]:h-full [&_i]:relative [&_i]:w-[38%] bg-line h-[3px] left-0 absolute right-0 top-[-1px] z-2">
-        <i></i>
-      </div>
+      <PlayerProgress
+        duration={duration}
+        position={currentTime}
+        scrub={scrub}
+        onScrub={setScrub}
+        onSeek={seek}
+        onSeekBy={seekBy}
+      />
       <div className="ctrl-row [&_.icon-btn]:h-6.5 [&_.icon-btn]:w-6.5 items-center grid gap-3 grid-cols-[1fr_auto_1fr] h-14 pb-0 pt-1.5 px-4">
         <div className="ctrl-left items-center flex gap-2.5 min-w-0">
           {expandable ? <Tooltip content="点击进入大屏">{thumb}</Tooltip> : thumb}
@@ -144,7 +167,7 @@ export function PlayerBar({
         </div>
         <div className="ctrl-right items-end flex flex-col gap-[3px]">
           <div className="time [&_b]:text-ink-2 [&_b]:font-semibold text-ink-3 text-[11px] whitespace-nowrap">
-            <b>01:24</b> / {track.duration}
+            <b>{formatDuration(position)}</b> / {formatDuration(duration)}
           </div>
           <div className="ctrl-right-actions items-center flex gap-1">
             <Tooltip content="桌面歌词">
