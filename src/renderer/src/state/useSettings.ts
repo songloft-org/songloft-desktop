@@ -60,6 +60,53 @@ function applyAccent(root: HTMLElement, accent: string, dark: boolean): void {
   root.style.setProperty('--on-accent', readableTextOn(accent))
 }
 
+/*
+ * 自定义主题的底色 / 文字色覆盖与派生（applyAccent 的同构推广）。
+ *
+ * 种子只有两个（surface / ink，明亮暗黑各一份，空 = 跟随所选皮肤）；其余派生色
+ * 用 color-mix 从「生效值」自动协调 —— 用户挑的两个色保证主基调，派生档保持层级关系：
+ *   · surface-2 = 生效墨色  6% 混 生效底色   （次级底：略深于面板底）
+ *   · stage     = 生效墨色  9% 混 生效底色   （舞台底：比次级底再深一档）
+ *   · line      = 生效墨色 14% 混 生效底色   （边线：低对比，可读但不抢）
+ *   · ink-2     = 生效墨色 62% 混 生效底色   （次级文字）
+ *   · ink-3     = 生效墨色 38% 混 生效底色   （弱文字）
+ *   · accent-soft = 生效主题色 14% 混 生效底色（applyAccent 已写，这里按新底色重算）
+ * 「生效值」= 种子非空用种子，否则 var(--color-*) 引用皮肤值（**不能**写
+ * `--x: var(--x)` —— CSS 自引用是循环引用，属性会整条失效）。
+ * 只调其中一个种子时另一个仍指皮肤值，派生照样成立；两个都空则全部还原预设。
+ * shadow / mask / sk-shine 三个氛围件不派生，保持预设值。
+ */
+function applySurfaceInk(root: HTMLElement, surfaceSeed: string, inkSeed: string): void {
+  const KEYS = [
+    '--color-surface',
+    '--color-surface-2',
+    '--color-stage',
+    '--color-line',
+    '--color-ink',
+    '--color-ink-2',
+    '--color-ink-3',
+    '--color-accent-soft'
+  ] as const
+  if (!surfaceSeed && !inkSeed) {
+    for (const key of KEYS) root.style.removeProperty(key)
+    return
+  }
+  if (surfaceSeed) root.style.setProperty('--color-surface', surfaceSeed)
+  if (inkSeed) root.style.setProperty('--color-ink', inkSeed)
+  // 引用而不是自指：皮肤值从这里来（accent 已由 applyAccent 写好具体值或还原皮肤）
+  const surface = surfaceSeed || 'var(--color-surface)'
+  const ink = inkSeed || 'var(--color-ink)'
+  root.style.setProperty('--color-surface-2', `color-mix(in srgb, ${ink} 6%, ${surface})`)
+  root.style.setProperty('--color-stage', `color-mix(in srgb, ${ink} 9%, ${surface})`)
+  root.style.setProperty('--color-line', `color-mix(in srgb, ${ink} 14%, ${surface})`)
+  root.style.setProperty('--color-ink-2', `color-mix(in srgb, ${ink} 62%, ${surface})`)
+  root.style.setProperty('--color-ink-3', `color-mix(in srgb, ${ink} 38%, ${surface})`)
+  root.style.setProperty(
+    '--color-accent-soft',
+    `color-mix(in srgb, var(--color-accent) 14%, ${surface})`
+  )
+}
+
 function applyToDocument(settings: AppSettings, coverAccent: string | null): void {
   const root = document.documentElement
   const prefersDark = window.matchMedia('(prefers-color-scheme: dark)').matches
@@ -79,6 +126,13 @@ function applyToDocument(settings: AppSettings, coverAccent: string | null): voi
    */
   const accent = settings.accentFromCover && coverAccent ? coverAccent : settings.accent
   applyAccent(root, accent, dark)
+
+  // 自定义主题的底色 / 文字色：明亮 / 暗黑各取各的种子（见 applySurfaceInk 的派生关系）
+  applySurfaceInk(
+    root,
+    dark ? settings.surfaceDark : settings.surfaceLight,
+    dark ? settings.inkDark : settings.inkLight
+  )
 
   /*
    * `--glass` 传的是**无单位数字**（0–100）而不是百分比：单位由样式表在使用处补
