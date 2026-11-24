@@ -88,6 +88,7 @@ export function MiniBar({
   duration,
   onSeek,
   onSeekBy,
+  onScrubChange,
   liked,
   onLike,
   volume,
@@ -137,6 +138,11 @@ export function MiniBar({
   duration?: number
   onSeek?: (seconds: number) => void
   onSeekBy?: (delta: number) => void
+  /**
+   * 拖动期间的位置回报（秒；松手 / 取消回 null）——调用方拿它让时间读数跟手
+   * （与 PlayerBar 把 scrub 提到调用方是同一件事，只是方向反过来）。
+   */
+  onScrubChange?: (seconds: number | null) => void
   /** 喜欢（当前曲目收没收藏）。不传 = 原型演示的本地开关 */
   liked?: boolean
   onLike?: () => void
@@ -316,22 +322,28 @@ export function MiniBar({
           e.preventDefault()
           progRef.current?.setPointerCapture(e.pointerId)
           dragging.current = true
-          setScrubRatio(ratioAt(e.clientX))
+          const r = ratioAt(e.clientX)
+          setScrubRatio(r)
+          onScrubChange?.(r * (duration ?? 0))
         }}
         onPointerMove={(e) => {
           if (!dragging.current) return
-          setScrubRatio(ratioAt(e.clientX))
+          const r = ratioAt(e.clientX)
+          setScrubRatio(r)
+          onScrubChange?.(r * (duration ?? 0))
         }}
         onPointerUp={(e) => {
           if (!dragging.current || duration === undefined) return
           dragging.current = false
           const r = ratioAt(e.clientX)
           setScrubRatio(null)
+          onScrubChange?.(null)
           onSeek?.(r * duration)
         }}
         onPointerCancel={() => {
           dragging.current = false
           setScrubRatio(null)
+          onScrubChange?.(null)
         }}
         onKeyDown={(e) => {
           if (!canScrub) return

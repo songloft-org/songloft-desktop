@@ -23,6 +23,7 @@ import { WinTopBar } from './components/WinTopBar'
 import type { PaneId, Track } from './lib/data'
 import { gradOf } from './lib/grad-of'
 import { rowDuration } from './lib/song-row'
+import { sec } from '@/lib/format'
 import { subscribeCastState, useDlna } from './state/dlna'
 import { useAuth } from './state/useAuth'
 import { primeAudio, usePlayer } from './state/usePlayer'
@@ -58,6 +59,10 @@ function fmtMiniTime(seconds: number): string {
  * 迷你形态的播放条。★ 时间读数（currentTime）只在**这一层**订阅 —— 迷你条每秒
  * 都要刷新读数，如果让 App 根订阅，整棵树（12 个页面槽 + 侧栏 + 播放条）都得跟着
  * 每秒重渲；包一层后每秒重渲只发生在这一小块。其余 props 由父层传（低频变化）。
+ *
+ * 音量 / 收藏 / DLNA / seek 的接线与 PlayerBar **同一套口径**（见 PlayerBar 里的
+ * 说明）：滑条不必按投送分流（applyStatus 已把设备音量写进 player.volume），
+ * 「静音」必须分流（音箱是另一台设备，本机 muted 对它无效）。
  */
 function MiniForm({
   track,
@@ -71,7 +76,9 @@ function MiniForm({
   onRestore,
   onQueue,
   subtitleOn,
-  onSubtitle
+  onSubtitle,
+  liked,
+  onLike
 }: {
   track: Track
   playing: boolean
@@ -87,11 +94,43 @@ function MiniForm({
   /** 桌面歌词窗开着没 + 开关（与主播放条同一个独立歌词窗，迷你形态共用同一份推流） */
   subtitleOn?: boolean
   onSubtitle?: () => void
+  /** 喜欢（当前曲目收没收藏 + 切换）：与主播放条同一份事实源（usePlaylists.favoriteIds） */
+  liked: boolean
+  onLike: () => void
 }) {
   const currentTime = usePlayer((s) => s.currentTime)
-  const duration = usePlayer((s) => s.duration)
-  // 拿不到时长（刚切歌 / 直播）时退回展示行的时长文本
-  const curTime = fmtMiniTime(currentTime)
+  const playerDuration = usePlayer((s) => s.duration)
+  const seek = usePlayer((s) => s.seek)
+  const seekBy = usePlayer((s) => s.seekBy)
+  const volume = usePlayer((s) => s.volume)
+  const muted = usePlayer((s) => s.muted)
+  const setVolume = usePlayer((s) => s.setVolume)
+  const toggleMute = usePlayer((s) => s.toggleMute)
+  const flushVolume = usePlayer((s) => s.flushVolume)
+
+  const dlnaCasting = useDlna((s) => s.casting)
+  const dlnaDeviceName = useDlna((s) => s.activeDevice?.name ?? '音箱')
+  const dlnaVolume = useDlna((s) => s.status?.volume ?? -1)
+  const dlnaMuted = useDlna((s) => s.mutedOnDevice)
+  const toggleDeviceMute = useDlna((s) => s.toggleDeviceMute)
+  const openDlnaDialog = useDlna((s) => s.openDialog)
+  const volumeOnDevice = dlnaCasting && dlnaVolume >= 0
+  const muteIcon = volumeOnDevice
+    ? dlnaMuted
+      ? 'i-volume-x'
+      : 'i-volume'
+    : muted || volume === 0
+      ? 'i-volume-x'
+      : 'i-volume'
+  const muteOn = muted || (volumeOnDevice && dlnaMuted)
+
+  // 进度：duration 优先播放器实时值（流媒体元数据时长），退曲目元数据 —— 与 PlayerBar 同口径
+  const metaDuration = sec(track.duration)
+  const duration =
+    playerDuration > 0 ? playerDuration : Number.isNaN(metaDuration) ? 0 : metaDuration
+  // 拖动进度条期间时间读数跟手（scrub 由 MiniBar 持有，经 onScrubChange 回报）
+  const [scrubAt, setScrubAt] = useState<number | null>(null)
+  const curTime = fmtMiniTime(scrubAt ?? currentTime)
   const totalTime = duration > 0 ? fmtMiniTime(duration) : track.duration
   return (
     <MiniBar
@@ -111,6 +150,32 @@ function MiniForm({
       onQueue={onQueue}
       subtitleOn={subtitleOn}
       onSubtitle={onSubtitle}
+      coverUrl={track.coverUrl ?? null}
+      position={currentTime}
+      duration={duration}
+      onSeek={seek}
+      onSeekBy={seekBy}
+      onScrubChange={setScrubAt}
+      liked={liked}
+      onLike={onLike}
+      volume={muted ? 0 : volume * 100}
+      onVolume={(v) => setVolume(v / 100)}
+      onVolumeCommit={(v) => {
+        setVolume(v / 100)
+        flushVolume()
+      }}
+      muteIcon={muteIcon}
+      muteOn={muteOn}
+      muteTip={
+        volumeOnDevice ? (dlnaMuted ? '取消音箱静音' : '音箱静音') : muted ? '取消静音' : '静音'
+      }
+      onToggleMute={() => {
+        if (volumeOnDevice) toggleDeviceMute()
+        else toggleMute()
+      }}
+      castOn={dlnaCasting}
+      castTip={dlnaCasting ? `正在投送到「${dlnaDeviceName}」，点击更换` : 'DLNA 投放'}
+      onCast={openDlnaDialog}
     />
   )
 }
@@ -633,6 +698,8 @@ export function App() {
               onQueue={toggleMiniQueue}
               subtitleOn={subtitleWinOpen}
               onSubtitle={() => void window.songloft.subtitle.setOpen(!subtitleWinOpen)}
+              liked={liked}
+              onLike={onLike}
             />
             {miniQueueOpen ? (
               <QueuePanel
