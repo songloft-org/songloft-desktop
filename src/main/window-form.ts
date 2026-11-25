@@ -182,12 +182,21 @@ function enterMini(win: BrowserWindow, store: ConfigStore): void {
     maximized
   })
 
-  const height = miniHeight(layoutOf(win))
   /*
-   * ★ 窗口真的缩到条的大小，隐藏宽度彻底消除。
+   * 初始尺寸优先用上一次上报的舞台尺寸（舞台化形态窗，见 setMiniFormLayout）：
+   * 再次进迷你时窗口一步到位，不用等渲染层的 RO 链条报上来再弹一下；
+   * 没有记录（第一次进 / 主进程刚起）退回老公式占位，反正马上会被覆盖。
+   */
+  const layout = layoutOf(win)
+  const stage = layout.stage
+  const width = stage
+    ? Math.max(FORM_BAR_WIDTH, Math.round(stage.width)) + PAD
+    : FORM_BAR_WIDTH + PAD
+  const height = stage ? Math.max(FORM_BAR, Math.round(stage.height)) + PAD : miniHeight(layout)
+  /*
+   * ★ 窗口真的缩到舞台的大小，隐藏宽度彻底消除。
    *   Wayland 下 x 请求会被忽略，左边缘不动、右边缘左移 —— 条落在主窗口左上角。
    */
-  const width = FORM_BAR_WIDTH + PAD
   win.setMinimumSize(width, FORM_BAR + PAD)
   win.setMaximumSize(width, height)
   win.setBounds({ x: bounds.x, y: bounds.y, width, height })

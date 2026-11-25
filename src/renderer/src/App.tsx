@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 
 import { MINI_PANEL_DEFAULT_HEIGHT } from '@shared/ipc'
 import type { SubtitleLyricState } from '@shared/ipc'
@@ -24,6 +24,7 @@ import type { PaneId, Track } from './lib/data'
 import { gradOf } from './lib/grad-of'
 import { rowDuration } from './lib/song-row'
 import { sec } from '@/lib/format'
+import { currentZoom, useFreeDrag } from './lib/use-free-drag'
 import { subscribeCastState, useDlna } from './state/dlna'
 import { useAuth } from './state/useAuth'
 import { primeAudio, usePlayer } from './state/usePlayer'
@@ -53,6 +54,21 @@ function fmtMiniTime(seconds: number): string {
   const m = Math.floor(seconds / 60)
   const s = Math.floor(seconds) % 60
   return `${m}:${String(s).padStart(2, '0')}`
+}
+
+/** 迷你舞台四周的透明余量（同字幕窗的 STAGE_PAD）：条块外留的呼吸空间，也是拖动的最小位置 */
+const MINI_STAGE_PAD = 14
+
+/**
+ * 迷你条块的拖动准入：按钮 / 原生滑条 / 自绘滑条（role=slider）/ data-nodrag 区不让进。
+ * useFreeDrag 的阈值机制只保得住「点一下」，拖滑条这种按住就动的操作必须从源头排除。
+ */
+function miniDragAccept(e: React.PointerEvent<HTMLElement>): boolean {
+  const t = e.target
+  return !(
+    t instanceof HTMLElement &&
+    t.closest('button, input, select, textarea, [data-nodrag], [role="slider"]')
+  )
 }
 
 /**
@@ -302,6 +318,18 @@ export function App() {
   const showLogin = authStatus === 'unauthenticated' && !guest
   // 迷你形态的队列浮层（同一窗口内的展开态；窗口高度由主进程跟着改）
   const [miniQueueOpen, setMiniQueueOpen] = useState(false)
+
+  /* ── 迷你舞台：迷你条在透明舞台里自由拖动，包络（含拖动位置）上报主进程钉窗口 ── */
+
+  /** 条块（迷你条 + 队列浮层）实测尺寸；form-mini 在主形态下 display:none，量出来的 0 不采纳 */
+  const [miniBlock, setMiniBlock] = useState({ w: 300, h: 48 })
+  /** 迷你条块左上角在舞台内的位置（layout 像素）。运行期状态：还原主形态再进来，条块在原地 */
+  const { pos: miniPos, handlers: miniDragHandlers } = useFreeDrag(
+    { x: MINI_STAGE_PAD, y: MINI_STAGE_PAD },
+    { pad: MINI_STAGE_PAD, accept: miniDragAccept }
+  )
+  const mqRef = useRef<HTMLDivElement>(null)
+  const miniStageRef = useRef<HTMLDivElement>(null)
   // 桌面歌词窗（独立 BrowserWindow，见 main/subtitle-window.ts）：这里只管
   // 「开 / 关 + 把歌词快照推过去」—— 窗口自己不持有任何播放状态。
   const [subtitleWinOpen, setSubtitleWinOpen] = useState(false)
@@ -499,31 +527,68 @@ export function App() {
     artist: track.artist
   }))
 
-  const toggleMiniQueue = () => {
-    const next = !miniQueueOpen
-    setMiniQueueOpen(next)
-    void window.songloft.window.miniLayout({
-      expanded: next,
-      panelHeight: MINI_PANEL_DEFAULT_HEIGHT,
-      menu: false
+  /*
+   * 迷你窗口尺寸的上报：舞台尺寸一变（拖动顶大 / 队列开合 / 条块实测变化）就经
+   * stage RO 报给主进程。原来 toggleMiniQueue / restoreMainWindow 里的显式
+   * miniLayout 调用（老公式粗调）退役了 —— 舞台化后包络只有渲染层算得准，
+   * 单一上报点不再有「两次传参之间的中间尺寸」。
+   * RO 的首轮回调顺带兜住 enterMini 那份老公式占位（第一次进迷你 / 主进程重启）。
+   * expanded 等三个量在 stage 模式下主进程不看，从 ref 读只为如实填写。
+   */
+  const miniQueueOpenRef = useRef(miniQueueOpen)
+  miniQueueOpenRef.current = miniQueueOpen
+
+  useLayoutEffect(() => {
+    const el = mqRef.current
+    if (!el) return
+    const ro = new ResizeObserver(() => {
+      // 主形态下 form-mini 是 display:none，量出来是 0 —— 不采纳，保住上一次的真实值
+      if (el.offsetWidth === 0 && el.offsetHeight === 0) return
+      setMiniBlock({ w: el.offsetWidth, h: el.offsetHeight })
     })
+    ro.observe(el)
+    return () => ro.disconnect()
+  }, [])
+
+  useLayoutEffect(() => {
+    if (windowForm !== 'mini') return
+    const el = miniStageRef.current
+    if (!el) return
+    const ro = new ResizeObserver(() => {
+      const zoom = currentZoom()
+      void window.songloft.window.miniLayout({
+        expanded: miniQueueOpenRef.current,
+        panelHeight: MINI_PANEL_DEFAULT_HEIGHT,
+        menu: false,
+        stage: {
+          width: Math.ceil(el.offsetWidth * zoom),
+          height: Math.ceil(el.offsetHeight * zoom)
+        }
+      })
+    })
+    ro.observe(el)
+    return () => ro.disconnect()
+  }, [windowForm])
+
+  /* 队列浮层只是开 / 关一个 state —— 窗口尺寸由舞台 RO 链条接管（mq-stage 实测 →
+     舞台 style → stage RO 上报），不需要这里再插一手。 */
+  const toggleMiniQueue = () => {
+    setMiniQueueOpen((v) => !v)
   }
 
+  /*
+   * 还原主形态：不再需要「先 miniLayout 收起再切形态」的时序链 —— 舞台化后这里
+   * 不发 miniLayout，而 exitMini 本来就会先松掉 min/max 再摆尺寸，锁夹不住。
+   * 队列先收只是让主形态挂载时队列浮层不残留（它本来就是迷你舞台里的东西）。
+   */
   const restoreMainWindow = () => {
-    if (!miniQueueOpen) {
-      setWindowForm('main')
-      return
-    }
-    /*
-     * ★ 必须等队列浮层收起完成再切形态：
-     *   miniLayout 会把窗口 min/max 锁成展开尺寸，而 setForm 用的是同一组 bounds。
-     *   两个 IPC 并发时后者会被前者的锁夹住 —— 界面已切回主形态，窗口却还是迷你尺寸。
-     */
     setMiniQueueOpen(false)
-    void window.songloft.window
-      .miniLayout({ expanded: false, panelHeight: 0, menu: false })
-      .then(() => setWindowForm('main'))
+    setWindowForm('main')
   }
+
+  /* 舞台包络：条块顶到右/下边缘就被拖动顶大（左/上方向钳在余量内，同字幕窗口径） */
+  const miniStageW = Math.max(miniBlock.w, miniPos.x + miniBlock.w + MINI_STAGE_PAD)
+  const miniStageH = miniPos.y + miniBlock.h + MINI_STAGE_PAD
 
   return (
     <>
@@ -684,31 +749,45 @@ export function App() {
           所以播放状态（队列 / 当前曲 / 播放中）原地连续，不存在两份状态要对齐。
         */}
         <div className="form-mini" data-hidden={windowForm !== 'mini'}>
-          <div className="mq-stage flex w-[300px] flex-col gap-1.5">
-            <MiniForm
-              track={curTrack}
-              playing={playing}
-              onToggle={onToggle}
-              onPrev={onPrev}
-              onNext={onNext}
-              mode={mode}
-              onMode={onMode}
-              queueOn={miniQueueOpen}
-              onRestore={restoreMainWindow}
-              onQueue={toggleMiniQueue}
-              subtitleOn={subtitleWinOpen}
-              onSubtitle={() => void window.songloft.subtitle.setOpen(!subtitleWinOpen)}
-              liked={liked}
-              onLike={onLike}
-            />
-            {miniQueueOpen ? (
-              <QueuePanel
-                rows={miniRows}
-                onClose={toggleMiniQueue}
-                onRowClick={onPlayIdx}
-                onRemove={onRemoveIdx}
+          {/* 舞台：完全透明的容器，迷你条块在里面自由摆放（拖空白处 = 移动整窗，见 base.css；
+              尺寸 = 条块包络 + 余量，ResizeObserver 量它上报主进程钉窗口） */}
+          <div
+            ref={miniStageRef}
+            className="mini-stage absolute left-0 top-0"
+            style={{ width: miniStageW, height: miniStageH }}
+          >
+            <div
+              ref={mqRef}
+              className="mq-stage absolute flex w-[300px] flex-col gap-1.5"
+              style={{ left: miniPos.x, top: miniPos.y }}
+              {...miniDragHandlers}
+            >
+              <MiniForm
+                track={curTrack}
+                playing={playing}
+                onToggle={onToggle}
+                onPrev={onPrev}
+                onNext={onNext}
+                mode={mode}
+                onMode={onMode}
+                queueOn={miniQueueOpen}
+                onRestore={restoreMainWindow}
+                onQueue={toggleMiniQueue}
+                subtitleOn={subtitleWinOpen}
+                onSubtitle={() => void window.songloft.subtitle.setOpen(!subtitleWinOpen)}
+                liked={liked}
+                onLike={onLike}
               />
-            ) : null}
+              {miniQueueOpen ? (
+                <QueuePanel
+                  nodrag
+                  rows={miniRows}
+                  onClose={toggleMiniQueue}
+                  onRowClick={onPlayIdx}
+                  onRemove={onRemoveIdx}
+                />
+              ) : null}
+            </div>
           </div>
         </div>
       </div>

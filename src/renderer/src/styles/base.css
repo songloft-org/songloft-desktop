@@ -202,6 +202,8 @@ html[data-fullscreen='true'] .win {
   /* 迷你窗口宽度就是条宽 + 阴影边距，居中即可 */
   align-items: center;
   min-height: 0;
+  /* 舞台（.mini-stage）是 absolute 浮层，以这个盒子为定位基准 */
+  position: relative;
 }
 
 /* 迷你形态：外壳不再是一张卡片（条自己画描边与阴影），
@@ -216,6 +218,17 @@ html[data-fullscreen='true'] .win {
 
 html[data-form='mini'] body {
   opacity: var(--mini-window-opacity, 1);
+}
+
+/* 迷你舞台（形态窗迷你形态）：透明容器整片是系统级拖拽区 —— 拖空白处移动整个窗口；
+   迷你条块显式摘出（它自己用 pointer 事件在舞台里自由拖动，见 lib/use-free-drag）。
+   Chromium 收集拖拽区不看遮挡与 z-index，no-drag 必须落在浮块上
+   （.subtitle-stage 那条的同一课）。 */
+.mini-stage {
+  -webkit-app-region: drag;
+}
+.mini-stage .mq-stage {
+  -webkit-app-region: no-drag;
 }
 
 /* 标题栏以下是「侧栏 + 内容面」 */
