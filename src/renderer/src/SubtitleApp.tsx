@@ -26,13 +26,6 @@ const COLOR_FALLBACK = '#888888'
 /** 舞台四周的透明余量：字幕块与悬浮菜单之外留的呼吸空间（也够 shadow-lg 的扩散） */
 const STAGE_PAD = 14
 /**
- * 拖动位置的 clamp 下限（左 / 上方向）：比 STAGE_PAD 大——这两条边是窗口的「死边」，
- * Wayland 窗口位置动不了、舞台只能朝右/下长，块拖到 clamp 就到头了。下限给到 40
- * 是为了把 clamp 的墙放在指针出界（事件断流）之前：块停住时指针离边缘还有 40px，
- * 表现为平滑的「停住」而不是卡死。
- */
-const DRAG_PAD = 40
-/**
  * 拖动激活时舞台朝右/下临时撑出的余量：让指针在整次拖动里都到不了 OS 窗口边缘。
  * Wayland 下指针一出 surface，motion 事件就断流 —— 表现就是「拖到某个位置像撞墙，
  * 重试几次又能过去」（每次撞墙，上一次的 pos 已经把窗口撑大了一点）。
@@ -62,8 +55,9 @@ function currentZoom(): number {
  *   字幕拖到右/下边缘把舞台顶大，菜单展开把舞台长高，主进程照着钉窗口 min=max。
  *
  * ★ 字幕块在舞台内**自由拖动**（pointer 事件，不是 app-region）：拖动增量按 zoom 换算回
- *   layout 像素；3px 阈值之内都算点击（标题栏按钮的 click 不被抢）。左/上方向钳在
- *   STAGE_PAD（容器只朝「放下字幕」的方向生长）；拖空白处（舞台自身）仍是系统级拖窗口。
+ *   layout 像素；3px 阈值之内都算点击（标题栏按钮的 click 不被抢）。块可以贴到舞台
+ *   任意一边（pad = 0）；顶到死边继续拖时过冲量经 subtitle.shift 带动窗口移动
+ *   （Wayland 下降级为块贴边，见 onOvershoot）；拖空白处（舞台自身）仍是系统级拖窗口。
  *
  * ★ 标题栏与歌词背景**两块底色、两个透明度**：
  *   · 歌词背景 = subtitleBgOpacity，用户说了算（可以透到 0）；
@@ -181,11 +175,41 @@ export function SubtitleApp() {
     setDragBoost(active && el ? { w: el.offsetWidth, h: el.offsetHeight } : { w: 0, h: 0 })
   }
 
-  const { pos, handlers: dragHandlers } = useFreeDrag(
-    { x: DRAG_PAD, y: DRAG_PAD },
+  /*
+   * 块顶到舞台死边后继续拖 = **带动窗口一起移动**：pos 被 clamp 截掉的过冲量
+   * 累进 pendingShift，rAF 节流后经 subtitle.shift 请求窗口平移；主进程回推
+   * 的**实际**位移喂给 rebase 吸收进拖动基准（不吸收的话窗口移动会瞬移视口
+   * 原点，块会在屏幕上冻结不动）。X11 / Windows / macOS 上实际位移 = 请求值，
+   * 窗口跟着指针无缝走；Wayland 下合成器忽略位置请求、实际位移恒 0 —— 自动
+   * 降级为「块贴在舞台边上」，到屏幕顶部靠标题栏拖整窗（平台约束，见
+   * subtitle-window.ts 的 shiftSubtitleWindow）。
+   */
+  const pendingShift = useRef({ x: 0, y: 0 })
+  const shiftFrame = useRef(0)
+  const onOvershoot = (o: { x: number; y: number }): void => {
+    // 过冲量是 layout 像素，窗口平移吃屏幕 DIP：按 zoom 换算
+    const zoom = currentZoom()
+    pendingShift.current.x -= o.x * zoom
+    pendingShift.current.y -= o.y * zoom
+    if (shiftFrame.current) return
+    shiftFrame.current = requestAnimationFrame(() => {
+      shiftFrame.current = 0
+      const d = pendingShift.current
+      pendingShift.current = { x: 0, y: 0 }
+      if (d.x === 0 && d.y === 0) return
+      void window.songloft.subtitle.shift(d).then((moved) => rebase(moved))
+    })
+  }
+
+  const {
+    pos,
+    handlers: dragHandlers,
+    rebase
+  } = useFreeDrag(
+    { x: STAGE_PAD, y: STAGE_PAD },
     {
-      pad: DRAG_PAD,
-      onActiveChange: onDragActive
+      onActiveChange: onDragActive,
+      onOvershoot
     }
   )
 
@@ -213,8 +237,9 @@ export function SubtitleApp() {
   const shownY = settingsOpen ? Math.max(pos.y, menuH + MENU_GAP + STAGE_PAD) : pos.y
   const menuY = shownY - menuH - MENU_GAP
 
-  /* 舞台尺寸：字幕块顶到右/下边界时被拖动顶大（左/上方向钳在 DRAG_PAD，不朝负方向长）；
-     菜单展开把舞台长高。拖动激活时再叠一份 headroom（见 onDragActive）。 */
+  /* 舞台尺寸：字幕块顶到右/下边界时被拖动顶大；左/上方向窗口长不了（Wayland 位置
+     不可编程，stage 只能右/下长），块贴到 0 由过冲机制带动窗口（见 onOvershoot）。
+     菜单展开把舞台长高；拖动激活时再叠一份 headroom（见 onDragActive）。 */
   const stageW = Math.max(SUBTITLE_WIDTH, pos.x + cardW + STAGE_PAD, dragBoost.w + DRAG_HEADROOM)
   const stageH = Math.max(shownY + cardH + STAGE_PAD, dragBoost.h + DRAG_HEADROOM)
 
