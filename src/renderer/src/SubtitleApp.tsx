@@ -26,6 +26,12 @@ const COLOR_FALLBACK = '#888888'
 /** 舞台四周的透明余量：字幕块与悬浮菜单之外留的呼吸空间（也够 shadow-lg 的扩散） */
 const STAGE_PAD = 14
 /**
+ * 主窗口壳的阴影边距圈（.win 的 padding，与 base.css 的 --win-edge 同值）。
+ * 拖动 clamp 的下限 = -WIN_EDGE：块可以画进这圈 padding（仍在窗口内不被裁），
+ * 窗口贴着屏幕边缘时字幕能贴到屏幕真正的边缘 —— 舞台（内容区）本身还差这一圈。
+ */
+const WIN_EDGE = 10
+/**
  * 拖动激活时舞台朝右/下临时撑出的余量：让指针在整次拖动里都到不了 OS 窗口边缘。
  * Wayland 下指针一出 surface，motion 事件就断流 —— 表现就是「拖到某个位置像撞墙，
  * 重试几次又能过去」（每次撞墙，上一次的 pos 已经把窗口撑大了一点）。
@@ -169,8 +175,13 @@ export function SubtitleApp() {
    * 若指针真的出界断流（收不到任何终止事件），这条挂着的 boost 反而是对的 ——
    * 窗口保持撑大，下次按下时按当前尺寸重新撑。
    */
+  const pendingShift = useRef({ x: 0, y: 0 })
+  const shiftFrame = useRef(0)
+  const shiftDead = useRef(false)
   const [dragBoost, setDragBoost] = useState({ w: 0, h: 0 })
   const onDragActive = (active: boolean): void => {
+    // 每一轮拖动重新给 shift 机会（主进程的「动不了」只代表那一轮；重置成本为零）
+    if (active) shiftDead.current = false
     const el = stageRef.current
     setDragBoost(active && el ? { w: el.offsetWidth, h: el.offsetHeight } : { w: 0, h: 0 })
   }
@@ -179,14 +190,13 @@ export function SubtitleApp() {
    * 块顶到舞台死边后继续拖 = **带动窗口一起移动**：pos 被 clamp 截掉的过冲量
    * 累进 pendingShift，rAF 节流后经 subtitle.shift 请求窗口平移；主进程回推
    * 的**实际**位移喂给 rebase 吸收进拖动基准（不吸收的话窗口移动会瞬移视口
-   * 原点，块会在屏幕上冻结不动）。X11 / Windows / macOS 上实际位移 = 请求值，
-   * 窗口跟着指针无缝走；Wayland 下合成器忽略位置请求、实际位移恒 0 —— 自动
-   * 降级为「块贴在舞台边上」，到屏幕顶部靠标题栏拖整窗（平台约束，见
-   * subtitle-window.ts 的 shiftSubtitleWindow）。
+   * 原点，块会在屏幕上冻结不动）。X11（含 XWayland）/ Windows / macOS 上
+   * 实际位移 = 请求值，窗口跟着指针无缝走；原生 Wayland 下合成器忽略位置
+   * 请求、主进程直接回 0 —— 降级为「块贴在窗口边缘」，连续拿到 0 就停发
+   * （shiftDead 计数，拖动重新激活时复位），到屏幕顶部靠标题栏拖整窗。
    */
-  const pendingShift = useRef({ x: 0, y: 0 })
-  const shiftFrame = useRef(0)
   const onOvershoot = (o: { x: number; y: number }): void => {
+    if (shiftDead.current) return
     // 过冲量是 layout 像素，窗口平移吃屏幕 DIP：按 zoom 换算
     const zoom = currentZoom()
     pendingShift.current.x -= o.x * zoom
@@ -197,7 +207,14 @@ export function SubtitleApp() {
       const d = pendingShift.current
       pendingShift.current = { x: 0, y: 0 }
       if (d.x === 0 && d.y === 0) return
-      void window.songloft.subtitle.shift(d).then((moved) => rebase(moved))
+      void window.songloft.subtitle
+        .shift(d)
+        .then((moved) => {
+          rebase(moved)
+          // 主进程明确说「窗口动不了」（原生 Wayland）：这一轮拖动里别再空转 IPC
+          if (moved.x === 0 && moved.y === 0) shiftDead.current = true
+        })
+        .catch(() => undefined)
     })
   }
 
@@ -208,6 +225,9 @@ export function SubtitleApp() {
   } = useFreeDrag(
     { x: STAGE_PAD, y: STAGE_PAD },
     {
+      // clamp 允许块画进 .win 的阴影边距圈（10px，见 base.css）：窗口已被拖到屏幕
+      // 边缘时，块贴到窗口矩形边缘 = 字幕贴到屏幕边缘。再往外的过冲交给 shift。
+      pad: -WIN_EDGE,
       onActiveChange: onDragActive,
       onOvershoot
     }
