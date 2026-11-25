@@ -4,8 +4,8 @@ import type { PointerEvent as ReactPointerEvent } from 'react'
 /** 拖动启动阈值（视口像素）：没超过就当点击，不抢按钮的 click */
 const DRAG_THRESHOLD = 3
 
-/** 当前 CSS zoom（uiScale）：视口像素 ↔ layout 像素的倍率 */
-function currentZoom(): number {
+/** 当前 CSS zoom（uiScale）：视口像素 ↔ layout 像素的倍率（尺寸上报方也要用它换算） */
+export function currentZoom(): number {
   return Number.parseFloat(getComputedStyle(document.documentElement).zoom || '1') || 1
 }
 
