@@ -462,16 +462,26 @@ html[data-mini='true'] #root {
 }
 
 /* ── 桌面歌词窗 ──────────────────────────────────────────────────────────────
-   舞台（.subtitle-stage，完全透明的容器）与字幕块（.subtitle-card）都是系统级
-   拖拽区 —— 拖哪里都是移动整个窗口（合成器执行，Wayland 下也一次手势到达任意
-   位置，见 SubtitleApp 文件头）。悬浮菜单显式摘出（里面全是滑条 / 拾色器 /
-   按钮，pointer 交互件不能进拖拽区）。标题栏的按钮另有 .subtitle-titlebar
-   button/input 的 no-drag 兜底。 */
-.subtitle-stage,
-.subtitle-card {
+   舞台（.subtitle-stage，完全透明的 grid 容器）：宽度 = 字幕宽度、高度由内容
+   撑出。字幕块铺满舞台；设置菜单与字幕块**叠放在同一 grid 格**（grid-area:
+   1/1）—— 舞台尺寸 = 两者的 max：菜单展开自动把舞台（窗口）撑高、菜单一关
+   自动缩回，纯 CSS 自适应、零 JS 测量。菜单贴格顶（悬浮在字幕上方区域、盖在
+   上层）、字幕贴格底；DOM 上菜单在字幕之后，叠放次序自然正确。
+   舞台与字幕块都是系统级拖拽区 —— 拖哪里都是移动整个窗口（合成器执行，
+   Wayland 下也一次手势到达任意位置，见 SubtitleApp 文件头）。菜单显式摘出
+   （里面全是滑条 / 拾色器 / 按钮，pointer 交互件不能进拖拽区）。标题栏的
+   按钮另有 .subtitle-titlebar button/input 的 no-drag 兜底。 */
+.subtitle-stage {
+  display: grid;
   -webkit-app-region: drag;
 }
+.subtitle-card,
 .subtitle-menu {
+  grid-area: 1 / 1;
+  align-self: end;
+}
+.subtitle-menu {
+  align-self: start;
   -webkit-app-region: no-drag;
 }
 

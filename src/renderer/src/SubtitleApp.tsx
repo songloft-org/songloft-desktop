@@ -22,16 +22,7 @@ const fmtOffset = (v: number): string => (v > 0 ? `+${v}s` : v < 0 ? `${v}s` : '
 /** 颜色输入框在「还没自定义过」（空串）时的兜底色 —— 只影响拾色器初值，不写回设置 */
 const COLOR_FALLBACK = '#888888'
 
-/** 舞台四周的透明余量：字幕块与悬浮菜单之外留的呼吸空间（也够 shadow-lg 的扩散） */
-const STAGE_PAD = 14
-/** 悬浮菜单与字幕块上沿的间距 */
-const MENU_GAP = 8
-/** 字幕块实测前的高度估算（首帧兜底，测量后立即被真实值覆盖） */
-const CARD_HEIGHT_GUESS = 170
-/** 悬浮菜单实测前的高度估算（同上） */
-const MENU_HEIGHT_GUESS = 260
-
-/** 当前 CSS zoom（uiScale）：拖动增量与尺寸上报都要在这个倍率上换算 */
+/** 当前 CSS zoom（uiScale）：尺寸上报要在这个倍率上换算 */
 function currentZoom(): number {
   return Number.parseFloat(getComputedStyle(document.documentElement).zoom || '1') || 1
 }
@@ -42,10 +33,12 @@ function currentZoom(): number {
  * ★ 它是**纯显示**窗：歌词是主窗口算好推来的三行（SubtitleLyricState），这里一个播放
  *   状态都不持有 —— 所以不 import usePlayer（那份东西在这一窗会指向镜像/核心，都是多余）。
  *
- * ★ 布局是「舞台 + 浮块」：整个窗口是一片**完全透明的舞台容器**（.subtitle-stage），
- *   字幕块和悬浮菜单都是舞台里的 absolute 浮块。舞台尺寸 = 两者包络 + 余量（style 算死），
- *   ResizeObserver 量它上报 subtitle.layout —— 「容器受字幕或菜单增大而增大」就是这么来的：
- *   菜单展开把舞台长高，主进程照着钉窗口 min=max。
+ * ★ 布局是「舞台 = 字幕」：舞台（.subtitle-stage）是一片**完全透明的 grid 容器**，
+ *   宽度恒等于 SUBTITLE_WIDTH、高度由内容撑出 —— 字幕块铺满舞台；设置菜单以
+ *   **悬浮层**叠放在字幕上方（同一 grid 格叠放，见 base.css）：舞台尺寸 = 两者的
+ *   max，菜单展开自动把舞台（窗口）撑高、菜单一关自动缩回，**全部纯 CSS**，
+ *   没有任何 JS 测量或几何计算。ResizeObserver 只量舞台上报 subtitle.layout
+ *   （窗口尺寸只有主进程改得动，这是绕不开的唯一一份 JS）。
  *
  * ★ 字幕块整块是**系统级拖窗把手**（app-region drag，见 base.css）：拖块 = 合成器移动
  *   整个窗口。窗口除块外全透明，视觉上「块拖动」与「窗口拖动」完全等价 —— 一次手势
@@ -61,18 +54,12 @@ function currentZoom(): number {
  */
 export function SubtitleApp() {
   const stageRef = useRef<HTMLDivElement>(null)
-  const cardRef = useRef<HTMLDivElement>(null)
-  const menuRef = useRef<HTMLDivElement>(null)
 
   /** 主窗口推来的歌词快照（null = 还没收到第一份） */
   const [snap, setSnap] = useState<SubtitleLyricState | null>(null)
   /** 置顶状态（主进程在 ready 后推来对齐；标题栏那颗图钉切换） */
   const [pinned, setPinned] = useState(true)
   const [settingsOpen, setSettingsOpen] = useState(false)
-
-  /** 字幕块 / 悬浮菜单的实测高度（layout 像素；字号与菜单内容都会改变它们） */
-  const [cardH, setCardH] = useState(CARD_HEIGHT_GUESS)
-  const [menuH, setMenuH] = useState(MENU_HEIGHT_GUESS)
 
   const settings = useSettings((s) => s.settings)
 
@@ -111,29 +98,7 @@ export function SubtitleApp() {
     }
   }, [])
 
-  /* 量字幕块高度：字号变化会改它，包络跟着变（菜单开合不改字幕块本身） */
-  useLayoutEffect(() => {
-    const el = cardRef.current
-    if (!el) return
-    const ro = new ResizeObserver(() => setCardH(el.offsetHeight))
-    ro.observe(el)
-    return () => ro.disconnect()
-  }, [])
-
-  /* 量悬浮菜单高度：只挂在 settingsOpen 时（关了就把量高度当 0，包络自动缩回去） */
-  useLayoutEffect(() => {
-    if (!settingsOpen) {
-      setMenuH(0)
-      return
-    }
-    const el = menuRef.current
-    if (!el) return
-    const ro = new ResizeObserver(() => setMenuH(el.offsetHeight))
-    ro.observe(el)
-    return () => ro.disconnect()
-  }, [settingsOpen])
-
-  /* 尺寸一变就报给主进程（拖动顶大舞台、菜单展开、字号变化都算）：
+  /* 尺寸一变就报给主进程（菜单展开撑高舞台、字号变化都算）：
      舞台矩形 = 可见面，量多少报多少 */
   useLayoutEffect(() => {
     const el = stageRef.current
@@ -167,20 +132,6 @@ export function SubtitleApp() {
     })
   }
 
-  /* ── 舞台几何：包络 = 字幕块（和展开时的悬浮菜单）+ 余量 ── */
-
-  const cardW = SUBTITLE_WIDTH - STAGE_PAD * 2
-
-  /* 菜单开时字幕块整体下移给菜单让位（菜单贴着块上沿弹出）：菜单占的高度挤进
-     舞台、窗口随之长高；菜单一关，块回到舞台顶部原位。块在舞台内不再移动 ——
-     移动就是拖块 = 合成器拖整窗（见文件头）。 */
-  const shownY = settingsOpen ? menuH + MENU_GAP + STAGE_PAD : STAGE_PAD
-  const menuY = shownY - menuH - MENU_GAP
-
-  /* 舞台尺寸 = 可见面包络：宽度恒等于字幕块那一份，高度随菜单展开长高。 */
-  const stageW = SUBTITLE_WIDTH
-  const stageH = shownY + cardH + STAGE_PAD
-
   const prev = snap?.prev ?? ''
   const cur = snap?.cur ?? ''
   const next = snap?.next ?? ''
@@ -195,39 +146,15 @@ export function SubtitleApp() {
   })
 
   return (
-    /* 舞台：完全透明的容器，字幕块摆放在固定位置。
+    /* 舞台：完全透明的 grid 容器，宽度 = 字幕宽度、高度由内容撑出。
+       字幕块铺满舞台；设置菜单以悬浮层叠放在同一格（覆盖字幕上方区域）。
        舞台与字幕块都是 app-region 拖拽区（拖哪里 = 移动整个窗口，见 base.css）。 */
-    <div
-      ref={stageRef}
-      className="subtitle-stage relative"
-      style={{ width: stageW, height: stageH }}
-    >
-      {/* 悬浮菜单：贴着字幕块上沿弹出、不占布局流 —— 舞台为它长高的部分全是透明余量 */}
-      {settingsOpen ? (
-        <div
-          ref={menuRef}
-          className="subtitle-menu absolute overflow-hidden rounded-[10px] border shadow-lg"
-          style={{
-            left: STAGE_PAD,
-            top: menuY,
-            width: cardW,
-            background: 'rgb(var(--lyr-bg-rgb))',
-            borderColor: 'rgba(var(--lyr-brd-rgb), 0.08)'
-          }}
-        >
-          <SubtitleSettings settings={settings} onPatch={patch} />
-        </div>
-      ) : null}
-
+    <div ref={stageRef} className="subtitle-stage" style={{ width: SUBTITLE_WIDTH }}>
       {/* 字幕块：标题栏 + 三行歌词。整块是系统级拖窗把手（app-region drag，见 base.css）：
           拖它 = 合成器移动整个窗口，一次手势可达屏幕任意位置（包括屏幕顶部边缘）。 */}
       <div
-        ref={cardRef}
-        className="subtitle-card absolute select-none overflow-hidden rounded-[10px] border shadow-lg"
+        className="subtitle-card select-none overflow-hidden rounded-[10px] border shadow-lg"
         style={{
-          left: STAGE_PAD,
-          top: shownY,
-          width: cardW,
           background: `rgba(var(--lyr-bg-rgb), ${bgOpacity})`,
           borderColor: 'rgba(var(--lyr-brd-rgb), 0.08)'
         }}
@@ -334,6 +261,20 @@ export function SubtitleApp() {
           </div>
         </div>
       </div>
+
+      {/* 悬浮菜单：叠放在字幕上方区域（同一 grid 格、DOM 靠后自然盖在上层）。
+          舞台尺寸 = 两者的 max（纯 CSS grid），菜单展开自动撑高窗口、完全可见。 */}
+      {settingsOpen ? (
+        <div
+          className="subtitle-menu overflow-hidden rounded-[10px] border shadow-lg"
+          style={{
+            background: 'rgb(var(--lyr-bg-rgb))',
+            borderColor: 'rgba(var(--lyr-brd-rgb), 0.08)'
+          }}
+        >
+          <SubtitleSettings settings={settings} onPatch={patch} />
+        </div>
+      ) : null}
     </div>
   )
 }
