@@ -25,7 +25,6 @@ import type {
   ServerProbeResult,
   SubtitleLayout,
   SubtitleLyricState,
-  SubtitleShift,
   TraySnapshot,
   WindowForm,
   WindowState
@@ -149,11 +148,6 @@ export interface SongloftBridge {
     close(): Promise<void>
     /** 歌词窗：切换置顶，返回切换后的状态 */
     pin(): Promise<boolean>
-    /**
-     * 歌词窗：把窗口平移这么远（块顶到舞台死边后继续拖动的过冲量），返回**实际**
-     * 位移 —— Wayland 下合成器忽略位置请求，实际位移为 0（渲染层据此降级为块贴边）。
-     */
-    shift(delta: SubtitleShift): Promise<SubtitleShift>
     /** 主窗口：歌词窗开没开（按钮高亮、要不要继续推快照都看它） */
     onOpen(handler: (open: boolean) => void): () => void
     /** 歌词窗：收到歌词快照 */

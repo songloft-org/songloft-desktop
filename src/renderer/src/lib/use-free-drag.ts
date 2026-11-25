@@ -31,13 +31,6 @@ export interface FreeDragOptions {
    * 点，重试自然能多拖一段）。松手后宿主把舞台缩回真实包络。
    */
   onActiveChange?: (active: boolean) => void
-  /**
-   * pos 被 pad clamp 截掉的那一帧过冲量（layout 像素，正数 = 想去却被截住的方向量）。
-   * 宿主拿它请求**窗口平移**（块顶到舞台死边后继续拖 = 带动 stage 一起移动）；
-   * 主进程回推实际位移后宿主必须调 rebase 吸收，否则窗口移动会污染拖动基准，
-   * 表现为块在屏幕上冻结不动。
-   */
-  onOvershoot?: (o: { x: number; y: number }) => void
 }
 
 /**
@@ -91,15 +84,10 @@ export function useFreeDrag(initial: { x: number; y: number }, opts: FreeDragOpt
     }
     const zoom = currentZoom()
     const pad = opts.pad ?? 0
-    const rawX = d.baseX + (e.clientX - d.startX) / zoom
-    const rawY = d.baseY + (e.clientY - d.startY) / zoom
-    const nextX = Math.max(pad, rawX)
-    const nextY = Math.max(pad, rawY)
-    setPos({ x: nextX, y: nextY })
-    // 被 clamp 截掉的量交给宿主（块顶死边后带动窗口移动的衔接，见 onOvershoot 注）
-    if (rawX < nextX || rawY < nextY) {
-      opts.onOvershoot?.({ x: nextX - rawX, y: nextY - rawY })
-    }
+    setPos({
+      x: Math.max(pad, d.baseX + (e.clientX - d.startX) / zoom),
+      y: Math.max(pad, d.baseY + (e.clientY - d.startY) / zoom)
+    })
   }
 
   const onPointerEnd = (e: ReactPointerEvent<HTMLElement>): void => {
@@ -112,26 +100,9 @@ export function useFreeDrag(initial: { x: number; y: number }, opts: FreeDragOpt
     drag.current = null
   }
 
-  /**
-   * 窗口被主进程移动了 d（屏幕坐标）之后调用：把这份位移**吸收进拖动基准**。
-   *
-   * clientX = 屏幕x − 窗口x：窗口移动 d 的瞬间，同一屏幕点的 clientX/Y 突变 −d，
-   * 不吸收的话下一次 move 的 pos 会被窗口移动反向抵消 —— 块在屏幕上冻结不动。
-   * 推导：start ← start − d 使 client′ − start′ = client − start，pos 继续只
-   * 表达「指针的屏幕位移」。uiScale（zoom）≠ 1 时主进程 DIP 与视口 px 差一个
-   * 倍率，这里按 1:1 处理（uiScale=1 是常态；即便有偏差也是一次性微移不累积）。
-   */
-  const rebase = (d: { x: number; y: number }): void => {
-    const cur = drag.current
-    if (!cur) return
-    cur.startX -= d.x
-    cur.startY -= d.y
-  }
-
   return {
     pos,
     setPos,
-    rebase,
     handlers: {
       onPointerDown,
       onPointerMove,

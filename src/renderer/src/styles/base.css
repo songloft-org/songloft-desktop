@@ -462,14 +462,15 @@ html[data-mini='true'] #root {
 }
 
 /* ── 桌面歌词窗 ──────────────────────────────────────────────────────────────
-   舞台（.subtitle-stage，完全透明的容器）整片是系统级拖拽区 —— 拖空白处移动
-   整个窗口；字幕块与悬浮菜单显式摘出（它们自己用 pointer 事件做「舞台内自由
-   拖动」，见 SubtitleApp）。Chromium 收集拖拽区不看遮挡与 z-index，no-drag
-   必须落在每个浮块上（.bigscreen 那条的同一课）。 */
-.subtitle-stage {
+   舞台（.subtitle-stage，完全透明的容器）与字幕块（.subtitle-card）都是系统级
+   拖拽区 —— 拖哪里都是移动整个窗口（合成器执行，Wayland 下也一次手势到达任意
+   位置，见 SubtitleApp 文件头）。悬浮菜单显式摘出（里面全是滑条 / 拾色器 /
+   按钮，pointer 交互件不能进拖拽区）。标题栏的按钮另有 .subtitle-titlebar
+   button/input 的 no-drag 兜底。 */
+.subtitle-stage,
+.subtitle-card {
   -webkit-app-region: drag;
 }
-.subtitle-card,
 .subtitle-menu {
   -webkit-app-region: no-drag;
 }

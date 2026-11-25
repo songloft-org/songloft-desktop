@@ -156,12 +156,6 @@ export const IPC = {
   /** 歌词窗 → 主进程：切换置顶，返回切换后的状态 */
   subtitlePin: 'subtitle:pin',
   /**
-   * 歌词窗 → 主进程：把窗口**平移**这么远（字幕块顶到舞台死边后继续拖动的过冲量）。
-   * 返回**实际**位移：X11 / Windows / macOS 上窗口位置可编程、按请求移动；Wayland
-   * 下合成器忽略位置请求（getPosition 前后一致）→ 返回 0，渲染层自动降级为「块贴边」。
-   */
-  subtitleShift: 'subtitle:shift',
-  /**
    * 主窗口 → 主进程：歌词窗**此刻**开着没有。
    *
    * 与 miniIsOpen 同一条理由：onSubtitleOpen 只在开合那一刻响一次，而主窗口的接线
@@ -476,12 +470,6 @@ export interface SubtitleLyricState {
 export interface SubtitleLayout {
   width: number
   height: number
-}
-
-/** 窗口平移请求 / 实际位移（屏幕 DIP）。见 IPC.subtitleShift 的注释。 */
-export interface SubtitleShift {
-  x: number
-  y: number
 }
 
 export type MediaCommand =

@@ -14,16 +14,10 @@
  *   钳制也只有这里做得到。渲染层只报 SubtitleLayout（字号变化 / 设置面板开合都会改变所需尺寸）。
  */
 
-import { app, BrowserWindow, screen, shell } from 'electron'
+import { BrowserWindow, screen, shell } from 'electron'
 import { join } from 'node:path'
 
-import {
-  IPC,
-  SUBTITLE_WIDTH,
-  type SubtitleLayout,
-  type SubtitleLyricState,
-  type SubtitleShift
-} from '@shared/ipc'
+import { IPC, SUBTITLE_WIDTH, type SubtitleLayout, type SubtitleLyricState } from '@shared/ipc'
 import { hashForRole } from '@shared/window-role'
 import { loadAppIcon } from './app-icon'
 import { DEV_SERVER_URL } from './windows'
@@ -290,60 +284,6 @@ export function sendSubtitleState(state: SubtitleLyricState): void {
 /** 歌词窗报来的布局 —— 从 index.ts 的 IPC 里转过来 */
 export function handleSubtitleLayout(layout: SubtitleLayout): void {
   applyBounds(layout)
-}
-
-/**
- * 本进程是否跑在**原生 Wayland ozone** 上（而不是 XWayland）。
- *
- * ★ 为什么需要它：setBounds 的**位置**部分只有 X11（含 XWayland）/ Windows / macOS
- *   能编程生效；原生 Wayland 下合成器忽略位置请求。更糟的是 ozone wayland 的
- *   getPosition 返回 Chromium 的**内部记账**（可能是请求值而非合成器实际摆放），
- *   拿它算「实际位移」会得到一个从未发生的假位移 —— 渲染层拿它吸收拖动基准，
- *   块就冻结了。所以 Wayland 这边必须显式判定、直接返回 0，不碰位置请求。
- *
- * ★ 判定口径与 Chromium 的 ozone platform 选择一致（ozone_platform_linux.cc）：
- *   --ozone-platform switch > ELECTRON_OZONE_PLATFORM_HINT（auto 跟随会话类型）
- *   > 默认 x11。XWayland（ozone 仍是 x11，只是跑在 Wayland 会话里）走 X11 语义，
- *   位置可编程 —— 不在此列。
- */
-function runningWaylandOzone(): boolean {
-  if (process.platform !== 'linux') return false
-  const sessionIsWayland =
-    process.env.XDG_SESSION_TYPE === 'wayland' || Boolean(process.env.WAYLAND_DISPLAY)
-  const sw = app.commandLine.hasSwitch('ozone-platform')
-    ? app.commandLine.getSwitchValue('ozone-platform')
-    : ''
-  if (sw) return sw === 'wayland'
-  const hint = process.env.ELECTRON_OZONE_PLATFORM_HINT ?? ''
-  if (hint === 'wayland') return true
-  if (hint === 'auto') return sessionIsWayland
-  return false // 未设置或 x11：Chromium 默认走 X11（XWayland），位置可编程
-}
-
-/**
- * 把窗口平移这么远（字幕块顶到舞台死边后继续拖动的过冲量），返回**实际**位移。
- *
- * ★ X11（含 XWayland）/ Windows / macOS：窗口位置可编程，按请求移动并返回差值。
- * ★ 原生 Wayland：合成器忽略位置请求 —— 直接返回 0，**不做**位置请求（getPosition
- *   在 ozone wayland 下返回内部记账值而非实际位置，拿它算差值会伪造一次位移）。
- *   渲染层收到 0 自动降级为「块贴边」，到屏幕顶部靠标题栏拖整窗（合成器执行）。
- * ★ 只动位置不动尺寸：尺寸归 applyBounds（渲染层的 layout 上报）管，两条线不串。
- */
-export function shiftSubtitleWindow(delta: SubtitleShift): SubtitleShift {
-  const win = subtitleWindow
-  if (!win || win.isDestroyed()) return { x: 0, y: 0 }
-  if (runningWaylandOzone()) return { x: 0, y: 0 }
-
-  const [x, y] = win.getPosition()
-  const [width, height] = win.getSize()
-  win.setBounds({
-    x: x + Math.round(delta.x),
-    y: y + Math.round(delta.y),
-    width,
-    height
-  })
-  const [nx, ny] = win.getPosition()
-  return { x: nx - x, y: ny - y }
 }
 
 /**

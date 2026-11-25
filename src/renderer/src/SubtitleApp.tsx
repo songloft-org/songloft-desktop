@@ -12,7 +12,6 @@ import {
 } from '@shared/ipc'
 import { Icon } from './components/ui/Icon'
 import { Tooltip } from './components/ui/Tooltip'
-import { useFreeDrag } from './lib/use-free-drag'
 import { useSettings } from './state/useSettings'
 
 const clamp = (v: number, min: number, max: number): number => Math.min(max, Math.max(min, v))
@@ -25,18 +24,6 @@ const COLOR_FALLBACK = '#888888'
 
 /** 舞台四周的透明余量：字幕块与悬浮菜单之外留的呼吸空间（也够 shadow-lg 的扩散） */
 const STAGE_PAD = 14
-/**
- * 主窗口壳的阴影边距圈（.win 的 padding，与 base.css 的 --win-edge 同值）。
- * 拖动 clamp 的下限 = -WIN_EDGE：块可以画进这圈 padding（仍在窗口内不被裁），
- * 窗口贴着屏幕边缘时字幕能贴到屏幕真正的边缘 —— 舞台（内容区）本身还差这一圈。
- */
-const WIN_EDGE = 10
-/**
- * 拖动激活时舞台朝右/下临时撑出的余量：让指针在整次拖动里都到不了 OS 窗口边缘。
- * Wayland 下指针一出 surface，motion 事件就断流 —— 表现就是「拖到某个位置像撞墙，
- * 重试几次又能过去」（每次撞墙，上一次的 pos 已经把窗口撑大了一点）。
- */
-const DRAG_HEADROOM = 200
 /** 悬浮菜单与字幕块上沿的间距 */
 const MENU_GAP = 8
 /** 字幕块实测前的高度估算（首帧兜底，测量后立即被真实值覆盖） */
@@ -58,12 +45,12 @@ function currentZoom(): number {
  * ★ 布局是「舞台 + 浮块」：整个窗口是一片**完全透明的舞台容器**（.subtitle-stage），
  *   字幕块和悬浮菜单都是舞台里的 absolute 浮块。舞台尺寸 = 两者包络 + 余量（style 算死），
  *   ResizeObserver 量它上报 subtitle.layout —— 「容器受字幕或菜单增大而增大」就是这么来的：
- *   字幕拖到右/下边缘把舞台顶大，菜单展开把舞台长高，主进程照着钉窗口 min=max。
+ *   菜单展开把舞台长高，主进程照着钉窗口 min=max。
  *
- * ★ 字幕块在舞台内**自由拖动**（pointer 事件，不是 app-region）：拖动增量按 zoom 换算回
- *   layout 像素；3px 阈值之内都算点击（标题栏按钮的 click 不被抢）。块可以贴到舞台
- *   任意一边（pad = 0）；顶到死边继续拖时过冲量经 subtitle.shift 带动窗口移动
- *   （Wayland 下降级为块贴边，见 onOvershoot）；拖空白处（舞台自身）仍是系统级拖窗口。
+ * ★ 字幕块整块是**系统级拖窗把手**（app-region drag，见 base.css）：拖块 = 合成器移动
+ *   整个窗口。窗口除块外全透明，视觉上「块拖动」与「窗口拖动」完全等价 —— 一次手势
+ *   就能到达屏幕任意位置（包括顶部边缘），原生 Wayland 下也不会撞墙（拖动由合成器
+ *   执行，没有「指针出 surface 断流」这回事）。标题栏的按钮各自摘出拖拽区。
  *
  * ★ 标题栏与歌词背景**两块底色、两个透明度**：
  *   · 歌词背景 = subtitleBgOpacity，用户说了算（可以透到 0）；
@@ -165,74 +152,6 @@ export function SubtitleApp() {
     return () => ro.disconnect()
   }, [])
 
-  /* ── 字幕块在舞台内的自由拖动（pointer 事件；app-region 只留给舞台空白处拖整窗）──
-     pos：字幕块左上角在舞台内的位置（layout 像素，未乘 zoom）。运行期状态，不进设置：
-     歌词窗重开回默认位置，与置顶同一条口径。 */
-
-  /**
-   * 拖动激活时记录「那一刻」的舞台尺寸：包络据此临时撑出 headroom（右/下），
-   * 让指针整次拖动都到不了 OS 窗口边缘；松手清零，舞台缩回真实包络。
-   * 若指针真的出界断流（收不到任何终止事件），这条挂着的 boost 反而是对的 ——
-   * 窗口保持撑大，下次按下时按当前尺寸重新撑。
-   */
-  const pendingShift = useRef({ x: 0, y: 0 })
-  const shiftFrame = useRef(0)
-  const shiftDead = useRef(false)
-  const [dragBoost, setDragBoost] = useState({ w: 0, h: 0 })
-  const onDragActive = (active: boolean): void => {
-    // 每一轮拖动重新给 shift 机会（主进程的「动不了」只代表那一轮；重置成本为零）
-    if (active) shiftDead.current = false
-    const el = stageRef.current
-    setDragBoost(active && el ? { w: el.offsetWidth, h: el.offsetHeight } : { w: 0, h: 0 })
-  }
-
-  /*
-   * 块顶到舞台死边后继续拖 = **带动窗口一起移动**：pos 被 clamp 截掉的过冲量
-   * 累进 pendingShift，rAF 节流后经 subtitle.shift 请求窗口平移；主进程回推
-   * 的**实际**位移喂给 rebase 吸收进拖动基准（不吸收的话窗口移动会瞬移视口
-   * 原点，块会在屏幕上冻结不动）。X11（含 XWayland）/ Windows / macOS 上
-   * 实际位移 = 请求值，窗口跟着指针无缝走；原生 Wayland 下合成器忽略位置
-   * 请求、主进程直接回 0 —— 降级为「块贴在窗口边缘」，连续拿到 0 就停发
-   * （shiftDead 计数，拖动重新激活时复位），到屏幕顶部靠标题栏拖整窗。
-   */
-  const onOvershoot = (o: { x: number; y: number }): void => {
-    if (shiftDead.current) return
-    // 过冲量是 layout 像素，窗口平移吃屏幕 DIP：按 zoom 换算
-    const zoom = currentZoom()
-    pendingShift.current.x -= o.x * zoom
-    pendingShift.current.y -= o.y * zoom
-    if (shiftFrame.current) return
-    shiftFrame.current = requestAnimationFrame(() => {
-      shiftFrame.current = 0
-      const d = pendingShift.current
-      pendingShift.current = { x: 0, y: 0 }
-      if (d.x === 0 && d.y === 0) return
-      void window.songloft.subtitle
-        .shift(d)
-        .then((moved) => {
-          rebase(moved)
-          // 主进程明确说「窗口动不了」（原生 Wayland）：这一轮拖动里别再空转 IPC
-          if (moved.x === 0 && moved.y === 0) shiftDead.current = true
-        })
-        .catch(() => undefined)
-    })
-  }
-
-  const {
-    pos,
-    handlers: dragHandlers,
-    rebase
-  } = useFreeDrag(
-    { x: STAGE_PAD, y: STAGE_PAD },
-    {
-      // clamp 允许块画进 .win 的阴影边距圈（10px，见 base.css）：窗口已被拖到屏幕
-      // 边缘时，块贴到窗口矩形边缘 = 字幕贴到屏幕边缘。再往外的过冲交给 shift。
-      pad: -WIN_EDGE,
-      onActiveChange: onDragActive,
-      onOvershoot
-    }
-  )
-
   const patch = (p: Partial<AppSettings>): void => {
     void useSettings.getState().patch(p)
   }
@@ -252,16 +171,15 @@ export function SubtitleApp() {
 
   const cardW = SUBTITLE_WIDTH - STAGE_PAD * 2
 
-  /* 菜单开时若字幕块上方放不下菜单，把字幕块的**显示**位置整体下移（pos 本身不动，
-     菜单一关就回到原位）。菜单顶部永远钳在舞台余量之内。 */
-  const shownY = settingsOpen ? Math.max(pos.y, menuH + MENU_GAP + STAGE_PAD) : pos.y
+  /* 菜单开时字幕块整体下移给菜单让位（菜单贴着块上沿弹出）：菜单占的高度挤进
+     舞台、窗口随之长高；菜单一关，块回到舞台顶部原位。块在舞台内不再移动 ——
+     移动就是拖块 = 合成器拖整窗（见文件头）。 */
+  const shownY = settingsOpen ? menuH + MENU_GAP + STAGE_PAD : STAGE_PAD
   const menuY = shownY - menuH - MENU_GAP
 
-  /* 舞台尺寸：字幕块顶到右/下边界时被拖动顶大；左/上方向窗口长不了（Wayland 位置
-     不可编程，stage 只能右/下长），块贴到 0 由过冲机制带动窗口（见 onOvershoot）。
-     菜单展开把舞台长高；拖动激活时再叠一份 headroom（见 onDragActive）。 */
-  const stageW = Math.max(SUBTITLE_WIDTH, pos.x + cardW + STAGE_PAD, dragBoost.w + DRAG_HEADROOM)
-  const stageH = Math.max(shownY + cardH + STAGE_PAD, dragBoost.h + DRAG_HEADROOM)
+  /* 舞台尺寸 = 可见面包络：宽度恒等于字幕块那一份，高度随菜单展开长高。 */
+  const stageW = SUBTITLE_WIDTH
+  const stageH = shownY + cardH + STAGE_PAD
 
   const prev = snap?.prev ?? ''
   const cur = snap?.cur ?? ''
@@ -277,8 +195,8 @@ export function SubtitleApp() {
   })
 
   return (
-    /* 舞台：完全透明的容器，字幕块在里面自由摆放。
-       空白处是 app-region 拖拽区（拖空白 = 移动整个窗口，见 base.css .subtitle-stage）。 */
+    /* 舞台：完全透明的容器，字幕块摆放在固定位置。
+       舞台与字幕块都是 app-region 拖拽区（拖哪里 = 移动整个窗口，见 base.css）。 */
     <div
       ref={stageRef}
       className="subtitle-stage relative"
@@ -290,7 +208,7 @@ export function SubtitleApp() {
           ref={menuRef}
           className="subtitle-menu absolute overflow-hidden rounded-[10px] border shadow-lg"
           style={{
-            left: pos.x,
+            left: STAGE_PAD,
             top: menuY,
             width: cardW,
             background: 'rgb(var(--lyr-bg-rgb))',
@@ -301,26 +219,20 @@ export function SubtitleApp() {
         </div>
       ) : null}
 
-      {/* 字幕块：标题栏 + 三行歌词，整块可拖（pointer 事件），拖到边缘把舞台顶大 */}
+      {/* 字幕块：标题栏 + 三行歌词。整块是系统级拖窗把手（app-region drag，见 base.css）：
+          拖它 = 合成器移动整个窗口，一次手势可达屏幕任意位置（包括屏幕顶部边缘）。 */}
       <div
         ref={cardRef}
-        className="subtitle-card absolute cursor-grab select-none overflow-hidden rounded-[10px] border shadow-lg [touch-action:none]"
+        className="subtitle-card absolute select-none overflow-hidden rounded-[10px] border shadow-lg"
         style={{
-          left: pos.x,
+          left: STAGE_PAD,
           top: shownY,
           width: cardW,
           background: `rgba(var(--lyr-bg-rgb), ${bgOpacity})`,
           borderColor: 'rgba(var(--lyr-brd-rgb), 0.08)'
         }}
-        onPointerDown={dragHandlers.onPointerDown}
-        onPointerMove={dragHandlers.onPointerMove}
-        onPointerUp={dragHandlers.onPointerUp}
-        onPointerCancel={dragHandlers.onPointerCancel}
       >
-        {/* 标题栏：**系统级拖窗把手**（.subtitle-titlebar = app-region drag）——
-            拖它移动的是整个窗口，合成器执行，Wayland 下也能拖到屏幕任意位置
-            （屏幕顶部这些「舞台朝不了负方向长」的死区就靠它）。
-            按钮自己摘出拖拽区；块体其余部分仍是 JS 拖块（块在舞台内移动）。 */}
+        {/* 标题栏：与块体同为拖窗把手；按钮各自摘出拖拽区（no-drag），click 不被吞 */}
         <div
           className="subtitle-titlebar flex h-9 flex-none items-center gap-1 border-b px-2.5 py-[7px]"
           style={{

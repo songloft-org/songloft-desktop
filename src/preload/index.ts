@@ -29,7 +29,6 @@ import type {
   ServerEntry,
   SubtitleLayout,
   SubtitleLyricState,
-  SubtitleShift,
   TraySnapshot,
   WindowState
 } from '@shared/ipc'
@@ -97,8 +96,6 @@ const bridge: SongloftBridge = {
       ipcRenderer.invoke(IPC.subtitlePush, state) as Promise<void>,
     close: () => ipcRenderer.invoke(IPC.subtitleClose) as Promise<void>,
     pin: () => ipcRenderer.invoke(IPC.subtitlePin) as Promise<boolean>,
-    shift: (delta: SubtitleShift) =>
-      ipcRenderer.invoke(IPC.subtitleShift, delta) as Promise<SubtitleShift>,
     onOpen: (handler) => subscribe<boolean>(IPC.onSubtitleOpen, handler),
     onState: (handler) => subscribe<SubtitleLyricState>(IPC.onSubtitleState, handler),
     onPin: (handler) => subscribe<boolean>(IPC.onSubtitlePin, handler),
