@@ -272,9 +272,12 @@ export function SubtitleApp() {
         onPointerUp={dragHandlers.onPointerUp}
         onPointerCancel={dragHandlers.onPointerCancel}
       >
-        {/* 标题栏：字幕块自己的把手（整个块都能拖，这里是视觉锚点），按钮自管 click */}
+        {/* 标题栏：**系统级拖窗把手**（.subtitle-titlebar = app-region drag）——
+            拖它移动的是整个窗口，合成器执行，Wayland 下也能拖到屏幕任意位置
+            （屏幕顶部这些「舞台朝不了负方向长」的死区就靠它）。
+            按钮自己摘出拖拽区；块体其余部分仍是 JS 拖块（块在舞台内移动）。 */}
         <div
-          className="flex h-9 flex-none items-center gap-1 border-b px-2.5 py-[7px]"
+          className="subtitle-titlebar flex h-9 flex-none items-center gap-1 border-b px-2.5 py-[7px]"
           style={{
             background: `rgba(var(--lyr-bg-rgb), ${titlebarOpacity})`,
             borderColor: 'rgba(var(--lyr-brd-rgb), 0.08)'

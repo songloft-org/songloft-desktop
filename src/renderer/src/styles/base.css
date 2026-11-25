@@ -231,6 +231,20 @@ html[data-form='mini'] body {
   -webkit-app-region: no-drag;
 }
 
+/* 歌词窗标题栏：系统级拖窗把手 —— 拖它移动整个窗口（合成器执行，Wayland 合法），
+   与块体的 JS 拖块分工：块体在舞台内移动（受死边限制），标题栏把整窗带到屏幕
+   任意位置（包括屏幕顶部这些舞台朝不了负方向长的死区）。
+   app-region 后代显式 drag 不受祖先 no-drag 约束（收集不看遮挡与继承）；按钮
+   显式摘出 —— Chromium 收集拖拽区不看遮挡与 z-index，no-drag 必须落在每个
+   交互件上（.bigscreen 那条的同一课）。 */
+.subtitle-titlebar {
+  -webkit-app-region: drag;
+}
+.subtitle-titlebar button,
+.subtitle-titlebar input {
+  -webkit-app-region: no-drag;
+}
+
 /* 标题栏以下是「侧栏 + 内容面」 */
 .shell-body {
   display: flex;
