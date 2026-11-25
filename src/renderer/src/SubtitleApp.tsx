@@ -34,11 +34,12 @@ function currentZoom(): number {
  *   状态都不持有 —— 所以不 import usePlayer（那份东西在这一窗会指向镜像/核心，都是多余）。
  *
  * ★ 布局是「舞台 = 字幕」：舞台（.subtitle-stage）是一片**完全透明的 grid 容器**，
- *   宽度恒等于 SUBTITLE_WIDTH、高度由内容撑出 —— 字幕块铺满舞台；设置菜单以
- *   **悬浮层**叠放在字幕上方（同一 grid 格叠放，见 base.css）：舞台尺寸 = 两者的
- *   max，菜单展开自动把舞台（窗口）撑高、菜单一关自动缩回，**全部纯 CSS**，
- *   没有任何 JS 测量或几何计算。ResizeObserver 只量舞台上报 subtitle.layout
- *   （窗口尺寸只有主进程改得动，这是绕不开的唯一一份 JS）。
+ *   宽度恒等于 SUBTITLE_WIDTH、高度由内容撑出 —— 字幕块铺满舞台、贴格顶（屏幕位置
+ *   恒定不随菜单开合移动）；设置菜单是**悬浮叠加层**，与字幕块叠放在同一 grid 格
+ *   （见 base.css）：就地从字幕顶部向下展开、盖在字幕之上，比字幕高出的部分把
+ *   舞台（窗口）向下撑大、菜单完全可见 —— 全部纯 CSS，没有任何 JS 测量或几何计算。
+ *   ResizeObserver 只量舞台上报 subtitle.layout（窗口尺寸只有主进程改得动，
+ *   这是绕不开的唯一一份 JS）。
  *
  * ★ 字幕块整块是**系统级拖窗把手**（app-region drag，见 base.css）：拖块 = 合成器移动
  *   整个窗口。窗口除块外全透明，视觉上「块拖动」与「窗口拖动」完全等价 —— 一次手势
@@ -262,8 +263,9 @@ export function SubtitleApp() {
         </div>
       </div>
 
-      {/* 悬浮菜单：叠放在字幕上方区域（同一 grid 格、DOM 靠后自然盖在上层）。
-          舞台尺寸 = 两者的 max（纯 CSS grid），菜单展开自动撑高窗口、完全可见。 */}
+      {/* 设置菜单（点击齿轮弹出的悬浮菜单）：叠放在字幕同一 grid 格上层，
+          就地盖在字幕（歌词区）之上；标题栏露在菜单外面，随时可点齿轮收回。
+          舞台随菜单实际高度自动撑大（纯 CSS grid，见 base.css）。 */}
       {settingsOpen ? (
         <div
           className="subtitle-menu overflow-hidden rounded-[10px] border shadow-lg"
