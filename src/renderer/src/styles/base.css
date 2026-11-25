@@ -467,7 +467,8 @@ html[data-mini='true'] #root {
    （grid-area: 1/1），两者都贴格顶 —— 字幕屏幕位置不随菜单开合移动，菜单
    就地从字幕顶部向下展开、盖在字幕（歌词区）之上；菜单比字幕高出的部分把
    舞台（窗口）向下撑大，菜单完全可见不被裁剪 —— 纯 CSS 自适应、零 JS 测量。
-   菜单不随舞台拉满宽度：固定 260px、水平居中叠放（悬浮面板比宿主窄一档）。
+   菜单不随舞台拉满宽度：固定 260px、水平贴 start（左缘由 JSX 的 margin-left
+   对齐齿轮按钮，从触发它的按钮正下方弹出）。
    菜单 margin-top 顶开标题栏高度（h-9 = 36px，改标题栏高度时同步这里）：
    标题栏常露在外面，齿轮始终可点、菜单关得掉。
    DOM 上菜单在字幕之后，叠放次序自然正确（菜单在上层）。
@@ -485,7 +486,7 @@ html[data-mini='true'] #root {
   align-self: start;
 }
 .subtitle-menu {
-  justify-self: center;
+  justify-self: start;
   width: 260px;
   margin-top: 36px;
   -webkit-app-region: no-drag;

@@ -55,12 +55,20 @@ function currentZoom(): number {
  */
 export function SubtitleApp() {
   const stageRef = useRef<HTMLDivElement>(null)
+  const gearRef = useRef<HTMLButtonElement>(null)
 
   /** 主窗口推来的歌词快照（null = 还没收到第一份） */
   const [snap, setSnap] = useState<SubtitleLyricState | null>(null)
   /** 置顶状态（主进程在 ready 后推来对齐；标题栏那颗图钉切换） */
   const [pinned, setPinned] = useState(true)
   const [settingsOpen, setSettingsOpen] = useState(false)
+
+  /**
+   * 设置菜单的左缘 x（相对舞台）：对齐标题栏的齿轮按钮 —— 菜单从触发它的按钮
+   * 正下方弹出，而不是凭空居中。标题栏全是固定尺寸的图标按钮（无文本、宽度
+   * 恒定），mount 时测一次就够，无需任何监听。
+   */
+  const [menuLeft, setMenuLeft] = useState(0)
 
   const settings = useSettings((s) => s.settings)
 
@@ -97,6 +105,13 @@ export function SubtitleApp() {
       offState()
       offPin()
     }
+  }, [])
+
+  /* 测齿轮按钮的 x（相对舞台 = offsetParent，见舞台上的 relative）：
+     标题栏几何恒定，mount 一次即可 */
+  useLayoutEffect(() => {
+    const el = gearRef.current
+    if (el) setMenuLeft(el.offsetLeft)
   }, [])
 
   /* 尺寸一变就报给主进程（菜单展开撑高舞台、字号变化都算）：
@@ -148,13 +163,15 @@ export function SubtitleApp() {
 
   return (
     /* 舞台：完全透明的 grid 容器，宽度 = 字幕宽度、高度由内容撑出。
-       字幕块铺满舞台；设置菜单以悬浮层叠放在同一格（覆盖字幕上方区域）。
+       relative 让齿轮按钮的 offsetParent 落在舞台上（菜单对齐用）。
        舞台与字幕块都是 app-region 拖拽区（拖哪里 = 移动整个窗口，见 base.css）。 */
-    <div ref={stageRef} className="subtitle-stage" style={{ width: SUBTITLE_WIDTH }}>
+    <div ref={stageRef} className="subtitle-stage relative" style={{ width: SUBTITLE_WIDTH }}>
       {/* 字幕块：标题栏 + 三行歌词。整块是系统级拖窗把手（app-region drag，见 base.css）：
-          拖它 = 合成器移动整个窗口，一次手势可达屏幕任意位置（包括屏幕顶部边缘）。 */}
+          拖它 = 合成器移动整个窗口，一次手势可达屏幕任意位置（包括屏幕顶部边缘）。
+          不带阴影：窗口 = 字幕尺寸，阴影必然被边缘裁掉；带了只会在菜单撑高窗口
+          时露下半圈（时有时无），干脆一致地没有。 */}
       <div
-        className="subtitle-card select-none overflow-hidden rounded-[10px] border shadow-lg"
+        className="subtitle-card select-none overflow-hidden rounded-[10px] border"
         style={{
           background: `rgba(var(--lyr-bg-rgb), ${bgOpacity})`,
           borderColor: 'rgba(var(--lyr-brd-rgb), 0.08)'
@@ -192,6 +209,7 @@ export function SubtitleApp() {
           </Tooltip>
           <Tooltip content="设置">
             <button
+              ref={gearRef}
               className={settingsOpen ? 'text-accent' : 'text-[var(--lyr-btn)]'}
               onClick={() => setSettingsOpen((v) => !v)}
             >
@@ -264,12 +282,14 @@ export function SubtitleApp() {
       </div>
 
       {/* 设置菜单（点击齿轮弹出的悬浮菜单）：叠放在字幕同一 grid 格上层，
-          就地盖在字幕（歌词区）之上；标题栏露在菜单外面，随时可点齿轮收回。
+          就地盖在字幕（歌词区）之上；左缘对齐齿轮按钮（menuLeft）、从标题栏
+          下方展开 —— 标题栏露在外面，随时可点齿轮收回。
           舞台随菜单实际高度自动撑大（纯 CSS grid，见 base.css）。 */}
       {settingsOpen ? (
         <div
           className="subtitle-menu overflow-hidden rounded-[10px] border shadow-lg"
           style={{
+            marginLeft: menuLeft,
             background: 'rgb(var(--lyr-bg-rgb))',
             borderColor: 'rgba(var(--lyr-brd-rgb), 0.08)'
           }}
