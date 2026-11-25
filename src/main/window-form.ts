@@ -236,17 +236,32 @@ export function setWindowForm(win: BrowserWindow, store: ConfigStore, form: Wind
   else exitMini(win, store)
 }
 
-/** 迷你形态下面板展开 / 收起：只改窗口高度，位置不变 */
+/**
+ * 迷你形态下面板展开 / 收起（或舞台尺寸变化）：位置不变，只改窗口尺寸。
+ *
+ * ★ 渲染层报了 stage（舞台化形态窗，见 MiniWindowLayout.stage）就按它钉 ——
+ *   舞台尺寸已经把「迷你条在舞台内的位置 + 队列浮层」全算进去了，expanded /
+ *   panelHeight / menu 三个量退役为兜底；没报 stage（独立迷你窗 / 旧调用方）
+ *   仍走 miniHeight 老公式。
+ */
 export function setMiniFormLayout(win: BrowserWindow, layout: MiniWindowLayout): void {
   if (win.isDestroyed() || formOf(win) !== 'mini') return
   lastLayout.set(win.id, layout)
-  const height = miniHeight(layout)
+
   const bounds = win.getBounds()
+  let width = bounds.width
+  let height = miniHeight(layout)
+  if (layout.stage) {
+    // 舞台尺寸 + .win 的阴影边距圈（每边 FORM_EDGE）= 窗口尺寸；下限兜到「条本身」那一档
+    width = Math.max(FORM_BAR_WIDTH, Math.round(layout.stage.width)) + PAD
+    height = Math.max(FORM_BAR, Math.round(layout.stage.height)) + PAD
+  }
+
   // 先松上限才能长大；缩小时先松下限（与旧迷你窗同一顺序）
-  win.setMinimumSize(bounds.width, FORM_BAR + PAD)
-  win.setMaximumSize(bounds.width, height)
-  win.setBounds({ x: bounds.x, y: bounds.y, width: bounds.width, height })
-  lockSize(win, bounds.width, height)
+  win.setMinimumSize(width, FORM_BAR + PAD)
+  win.setMaximumSize(width, height)
+  win.setBounds({ x: bounds.x, y: bounds.y, width, height })
+  lockSize(win, width, height)
 }
 
 /** 窗口销毁时清掉记账，避免 id 复用后串形态 */
