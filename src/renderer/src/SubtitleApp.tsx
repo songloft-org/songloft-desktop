@@ -22,6 +22,11 @@ const fmtOffset = (v: number): string => (v > 0 ? `+${v}s` : v < 0 ? `${v}s` : '
 /** 颜色输入框在「还没自定义过」（空串）时的兜底色 —— 只影响拾色器初值，不写回设置 */
 const COLOR_FALLBACK = '#888888'
 
+/** 设置菜单宽度（与 base.css .subtitle-menu 的 width 同值，改时两边同步） */
+const MENU_WIDTH = 260
+/** 菜单与齿轮按钮之间的缝 */
+const MENU_GAP = 4
+
 /** 当前 CSS zoom（uiScale）：尺寸上报要在这个倍率上换算 */
 function currentZoom(): number {
   return Number.parseFloat(getComputedStyle(document.documentElement).zoom || '1') || 1
@@ -64,11 +69,12 @@ export function SubtitleApp() {
   const [settingsOpen, setSettingsOpen] = useState(false)
 
   /**
-   * 设置菜单的左缘 x（相对舞台）：对齐标题栏的齿轮按钮 —— 菜单从触发它的按钮
-   * 正下方弹出，而不是凭空居中。标题栏全是固定尺寸的图标按钮（无文本、宽度
-   * 恒定），mount 时测一次就够，无需任何监听。
+   * 设置菜单的摆放（相对舞台）：左缘对齐齿轮按钮、顶边紧贴按钮下方 —— 菜单从
+   * 触发它的按钮正下方展开（盖过标题栏下半部，不整条跳过标题栏）；按钮靠左
+   * 而菜单向右放不下时改右对齐（右缘对齐按钮右缘、向左展开）。
+   * 标题栏全是固定尺寸的图标按钮（无文本、几何恒定），mount 测一次即可。
    */
-  const [menuLeft, setMenuLeft] = useState(0)
+  const [menuPos, setMenuPos] = useState({ left: 0, top: 0 })
 
   const settings = useSettings((s) => s.settings)
 
@@ -107,11 +113,16 @@ export function SubtitleApp() {
     }
   }, [])
 
-  /* 测齿轮按钮的 x（相对舞台 = offsetParent，见舞台上的 relative）：
-     标题栏几何恒定，mount 一次即可 */
+  /* 测齿轮按钮的几何（相对舞台 = offsetParent，见舞台上的 relative）：
+     左对齐优先，右侧放不下改右对齐；顶边紧贴按钮下方。mount 一次即可 */
   useLayoutEffect(() => {
-    const el = gearRef.current
-    if (el) setMenuLeft(el.offsetLeft)
+    const gear = gearRef.current
+    const stage = stageRef.current
+    if (!gear || !stage) return
+    const gearRight = gear.offsetLeft + gear.offsetWidth
+    const left =
+      gearRight + MENU_WIDTH <= stage.offsetWidth ? gear.offsetLeft : gearRight - MENU_WIDTH
+    setMenuPos({ left, top: gear.offsetTop + gear.offsetHeight + MENU_GAP })
   }, [])
 
   /* 尺寸一变就报给主进程（菜单展开撑高舞台、字号变化都算）：
@@ -282,14 +293,15 @@ export function SubtitleApp() {
       </div>
 
       {/* 设置菜单（点击齿轮弹出的悬浮菜单）：叠放在字幕同一 grid 格上层，
-          就地盖在字幕（歌词区）之上；左缘对齐齿轮按钮（menuLeft）、从标题栏
-          下方展开 —— 标题栏露在外面，随时可点齿轮收回。
+          左缘对齐齿轮、顶边紧贴按钮下方（menuPos），就地向下展开盖在字幕上；
+          标题栏上半部与按钮露在外面，随时可点齿轮收回。
           舞台随菜单实际高度自动撑大（纯 CSS grid，见 base.css）。 */}
       {settingsOpen ? (
         <div
           className="subtitle-menu overflow-hidden rounded-[10px] border shadow-lg"
           style={{
-            marginLeft: menuLeft,
+            marginLeft: menuPos.left,
+            marginTop: menuPos.top,
             background: 'rgb(var(--lyr-bg-rgb))',
             borderColor: 'rgba(var(--lyr-brd-rgb), 0.08)'
           }}
