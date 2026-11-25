@@ -43,7 +43,8 @@ export function QueuePanel({
   headTop,
   onClose,
   onRowClick,
-  onRemove
+  onRemove,
+  nodrag
 }: {
   rows: QueueRow[]
   small?: boolean
@@ -51,6 +52,8 @@ export function QueuePanel({
   onClose?: () => void
   onRowClick?: (i: number) => void
   onRemove?: (i: number) => void
+  /** 根元素标 data-nodrag：舞台化宿主（迷你形态）据此把整块面板排除出拖动手柄 */
+  nodrag?: boolean
 }) {
   const listRef = useRef<HTMLDivElement | null>(null)
 
@@ -74,6 +77,7 @@ export function QueuePanel({
 
   return (
     <div
+      data-nodrag={nodrag ? '' : undefined}
       className={`${small ? MQ_PANEL_SM : MQ_PANEL}${
         headTop
           ? ' [&_.mq-head]:order-1 [&_.mq-head]:border-b [&_.mq-head]:border-t-0 [&_.mq-list]:order-2'

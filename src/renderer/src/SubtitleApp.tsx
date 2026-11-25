@@ -22,11 +22,34 @@ const fmtOffset = (v: number): string => (v > 0 ? `+${v}s` : v < 0 ? `${v}s` : '
 /** 颜色输入框在「还没自定义过」（空串）时的兜底色 —— 只影响拾色器初值，不写回设置 */
 const COLOR_FALLBACK = '#888888'
 
+/** 设置菜单宽度（与 base.css .subtitle-menu 的 width 同值，改时两边同步） */
+const MENU_WIDTH = 260
+/** 菜单与齿轮按钮之间的缝 */
+const MENU_GAP = 4
+
+/** 当前 CSS zoom（uiScale）：尺寸上报要在这个倍率上换算 */
+function currentZoom(): number {
+  return Number.parseFloat(getComputedStyle(document.documentElement).zoom || '1') || 1
+}
+
 /**
  * 桌面歌词窗的根（`#subtitle` 那一窗，见 main/subtitle-window.ts）。
  *
  * ★ 它是**纯显示**窗：歌词是主窗口算好推来的三行（SubtitleLyricState），这里一个播放
  *   状态都不持有 —— 所以不 import usePlayer（那份东西在这一窗会指向镜像/核心，都是多余）。
+ *
+ * ★ 布局是「舞台 = 字幕」：舞台（.subtitle-stage）是一片**完全透明的 grid 容器**，
+ *   宽度恒等于 SUBTITLE_WIDTH、高度由内容撑出 —— 字幕块铺满舞台、贴格顶（屏幕位置
+ *   恒定不随菜单开合移动）；设置菜单是**悬浮叠加层**，与字幕块叠放在同一 grid 格
+ *   （见 base.css）：就地从字幕顶部向下展开、盖在字幕之上，比字幕高出的部分把
+ *   舞台（窗口）向下撑大、菜单完全可见 —— 全部纯 CSS，没有任何 JS 测量或几何计算。
+ *   ResizeObserver 只量舞台上报 subtitle.layout（窗口尺寸只有主进程改得动，
+ *   这是绕不开的唯一一份 JS）。
+ *
+ * ★ 字幕块整块是**系统级拖窗把手**（app-region drag，见 base.css）：拖块 = 合成器移动
+ *   整个窗口。窗口除块外全透明，视觉上「块拖动」与「窗口拖动」完全等价 —— 一次手势
+ *   就能到达屏幕任意位置（包括顶部边缘），原生 Wayland 下也不会撞墙（拖动由合成器
+ *   执行，没有「指针出 surface 断流」这回事）。标题栏的按钮各自摘出拖拽区。
  *
  * ★ 标题栏与歌词背景**两块底色、两个透明度**：
  *   · 歌词背景 = subtitleBgOpacity，用户说了算（可以透到 0）；
@@ -34,18 +57,24 @@ const COLOR_FALLBACK = '#888888'
  *
  * ★ 颜色规则（需求原文）：已播放 + 当前句用**主题色**（--color-accent），未播放句用
  *   **默认字色**（--color-ink）；设置面板里两档各可切「跟随主题 / 自定义」。
- *
- * ★ 窗口尺寸由**渲染层量好报上去**（subtitle.layout）：字号变化、设置面板开合都会改变
- *   所需高度，ResizeObserver 一有变化就重报，主进程照着钉 min=max。
  */
 export function SubtitleApp() {
-  const rootRef = useRef<HTMLDivElement>(null)
+  const stageRef = useRef<HTMLDivElement>(null)
+  const gearRef = useRef<HTMLButtonElement>(null)
 
   /** 主窗口推来的歌词快照（null = 还没收到第一份） */
   const [snap, setSnap] = useState<SubtitleLyricState | null>(null)
   /** 置顶状态（主进程在 ready 后推来对齐；标题栏那颗图钉切换） */
   const [pinned, setPinned] = useState(true)
   const [settingsOpen, setSettingsOpen] = useState(false)
+
+  /**
+   * 设置菜单的摆放（相对舞台）：左缘对齐齿轮按钮、顶边紧贴按钮下方 —— 菜单从
+   * 触发它的按钮正下方展开（盖过标题栏下半部，不整条跳过标题栏）；按钮靠左
+   * 而菜单向右放不下时改右对齐（右缘对齐按钮右缘、向左展开）。
+   * 标题栏全是固定尺寸的图标按钮（无文本、几何恒定），mount 测一次即可。
+   */
+  const [menuPos, setMenuPos] = useState({ left: 0, top: 0 })
 
   const settings = useSettings((s) => s.settings)
 
@@ -84,13 +113,26 @@ export function SubtitleApp() {
     }
   }, [])
 
-  /* 尺寸一变就报给主进程（面板开合、字号变化都算）：窗口矩形 = 可见面，量多少报多少 */
+  /* 测齿轮按钮的几何（相对舞台 = offsetParent，见舞台上的 relative）：
+     左对齐优先，右侧放不下改右对齐；顶边紧贴按钮下方。mount 一次即可 */
   useLayoutEffect(() => {
-    const el = rootRef.current
+    const gear = gearRef.current
+    const stage = stageRef.current
+    if (!gear || !stage) return
+    const gearRight = gear.offsetLeft + gear.offsetWidth
+    const left =
+      gearRight + MENU_WIDTH <= stage.offsetWidth ? gear.offsetLeft : gearRight - MENU_WIDTH
+    setMenuPos({ left, top: gear.offsetTop + gear.offsetHeight + MENU_GAP })
+  }, [])
+
+  /* 尺寸一变就报给主进程（菜单展开撑高舞台、字号变化都算）：
+     舞台矩形 = 可见面，量多少报多少 */
+  useLayoutEffect(() => {
+    const el = stageRef.current
     if (!el) return
     const report = (): void => {
       // uiScale（CSS zoom）会让「CSS 像素」与「窗口 DIP」差一个倍率，报上去之前换算回来
-      const zoom = Number.parseFloat(getComputedStyle(document.documentElement).zoom || '1') || 1
+      const zoom = currentZoom()
       void window.songloft.subtitle.layout({
         width: Math.ceil(el.offsetWidth * zoom),
         height: Math.ceil(el.offsetHeight * zoom)
@@ -104,6 +146,17 @@ export function SubtitleApp() {
 
   const patch = (p: Partial<AppSettings>): void => {
     void useSettings.getState().patch(p)
+  }
+
+  /* 标题栏那对 ± 的共用步进：与设置面板「进度微调」同一 clamp 口径 */
+  const nudgeOffset = (dir: 1 | -1): void => {
+    patch({
+      subtitleLyricOffset: clamp(
+        settings.subtitleLyricOffset + dir * SUBTITLE_LYRIC_OFFSET_STEP,
+        -SUBTITLE_LYRIC_OFFSET_RANGE,
+        SUBTITLE_LYRIC_OFFSET_RANGE
+      )
+    })
   }
 
   const prev = snap?.prev ?? ''
@@ -120,102 +173,142 @@ export function SubtitleApp() {
   })
 
   return (
-    <div ref={rootRef} className="flex flex-col overflow-hidden" style={{ width: SUBTITLE_WIDTH }}>
-      {/* 标题栏：整条 drag 区（.subtitle-titlebar），按钮自己摘出来 —— 拖拽移动窗口就靠它 */}
+    /* 舞台：完全透明的 grid 容器，宽度 = 字幕宽度、高度由内容撑出。
+       relative 让齿轮按钮的 offsetParent 落在舞台上（菜单对齐用）。
+       舞台与字幕块都是 app-region 拖拽区（拖哪里 = 移动整个窗口，见 base.css）。 */
+    <div ref={stageRef} className="subtitle-stage relative" style={{ width: SUBTITLE_WIDTH }}>
+      {/* 字幕块：标题栏 + 三行歌词。整块是系统级拖窗把手（app-region drag，见 base.css）：
+          拖它 = 合成器移动整个窗口，一次手势可达屏幕任意位置（包括屏幕顶部边缘）。
+          不带阴影：窗口 = 字幕尺寸，阴影必然被边缘裁掉；带了只会在菜单撑高窗口
+          时露下半圈（时有时无），干脆一致地没有。 */}
       <div
-        className="subtitle-titlebar flex h-9 flex-none items-center gap-1 border-b px-2.5 py-[7px]"
+        className="subtitle-card select-none overflow-hidden rounded-[10px] border"
         style={{
-          background: `rgba(var(--lyr-bg-rgb), ${titlebarOpacity})`,
+          background: `rgba(var(--lyr-bg-rgb), ${bgOpacity})`,
           borderColor: 'rgba(var(--lyr-brd-rgb), 0.08)'
         }}
       >
-        <span className="mr-1.5 grid place-items-center text-[var(--lyr-btn)]">
-          <Icon name="i-grip" />
-        </span>
-        <Tooltip content={pinned ? '取消置顶' : '置顶'}>
-          <button
-            className={pinned ? 'text-accent' : 'text-[var(--lyr-btn)]'}
-            onClick={() => void window.songloft.subtitle.pin()}
-          >
-            <Icon name="i-pin" />
-          </button>
-        </Tooltip>
-        <Tooltip content="设置">
-          <button
-            className={settingsOpen ? 'text-accent' : 'text-[var(--lyr-btn)]'}
-            onClick={() => setSettingsOpen((v) => !v)}
-          >
-            <Icon name="i-gear" />
-          </button>
-        </Tooltip>
-        <div className="flex-1" />
-        <Tooltip content="关闭">
-          <button
-            className="text-[var(--lyr-btn)]"
-            onClick={() => void window.songloft.subtitle.close()}
-          >
-            <Icon name="i-close" />
-          </button>
-        </Tooltip>
-      </div>
-
-      {/* 歌词区：三行定高（上一句 / 当前句 / 下一句），当前句居中、略大一号 */}
-      <div
-        className="flex flex-none flex-col items-stretch px-5"
-        style={{ background: `rgba(var(--lyr-bg-rgb), ${bgOpacity})` }}
-      >
+        {/* 标题栏：与块体同为拖窗把手；按钮各自摘出拖拽区（no-drag），click 不被吞 */}
         <div
-          className="truncate text-center"
-          style={{ ...rowStyle(fs * 1.5), fontSize: `${fs}px`, color: unplayedColor }}
-        >
-          {prev}
-        </div>
-        <div
-          className="truncate text-center font-semibold"
+          className="subtitle-titlebar flex h-9 flex-none items-center gap-1 border-b px-2.5 py-[7px]"
           style={{
-            ...rowStyle((fs + 4) * 1.5),
-            fontSize: `${fs + 4}px`,
-            color: hasLyric ? playedColor : 'var(--color-ink-3)'
+            background: `rgba(var(--lyr-bg-rgb), ${titlebarOpacity})`,
+            borderColor: 'rgba(var(--lyr-brd-rgb), 0.08)'
           }}
         >
-          {hasLyric && words.length > 0
-            ? /* 逐字亮起：已唱整词上主题色；正在唱的词按区间进度做双色渐变填充；
-               没唱到的词用未播放色。position 已含偏移（推流处换算好）。 */
-              words.map((w, i) => {
-                const pct =
-                  position >= w.end
-                    ? 100
-                    : position <= w.start
-                      ? 0
-                      : ((position - w.start) / (w.end - w.start)) * 100
-                const style: React.CSSProperties =
-                  pct >= 100
-                    ? { color: playedColor }
-                    : pct > 0
-                      ? {
-                          color: 'transparent',
-                          background: `linear-gradient(90deg, ${playedColor} ${pct}%, ${unplayedColor} ${pct}%)`,
-                          WebkitBackgroundClip: 'text',
-                          backgroundClip: 'text'
-                        }
-                      : { color: unplayedColor }
-                return (
-                  <span key={i} style={style}>
-                    {w.text}
-                  </span>
-                )
-              })
-            : cur || (hasLyric ? '' : '暂无歌词')}
+          <span className="mr-1.5 grid place-items-center text-[var(--lyr-btn)]">
+            <Icon name="i-grip" />
+          </span>
+          <Tooltip content={pinned ? '取消置顶' : '置顶'}>
+            <button
+              className={pinned ? 'text-accent' : 'text-[var(--lyr-btn)]'}
+              onClick={() => void window.songloft.subtitle.pin()}
+            >
+              <Icon name="i-pin" />
+            </button>
+          </Tooltip>
+          {/* 进度微调 ±：settings 面板开都不用开，亮起跟不住/抢跑时直接在标题栏挪 */}
+          <Tooltip content={`歌词提前 0.5 秒 · 当前 ${fmtOffset(settings.subtitleLyricOffset)}`}>
+            <button className="text-[var(--lyr-btn)]" onClick={() => nudgeOffset(-1)}>
+              <Icon name="i-minus" />
+            </button>
+          </Tooltip>
+          <Tooltip content={`歌词延后 0.5 秒 · 当前 ${fmtOffset(settings.subtitleLyricOffset)}`}>
+            <button className="text-[var(--lyr-btn)]" onClick={() => nudgeOffset(1)}>
+              <Icon name="i-plus" />
+            </button>
+          </Tooltip>
+          <Tooltip content="设置">
+            <button
+              ref={gearRef}
+              className={settingsOpen ? 'text-accent' : 'text-[var(--lyr-btn)]'}
+              onClick={() => setSettingsOpen((v) => !v)}
+            >
+              <Icon name="i-gear" />
+            </button>
+          </Tooltip>
+          <div className="flex-1" />
+          <Tooltip content="关闭">
+            <button
+              className="text-[var(--lyr-btn)]"
+              onClick={() => void window.songloft.subtitle.close()}
+            >
+              <Icon name="i-close" />
+            </button>
+          </Tooltip>
         </div>
-        <div
-          className="truncate text-center"
-          style={{ ...rowStyle(fs * 1.5), fontSize: `${fs}px`, color: unplayedColor }}
-        >
-          {next}
+
+        {/* 歌词区：三行定高（上一句 / 当前句 / 下一句），当前句居中、略大一号 */}
+        <div className="flex flex-none flex-col items-stretch px-5">
+          <div
+            className="truncate text-center"
+            style={{ ...rowStyle(fs * 1.5), fontSize: `${fs}px`, color: unplayedColor }}
+          >
+            {prev}
+          </div>
+          <div
+            className="truncate text-center font-semibold"
+            style={{
+              ...rowStyle((fs + 4) * 1.5),
+              fontSize: `${fs + 4}px`,
+              color: hasLyric ? playedColor : 'var(--color-ink-3)'
+            }}
+          >
+            {hasLyric && words.length > 0
+              ? /* 逐字亮起：已唱整词上主题色；正在唱的词按区间进度做双色渐变填充；
+                   没唱到的词用未播放色。position 已含偏移（推流处换算好）。 */
+                words.map((w, i) => {
+                  const pct =
+                    position >= w.end
+                      ? 100
+                      : position <= w.start
+                        ? 0
+                        : ((position - w.start) / (w.end - w.start)) * 100
+                  const style: React.CSSProperties =
+                    pct >= 100
+                      ? { color: playedColor }
+                      : pct > 0
+                        ? {
+                            color: 'transparent',
+                            background: `linear-gradient(90deg, ${playedColor} ${pct}%, ${unplayedColor} ${pct}%)`,
+                            WebkitBackgroundClip: 'text',
+                            backgroundClip: 'text'
+                          }
+                        : { color: unplayedColor }
+                  return (
+                    <span key={i} style={style}>
+                      {w.text}
+                    </span>
+                  )
+                })
+              : cur || (hasLyric ? '' : '暂无歌词')}
+          </div>
+          <div
+            className="truncate text-center"
+            style={{ ...rowStyle(fs * 1.5), fontSize: `${fs}px`, color: unplayedColor }}
+          >
+            {next}
+          </div>
         </div>
       </div>
 
-      {settingsOpen ? <SubtitleSettings settings={settings} onPatch={patch} /> : null}
+      {/* 设置菜单（点击齿轮弹出的悬浮菜单）：叠放在字幕同一 grid 格上层，
+          左缘对齐齿轮、顶边紧贴按钮下方（menuPos），就地向下展开盖在字幕上；
+          标题栏上半部与按钮露在外面，随时可点齿轮收回。
+          舞台随菜单实际高度自动撑大（纯 CSS grid，见 base.css）。 */}
+      {settingsOpen ? (
+        <div
+          className="subtitle-menu overflow-hidden rounded-[10px] border shadow-lg"
+          style={{
+            marginLeft: menuPos.left,
+            marginTop: menuPos.top,
+            background: 'rgb(var(--lyr-bg-rgb))',
+            borderColor: 'rgba(var(--lyr-brd-rgb), 0.08)'
+          }}
+        >
+          <SubtitleSettings settings={settings} onPatch={patch} />
+        </div>
+      ) : null}
     </div>
   )
 }
@@ -260,7 +353,7 @@ function FollowRow(props: {
   )
 }
 
-/** 歌词窗自己的设置面板（gear 拉出来，嵌在窗口底部 —— 窗口跟着长高） */
+/** 歌词窗自己的设置面板（gear 拉出来的悬浮菜单，挂在 SubtitleApp 的菜单浮块里） */
 function SubtitleSettings(props: {
   settings: AppSettings
   onPatch: (patch: Partial<AppSettings>) => void
@@ -270,13 +363,7 @@ function SubtitleSettings(props: {
   const bg = clamp(settings.subtitleBgOpacity, 0, 100)
 
   return (
-    <div
-      className="flex-none border-t p-4"
-      style={{
-        background: 'rgb(var(--lyr-bg-rgb))',
-        borderColor: 'rgba(var(--lyr-brd-rgb), 0.08)'
-      }}
-    >
+    <div className="p-4">
       <h4 className="mb-3.5 text-[12px] text-ink">字幕设置</h4>
 
       <div className="mb-3.5 flex items-center justify-between">

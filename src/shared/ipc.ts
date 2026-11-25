@@ -311,6 +311,16 @@ export interface MiniWindowLayout {
   panelHeight: number
   /** 窗口里正开着菜单（上部那颗钮拉出来的显示设置菜单） */
   menu: boolean
+  /**
+   * **舞台化（形态窗迷你形态）专属**：渲染层量好的舞台尺寸（透明容器，迷你条在里面
+   * 自由拖动，见 App.tsx 的 mini-stage 与 lib/use-free-drag）。
+   *
+   * 有值时主进程直接按「stage + 窗口阴影边距（FORM_EDGE×2）」钉窗口尺寸 —— 拖动顶到
+   * 右/下边缘把舞台顶大、窗口跟着长，与歌词窗的 subtitle.layout 同一条思路；
+   * expanded / panelHeight / menu 三个量就此**退役为兜底**（stage 缺省时才走老公式，
+   * 独立迷你窗 mini-window.ts 不传 stage，仍走老公式）。
+   */
+  stage?: { width: number; height: number }
 }
 
 /**

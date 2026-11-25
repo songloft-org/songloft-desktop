@@ -202,6 +202,8 @@ html[data-fullscreen='true'] .win {
   /* 迷你窗口宽度就是条宽 + 阴影边距，居中即可 */
   align-items: center;
   min-height: 0;
+  /* 舞台（.mini-stage）是 absolute 浮层，以这个盒子为定位基准 */
+  position: relative;
 }
 
 /* 迷你形态：外壳不再是一张卡片（条自己画描边与阴影），
@@ -216,6 +218,31 @@ html[data-fullscreen='true'] .win {
 
 html[data-form='mini'] body {
   opacity: var(--mini-window-opacity, 1);
+}
+
+/* 迷你舞台（形态窗迷你形态）：透明容器整片是系统级拖拽区 —— 拖空白处移动整个窗口；
+   迷你条块显式摘出（它自己用 pointer 事件在舞台里自由拖动，见 lib/use-free-drag）。
+   Chromium 收集拖拽区不看遮挡与 z-index，no-drag 必须落在浮块上
+   （.subtitle-stage 那条的同一课）。 */
+.mini-stage {
+  -webkit-app-region: drag;
+}
+.mini-stage .mq-stage {
+  -webkit-app-region: no-drag;
+}
+
+/* 歌词窗标题栏：系统级拖窗把手 —— 拖它移动整个窗口（合成器执行，Wayland 合法），
+   与块体的 JS 拖块分工：块体在舞台内移动（受死边限制），标题栏把整窗带到屏幕
+   任意位置（包括屏幕顶部这些舞台朝不了负方向长的死区）。
+   app-region 后代显式 drag 不受祖先 no-drag 约束（收集不看遮挡与继承）；按钮
+   显式摘出 —— Chromium 收集拖拽区不看遮挡与 z-index，no-drag 必须落在每个
+   交互件上（.bigscreen 那条的同一课）。 */
+.subtitle-titlebar {
+  -webkit-app-region: drag;
+}
+.subtitle-titlebar button,
+.subtitle-titlebar input {
+  -webkit-app-region: no-drag;
 }
 
 /* 标题栏以下是「侧栏 + 内容面」 */
@@ -435,13 +462,33 @@ html[data-mini='true'] #root {
 }
 
 /* ── 桌面歌词窗 ──────────────────────────────────────────────────────────────
-   标题栏整条可拖拽移动窗口；里面的按钮显式摘出拖拽区 —— Chromium 收集拖拽区
-   不看遮挡与 z-index，no-drag 必须落在每个交互件上（.bigscreen 那条的同一课）。 */
-.subtitle-titlebar {
+   舞台（.subtitle-stage，完全透明的 grid 容器）：宽度 = 字幕宽度、高度由内容
+   撑出。字幕块铺满舞台；设置菜单是**悬浮叠加层**：与字幕块叠放在同一 grid 格
+   （grid-area: 1/1），两者都贴格顶 —— 字幕屏幕位置不随菜单开合移动，菜单
+   就地从字幕顶部向下展开、盖在字幕（歌词区）之上；菜单比字幕高出的部分把
+   舞台（窗口）向下撑大，菜单完全可见不被裁剪 —— 纯 CSS 自适应、零 JS 测量。
+   菜单不随舞台拉满宽度：固定 260px（与 SubtitleApp 的 MENU_WIDTH 同值）、
+   水平贴 start（摆放由 JSX 的 margin-left / margin-top 控制：左缘对齐齿轮
+   按钮、顶边紧贴按钮下方，从触发它的按钮正下方向下展开）。
+   菜单 margin-top 顶开标题栏高度（h-9 = 36px，改标题栏高度时同步这里）：
+   标题栏常露在外面，齿轮始终可点、菜单关得掉。
+   DOM 上菜单在字幕之后，叠放次序自然正确（菜单在上层）。
+   舞台与字幕块都是系统级拖拽区 —— 拖哪里都是移动整个窗口（合成器执行，
+   Wayland 下也一次手势到达任意位置，见 SubtitleApp 文件头）。菜单显式摘出
+   （里面全是滑条 / 拾色器 / 按钮，pointer 交互件不能进拖拽区）。标题栏的
+   按钮另有 .subtitle-titlebar button/input 的 no-drag 兜底。 */
+.subtitle-stage {
+  display: grid;
   -webkit-app-region: drag;
 }
-.subtitle-titlebar button,
-.subtitle-titlebar input {
+.subtitle-card,
+.subtitle-menu {
+  grid-area: 1 / 1;
+  align-self: start;
+}
+.subtitle-menu {
+  justify-self: start;
+  width: 260px;
   -webkit-app-region: no-drag;
 }
 
