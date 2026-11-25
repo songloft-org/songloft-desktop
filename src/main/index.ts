@@ -27,6 +27,7 @@ import {
   type ServerEntry,
   type SubtitleLayout,
   type SubtitleLyricState,
+  type SubtitleShift,
   type WindowForm,
   type TraySnapshot
 } from '@shared/ipc'
@@ -63,6 +64,7 @@ import {
   isSubtitleWindowOpen,
   sendSubtitleState,
   setSubtitleWindowOpen,
+  shiftSubtitleWindow,
   showSubtitleWindow,
   toggleSubtitlePin
 } from './subtitle-window'
@@ -777,6 +779,14 @@ function registerIpcHandlers(): void {
   ipcMain.handle(IPC.subtitleLayout, (_event, layout: SubtitleLayout) =>
     handleSubtitleLayout(layout)
   )
+  /* 窗口平移（块过冲带动窗口）：只认歌词窗的 webContents，返回实际位移（Wayland 恒 0） */
+  ipcMain.handle(IPC.subtitleShift, (event, delta: SubtitleShift) => {
+    const sender = senderWindow(event)
+    if (!sender || !sender.webContents.getURL().includes('#subtitle')) {
+      return { x: 0, y: 0 }
+    }
+    return shiftSubtitleWindow(delta)
+  })
   ipcMain.handle(IPC.subtitleReady, () => handleSubtitleReady())
   ipcMain.handle(IPC.subtitlePush, (_event, state: SubtitleLyricState) => sendSubtitleState(state))
   /* 关闭自己：只认歌词窗的 webContents（#subtitle 那一窗），别的主窗口发来的不算数 */

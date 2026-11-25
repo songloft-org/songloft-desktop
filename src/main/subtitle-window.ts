@@ -17,7 +17,13 @@
 import { BrowserWindow, screen, shell } from 'electron'
 import { join } from 'node:path'
 
-import { IPC, SUBTITLE_WIDTH, type SubtitleLayout, type SubtitleLyricState } from '@shared/ipc'
+import {
+  IPC,
+  SUBTITLE_WIDTH,
+  type SubtitleLayout,
+  type SubtitleLyricState,
+  type SubtitleShift
+} from '@shared/ipc'
 import { hashForRole } from '@shared/window-role'
 import { loadAppIcon } from './app-icon'
 import { DEV_SERVER_URL } from './windows'
@@ -284,6 +290,30 @@ export function sendSubtitleState(state: SubtitleLyricState): void {
 /** 歌词窗报来的布局 —— 从 index.ts 的 IPC 里转过来 */
 export function handleSubtitleLayout(layout: SubtitleLayout): void {
   applyBounds(layout)
+}
+
+/**
+ * 把窗口平移这么远（字幕块顶到舞台死边后继续拖动的过冲量），返回**实际**位移。
+ *
+ * ★ 用 setBounds 前后的 getPosition 差值做「实际」：X11 / Windows / macOS 上窗口
+ *   位置可编程、按请求移动（返回请求值）；Wayland 下合成器忽略位置请求，
+ *   getPosition 前后一致 → 返回 0 —— 渲染层据此降级为「块贴边」，无需平台判断。
+ * ★ 只动位置不动尺寸：尺寸归 applyBounds（渲染层的 layout 上报）管，两条线不串。
+ */
+export function shiftSubtitleWindow(delta: SubtitleShift): SubtitleShift {
+  const win = subtitleWindow
+  if (!win || win.isDestroyed()) return { x: 0, y: 0 }
+
+  const [x, y] = win.getPosition()
+  const [width, height] = win.getSize()
+  win.setBounds({
+    x: x + Math.round(delta.x),
+    y: y + Math.round(delta.y),
+    width,
+    height
+  })
+  const [nx, ny] = win.getPosition()
+  return { x: nx - x, y: ny - y }
 }
 
 /**
