@@ -12,6 +12,7 @@ import {
 } from '@shared/ipc'
 import { Icon } from './components/ui/Icon'
 import { Tooltip } from './components/ui/Tooltip'
+import { useFreeDrag } from './lib/use-free-drag'
 import { useSettings } from './state/useSettings'
 
 const clamp = (v: number, min: number, max: number): number => Math.min(max, Math.max(min, v))
@@ -26,8 +27,6 @@ const COLOR_FALLBACK = '#888888'
 const STAGE_PAD = 14
 /** 悬浮菜单与字幕块上沿的间距 */
 const MENU_GAP = 8
-/** 拖动启动阈值（视口像素）：没超过就当点击，不抢按钮的 click */
-const DRAG_THRESHOLD = 3
 /** 字幕块实测前的高度估算（首帧兜底，测量后立即被真实值覆盖） */
 const CARD_HEIGHT_GUESS = 170
 /** 悬浮菜单实测前的高度估算（同上） */
@@ -71,11 +70,6 @@ export function SubtitleApp() {
   const [pinned, setPinned] = useState(true)
   const [settingsOpen, setSettingsOpen] = useState(false)
 
-  /**
-   * 字幕块左上角在舞台内的位置（layout 像素，未乘 zoom）。运行期状态，不进设置：
-   * 歌词窗重开回默认位置，与置顶同一条口径。
-   */
-  const [pos, setPos] = useState({ x: STAGE_PAD, y: STAGE_PAD })
   /** 字幕块 / 悬浮菜单的实测高度（layout 像素；字号与菜单内容都会改变它们） */
   const [cardH, setCardH] = useState(CARD_HEIGHT_GUESS)
   const [menuH, setMenuH] = useState(MENU_HEIGHT_GUESS)
@@ -158,57 +152,16 @@ export function SubtitleApp() {
     return () => ro.disconnect()
   }, [])
 
-  /* ── 字幕块在舞台内的自由拖动（pointer 事件；app-region 只留给舞台空白处拖整窗）── */
+  /* ── 字幕块在舞台内的自由拖动（pointer 事件；app-region 只留给舞台空白处拖整窗）──
+     pos：字幕块左上角在舞台内的位置（layout 像素，未乘 zoom）。运行期状态，不进设置：
+     歌词窗重开回默认位置，与置顶同一条口径。 */
 
-  const drag = useRef<{
-    pointerId: number
-    startX: number
-    startY: number
-    baseX: number
-    baseY: number
-    active: boolean
-  } | null>(null)
-
-  const onCardPointerDown = (e: React.PointerEvent<HTMLDivElement>): void => {
-    if (e.button !== 0) return
-    drag.current = {
-      pointerId: e.pointerId,
-      startX: e.clientX,
-      startY: e.clientY,
-      baseX: pos.x,
-      baseY: pos.y,
-      active: false
+  const { pos, handlers: dragHandlers } = useFreeDrag(
+    { x: STAGE_PAD, y: STAGE_PAD },
+    {
+      pad: STAGE_PAD
     }
-  }
-
-  const onCardPointerMove = (e: React.PointerEvent<HTMLDivElement>): void => {
-    const d = drag.current
-    if (!d || e.pointerId !== d.pointerId) return
-    if (!d.active) {
-      // 阈值之内都算点击（先不捕获指针，标题栏按钮的 click 才能正常落到按钮上）；
-      // 超过阈值才接管为拖动并捕获 —— 之后指针滑出字幕块也继续跟。
-      if (
-        Math.abs(e.clientX - d.startX) < DRAG_THRESHOLD &&
-        Math.abs(e.clientY - d.startY) < DRAG_THRESHOLD
-      )
-        return
-      d.active = true
-      cardRef.current?.setPointerCapture(e.pointerId)
-    }
-    // clientX 是视口像素，pos 是 layout 像素：uiScale（zoom）不为 1 时差一个倍率
-    const zoom = currentZoom()
-    setPos({
-      x: Math.max(STAGE_PAD, d.baseX + (e.clientX - d.startX) / zoom),
-      y: Math.max(STAGE_PAD, d.baseY + (e.clientY - d.startY) / zoom)
-    })
-  }
-
-  const onCardPointerEnd = (e: React.PointerEvent<HTMLDivElement>): void => {
-    const d = drag.current
-    if (!d || e.pointerId !== d.pointerId) return
-    if (d.active) cardRef.current?.releasePointerCapture(e.pointerId)
-    drag.current = null
-  }
+  )
 
   const patch = (p: Partial<AppSettings>): void => {
     void useSettings.getState().patch(p)
@@ -288,10 +241,10 @@ export function SubtitleApp() {
           background: `rgba(var(--lyr-bg-rgb), ${bgOpacity})`,
           borderColor: 'rgba(var(--lyr-brd-rgb), 0.08)'
         }}
-        onPointerDown={onCardPointerDown}
-        onPointerMove={onCardPointerMove}
-        onPointerUp={onCardPointerEnd}
-        onPointerCancel={onCardPointerEnd}
+        onPointerDown={dragHandlers.onPointerDown}
+        onPointerMove={dragHandlers.onPointerMove}
+        onPointerUp={dragHandlers.onPointerUp}
+        onPointerCancel={dragHandlers.onPointerCancel}
       >
         {/* 标题栏：字幕块自己的把手（整个块都能拖，这里是视觉锚点），按钮自管 click */}
         <div
