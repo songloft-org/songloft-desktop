@@ -56,8 +56,12 @@ function fmtMiniTime(seconds: number): string {
   return `${m}:${String(s).padStart(2, '0')}`
 }
 
-/** 迷你舞台四周的透明余量（同字幕窗的 STAGE_PAD）：条块外留的呼吸空间，也是拖动的最小位置 */
+/** 迷你舞台四周的透明余量（同字幕窗的 STAGE_PAD）：条块外留的呼吸空间 */
 const MINI_STAGE_PAD = 14
+/** 迷你条块拖动位置的 clamp 下限（同字幕窗 DRAG_PAD：把墙放在指针出界之前） */
+const MINI_DRAG_PAD = 40
+/** 拖动激活时舞台朝右/下临时撑出的余量（Wayland 指针出 surface 会事件断流，见 use-free-drag） */
+const MINI_DRAG_HEADROOM = 200
 
 /**
  * 迷你条块的拖动准入：按钮 / 原生滑条 / 自绘滑条（role=slider）/ data-nodrag 区不让进。
@@ -323,13 +327,22 @@ export function App() {
 
   /** 条块（迷你条 + 队列浮层）实测尺寸；form-mini 在主形态下 display:none，量出来的 0 不采纳 */
   const [miniBlock, setMiniBlock] = useState({ w: 300, h: 48 })
-  /** 迷你条块左上角在舞台内的位置（layout 像素）。运行期状态：还原主形态再进来，条块在原地 */
-  const { pos: miniPos, handlers: miniDragHandlers } = useFreeDrag(
-    { x: MINI_STAGE_PAD, y: MINI_STAGE_PAD },
-    { pad: MINI_STAGE_PAD, accept: miniDragAccept }
-  )
   const mqRef = useRef<HTMLDivElement>(null)
   const miniStageRef = useRef<HTMLDivElement>(null)
+  /** 迷你条块左上角在舞台内的位置（layout 像素）。运行期状态：还原主形态再进来，条块在原地 */
+  const [miniBoost, setMiniBoost] = useState({ w: 0, h: 0 })
+  const onMiniDragActive = (active: boolean): void => {
+    const el = miniStageRef.current
+    setMiniBoost(active && el ? { w: el.offsetWidth, h: el.offsetHeight } : { w: 0, h: 0 })
+  }
+  const { pos: miniPos, handlers: miniDragHandlers } = useFreeDrag(
+    { x: MINI_DRAG_PAD, y: MINI_DRAG_PAD },
+    {
+      pad: MINI_DRAG_PAD,
+      accept: miniDragAccept,
+      onActiveChange: onMiniDragActive
+    }
+  )
   // 桌面歌词窗（独立 BrowserWindow，见 main/subtitle-window.ts）：这里只管
   // 「开 / 关 + 把歌词快照推过去」—— 窗口自己不持有任何播放状态。
   const [subtitleWinOpen, setSubtitleWinOpen] = useState(false)
@@ -586,9 +599,17 @@ export function App() {
     setWindowForm('main')
   }
 
-  /* 舞台包络：条块顶到右/下边缘就被拖动顶大（左/上方向钳在余量内，同字幕窗口径） */
-  const miniStageW = Math.max(miniBlock.w, miniPos.x + miniBlock.w + MINI_STAGE_PAD)
-  const miniStageH = miniPos.y + miniBlock.h + MINI_STAGE_PAD
+  /* 舞台包络：条块顶到右/下边缘就被拖动顶大（左/上方向钳在 DRAG_PAD，同字幕窗口径）；
+     拖动激活时叠一份 headroom，指针到不了 OS 窗口边缘（Wayland 出 surface 即断流） */
+  const miniStageW = Math.max(
+    miniBlock.w,
+    miniPos.x + miniBlock.w + MINI_STAGE_PAD,
+    miniBoost.w + MINI_DRAG_HEADROOM
+  )
+  const miniStageH = Math.max(
+    miniPos.y + miniBlock.h + MINI_STAGE_PAD,
+    miniBoost.h + MINI_DRAG_HEADROOM
+  )
 
   return (
     <>

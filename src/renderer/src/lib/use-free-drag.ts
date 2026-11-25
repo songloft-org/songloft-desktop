@@ -12,7 +12,10 @@ export function currentZoom(): number {
 export interface FreeDragOptions {
   /**
    * 位置的 clamp 下限（两个方向同一个值）：浮块不许贴死舞台边缘，留着这条缝
-   * 才有「拖空白处 = 移动整个窗口」的抓手。
+   * 才有「拖空白处 = 移动整个窗口」的抓手。★ 建议给到 40 左右而不是贴边：
+   * Wayland 下指针一出 OS 窗口 surface，motion 事件就断流（没有应用侧的全局
+   * pointer grab，X11 的 capture 跨窗口投递在这里不成立）—— clamp 贴边时指针
+   * 正好压在窗口边缘上，墙的最后一截会「卡死」而不是「停住」。
    */
   pad?: number
   /**
@@ -21,6 +24,13 @@ export interface FreeDragOptions {
    * 拖滑条这种按住就动的操作必须从源头不让进。
    */
   accept?: (e: ReactPointerEvent<HTMLElement>) => boolean
+  /**
+   * 拖动激活 / 结束（跨过阈值那一刻）。宿主用它**临时撑大舞台**：给指针留出
+   * 离边缘更远的缓冲，拖动中指针就不会出 surface 断流（表现为「拖到某个位置
+   * 像撞墙，重试几次又能过去」—— 每次撞墙时上一次的 pos 已经把窗口撑大了一
+   * 点，重试自然能多拖一段）。松手后宿主把舞台缩回真实包络。
+   */
+  onActiveChange?: (active: boolean) => void
 }
 
 /**
@@ -69,6 +79,7 @@ export function useFreeDrag(initial: { x: number; y: number }, opts: FreeDragOpt
       )
         return
       d.active = true
+      opts.onActiveChange?.(true)
       e.currentTarget.setPointerCapture(e.pointerId)
     }
     const zoom = currentZoom()
@@ -82,7 +93,10 @@ export function useFreeDrag(initial: { x: number; y: number }, opts: FreeDragOpt
   const onPointerEnd = (e: ReactPointerEvent<HTMLElement>): void => {
     const d = drag.current
     if (!d || e.pointerId !== d.pointerId) return
-    if (d.active) e.currentTarget.releasePointerCapture(e.pointerId)
+    if (d.active) {
+      e.currentTarget.releasePointerCapture(e.pointerId)
+      opts.onActiveChange?.(false)
+    }
     drag.current = null
   }
 

@@ -23,8 +23,21 @@ const fmtOffset = (v: number): string => (v > 0 ? `+${v}s` : v < 0 ? `${v}s` : '
 /** 颜色输入框在「还没自定义过」（空串）时的兜底色 —— 只影响拾色器初值，不写回设置 */
 const COLOR_FALLBACK = '#888888'
 
-/** 舞台四周的透明余量：字幕块与悬浮菜单之外留的呼吸空间（也够 shadow-lg 的扩散），同时是拖动的最小位置 */
+/** 舞台四周的透明余量：字幕块与悬浮菜单之外留的呼吸空间（也够 shadow-lg 的扩散） */
 const STAGE_PAD = 14
+/**
+ * 拖动位置的 clamp 下限（左 / 上方向）：比 STAGE_PAD 大——这两条边是窗口的「死边」，
+ * Wayland 窗口位置动不了、舞台只能朝右/下长，块拖到 clamp 就到头了。下限给到 40
+ * 是为了把 clamp 的墙放在指针出界（事件断流）之前：块停住时指针离边缘还有 40px，
+ * 表现为平滑的「停住」而不是卡死。
+ */
+const DRAG_PAD = 40
+/**
+ * 拖动激活时舞台朝右/下临时撑出的余量：让指针在整次拖动里都到不了 OS 窗口边缘。
+ * Wayland 下指针一出 surface，motion 事件就断流 —— 表现就是「拖到某个位置像撞墙，
+ * 重试几次又能过去」（每次撞墙，上一次的 pos 已经把窗口撑大了一点）。
+ */
+const DRAG_HEADROOM = 200
 /** 悬浮菜单与字幕块上沿的间距 */
 const MENU_GAP = 8
 /** 字幕块实测前的高度估算（首帧兜底，测量后立即被真实值覆盖） */
@@ -156,10 +169,23 @@ export function SubtitleApp() {
      pos：字幕块左上角在舞台内的位置（layout 像素，未乘 zoom）。运行期状态，不进设置：
      歌词窗重开回默认位置，与置顶同一条口径。 */
 
+  /**
+   * 拖动激活时记录「那一刻」的舞台尺寸：包络据此临时撑出 headroom（右/下），
+   * 让指针整次拖动都到不了 OS 窗口边缘；松手清零，舞台缩回真实包络。
+   * 若指针真的出界断流（收不到任何终止事件），这条挂着的 boost 反而是对的 ——
+   * 窗口保持撑大，下次按下时按当前尺寸重新撑。
+   */
+  const [dragBoost, setDragBoost] = useState({ w: 0, h: 0 })
+  const onDragActive = (active: boolean): void => {
+    const el = stageRef.current
+    setDragBoost(active && el ? { w: el.offsetWidth, h: el.offsetHeight } : { w: 0, h: 0 })
+  }
+
   const { pos, handlers: dragHandlers } = useFreeDrag(
-    { x: STAGE_PAD, y: STAGE_PAD },
+    { x: DRAG_PAD, y: DRAG_PAD },
     {
-      pad: STAGE_PAD
+      pad: DRAG_PAD,
+      onActiveChange: onDragActive
     }
   )
 
@@ -187,10 +213,10 @@ export function SubtitleApp() {
   const shownY = settingsOpen ? Math.max(pos.y, menuH + MENU_GAP + STAGE_PAD) : pos.y
   const menuY = shownY - menuH - MENU_GAP
 
-  /* 舞台尺寸：字幕块顶到右/下边界时被拖动顶大（左/上方向钳在 STAGE_PAD，不朝负方向长）；
-     菜单展开把舞台长高。菜单不超出字幕块的下边界，包络算字幕块就够。 */
-  const stageW = Math.max(SUBTITLE_WIDTH, pos.x + cardW + STAGE_PAD)
-  const stageH = shownY + cardH + STAGE_PAD
+  /* 舞台尺寸：字幕块顶到右/下边界时被拖动顶大（左/上方向钳在 DRAG_PAD，不朝负方向长）；
+     菜单展开把舞台长高。拖动激活时再叠一份 headroom（见 onDragActive）。 */
+  const stageW = Math.max(SUBTITLE_WIDTH, pos.x + cardW + STAGE_PAD, dragBoost.w + DRAG_HEADROOM)
+  const stageH = Math.max(shownY + cardH + STAGE_PAD, dragBoost.h + DRAG_HEADROOM)
 
   const prev = snap?.prev ?? ''
   const cur = snap?.cur ?? ''
