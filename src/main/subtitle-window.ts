@@ -42,9 +42,6 @@ const SHOW_FALLBACK_MS = 1500
 /** 「渲染层迟迟不报 ready」的兜底时限（同 mini-window.ts 的 LOAD_FALLBACK_MS） */
 const LOAD_FALLBACK_MS = 8000
 
-/** hover 轮询间隔：光标位置只有主进程拿得到，轮询求交是悬浮的唯一判定来源 */
-const HOVER_POLL_MS = 250
-
 export interface SubtitleWindowBridge {
   /** 歌词窗开 / 关了：告诉主窗口（按钮高亮、要不要继续推快照都看它） */
   onOpenChanged: (open: boolean) => void
@@ -54,51 +51,6 @@ export interface SubtitleWindowBridge {
 
 let bridge: SubtitleWindowBridge | null = null
 let subtitleWindow: BrowserWindow | null = null
-
-/** hover 轮询定时器与上一次判定结果（只在变化时推送，渲染层与这里各存一份） */
-let hoverTimer: NodeJS.Timeout | null = null
-let lastHovered = false
-
-/** 停掉 hover 轮询（窗口关了 / 应用退出） */
-function stopHoverPolling(): void {
-  if (!hoverTimer) return
-  clearInterval(hoverTimer)
-  hoverTimer = null
-  lastHovered = false
-}
-
-/**
- * 轮询「鼠标悬浮在歌词窗上没有」，变了就推给歌词窗。
- *
- * ★ 为什么轮询而不用 mouseenter/mouseleave：歌词窗的可见面几乎全是 app-region
- *   drag 区，drag 区不派发任何指针事件（官方文档明确「进入/离开」也在内）——
- *   渲染层根本测不到悬浮。光标位置只有主进程拿得到（screen.getCursorScreenPoint），
- *   与窗口边界求交就是悬浮的唯一判定来源；窗口矩形 = 字幕内容区（标题栏 +
- *   歌词），光标在窗口里即「鼠标在内容区」。
- */
-function startHoverPolling(): void {
-  if (hoverTimer) return
-  hoverTimer = setInterval(() => {
-    const win = subtitleWindow
-    if (!win || win.isDestroyed() || !win.isVisible()) {
-      if (lastHovered) {
-        lastHovered = false
-        sendToSubtitleWindow(IPC.onSubtitleHover, false)
-      }
-      return
-    }
-    const cursor = screen.getCursorScreenPoint()
-    const bounds = win.getBounds()
-    const hovered =
-      cursor.x >= bounds.x &&
-      cursor.x < bounds.x + bounds.width &&
-      cursor.y >= bounds.y &&
-      cursor.y < bounds.y + bounds.height
-    if (hovered === lastHovered) return
-    lastHovered = hovered
-    sendToSubtitleWindow(IPC.onSubtitleHover, hovered)
-  }, HOVER_POLL_MS)
-}
 
 /**
  * 歌词窗那边的界面挂好没有（它 invoke 过 ready）。
@@ -248,7 +200,6 @@ export function openSubtitleWindow(): void {
   })
 
   subtitleWindow = win
-  startHoverPolling()
 
   // 与主窗口同一条导航围栏
   win.webContents.setWindowOpenHandler(({ url }) => {
@@ -274,7 +225,6 @@ export function openSubtitleWindow(): void {
   win.on('closed', () => {
     if (subtitleWindow === win) subtitleWindow = null
     rendererReady = false
-    stopHoverPolling()
     clearLoadFallback()
     bridge?.onOpenChanged(false)
   })
@@ -355,9 +305,6 @@ export function handleSubtitleReady(): void {
   clearLoadFallback()
   rendererReady = true
   sendToSubtitleWindow(IPC.onSubtitlePin, pinned)
-  // 对齐悬浮状态：渲染层重载后从 false 起步，若此刻光标就在窗口里，主进程
-  // 的 lastHovered 还是 true —— 不推这一份，光标挪出之前它永远收不到更新
-  sendToSubtitleWindow(IPC.onSubtitleHover, lastHovered)
   bridge?.onRequestSnapshot()
 
   setTimeout(() => {
@@ -373,7 +320,6 @@ export function installSubtitleWindow(handlers: SubtitleWindowBridge): void {
 /** 应用退出前清引用（避免销毁过程中的事件再往一个死窗口上写） */
 export function disposeSubtitleWindow(): void {
   clearLoadFallback()
-  stopHoverPolling()
   bridge = null
   subtitleWindow = null
 }

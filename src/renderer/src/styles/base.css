@@ -517,6 +517,20 @@ html[data-mini='true'] #root {
   -webkit-app-region: no-drag;
 }
 
+/* 窗口未激活（.subtitle-unfocused 挂在舞台上，JSX 按 focused 切换）：舞台与字幕块
+   转 no-drag —— 与上面两种瞬态同一机制，但目的不同：drag 区吞掉所有指针事件
+   （mouseenter/mouseleave 也一样），未激活时摘掉 drag，鼠标悬浮才有 DOM 事件
+   可言，标题栏「未激活悬停即显示 / 移出 3 秒隐藏」的悬浮信号就是它（渲染层
+   测悬浮只有这一条真路：原生 Wayland 下窗口实际位置只有合成器知道，主进程
+   拿 getBounds 求交是在跟幽灵矩形算，见 SubtitleApp 文件头）。
+   代价：未激活时拖块体不能直接拖窗了 —— 按下会先走点击聚焦（GNOME 原生窗口
+   本来就是这个行为），激活后块体转回 drag 区照常单手势拖动。标题栏自己的
+   drag 规则不受影响，未激活时仍可直接拖窗。 */
+.subtitle-stage.subtitle-unfocused,
+.subtitle-stage.subtitle-unfocused .subtitle-card {
+  -webkit-app-region: no-drag;
+}
+
 /* 桌面应用：输入框与歌词是允许选中与编辑的两处 */
 input,
 textarea,

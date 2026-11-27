@@ -99,7 +99,6 @@ const bridge: SongloftBridge = {
     onOpen: (handler) => subscribe<boolean>(IPC.onSubtitleOpen, handler),
     onState: (handler) => subscribe<SubtitleLyricState>(IPC.onSubtitleState, handler),
     onPin: (handler) => subscribe<boolean>(IPC.onSubtitlePin, handler),
-    onHover: (handler) => subscribe<boolean>(IPC.onSubtitleHover, handler),
     onRequest: (handler) => subscribe<void>(IPC.onSubtitleRequest, () => handler())
   },
   cast: {

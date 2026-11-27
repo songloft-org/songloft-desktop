@@ -67,9 +67,17 @@ function currentZoom(): number {
  *   · 歌词背景 = subtitleBgOpacity，用户说了算（可以透到 0）；
  *   · 标题栏 = max(subtitleBgOpacity, 70%) —— 跟随背景但不低于 70%：拖拽把手太透抓不住。
  *
- * ★ 标题栏显隐状态机（悬浮 = 主进程轮询光标求交推送，见 onSubtitleHover）：
- *   有焦点 / 悬浮 / 菜单 / 编辑偏移量任一成立即常显；失焦且鼠标不在内容区
- *   立即淡出，失焦后鼠标移出 3 秒淡出 —— 全程 opacity 渐变，无瞬隐。
+ * ★ 标题栏显隐状态机（悬浮 = DOM mouseenter/mouseleave，只在窗口未激活时可测，
+ *   见 base.css 的 .subtitle-unfocused）：
+ *   有焦点 / 悬浮 / 菜单 / 编辑偏移量任一成立即常显；失焦立即淡出（渲染层在
+ *   失焦那一刻对鼠标位置一无所知，先按不在内容区处理），未激活后鼠标移出
+ *   内容区 3 秒淡出、移入立即恢复 —— 全程 opacity 渐变，无瞬隐。
+ *
+ * ★ 为什么悬浮不在主进程轮询光标求交：原生 Wayland 下窗口的**实际位置只有合成器
+ *   知道**（客户端无法得知，getBounds 只是自己当初的请求值）—— 拿它算「光标在不
+ *   在窗口里」是在跟一个幽灵矩形求交，鼠标明明不在字幕上轮询却报悬浮，标题栏
+ *   就永远藏不掉。DOM 事件只在 no-drag 区域流动，所以未激活时把块体转 no-drag，
+ *   悬浮判定就成了渲染层自己的地面真值，与窗口在哪无关。
  *
  * ★ 颜色规则（需求原文）：已播放 + 当前句用**主题色**（--color-accent），未播放句用
  *   **默认字色**（--color-ink）；设置面板里两档各可切「跟随主题 / 自定义」。
@@ -95,22 +103,18 @@ export function SubtitleApp() {
       mount 时窗口还藏着，hasFocus() 此刻必然是 false，拿它初始化会让标题栏
       一露面就开始倒计时。 */
   const [focused, setFocused] = useState(true)
-  /** 鼠标悬浮在字幕内容区上没有（= 窗口矩形，主进程轮询光标求交后推来：
-      drag 区连 mouseenter/mouseleave 都不派发，渲染层自己测不到悬浮） */
+  /** 鼠标悬浮在字幕内容区上没有。★ 只在窗口**未激活**时可测：激活时块体是 drag 区，
+      drag 区吞掉所有指针事件（mouseenter/mouseleave 也在内），悬浮信号到不了 DOM；
+      未激活时块体转 no-drag（.subtitle-unfocused，见 base.css），鼠标事件真实流动。
+      激活时标题栏本来就常显、悬浮信号用不上 —— 所以 focus 时必须把 hovered 复位成
+      false：drag 期间事件停流，这份值会冻结，失焦后若还留着 true，titlebarShown
+      永远为真，标题栏就藏不掉了（本轮「不会隐藏」的另一半根因）。 */
   const [hovered, setHovered] = useState(false)
-  const hoveredRef = useRef(false)
-  /** 失焦那一刻鼠标就不在内容区 → 跳过 3 秒延迟立即隐藏（失焦后鼠标移出
-      内容区才走 SUBTITLE_TITLEBAR_HIDE_DELAY 倒计时） */
+  /** 失焦那一刻渲染层对鼠标位置一无所知（此前块体全是 drag 区，事件被吞）——
+      先按「不在内容区」处理立即隐藏；若鼠标其实就在块上，下一次移动立即恢复。 */
   const immediateHideRef = useRef(false)
   /** 标题栏隐藏态（透明与可交互性的切换都由 .is-hidden 做） */
   const [titlebarHidden, setTitlebarHidden] = useState(false)
-
-  useEffect(() => {
-    return window.songloft.subtitle.onHover((h) => {
-      hoveredRef.current = h
-      setHovered(h)
-    })
-  }, [])
 
   /* 窗口失焦（点了别的应用 / 本应用其它窗口）时主动退出编辑态并收起菜单：输入框
      的 DOM focus 还挂着，:focus 底线不会自己灭，必须手动 blur（触发 onBlur 提交清理）。
@@ -123,11 +127,19 @@ export function SubtitleApp() {
       const pickingColor =
         document.activeElement instanceof HTMLInputElement &&
         document.activeElement.type === 'color'
-      if (!pickingColor && !hoveredRef.current) immediateHideRef.current = true
+      // 失焦那一刻悬浮信号不可信（此前块体全是 drag 区，渲染层根本没收到过鼠标
+      // 事件），一律按「鼠标不在内容区」立即隐藏；若其实还在块上，下一次移动
+      // 会让 mouseenter 恢复常显。取色器例外（见下）。
+      if (!pickingColor) immediateHideRef.current = true
       if (pickingColor) return
       setSettingsOpen(false)
     }
-    const onWinFocus = (): void => setFocused(true)
+    const onWinFocus = (): void => {
+      setFocused(true)
+      // 激活后块体转回 drag 区、鼠标事件停流，hovered 从此冻结 —— 必须复位，
+      // 否则这份陈旧的 true 会在下次失焦后把标题栏永久钉住（见 hovered 注）
+      setHovered(false)
+    }
     window.addEventListener('blur', onWinBlur)
     window.addEventListener('focus', onWinFocus)
     return () => {
@@ -139,9 +151,9 @@ export function SubtitleApp() {
   /* 标题栏显隐状态机（单个 timeout 挂在 effect 上，依赖一变先清旧的再按需起新的，
      重复进出 / 反复失焦聚焦不会叠计时，也没有跨状态的残留标记）：
      · 常显 = 有焦点 ∨ 鼠标在内容区 ∨ 菜单开着 ∨ 偏移量在编辑（交互件在标题栏里）
-     · 失焦瞬间鼠标就不在内容区 → 立即淡出（immediateHideRef，见上）
-     · 失焦后鼠标移出内容区 → 3 秒倒计时到点淡出
-     · 未激活时鼠标移入内容区 → 立即恢复并取消倒计时 */
+     · 失焦 → 立即淡出（immediateHideRef，见上：失焦那一刻悬浮信号不可信）
+     · 未激活时鼠标移入内容区 → 立即恢复并取消倒计时（DOM mouseenter）
+     · 未激活时鼠标移出内容区 → 3 秒倒计时到点淡出（DOM mouseleave） */
   const titlebarShown = focused || hovered || settingsOpen || offsetDraft !== null
   useEffect(() => {
     if (titlebarShown) {
@@ -281,13 +293,18 @@ export function SubtitleApp() {
     /* 舞台：完全透明的 grid 容器，宽度 = 字幕宽度、高度由内容撑出。
        relative 让齿轮按钮的 offsetParent 落在舞台上（菜单对齐用）。
        舞台与字幕块都是 app-region 拖拽区（拖哪里 = 移动整个窗口，见 base.css）；
-       偏移量输入框编辑期间挂 .subtitle-editing、设置菜单开着挂 .subtitle-menu-open
-       —— 拖拽区吞所有指针事件，这两种状态下必须把块体转 no-drag，点歌词区才能
-       正常失焦 / 关闭菜单（见 base.css）。 */
+       偏移量输入框编辑期间挂 .subtitle-editing、设置菜单开着挂 .subtitle-menu-open、
+       窗口未激活挂 .subtitle-unfocused —— 拖拽区吞所有指针事件，这三种状态下把
+       块体转 no-drag：编辑 / 菜单是为了点歌词区能失焦、能点外关闭，未激活是为了
+       mouseenter/mouseleave 能流动（标题栏悬浮显隐的悬浮信号，见文件头）。
+       onMouseEnter/Leave 只在未激活时有意义（激活时事件被 drag 区吞掉），但它
+       无害 —— 激活时标题栏本来就常显，hovered 用不上。 */
     <div
       ref={stageRef}
-      className={`subtitle-stage relative${offsetDraft !== null ? ' subtitle-editing' : ''}${settingsOpen ? ' subtitle-menu-open' : ''}`}
+      className={`subtitle-stage relative${offsetDraft !== null ? ' subtitle-editing' : ''}${settingsOpen ? ' subtitle-menu-open' : ''}${focused ? '' : ' subtitle-unfocused'}`}
       style={{ width: SUBTITLE_WIDTH }}
+      onMouseEnter={() => setHovered(true)}
+      onMouseLeave={() => setHovered(false)}
     >
       {/* 字幕块：标题栏 + 三行歌词。整块是系统级拖窗把手（app-region drag，见 base.css）：
           拖它 = 合成器移动整个窗口，一次手势可达屏幕任意位置（包括屏幕顶部边缘）。
