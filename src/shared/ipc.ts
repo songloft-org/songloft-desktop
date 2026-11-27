@@ -420,20 +420,28 @@ export type MiniPanel = 'lyrics' | 'queue'
 // ── 桌面歌词窗的类型与常量（窗口本体见 main/subtitle-window.ts）────────────────
 
 /**
- * 歌词窗可见面的**默认**宽度。窗口 = 它 + 两侧阴影边距（SUBTITLE_SHADOW_EDGE）。
+ * 歌词窗可见面的**默认**宽度。
  *
  * ★ 520 不是随手挑的：桌面歌词要整句可读，一句十来字的歌词在 28px 字号下约占 400px，
  *   长句折行也要折得体面 —— 太窄每行两三个字，太宽浮在屏幕上像条横幅。
- * ★ 真实宽度由用户拖标题栏右缘的手柄调整（subtitleWidth 设置，范围见
- *   SUBTITLE_WIDTH_MIN / MAX），这个值只是出厂默认与开窗瞬间的兜底。
+ * ★ 真实宽度由用户拖右缘的手柄调整（subtitleWidth 设置，范围见 SUBTITLE_WIDTH_MIN /
+ *   MAX），这个值只是出厂默认与开窗瞬间的兜底；调好落盘记住，之后宽度锁定不变。
  */
 export const SUBTITLE_WIDTH = 520
-/**
- * 歌词窗宽度可拖拽调整的范围（px）。高度不在其中 —— 歌词窗高度永远由字号与行数
- * 自动算出（渲染层量好上报），不给拖高的余地。
- */
+/** 歌词窗宽度可拖拽调整的范围（px） */
 export const SUBTITLE_WIDTH_MIN = 240
 export const SUBTITLE_WIDTH_MAX = 960
+/**
+ * 歌词窗可见面的**默认**高度（按「标题栏 + 默认字号三行歌词」估的一档）。
+ *
+ * ★ 高度模型：用户拖底缘手柄调出一个**高度下限**（subtitleHeight，调好落盘记住），
+ *   实际高度永远 max(下限, 内容实际高度) —— 文字在宽度内自动换行，换行行数变多时
+ *   容器高度自动撑开；宽度锁定不变，高度只随文字增高、不随文字缩到下限以下。
+ */
+export const SUBTITLE_HEIGHT = 168
+/** 歌词窗高度可拖拽调整的范围（px） */
+export const SUBTITLE_HEIGHT_MIN = 96
+export const SUBTITLE_HEIGHT_MAX = 600
 /** 歌词窗背景不透明度的下限（%）：透到没字可看就没有意义了 */
 export const SUBTITLE_BG_OPACITY_MIN = 30
 /** 歌词字号范围（px）。下限是「桌面上隔着一步还能读」的下限，上限受窗口宽度约束（同 miniLyricFontSize 的思路） */
@@ -943,10 +951,15 @@ export interface AppSettings {
   /** 歌词窗字号 px（范围见 SUBTITLE_FONT_SIZE_MIN / MAX）。与主窗/迷你窗歌词字号各存一份，互不影响 */
   subtitleFontSize: number
   /**
-   * 歌词窗宽度 px（SUBTITLE_WIDTH_MIN–MAX）。标题栏右缘的手柄拖拽调整，落盘持久；
-   * 高度不在设置里 —— 由字号与行数自动算出，不可拖。
+   * 歌词窗宽度 px（SUBTITLE_WIDTH_MIN–MAX）。右缘的手柄拖拽调整，落盘持久；
+   * 调好之后宽度锁定，文字只在宽度内自动换行。
    */
   subtitleWidth: number
+  /**
+   * 歌词窗高度下限 px（SUBTITLE_HEIGHT_MIN–MAX）。底缘的手柄拖拽调整，落盘持久；
+   * 实际高度 = max(它, 内容实际高度) —— 文字换行行数变多时自动增高。
+   */
+  subtitleHeight: number
   /**
    * 歌词窗显示的歌词行数（SUBTITLE_LINES_MIN–MAX）：
    * 1 = 仅当前句；2 = 当前句 + 下一句；3 = 上一句 + 当前句 + 下一句。
@@ -1107,8 +1120,10 @@ export const DEFAULT_SETTINGS: AppSettings = {
   // 两档颜色默认都「跟随」——自定义色只在用户主动选过之后才写进来
   subtitleBgOpacity: 85,
   subtitleFontSize: 28,
-  // 字幕宽度默认 SUBTITLE_WIDTH（520）：用户拖右缘手柄调整，见 AppSettings.subtitleWidth
+  // 字幕宽度默认 SUBTITLE_WIDTH（520）、高度默认 SUBTITLE_HEIGHT（168）：右缘手柄调宽、
+  // 底缘手柄调高，见 AppSettings.subtitleWidth / subtitleHeight
   subtitleWidth: SUBTITLE_WIDTH,
+  subtitleHeight: SUBTITLE_HEIGHT,
   // 显示行数默认 3（上一句 + 当前句 + 下一句）= 行数可调之前写死的行为
   subtitleLyricLines: 3,
   subtitlePlayedFollow: true,
