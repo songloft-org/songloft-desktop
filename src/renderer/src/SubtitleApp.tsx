@@ -80,6 +80,17 @@ export function SubtitleApp() {
   const [settingsOpen, setSettingsOpen] = useState(false)
   /** 标题栏偏移量输入框的编辑草稿（null = 非编辑态，显示格式化后的当前值） */
   const [offsetDraft, setOffsetDraft] = useState<string | null>(null)
+  /** Escape 退出编辑时不提交草稿（onBlur 据此区分「失焦提交」与「Esc 取消」） */
+  const discardDraftRef = useRef(false)
+  const offsetInputRef = useRef<HTMLInputElement>(null)
+
+  /* 窗口失焦（点了别的应用 / 本应用其它窗口）时主动退出编辑态：输入框的 DOM
+     focus 还挂着，:focus 底线不会自己灭，必须手动 blur（触发 onBlur 提交清理） */
+  useEffect(() => {
+    const onWinBlur = (): void => offsetInputRef.current?.blur()
+    window.addEventListener('blur', onWinBlur)
+    return () => window.removeEventListener('blur', onWinBlur)
+  }, [])
 
   /**
    * 设置菜单的摆放（相对舞台）：左缘对齐齿轮按钮、顶边紧贴按钮下方 —— 菜单从
@@ -188,8 +199,14 @@ export function SubtitleApp() {
   return (
     /* 舞台：完全透明的 grid 容器，宽度 = 字幕宽度、高度由内容撑出。
        relative 让齿轮按钮的 offsetParent 落在舞台上（菜单对齐用）。
-       舞台与字幕块都是 app-region 拖拽区（拖哪里 = 移动整个窗口，见 base.css）。 */
-    <div ref={stageRef} className="subtitle-stage relative" style={{ width: SUBTITLE_WIDTH }}>
+       舞台与字幕块都是 app-region 拖拽区（拖哪里 = 移动整个窗口，见 base.css）；
+       偏移量输入框编辑期间挂 .subtitle-editing —— 拖拽区吞所有指针事件，编辑时
+       必须把块体转 no-drag，点歌词区才能正常失焦退出编辑态（见 base.css）。 */
+    <div
+      ref={stageRef}
+      className={`subtitle-stage relative${offsetDraft !== null ? ' subtitle-editing' : ''}`}
+      style={{ width: SUBTITLE_WIDTH }}
+    >
       {/* 字幕块：标题栏 + 三行歌词。整块是系统级拖窗把手（app-region drag，见 base.css）：
           拖它 = 合成器移动整个窗口，一次手势可达屏幕任意位置（包括屏幕顶部边缘）。
           不带阴影：窗口 = 字幕尺寸，阴影必然被边缘裁掉；带了只会在菜单撑高窗口
@@ -234,9 +251,10 @@ export function SubtitleApp() {
             </button>
           </Tooltip>
           <input
+            ref={offsetInputRef}
             type="text"
             inputMode="decimal"
-            title="歌词偏移量（秒），可手动填写，回车或失焦生效"
+            title="歌词偏移量（秒），可手动填写，回车或失焦生效，Esc 取消"
             className="h-5.5 w-11 bg-transparent text-center text-[10px] font-semibold text-accent outline-none shadow-[inset_0_-1px_0_transparent] transition-shadow focus:shadow-[inset_0_-1px_0_var(--color-accent)]"
             value={offsetDraft ?? fmtOffset(settings.subtitleLyricOffset)}
             onFocus={(e) => {
@@ -245,7 +263,9 @@ export function SubtitleApp() {
             }}
             onChange={(e) => setOffsetDraft(e.target.value)}
             onBlur={() => {
-              if (offsetDraft !== null) {
+              if (discardDraftRef.current) {
+                discardDraftRef.current = false // Esc 取消：丢弃草稿不提交
+              } else if (offsetDraft !== null) {
                 patch({
                   subtitleLyricOffset: parseOffset(offsetDraft, settings.subtitleLyricOffset)
                 })
@@ -254,6 +274,10 @@ export function SubtitleApp() {
             }}
             onKeyDown={(e) => {
               if (e.key === 'Enter') e.currentTarget.blur()
+              if (e.key === 'Escape') {
+                discardDraftRef.current = true
+                e.currentTarget.blur()
+              }
             }}
           />
           <Tooltip content={`歌词延后 0.5 秒`}>
