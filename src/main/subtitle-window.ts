@@ -45,6 +45,21 @@ const LOAD_FALLBACK_MS = 8000
 /** move 停摆这么久就开始怀疑拖动结束（合成器的拖动没有明确的结束事件可听） */
 const DRAG_SETTLE_MS = 300
 
+/**
+ * applyBounds（编程改尺寸）之后的 move 抑制窗。
+ *
+ * ★ Wayland 上 setResizable 切换 / setBounds 会触发合成器重新 configure，带来
+ *   **程序性 move 回声**——它不是用户在拖窗！而拖动信号的设计是「move 停摆且未
+ *   聚焦就保持挂起」（真实拖动全程失焦，#34967）。字幕窗是挂件，播放时用户几乎
+ *   总在别的窗口里（它未聚焦），一次回声 move 就能把 dragging 永久点亮 → 标题栏
+ *   永远不隐藏（「背景超时自动透明失效」的根因）。歌词每换一行、菜单开合都会跑
+ *   applyBounds，回声是常态而非例外，必须掐掉。
+ *   真实拖动的 move 不受影响：拖标题栏期间窗口尺寸不变、applyBounds 不跑，不会
+ *   落进抑制窗；拖宽手柄期间 applyBounds 连续跑、move 被持续抑制，但那时指针
+ *   事件正常流动、渲染层 hovered 一票常显，轮不到 dragging 兜底。
+ */
+const PROGRAMMATIC_MOVE_QUIET_MS = 600
+
 export interface SubtitleWindowBridge {
   /** 歌词窗开 / 关了：告诉主窗口（按钮高亮、要不要继续推快照都看它） */
   onOpenChanged: (open: boolean) => void
@@ -86,6 +101,8 @@ let loadFallback: NodeJS.Timeout | null = null
  */
 let dragging = false
 let dragSettleTimer: NodeJS.Timeout | null = null
+/** 这一刻之前到来的 move 一律当作 applyBounds 的程序性回声，不点亮拖动信号 */
+let programmaticMovesUntil = 0
 
 /** 拖动状态变化时推给歌词窗（只在变化时推 —— move 事件本身每挪一像素都来） */
 function setDragging(next: boolean): void {
@@ -142,7 +159,11 @@ function applyBounds(layout: SubtitleLayout): void {
   /* 平时 resizable:false（xdg_toplevel min=max 写死，合成器不提供边缘缩放 ——
      见构造注），编程改尺寸在这份「写死」下会被 WM 挡回去（mini-window.ts 踩过的
      老坑），所以摆窗的瞬间临时放开、摆完立刻收回。三步顺序（松下限 → 摆上限 →
-     摆尺寸再收下限）不变。 */
+     摆尺寸再收下限）不变。
+     ★ 开头先立 move 抑制窗：setResizable 切换 / setBounds 引来的合成器 configure
+     回声（程序性 move）在 PROGRAMMATIC_MOVE_QUIET_MS 内不点亮拖动信号 ——
+     见 PROGRAMMATIC_MOVE_QUIET_MS 注。 */
+  programmaticMovesUntil = Date.now() + PROGRAMMATIC_MOVE_QUIET_MS
   win.setResizable(true)
   win.setMinimumSize(1, 1)
   win.setMaximumSize(targetW, targetH)
@@ -297,10 +318,13 @@ export function openSubtitleWindow(): void {
    * 类缺陷），合成器接管拖动期间指针事件完全断流 —— 渲染层无法靠鼠标事件把标题
    * 栏按住。move 连续到来即拖动中；停摆 DRAG_SETTLE_MS 只是「怀疑结束」，真正
    * 收尾要等焦点回来（scheduleDragSettle / dragging 注）—— 长拖中途停手瞄准时
-   * 标题栏不消失。applyBounds 的尺寸钉制也会带来零星 move，多显一会儿无害。
+   * 标题栏不消失。applyBounds 的程序性 move 回声在抑制窗内直接丢弃（见
+   * PROGRAMMATIC_MOVE_QUIET_MS 注）—— 字幕窗未聚焦是常态，回声不掐就会把
+   * dragging 永久点亮、标题栏再也不会自动隐藏。
    */
   win.on('move', () => {
     if (!rendererReady) return
+    if (Date.now() < programmaticMovesUntil) return
     setDragging(true)
     scheduleDragSettle(win)
   })
