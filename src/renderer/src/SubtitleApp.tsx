@@ -237,7 +237,7 @@ export function SubtitleApp() {
             type="text"
             inputMode="decimal"
             title="歌词偏移量（秒），可手动填写，回车或失焦生效"
-            className="h-5.5 w-11 rounded-[4px] border border-line bg-transparent text-center text-[10px] font-semibold text-accent outline-none focus:border-accent"
+            className="h-5.5 w-11 bg-transparent text-center text-[10px] font-semibold text-accent outline-none shadow-[inset_0_-1px_0_transparent] transition-shadow focus:shadow-[inset_0_-1px_0_var(--color-accent)]"
             value={offsetDraft ?? fmtOffset(settings.subtitleLyricOffset)}
             onFocus={(e) => {
               setOffsetDraft(fmtOffset(settings.subtitleLyricOffset))
