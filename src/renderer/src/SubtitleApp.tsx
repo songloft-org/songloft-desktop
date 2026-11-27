@@ -5,6 +5,7 @@ import {
   SUBTITLE_FONT_SIZE_MIN,
   SUBTITLE_LYRIC_OFFSET_RANGE,
   SUBTITLE_LYRIC_OFFSET_STEP,
+  SUBTITLE_TITLEBAR_HIDE_DELAY,
   SUBTITLE_TITLEBAR_OPACITY_FLOOR,
   SUBTITLE_WIDTH,
   type AppSettings,
@@ -86,20 +87,47 @@ export function SubtitleApp() {
   /** 设置菜单浮块：点外关闭时用它判断「点在菜单里」 */
   const menuRef = useRef<HTMLDivElement>(null)
 
+  /** 歌词窗此刻有没有焦点：失焦 3 秒后标题栏淡出（SUBTITLE_TITLEBAR_HIDE_DELAY）。
+      初始按「有焦点」算 —— 窗口 show() 会拿到焦点；mount 时窗口还藏着，hasFocus()
+      此刻必然是 false，拿它初始化会让标题栏一露面就开始倒计时。 */
+  const [focused, setFocused] = useState(true)
+  /** 标题栏隐藏态（倒计时到点置 true；透明与可交互性的切换都由 .is-hidden 做） */
+  const [titlebarHidden, setTitlebarHidden] = useState(false)
+
   /* 窗口失焦（点了别的应用 / 本应用其它窗口）时主动退出编辑态并收起菜单：输入框
      的 DOM focus 还挂着，:focus 底线不会自己灭，必须手动 blur（触发 onBlur 提交清理）。
      例外：原生取色器（input[type=color]，GTK 独立窗口）打开时本窗口也会失焦，
      activeElement 是拾色器就别动菜单，否则选色流程直接被打断。 */
   useEffect(() => {
     const onWinBlur = (): void => {
+      setFocused(false)
       offsetInputRef.current?.blur()
       const active = document.activeElement
       if (active instanceof HTMLInputElement && active.type === 'color') return
       setSettingsOpen(false)
     }
+    const onWinFocus = (): void => setFocused(true)
     window.addEventListener('blur', onWinBlur)
-    return () => window.removeEventListener('blur', onWinBlur)
+    window.addEventListener('focus', onWinFocus)
+    return () => {
+      window.removeEventListener('blur', onWinBlur)
+      window.removeEventListener('focus', onWinFocus)
+    }
   }, [])
+
+  /* 标题栏自动隐藏：窗口失焦 3 秒后平滑淡出到全透明；重新拿回焦点（拖一下 /
+     点一下窗口都算，drag 区的点击同样会激活窗口）或菜单开着 / 偏移量在编辑
+     （交互件在标题栏里，必须常露）就复位常显。单个 timeout 挂在 titlebarShown
+     上 —— 每次状态变化先清掉旧的再按需起新的，重复失焦/聚焦不会叠计时。 */
+  const titlebarShown = focused || settingsOpen || offsetDraft !== null
+  useEffect(() => {
+    if (titlebarShown) {
+      setTitlebarHidden(false)
+      return
+    }
+    const timer = setTimeout(() => setTitlebarHidden(true), SUBTITLE_TITLEBAR_HIDE_DELAY)
+    return () => clearTimeout(timer)
+  }, [titlebarShown])
 
   /* 设置菜单的点外关闭：开着时监听 document pointerdown（捕获），点在菜单与齿轮
      按钮之外就收起。前提与输入框编辑态相同 —— 菜单开着时块体转 no-drag
@@ -243,9 +271,11 @@ export function SubtitleApp() {
           borderColor: 'rgba(var(--lyr-brd-rgb), 0.08)'
         }}
       >
-        {/* 标题栏：与块体同为拖窗把手；按钮各自摘出拖拽区（no-drag），click 不被吞 */}
+        {/* 标题栏：与块体同为拖窗把手；按钮各自摘出拖拽区（no-drag），click 不被吞。
+            窗口失焦 3 秒后整条淡出到全透明（.is-hidden，见 base.css），拿回焦点 /
+            菜单 / 编辑偏移量都会复位常显。 */}
         <div
-          className="subtitle-titlebar flex h-9 flex-none items-center gap-1 border-b px-2.5 py-[7px]"
+          className={`subtitle-titlebar flex h-9 flex-none items-center gap-1 border-b px-2.5 py-[7px]${titlebarHidden ? ' is-hidden' : ''}`}
           style={{
             background: `rgba(var(--lyr-bg-rgb), ${titlebarOpacity})`,
             borderColor: 'rgba(var(--lyr-brd-rgb), 0.08)'

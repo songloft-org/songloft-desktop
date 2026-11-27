@@ -425,6 +425,11 @@ export const SUBTITLE_FONT_SIZE_MIN = 16
 export const SUBTITLE_FONT_SIZE_MAX = 64
 /** 标题栏不透明度的地板（%）：需求明说「不低于 70%」——拖拽把手太透会抓不住 */
 export const SUBTITLE_TITLEBAR_OPACITY_FLOOR = 70
+/**
+ * 歌词窗失焦后标题栏的隐藏延迟（ms）：窗口失去焦点开始计时，3 秒后标题栏
+ * 平滑淡出到全透明；期间窗口重新拿回焦点（或菜单开着 / 偏移量在编辑）就取消。
+ */
+export const SUBTITLE_TITLEBAR_HIDE_DELAY = 3000
 /** 歌词进度微调的范围与步进（秒）：±10s、每按一下 0.5s —— 0.5 的二进制表示精确，连按不积累误差 */
 export const SUBTITLE_LYRIC_OFFSET_RANGE = 10
 export const SUBTITLE_LYRIC_OFFSET_STEP = 0.5

@@ -244,6 +244,19 @@ html[data-form='mini'] body {
 .subtitle-titlebar input {
   -webkit-app-region: no-drag;
 }
+/* 标题栏自动隐藏：歌词窗失焦 3 秒后平滑淡出到全透明（延迟在 shared/ipc.ts 的
+   SUBTITLE_TITLEBAR_HIDE_DELAY，SubtitleApp 按倒计时切 .is-hidden）。隐藏时
+   同时转 no-drag + pointer-events:none —— 看不见的把手不该抓得住、看不见的
+   按钮不该点得着；点一下窗口（焦点回来）就恢复。淡出只动 opacity、标题栏
+   照常占位（h-9 不变），布局不跳动。 */
+.subtitle-titlebar {
+  transition: opacity 250ms ease;
+}
+.subtitle-titlebar.is-hidden {
+  opacity: 0;
+  -webkit-app-region: no-drag;
+  pointer-events: none;
+}
 
 /* 标题栏以下是「侧栏 + 内容面」 */
 .shell-body {
