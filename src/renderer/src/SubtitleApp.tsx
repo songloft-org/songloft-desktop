@@ -675,6 +675,15 @@ function LyricLine(props: {
   )
 }
 
+/* 分段开关（「显示行数」1/2/3 与两档颜色的「跟随主题 / 自定义」共用）：与设置页
+   「主题模式」分段开关同一套类串（SettingsPanel 的 MODE_SEG，源头是 WinTopBar /
+   ExtendedMode 的 .segment）—— 轨道 = bg-surface-2、圆角 7px、内衬 p-0.5；滑块 =
+   激活钮 bg-surface + 主题色字 + 600 字重 + 微阴影；钮 11px 字、px-2.5 / py-[3px]、
+   圆角 5px、hover 变主题色。字幕菜单里的控件逐像素对齐设置页，不再用菜单自己的
+   accent-soft 实心块旧样式。 */
+const SEGMENT =
+  '[&_button.active]:bg-surface [&_button.active]:text-accent [&_button.active]:font-semibold [&_button.active]:shadow-[0_1px_3px_rgba(0,0,0,.08)] [&_button:not(.active):hover]:text-accent [&_button]:text-ink-3 [&_button]:text-[11px] [&_button]:px-2.5 [&_button]:py-[3px] [&_button]:rounded-[5px] [&_button]:whitespace-nowrap [&_button]:cursor-pointer items-center bg-surface-2 border-line border-solid border flex gap-0.5 p-0.5 rounded-[7px]'
+
 /** 「跟随主题 / 自定义」一行：两档切换 + 自定义时的拾色器 */
 function FollowRow(props: {
   label: string
@@ -688,17 +697,11 @@ function FollowRow(props: {
     <div className="mb-3.5 flex items-center justify-between">
       <span className="text-[11px] text-ink-2">{label}</span>
       <div className="flex items-center gap-2">
-        <div className="flex overflow-hidden rounded-[5px] border border-line">
-          <button
-            className={follow ? 'bg-accent-soft text-accent' : 'bg-surface-2 text-ink-3'}
-            onClick={() => onFollow(true)}
-          >
+        <div className={SEGMENT} role="group">
+          <button className={follow ? 'active' : ''} onClick={() => onFollow(true)}>
             跟随主题
           </button>
-          <button
-            className={!follow ? 'bg-accent-soft text-accent' : 'bg-surface-2 text-ink-3'}
-            onClick={() => onFollow(false)}
-          >
+          <button className={!follow ? 'active' : ''} onClick={() => onFollow(false)}>
             自定义
           </button>
         </div>
@@ -745,17 +748,18 @@ function SubtitleSettings(props: {
       </div>
 
       {/* 显示行数：1 行 = 当前句；2 行 = 当前句 + 下一句；3 行 = 上一句 + 当前句 + 下一句。
-          分段按钮与下面两档颜色的「跟随主题 / 自定义」同一套样式。 */}
+          分段开关与下面两档颜色的「跟随主题 / 自定义」同一套（SEGMENT，即设置页
+          「主题模式」那套轨道 / 滑块样式）。 */}
       <div className="mb-3.5 flex items-center justify-between">
         <span className="text-[11px] text-ink-2">显示行数</span>
-        <div className="flex overflow-hidden rounded-[5px] border border-line">
+        <div className={SEGMENT} role="group" aria-label="显示行数">
           {[1, 2, 3].map((n) => (
             <button
               key={n}
               title={
                 n === 1 ? '仅显示当前句' : n === 2 ? '当前句 + 下一句' : '上一句 + 当前句 + 下一句'
               }
-              className={lines === n ? 'bg-accent-soft text-accent' : 'bg-surface-2 text-ink-3'}
+              className={lines === n ? 'active' : ''}
               onClick={() => onPatch({ subtitleLyricLines: n })}
             >
               {n} 行
