@@ -66,13 +66,13 @@ const M_MUTE =
 const MINI_BODY =
   'm-body mini-player titlebar bg-surface border-line border-solid border relative flex h-12 items-start overflow-hidden rounded-[9px] w-[300px]'
 /*
- * 进度条：贴在条底的 3px 细线（容器自带 bg-line 轨道），填充 `i` 的宽度由**真实播放
+ * 进度条：贴在条底的 3px 细线（无轨道底色，只有 accent 填充线），填充 `i` 的宽度由**真实播放
  * 进度**决定（受控时）；`before` 是向上多出的隐形命中带（同旧版），拖拽 / 点击都在
  * 这里发生 —— 协议与 PlayerProgress 一致：拖动期间只动本地 scrub、松手才 seek。
  * ★ 未接真实状态时（原型演示）保持 44% 的静态填充，视觉与原稿一致。
  */
 const M_PROG =
-  "m-prog group/prog [&_i]:bg-accent [&_i]:block [&_i]:h-full [&_i]:relative [&_i::after]:bg-accent [&_i::after]:content-[''] [&_i::after]:h-1.5 [&_i::after]:absolute [&_i::after]:rounded-full [&_i::after]:right-[-3px] [&_i::after]:top-[-1.5px] [&_i::after]:w-1.5 [&_i::after]:opacity-0 group-data-[scrubbing=true]/prog:[&_i::after]:opacity-100 group-hover/prog:[&_i::after]:opacity-100 before:absolute before:-bottom-0.5 before:content-[''] before:left-0 before:right-0 before:-top-1 bg-line bottom-0 cursor-pointer h-[3px] left-0 absolute right-0 z-4 [touch-action:none] [-webkit-app-region:no-drag]"
+  "m-prog group/prog [&_i]:bg-accent [&_i]:block [&_i]:h-full [&_i]:relative [&_i::after]:bg-accent [&_i::after]:content-[''] [&_i::after]:h-1.5 [&_i::after]:absolute [&_i::after]:rounded-full [&_i::after]:right-[-3px] [&_i::after]:top-[-1.5px] [&_i::after]:w-1.5 [&_i::after]:opacity-0 group-data-[scrubbing=true]/prog:[&_i::after]:opacity-100 group-hover/prog:[&_i::after]:opacity-100 before:absolute before:-bottom-0.5 before:content-[''] before:left-0 before:right-0 before:-top-1 bottom-0 cursor-pointer h-[3px] left-0 absolute right-0 z-4 [touch-action:none] [-webkit-app-region:no-drag]"
 
 /** 单个迷你播放器条（原稿五个实例的公共结构；hover 换面全靠 class 串里的 CSS 变体，无需 JS） */
 export function MiniBar({
