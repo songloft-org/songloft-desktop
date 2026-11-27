@@ -521,42 +521,10 @@ html[data-mini='true'] #root {
   width: 260px;
   -webkit-app-region: no-drag;
 }
-/* ── 歌词行跑马灯（SubtitleApp 的 MarqueeLine）：宽度装不下就在行内滚动，
-   绝不省略号截断。溢出判定在 JS（内层 scrollWidth > 外层 clientWidth），
-   外层挂 data-scroll：对齐从 center 换 start（溢出时居中会让句首被裁掉），
-   内层起动画 —— 位移量 / 时长按溢出像素由 JS 写进 CSS 变量，速度 35px/s。 */
-.subtitle-marquee {
-  overflow: hidden;
-  text-align: center;
-}
-.subtitle-marquee[data-scroll='true'] {
-  text-align: start;
-}
-.subtitle-marquee-inner {
-  display: inline-block;
-  white-space: nowrap;
-}
-.subtitle-marquee[data-scroll='true'] .subtitle-marquee-inner {
-  animation: subtitle-marquee var(--marquee-dur, 10s) linear infinite;
-}
-@keyframes subtitle-marquee {
-  0%,
-  10% {
-    transform: translateX(0);
-  }
-  45%,
-  55% {
-    transform: translateX(var(--marquee-shift, 0px));
-  }
-  90%,
-  100% {
-    transform: translateX(0);
-  }
-}
 /* 宽度手柄（卡片右缘竖条）：拖它调整字幕宽度 —— 字幕窗唯一可拖的几何维度，
    高度由字号与行数自动算出，**没有**高度手柄 / 高度光标。no-drag 摘出拖拽区
    才有指针事件（拖拽区吞一切，见 base.css 各处同款教训）；ew-resize 双向
-   箭头光标，hover 时亮主题色提示可抓。 */
+   箭头光标，hover 时亮主题色提示可抓。宽到装不下时歌词自动换行，拖窄也不截断。 */
 .subtitle-resize {
   position: absolute;
   top: 0;

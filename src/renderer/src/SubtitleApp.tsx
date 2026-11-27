@@ -67,8 +67,8 @@ function currentZoom(): number {
  *   dragWidth → 舞台宽度变 → RO 把新宽度上报主进程摆窗口 —— 窗口跟着指针长 / 缩，
  *   松手落盘 subtitleWidth。高度没有手柄：它永远由内容自动算出。
  *
- * ★ 歌词行**不省略号截断**：宽度不足以完整显示时在行内来回滚动（MarqueeLine，
- *   JS 量溢出 + CSS 动画，溢出量与时长写进 CSS 变量；拖宽时随开随停）。
+ * ★ 歌词行**不省略号截断**：宽度装不下就在容器宽度内自动换行（行高 1.5、居中、
+ *   break-words 兜长单词）；换行行数变多时容器高度随之自动撑开。
  *
  * ★ 舞台、标题栏与字幕块都是**系统级拖窗把手**（app-region drag，见 base.css）：
  *   拖哪里 = 合成器移动整个窗口。窗口除可见面外全透明，视觉上「拖块」与「拖窗」
@@ -477,7 +477,7 @@ export function SubtitleApp() {
 
         {/* 歌词区（内容区）：按 subtitleLyricLines 显示 1–3 行（上一句 / 当前句 /
             下一句），当前句略大一号；行数少了窗口随之变矮（舞台高度由内容撑出）。
-            三行都不省略号截断 —— 宽度装不下就在行内滚动（MarqueeLine）。
+            三行都不省略号截断 —— 宽度装不下就在容器宽度内自动换行（LyricLine）。
             底色画在这一层自己身上（与标题栏两块独立底色、互不叠加）：标题栏显示
             期间钳在 50% 地板之上，标题栏藏起后按用户配置值原样渲染（不设下限）；
             藏起后还整块补 10px 全圆角（.subtitle-tb-hidden，见 base.css）——
@@ -487,16 +487,14 @@ export function SubtitleApp() {
           style={{ background: `rgba(var(--lyr-bg-rgb), ${contentBg})` }}
         >
           {lines >= 3 ? (
-            <MarqueeLine height={fs * 1.5} fontSize={fs} color={unplayedColor} measureKey={prev}>
+            <LyricLine fontSize={fs} color={unplayedColor}>
               {prev}
-            </MarqueeLine>
+            </LyricLine>
           ) : null}
-          <MarqueeLine
-            height={(fs + 4) * 1.5}
+          <LyricLine
             fontSize={fs + 4}
             color={hasLyric ? playedColor : 'var(--color-ink-3)'}
             className="font-semibold"
-            measureKey={hasLyric && words.length > 0 ? words.map((w) => w.text).join('') : cur}
           >
             {hasLyric && words.length > 0
               ? /* 逐字亮起：已唱整词上主题色；正在唱的词按区间进度做双色渐变填充；
@@ -526,11 +524,11 @@ export function SubtitleApp() {
                   )
                 })
               : cur || (hasLyric ? '' : '暂无歌词')}
-          </MarqueeLine>
+          </LyricLine>
           {lines >= 2 ? (
-            <MarqueeLine height={fs * 1.5} fontSize={fs} color={unplayedColor} measureKey={next}>
+            <LyricLine fontSize={fs} color={unplayedColor}>
               {next}
-            </MarqueeLine>
+            </LyricLine>
           ) : null}
         </div>
 
@@ -571,64 +569,22 @@ export function SubtitleApp() {
 }
 
 /**
- * 歌词行：宽度不足以完整显示时在行内来回滚动（跑马灯），**绝不省略号截断**。
- *
- * 溢出判定（JS 量一次）：内层 nowrap 宽度超出外层可视宽度即给外层挂 data-scroll ——
- * 外层 text-align 从 center 换 start（溢出时居中会让句首被裁掉，见 base.css），
- * 内层起 CSS 动画，位移量与时长按溢出像素写进 CSS 变量。量测时机：文本 / 字号
- * 变化（effect 依赖）与外层尺寸变化（ResizeObserver）—— 拖宽手柄时窗口实时
- * 变窄变宽，滚动随开随停，收窄也不会出现省略号。
+ * 歌词行：宽度装不下就在容器宽度内自动换行，**绝不省略号截断**。行高 1.5、
+ * 居中、break-words 兜住比容器还长的单词（中文逐字断行天然可行，不用管）。
+ * 高度自然撑出（可折多行）——容器高度随之自动增高，固定行高是跑马灯时代的遗留。
  */
-function MarqueeLine(props: {
-  height: number
+function LyricLine(props: {
   fontSize: number
   color: string
   className?: string
-  /** 参与溢出量测的文本内容（变化即重新量；逐字行的实色进度不改变宽度，不用进 key） */
-  measureKey: string
   children: React.ReactNode
 }) {
-  const outerRef = useRef<HTMLDivElement>(null)
-  const innerRef = useRef<HTMLDivElement>(null)
-
-  useLayoutEffect(() => {
-    const outer = outerRef.current
-    const inner = innerRef.current
-    if (!outer || !inner) return
-    const apply = (): void => {
-      const shift = Math.ceil(inner.scrollWidth - outer.clientWidth)
-      if (shift > 0) {
-        outer.dataset.scroll = 'true'
-        // 35px/s 的滚动速度：太快看不清字，太慢等下一轮等到心焦；时长钳在 6–20s
-        const dur = Math.min(20, Math.max(6, shift / 35))
-        inner.style.setProperty('--marquee-shift', `${-shift}px`)
-        inner.style.setProperty('--marquee-dur', `${dur.toFixed(1)}s`)
-      } else {
-        delete outer.dataset.scroll
-        inner.style.removeProperty('--marquee-shift')
-        inner.style.removeProperty('--marquee-dur')
-      }
-    }
-    apply()
-    const ro = new ResizeObserver(apply)
-    ro.observe(outer)
-    return () => ro.disconnect()
-  }, [props.measureKey, props.fontSize])
-
   return (
     <div
-      ref={outerRef}
-      className={`subtitle-marquee${props.className ? ` ${props.className}` : ''}`}
-      style={{
-        height: `${props.height}px`,
-        lineHeight: `${props.height}px`,
-        fontSize: `${props.fontSize}px`,
-        color: props.color
-      }}
+      className={`text-center leading-normal break-words${props.className ? ` ${props.className}` : ''}`}
+      style={{ fontSize: `${props.fontSize}px`, color: props.color }}
     >
-      <div ref={innerRef} className="subtitle-marquee-inner">
-        {props.children}
-      </div>
+      {props.children}
     </div>
   )
 }
