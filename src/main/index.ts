@@ -59,6 +59,7 @@ import {
   disposeSubtitleWindow,
   handleSubtitleLayout,
   handleSubtitleReady,
+  getSubtitleMenuRoom,
   installSubtitleWindow,
   isSubtitleWindowOpen,
   sendSubtitleState,
@@ -790,6 +791,12 @@ function registerIpcHandlers(): void {
     const sender = senderWindow(event)
     if (!sender || !sender.webContents.getURL().includes('#subtitle')) return false
     return toggleSubtitlePin()
+  })
+  /* 设置菜单「下方放不放得下」：同样只认歌词窗自己（读侧查询，判错也无害，但对齐口径） */
+  ipcMain.handle(IPC.subtitleMenuRoom, (event) => {
+    const sender = senderWindow(event)
+    if (!sender || !sender.webContents.getURL().includes('#subtitle')) return 0
+    return getSubtitleMenuRoom()
   })
 
   /*

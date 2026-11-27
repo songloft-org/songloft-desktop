@@ -148,6 +148,11 @@ export interface SongloftBridge {
     close(): Promise<void>
     /** 歌词窗：切换置顶，返回切换后的状态 */
     pin(): Promise<boolean>
+    /**
+     * 歌词窗：窗口顶到所在显示器工作区底的距离（DIP，含窗口自身高度）。
+     * 设置菜单「下方放不放得下」的判定依据；Wayland 拖动后是最佳近似（见 IPC 注）。
+     */
+    menuRoom(): Promise<number>
     /** 主窗口：歌词窗开没开（按钮高亮、要不要继续推快照都看它） */
     onOpen(handler: (open: boolean) => void): () => void
     /** 歌词窗：收到歌词快照 */

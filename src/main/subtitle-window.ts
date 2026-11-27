@@ -376,6 +376,25 @@ export function handleSubtitleLayout(layout: SubtitleLayout): void {
 }
 
 /**
+ * 窗口顶到**所在显示器工作区底**的距离（DIP，含窗口自身高度）。
+ *
+ * 设置菜单「下方放不放得下」的判定依据：菜单顶在窗口内是固定几何，够不够只差
+ * 「窗口底下还有多少屏幕」，而屏幕工作区只有主进程量得到。
+ *
+ * ★ 只能是**最佳近似**：原生 Wayland 下窗口实际位置只有合成器知道（getPosition
+ *   返回幽灵值 —— 拖动后失真，本项目在悬浮轮询上验证过，见 SubtitleApp 文件头）；
+ *   默认摆放（底部居中）与未拖动时是准的。判错的代价由渲染层兜底 —— 菜单钳高
+ *   滚动，永远可滚到、不会伸到屏幕外被裁。
+ */
+export function getSubtitleMenuRoom(): number {
+  const win = subtitleWindow
+  if (!win || win.isDestroyed()) return 0
+  const [x, y] = win.getPosition()
+  const { workArea } = screen.getDisplayNearestPoint({ x, y })
+  return Math.max(0, workArea.y + workArea.height - y)
+}
+
+/**
  * 歌词窗的界面就绪了：推一份置顶状态对齐（重载后它不知道自己浮不浮着），
  * 再向主窗口要一份快照，然后等快照到了露面（兜底 1.5 秒，同 handleMiniReady）。
  */
