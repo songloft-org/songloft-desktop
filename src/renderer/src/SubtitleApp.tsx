@@ -124,7 +124,9 @@ export function SubtitleApp() {
    * 开始拖窗的那一刻窗口会先失焦（Linux 上 Electron #34967 类缺陷：mouse down
    * 可拖动区 → blur，mouse up 才重新 focus），合成器接管拖动期间指针事件又完全
    * 断流 —— 这段时间 hovered / focused 都不可信，拖动中强制常显，否则标题栏
-   * 拖到一半就没了。
+   * 拖到一半就没了。主进程侧这份信号从第一次 move 一直保持到**重新拿回焦点**
+   * （挪到一半停手瞄准 / 极慢微调也算拖动中，见 main/subtitle-window.ts 的
+   * dragging 注）—— 长拖中途不再被 3 秒倒计时藏掉。
    */
   const [dragging, setDragging] = useState(false)
 

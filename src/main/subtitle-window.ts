@@ -42,7 +42,7 @@ const SHOW_FALLBACK_MS = 1500
 /** 「渲染层迟迟不报 ready」的兜底时限（同 mini-window.ts 的 LOAD_FALLBACK_MS） */
 const LOAD_FALLBACK_MS = 8000
 
-/** move 停摆这么久就认为拖动结束（合成器的拖动没有明确的结束事件可听） */
+/** move 停摆这么久就开始怀疑拖动结束（合成器的拖动没有明确的结束事件可听） */
 const DRAG_SETTLE_MS = 300
 
 export interface SubtitleWindowBridge {
@@ -72,7 +72,18 @@ let pinned = true
 /** 「渲染层迟迟没报 ready」那个兜底定时器 */
 let loadFallback: NodeJS.Timeout | null = null
 
-/** 歌词窗是否正被拖动（move 连续到来即拖动中，停摆 DRAG_SETTLE_MS 即结束） */
+/**
+ * 歌词窗是否正被拖动。
+ *
+ * ★ 信号的生命周期 = 从第一次 move 到**重新拿回焦点**：拖动全程窗口处于失焦
+ *   （Linux 上按下可拖动区即 blur、松手才 re-focus，#34967 类缺陷），所以 move
+ *   停摆 DRAG_SETTLE_MS 只是「怀疑结束」，不能直接收尾 —— 挪到一半停手瞄准、
+ *   极慢的微调都会停摆，但只要焦点还没回来就八成还在拖。长拖中途收尾会让渲染层
+ *   走 3 秒倒计时把标题栏藏掉（「拖久了标题栏消失」的根因）。
+ *   焦点回来（松手 re-focus，或用户点回来）是拖动结束的确定信号。
+ *   代价：极少数情况下拖完焦点没回来（合成器行为差异），拖动信号会一直挂着、
+ *   标题栏常显 —— 下次这窗拿到焦点（focus 监听）即自愈，无害。
+ */
 let dragging = false
 let dragSettleTimer: NodeJS.Timeout | null = null
 
@@ -81,6 +92,19 @@ function setDragging(next: boolean): void {
   if (dragging === next) return
   dragging = next
   sendToSubtitleWindow(IPC.onSubtitleDragging, next)
+}
+
+/**
+ * move 停摆后的收尾：**焦点已回来才算拖动结束**。停摆时焦点还没回来就保持
+ * 拖动信号（还在拖 / 挪到一半停手），下一次 move 会重排本定时器，松手后的
+ * re-focus 会来收尾（见 focus 监听）。
+ */
+function scheduleDragSettle(win: BrowserWindow): void {
+  if (dragSettleTimer) clearTimeout(dragSettleTimer)
+  dragSettleTimer = setTimeout(() => {
+    dragSettleTimer = null
+    if (win.isDestroyed() || win.isFocused()) setDragging(false)
+  }, DRAG_SETTLE_MS)
 }
 
 function clearLoadFallback(): void {
@@ -239,17 +263,24 @@ export function openSubtitleWindow(): void {
   /*
    * 拖动中信号：按下可拖动区拖窗的那一刻窗口会先失焦（Linux 上 Electron #34967
    * 类缺陷），合成器接管拖动期间指针事件完全断流 —— 渲染层无法靠鼠标事件把标题
-   * 栏按住。move 连续到来即拖动中，停摆 DRAG_SETTLE_MS 即结束；applyBounds 的
-   * 尺寸钉制也会带来零星 move，多显 300ms 无害。
+   * 栏按住。move 连续到来即拖动中；停摆 DRAG_SETTLE_MS 只是「怀疑结束」，真正
+   * 收尾要等焦点回来（scheduleDragSettle / dragging 注）—— 长拖中途停手瞄准时
+   * 标题栏不消失。applyBounds 的尺寸钉制也会带来零星 move，多显一会儿无害。
    */
   win.on('move', () => {
     if (!rendererReady) return
     setDragging(true)
-    if (dragSettleTimer) clearTimeout(dragSettleTimer)
-    dragSettleTimer = setTimeout(() => {
+    scheduleDragSettle(win)
+  })
+
+  // 拿回焦点 = 拖动结束的确定信号（松手 re-focus，或用户自己点回来）：立即收尾、
+  // 不等停摆定时器。也兜住「停摆已到但焦点还没回来」的挂起态（见 dragging 注）。
+  win.on('focus', () => {
+    if (dragSettleTimer) {
+      clearTimeout(dragSettleTimer)
       dragSettleTimer = null
-      setDragging(false)
-    }, DRAG_SETTLE_MS)
+    }
+    setDragging(false)
   })
 
   win.on('closed', () => {
