@@ -86,20 +86,15 @@ function currentZoom(): number {
  *   头字底下不能花）—— 只动背景，文字永远 100% 实色；标题栏藏起后标题栏整体
  *   完全透明（.is-hidden 的 opacity:0），内容区不设地板、按用户值原样渲染（可透到 0）。
  *
- * ★ 标题栏显隐状态机（两条隐藏路径，均为用户拍板）：
- *   常显 = hovered（鼠标在窗口上，DOM mouseenter/mouseleave 电平，块体 no-drag
- *   后任何状态下都可靠）∨ 拖动中（主进程 move 信号兜底）∨ 菜单 ∨ 编辑偏移量。
- *   路径一：鼠标真实离开窗口（含经由标题栏上/左/右哨兵条出窗，见 TB_EDGE_PX）
- *   → onMouseLeave **立即**淡出，不等 3 秒；拖动结束等鼠标可能仍在标题栏上的
- *   路径走 3 秒倒计时。
- *   路径二（窗口激活检查）：窗口**非激活**（失焦）且无常显条件 → 120ms 内
- *   **立即**淡出——字幕窗是挂件，失焦即用户注意力已离开，不再等倒计时。激活
- *   窗口（点击标题栏、拖动期间）完全不受此路径影响。
- *   ★ 焦点只作「路径二」的触发条件、不作显示信号：拖窗按下即失焦（#34967），
- *   期间 dragging 一票常显，焦点失真不会误藏；激活期遗留的 stale hovered 在
- *   blur 时统一清掉（否则「激活 + 快速甩出（drag 区黑洞收不到 leave）+ 点别处」
- *   会永远常显）。残余边界：窗口从未激活时的快速甩出没有任何事件可听、也无
- *   未来 blur，只能等下次回窗后由路径一收尾。
+ * ★ 标题栏显隐状态机（自动隐藏的**唯一触发条件 = 鼠标离开窗口**）：
+ *   hovered（鼠标在窗口上，DOM mouseenter/mouseleave 电平，块体 no-drag 后任何
+ *   状态下都可靠）/ 拖动中（主进程 move 信号兜底）/ 菜单 / 编辑偏移量任一成立
+ *   即常显；鼠标真实离开窗口（含经由标题栏上/左/右哨兵条出窗，见 TB_EDGE_PX）
+ *   **立即**淡出（用户拍板，不等 3 秒）；拖动结束等其它退出路径仍走 3 秒倒计时。
+ *   ★ 失焦不再参与显隐：拖窗按下那一刻窗口就会失焦（Linux 上 #34967 类缺陷），
+ *   焦点推断驱动隐藏正是「拖到一半标题栏消失」的根因；且块体 no-drag 后悬浮
+ *   信号在激活态也可测，焦点不再是必需的判据 —— 鼠标在窗口上就常显，哪怕窗口
+ *   未激活；鼠标离开（哪怕窗口还激活着）才隐藏。
  *
  * ★ 为什么悬浮不在主进程轮询光标求交：原生 Wayland 下窗口的**实际位置只有合成器
  *   知道**（客户端无法得知，getBounds 只是自己当初的请求值）—— 拿它算「光标在不
@@ -164,31 +159,12 @@ export function SubtitleApp() {
    * 鼠标在不在窗口上。★ 显隐的**唯一环境判据**：块体永久 no-drag（见 base.css
    * 的 .subtitle-stage 大注），mouseenter/mouseleave 在窗口激活与否的状态下都
    * 真实流动 —— 鼠标在窗口上一票常显（用户明令：忽略其它条件），鼠标离开窗口
-   * 或窗口失焦才是自动隐藏的起点（见标题栏状态机注）。焦点不作显示信号：
-   * 拖窗按下即失焦（#34967），信号在拖动场景必然失真，只作「隐藏路径二」
-   * 的触发条件（非激活 → 立即淡出），期间 dragging 兜底不会误藏。
+   * 才是自动隐藏倒计时的唯一起点。不再用焦点推断：拖窗按下即失焦（#34967），
+   * 焦点信号在拖动场景必然失真。
    */
   const [hovered, setHovered] = useState(false)
   /** 标题栏隐藏态（透明与可交互性的切换都由 .is-hidden 做） */
   const [titlebarHidden, setTitlebarHidden] = useState(false)
-  /**
-   * 窗口激活态（DOM window focus/blur 电平，随窗口激活/失焦翻转）。
-   * 只作「隐藏路径二」（用户拍板的窗口激活检查：非激活 + 无常显条件 → 立即
-   * 淡出）的触发条件，**不作显示信号**——拖窗按下即失焦（#34967），期间
-   * dragging 一票常显，焦点失真不会误藏。走 DOM 事件而非主进程 ipc：
-   * 不动主进程、HMR 即生效，Chromium 对窗口激活变化会向页面派发 blur/focus。
-   */
-  const [focused, setFocused] = useState(false)
-  useEffect(() => {
-    const onFocus = (): void => setFocused(true)
-    const onBlur = (): void => setFocused(false)
-    window.addEventListener('focus', onFocus)
-    window.addEventListener('blur', onBlur)
-    return () => {
-      window.removeEventListener('focus', onFocus)
-      window.removeEventListener('blur', onBlur)
-    }
-  }, [])
   /**
    * 拖动中（主进程监听窗口 move 推来，见 IPC.onSubtitleDragging）。拖动期间
    * 指针事件断流（合成器接管，Linux 上按下 drag 区还会先失焦，#34967）——
@@ -211,15 +187,11 @@ export function SubtitleApp() {
      的 DOM focus 还挂着，:focus 底线不会自己灭，必须手动 blur（触发 onBlur 提交清理）。
      例外：原生取色器（input[type=color]，GTK 独立窗口）打开时本窗口也会失焦，
      activeElement 是拾色器就别动菜单，否则选色流程直接被打断。
-     ★ 失焦同时清掉 hovered（隐藏路径二的配套，用户拍板）：blur = 用户注意力
-     已离开字幕窗，激活期遗留的 hovered 多半是 stale 值——指针可能早已快速甩出
-     （drag 区事件黑洞收不到 leave，见 onMouseLeave 注），不清就会永久常显。
-     指针若真还在歌词区，下一个 mousemove/mouseDown 会重新点亮（见舞台
-     onMouseMove 注），代价只是「切走时鼠标还压在窗上」场景闪一下。 */
+     ★ 失焦**不参与**标题栏显隐（显隐唯一判据是 hovered，见上）：拖窗按下即失焦
+     （#34967），焦点信号在拖动场景必然失真，不能拿它驱动隐藏。 */
   useEffect(() => {
     const onWinBlur = (): void => {
       offsetInputRef.current?.blur()
-      setHovered(false)
       const pickingColor =
         document.activeElement instanceof HTMLInputElement &&
         document.activeElement.type === 'color'
@@ -230,35 +202,26 @@ export function SubtitleApp() {
     return () => window.removeEventListener('blur', onWinBlur)
   }, [])
 
-  /* 标题栏显隐状态机（单个 effect 双定时器，依赖一变先清旧的再按需起新的，
-     重复进出不会叠计时，也没有跨状态的残留标记）。常显 = 鼠标在窗口上（hovered
-     一票常显，用户明令）∨ 拖动中（主进程 move 信号兜底）∨ 菜单开着 ∨ 偏移量
-     在编辑（交互件在标题栏里）。两条隐藏路径（均为用户拍板）：
-     · 路径一：鼠标真实离开窗口 → onMouseLeave 立即淡出（含哨兵条出窗，见
-       TB_EDGE_PX 注），不走这里；此分支兜「拖动收尾时鼠标可能还压在标题栏上」
-       的路径（3 秒倒计时，SUBTITLE_TITLEBAR_HIDE_DELAY）
-     · 路径二：窗口非激活（失焦）+ 无常显条件 → 120ms 立即淡出（激活检查）——
-       挂件常态下失焦即注意力已离开，启动 / blur 清 hovered 后都从这里收口
+  /* 标题栏显隐状态机（单个 timeout 挂在 effect 上，依赖一变先清旧的再按需起新的，
+     重复进出不会叠计时，也没有跨状态的残留标记）。★ 用户明令：hovered 一票
+     常显、忽略其它条件；自动隐藏的**唯一起点 = 鼠标离开窗口**（mouseleave 起
+     3 秒倒计时，SUBTITLE_TITLEBAR_HIDE_DELAY）：
+     · 常显 = 鼠标在窗口上（hovered）∨ 拖动中（主进程 move 信号兜底）∨ 菜单
+       开着 ∨ 偏移量在编辑（交互件在标题栏里）
+     · 失焦不参与显隐：拖窗按下即失焦（Linux #34967），焦点信号在拖动场景必然
+       失真；块体 no-drag 后悬浮信号激活态也可测，鼠标在窗口上就常显，哪怕
+       窗口未激活
      · 鼠标移入窗口 → 立即恢复并取消倒计时（DOM mouseenter）
-     · 焦点不作显示信号：拖窗按下即失焦（#34967），期间 dragging 一票常显，
-       焦点失真不会误藏（见 focused 注与文件头状态机注） */
+     · 鼠标移出窗口 → 3 秒倒计时到点淡出（DOM mouseleave） */
   const titlebarShown = dragging || hovered || settingsOpen || offsetDraft !== null
   useEffect(() => {
     if (titlebarShown) {
       setTitlebarHidden(false)
       return
     }
-    if (!focused) {
-      /* 120ms 是防竞态的「立即」：拖窗按下即失焦（#34967），DOM blur 会抢在
-         dragging ipc 到达前落地，此刻直接隐藏会让标题栏在拖动开始瞬间消失——
-         留一拍给 dragging 信号；任何状态翻转都会重跑本 effect 并经 cleanup
-         清掉这个定时器（dragging=true 一到即撤）。 */
-      const timer = setTimeout(() => setTitlebarHidden(true), 120)
-      return () => clearTimeout(timer)
-    }
     const timer = setTimeout(() => setTitlebarHidden(true), SUBTITLE_TITLEBAR_HIDE_DELAY)
     return () => clearTimeout(timer)
-  }, [titlebarShown, focused])
+  }, [titlebarShown])
 
   /* 设置菜单的点外关闭：开着时监听 document pointerdown（捕获），点在菜单与齿轮
      按钮之外就收起。块体永久 no-drag（见 base.css），歌词区 / 舞台的点击天然
@@ -459,13 +422,6 @@ export function SubtitleApp() {
       className={`subtitle-stage relative${titlebarHidden ? ' subtitle-tb-hidden' : ''}`}
       style={{ width: stageWidth }}
       onMouseEnter={() => setHovered(true)}
-      /* mousemove/mousedown 复位悬浮电平：mouseenter 只在跨越边界时发一次，
-         blur 清掉 hovered 后若指针其实还在歌词区（alt-tab 切走时鼠标压在窗上），
-         没有跨越就没有 enter —— 靠这两个事件把电平重新点亮，一次移动/点按即
-         恢复常显。拖动期间指针事件断流、不会误触发；setState 同值 React 直接
-         跳过渲染，mousemove 高频调用无代价。 */
-      onMouseMove={() => setHovered(true)}
-      onMouseDown={() => setHovered(true)}
       onMouseLeave={(e) => {
         /* 标题栏整行都是 drag 区：drag 区吞掉所有指针事件（官方文档明说
            enter/exit 也在内），鼠标从歌词区挪上标题栏那一刻，DOM 视为「离开
@@ -479,9 +435,6 @@ export function SubtitleApp() {
              之外（左/右/下缘正常出窗）→ **真实出窗：立即隐藏**（不等 3 秒）。
            残余限制：极快的甩出可能整帧跳过哨兵条（指针事件按帧采样），那一刻
            与悬停同样静默 —— 已知物理边界，条越宽越容易捕获、但可拖区越小。
-           第二道防线（用户拍板的激活检查，见标题栏状态机注）兜住激活态甩出：
-           blur 清 hovered → 立即淡出；窗口从未激活时没有未来 blur 可言，只能
-           等鼠标下次回窗后由本路径收尾。
            标题栏隐藏时它不占 drag 区（.is-hidden 整条 no-drag），出窗路径
            全是普通 DOM，不豁免。 */
         if (!titlebarHidden) {
