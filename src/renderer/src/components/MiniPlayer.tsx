@@ -287,9 +287,9 @@ export function MiniBar({
       <div
         ref={progRef}
         className={M_PROG}
-        /* 进度条自己有一套 pointer scrub（按住就动）：舞台化宿主的拖动准入按
-           data-nodrag 把它排除，拖进度不会连带拖走整个迷你条（见 lib/use-free-drag） */
-        data-nodrag=""
+        /* 进度条自己有一套 pointer scrub（按住就动）。原 data-nodrag 标记是给
+           舞台化宿主的拖动准入（useFreeDrag）用的，该机制已随「舞台 = 条块、
+           无位移」退役 —— 无人消费的标记一并撤掉。 */
         data-scrubbing={scrubRatio !== null}
         role={canScrub ? 'slider' : undefined}
         tabIndex={canScrub ? 0 : undefined}

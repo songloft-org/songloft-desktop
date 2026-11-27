@@ -24,7 +24,7 @@ import type { PaneId, Track } from './lib/data'
 import { gradOf } from './lib/grad-of'
 import { rowDuration } from './lib/song-row'
 import { displayArtist, sec } from '@/lib/format'
-import { currentZoom, useFreeDrag } from './lib/use-free-drag'
+import { currentZoom } from './lib/use-free-drag'
 import { subscribeCastState, useDlna } from './state/dlna'
 import { useAuth } from './state/useAuth'
 import { primeAudio, usePlayer } from './state/usePlayer'
@@ -54,25 +54,6 @@ function fmtMiniTime(seconds: number): string {
   const m = Math.floor(seconds / 60)
   const s = Math.floor(seconds) % 60
   return `${m}:${String(s).padStart(2, '0')}`
-}
-
-/** 迷你舞台四周的透明余量（同字幕窗的 STAGE_PAD）：条块外留的呼吸空间 */
-const MINI_STAGE_PAD = 14
-/** 迷你条块拖动位置的 clamp 下限（同字幕窗 DRAG_PAD：把墙放在指针出界之前） */
-const MINI_DRAG_PAD = 40
-/** 拖动激活时舞台朝右/下临时撑出的余量（Wayland 指针出 surface 会事件断流，见 use-free-drag） */
-const MINI_DRAG_HEADROOM = 200
-
-/**
- * 迷你条块的拖动准入：按钮 / 原生滑条 / 自绘滑条（role=slider）/ data-nodrag 区不让进。
- * useFreeDrag 的阈值机制只保得住「点一下」，拖滑条这种按住就动的操作必须从源头排除。
- */
-function miniDragAccept(e: React.PointerEvent<HTMLElement>): boolean {
-  const t = e.target
-  return !(
-    t instanceof HTMLElement &&
-    t.closest('button, input, select, textarea, [data-nodrag], [role="slider"]')
-  )
 }
 
 /**
@@ -318,22 +299,14 @@ export function App() {
   // 迷你形态的队列浮层（同一窗口内的展开态；窗口高度由主进程跟着改）
   const [miniQueueOpen, setMiniQueueOpen] = useState(false)
 
-  /* ── 迷你舞台：字幕模块同款「舞台 = 内容」结构（见 JSX 注）——
-     舞台是一片透明 grid 容器，尺寸由条块 + 摆放 margin + 余量 padding 撑出，
-     没有任何包络计算；RO 只量舞台上报主进程（窗口尺寸只有主进程改得动）。
-     迷你条块在舞台里自由拖动（useFreeDrag），拖动位置 = margin。 */
+  /* ── 迷你舞台：舞台 = 迷你条块本身（用户拍板：条块紧贴舞台边缘、无位移）——
+     舞台是一片透明 grid 容器，尺寸由条块内容直接撑出（无 margin、无余量 padding、
+     零包络计算）；RO 只量舞台上报主进程（窗口尺寸只有主进程改得动）。
+     移动窗口走条块自身的原生拖拽区（.mini-player 的 .titlebar drag：封面、空带），
+     交互带（.m-body）no-drag 保证按钮 / 滑条可点 —— 原「条块在舞台里自由拖动」
+     （useFreeDrag + 拖动撑大舞台）机制随「无位移」要求整体退役。 */
 
   const miniStageRef = useRef<HTMLDivElement>(null)
-  /** 拖动激活中（跨过阈值那一刻到松手）：舞台朝右/下临时撑出头寸，见 MINI_DRAG_HEADROOM */
-  const [miniDragActive, setMiniDragActive] = useState(false)
-  const { pos: miniPos, handlers: miniDragHandlers } = useFreeDrag(
-    { x: MINI_DRAG_PAD, y: MINI_DRAG_PAD },
-    {
-      pad: MINI_DRAG_PAD,
-      accept: miniDragAccept,
-      onActiveChange: setMiniDragActive
-    }
-  )
   // 桌面歌词窗（独立 BrowserWindow，见 main/subtitle-window.ts）：这里只管
   // 「开 / 关 + 把歌词快照推过去」—— 窗口自己不持有任何播放状态。
   const [subtitleWinOpen, setSubtitleWinOpen] = useState(false)
@@ -591,10 +564,6 @@ export function App() {
     setWindowForm('main')
   }
 
-  /* 拖动激活时舞台朝右/下撑出的余量（MINI_STAGE_PAD 常备 + headroom）；
-     常态下条块右/下的透明余量恒为 MINI_STAGE_PAD（与字幕窗 STAGE_PAD 同口径） */
-  const stageOverhang = MINI_STAGE_PAD + (miniDragActive ? MINI_DRAG_HEADROOM : 0)
-
   return (
     <>
       <div
@@ -755,22 +724,13 @@ export function App() {
         */}
         <div className="form-mini" data-hidden={windowForm !== 'mini'}>
           {/*
-            舞台（字幕模块 .subtitle-stage 同款结构）：完全透明的 grid 容器，
-            尺寸由内容撑出 —— 条块的摆放 margin（拖动位置）+ 条块自身 +
-            右/下的余量 padding（常备 MINI_STAGE_PAD，拖动中加撑 MINI_DRAG_HEADROOM），
-            没有任何 JS 包络计算；RO 只量它上报主进程钉窗口。
-            拖空白处 = 移动整窗（.mini-stage 的 drag，见 base.css）。
+            舞台 = 迷你条块本身（用户拍板：紧贴边缘、无位移）：完全透明的 grid 容器，
+            尺寸由条块内容直接撑出 —— 无摆放 margin、无余量 padding、零包络计算；
+            RO 只量它上报主进程钉窗口。移动窗口走条块自身的原生拖拽区
+            （.mini-player 的 .titlebar drag：封面与空带）。
           */}
-          <div
-            ref={miniStageRef}
-            className="mini-stage"
-            style={{ paddingRight: stageOverhang, paddingBottom: stageOverhang }}
-          >
-            <div
-              className="mq-stage flex w-[300px] flex-col gap-1.5"
-              style={{ marginLeft: miniPos.x, marginTop: miniPos.y }}
-              {...miniDragHandlers}
-            >
+          <div ref={miniStageRef} className="mini-stage">
+            <div className="mq-stage flex w-[300px] flex-col gap-1.5">
               <MiniForm
                 track={curTrack}
                 playing={playing}
@@ -789,7 +749,6 @@ export function App() {
               />
               {miniQueueOpen ? (
                 <QueuePanel
-                  nodrag
                   rows={miniRows}
                   onClose={toggleMiniQueue}
                   onRowClick={onPlayIdx}

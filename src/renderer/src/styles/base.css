@@ -218,28 +218,25 @@ html[data-form='mini'] body {
   opacity: var(--mini-window-opacity, 1);
 }
 
-/* 迷你舞台（字幕模块 .subtitle-stage 同款）：透明 grid 容器、常规流（不 absolute），
-   尺寸由内容撑出 —— 条块的摆放 margin（拖动位置）+ 条块自身 + JSX 里右/下的
-   余量 padding（常备 MINI_STAGE_PAD，拖动中加撑 MINI_DRAG_HEADROOM），零包络计算；
-   RO 量它上报主进程钉窗口（窗口尺寸只有主进程改得动，这是唯一的 JS）。
-   整片舞台是系统级拖拽区 —— 拖空白处移动整个窗口；迷你条块显式摘出
-   （它自己用 pointer 事件在舞台里自由拖动，见 lib/use-free-drag）。
-   Chromium 收集拖拽区不看遮挡与 z-index，no-drag 必须落在浮块上
-   （.subtitle-stage 那条的同一课）。 */
+/* 迷你舞台：舞台 = 迷你条块本身（用户拍板：条块紧贴舞台边缘、无位移）——
+   透明 grid 容器、常规流，尺寸由条块内容直接撑出（无摆放 margin、无余量
+   padding、零包络计算）；RO 量它上报主进程钉窗口（窗口尺寸只有主进程改得动，
+   这是唯一的 JS）。
+   不再自设拖拽区：移动窗口走条块自身的 .titlebar drag（封面与空带，见
+   MiniPlayer 的 MINI_PLAYER 注），交互带 .m-body 与按钮各自 no-drag；原
+   「舞台整片 drag + 条块在舞台里自由拖动」（useFreeDrag）机制随「无位移」
+   要求整体退役。 */
 .mini-stage {
   display: grid;
   /* form-mini 的 align-items: center 会水平居中舞台 —— 窗口 resize 有
      RO→主进程的延迟，期间舞台与窗口宽度短暂不一致，居中会让条块跳动；
      钉在 start 上（垂直方向 column 本来就从顶开始） */
   align-self: flex-start;
-  -webkit-app-region: drag;
 }
 .mini-stage .mq-stage {
-  /* 与字幕菜单同一套摆放手法：内容落同一格（grid-area 1/1）、位置由
-     JSX 的 margin-left / margin-top（= 拖动位置）表达 */
+  /* 条块落进舞台唯一的一格（grid-area 1/1）—— 舞台尺寸即条块尺寸 */
   grid-area: 1 / 1;
   align-self: start;
-  -webkit-app-region: no-drag;
 }
 
 /* 歌词窗标题栏：系统级拖窗把手 —— 拖它移动整个窗口（合成器执行，Wayland 合法）。
