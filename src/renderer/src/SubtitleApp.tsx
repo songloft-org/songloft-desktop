@@ -89,11 +89,12 @@ function currentZoom(): number {
  * ★ 标题栏显隐状态机（自动隐藏的**唯一触发条件 = 鼠标离开窗口**）：
  *   hovered（鼠标在窗口上，DOM mouseenter/mouseleave 电平，块体 no-drag 后任何
  *   状态下都可靠）/ 拖动中（主进程 move 信号兜底）/ 菜单 / 编辑偏移量任一成立
- *   即常显；鼠标离开窗口起 3 秒倒计时（SUBTITLE_TITLEBAR_HIDE_DELAY）淡出。
+ *   即常显；鼠标真实离开窗口（含经由标题栏上/左/右哨兵条出窗，见 TB_EDGE_PX）
+ *   **立即**淡出（用户拍板，不等 3 秒）；拖动结束等其它退出路径仍走 3 秒倒计时。
  *   ★ 失焦不再参与显隐：拖窗按下那一刻窗口就会失焦（Linux 上 #34967 类缺陷），
  *   焦点推断驱动隐藏正是「拖到一半标题栏消失」的根因；且块体 no-drag 后悬浮
  *   信号在激活态也可测，焦点不再是必需的判据 —— 鼠标在窗口上就常显，哪怕窗口
- *   未激活；鼠标离开（哪怕窗口还激活着）才倒计时。
+ *   未激活；鼠标离开（哪怕窗口还激活着）才隐藏。
  *
  * ★ 为什么悬浮不在主进程轮询光标求交：原生 Wayland 下窗口的**实际位置只有合成器
  *   知道**（客户端无法得知，getBounds 只是自己当初的请求值）—— 拿它算「光标在不
@@ -103,6 +104,21 @@ function currentZoom(): number {
  * ★ 颜色规则（需求原文）：已播放 + 当前句用**主题色**（--color-accent），未播放句用
  *   **默认字色**（--color-ink）；设置面板里两档各可切「跟随主题 / 自定义」。
  */
+
+/**
+ * 标题栏边缘哨兵条宽度（px，上/左/右三边共用）。
+ *
+ * drag 区内部出窗是事件黑洞：指针进入 drag 区那一刻舞台收到 mouseleave，此后
+ * 从 drag 区出窗不再有任何 DOM 事件，「经由标题栏出窗」与「悬停标题栏」无法
+ * 区分（Wayland 无窗口级悬浮 API）。哨兵条在整条 drag 区的边缘 punch 出三道
+ * no-drag 窄条（.subtitle-tb-edge，用户拍板方案），指针经由这三条边出窗时 DOM
+ * 能收到真实的 leave。★ 出窗判定必须**严格落在条内**（< TB_EDGE_PX，不带容差）：
+ * 从哨兵条进入 drag 区的那道 leave 坐标 ≥ TB_EDGE_PX（首采样必落在 drag 区本体），
+ * 从 drag 区出窗经哨兵条的 leave 坐标 < TB_EDGE_PX（末位置必落在条内）—— 6px
+ * 恰好卡在标题栏 7px 内边距之外，不碰任何按钮。
+ */
+const TB_EDGE_PX = 6
+
 export function SubtitleApp() {
   const stageRef = useRef<HTMLDivElement>(null)
   const gearRef = useRef<HTMLButtonElement>(null)
@@ -409,16 +425,16 @@ export function SubtitleApp() {
       onMouseLeave={(e) => {
         /* 标题栏整行都是 drag 区：drag 区吞掉所有指针事件（官方文档明说
            enter/exit 也在内），鼠标从歌词区挪上标题栏那一刻，DOM 视为「离开
-           了页面」—— 舞台收到 mouseleave，若照常置 hovered=false，3 秒后标题
-           栏连同内容区背景一起淡出，悬停标题栏就等于悬停在窗外。
-           豁免：mouseleave 的坐标是最后已知位置，落在标题栏矩形附近（边界
-           事件带 ±px 的过冲，底边多放 8px）就当作「移到了标题栏上」，保持
-           悬浮；真正出窗的坐标在窗口边界上（左 / 右 / 下缘都在矩形之外），
-           正常起倒计时。
-           已知代价：从标题栏上缘出窗（窗口顶边 = 标题栏顶边）与悬停标题栏
-           事件上无法区分（进了 drag 区后不再有任何事件），豁免会让前者多显
-           一阵 —— 鼠标下次进入窗口即自愈（hovered 复位、下次正常 leave 收
-           尾）。Wayland 下没有窗口级悬浮 API，这是唯一不动拖拽几何的补救。
+           了页面」—— 舞台收到 mouseleave，若照常置 hovered=false，标题栏连同
+           背景立刻淡出，悬停标题栏就等于悬停在窗外。
+           判定（用户拍板方案，见 TB_EDGE_PX 注）：
+           · leave 坐标在标题栏矩形附近（边界事件带 ±px 过冲，底边多放 8px）、且
+             **不在上/左/右哨兵条内**（严格 < TB_EDGE_PX，不带容差）→ 指针移到了
+             drag 区本体上：豁免，保持悬浮；
+           · 坐标落在哨兵条内（指针经由标题栏三条边出窗，末位置必在条内）或矩形
+             之外（左/右/下缘正常出窗）→ **真实出窗：立即隐藏**（不等 3 秒）。
+           残余限制：极快的甩出可能整帧跳过哨兵条（指针事件按帧采样），那一刻
+           与悬停同样静默 —— 已知物理边界，条越宽越容易捕获、但可拖区越小。
            标题栏隐藏时它不占 drag 区（.is-hidden 整条 no-drag），出窗路径
            全是普通 DOM，不豁免。 */
         if (!titlebarHidden) {
@@ -430,10 +446,15 @@ export function SubtitleApp() {
             e.clientY >= tb.top - 2 &&
             e.clientY <= tb.bottom + 8
           ) {
-            return
+            const onEdge =
+              e.clientY < tb.top + TB_EDGE_PX ||
+              e.clientX < tb.left + TB_EDGE_PX ||
+              e.clientX > tb.right - TB_EDGE_PX
+            if (!onEdge) return // 悬停 drag 区本体：豁免
           }
         }
         setHovered(false)
+        setTitlebarHidden(true) // 真实出窗：立即透明（用户拍板，不等 3 秒倒计时）
       }}
     >
       {/* 字幕卡片：标题栏（整行）+ 歌词区，两个独立区域。卡片自己**不铺底** ——
@@ -450,21 +471,37 @@ export function SubtitleApp() {
           borderColor: titlebarHidden ? 'transparent' : 'rgba(var(--lyr-brd-rgb), 0.08)'
         }}
       >
-        {/* 标题栏（整行）：系统级拖窗把手。布局 = 「歌名 - 歌手」跑马灯（TitleMarquee，
-            超长滚动）+ 右侧操作区（偏移量 ±/数值框 → 设置 → 置顶，偏移量与设置之间
-            用空隙分组）；按钮各自摘出拖拽区（no-drag），
-            click 不被吞。★ 整行 drag 区吞掉 enter/leave —— 悬停标题栏要靠舞台
-            mouseleave 的坐标豁免兜住（见舞台 onMouseLeave 注），否则悬停即被视为
-            出窗、3 秒整条淡出。鼠标移出窗口 3 秒整条淡出（.is-hidden，见 base.css），
-            拖动 / 菜单 / 编辑偏移量都会复位常显。 */}
+        {/* 标题栏（整行）：系统级拖窗把手。布局 = 上/左/右边缘哨兵条 + 「歌名 - 歌手」
+            跑马灯（TitleMarquee，超长滚动）+ 右侧操作区（偏移量 ±/数值框 → 设置 →
+            置顶，偏移量与设置之间用空隙分组）；按钮各自摘出拖拽区（no-drag），
+            click 不被吞。★ drag 区吞掉 enter/leave：悬停标题栏要靠舞台 mouseleave
+            的坐标豁免兜住、经由标题栏出窗要靠哨兵条漏出真实 leave（均见舞台
+            onMouseLeave 注）。真实出窗立即隐藏；拖动 / 菜单 / 编辑偏移量复位常显。 */}
         <div
           ref={titlebarRef}
-          className={`subtitle-titlebar flex h-9 flex-none items-center gap-1 border-b px-2.5 py-[7px]${titlebarHidden ? ' is-hidden' : ''}`}
+          className={`subtitle-titlebar relative flex h-9 flex-none items-center gap-1 border-b px-2.5 py-[7px]${titlebarHidden ? ' is-hidden' : ''}`}
           style={{
             background: `rgba(var(--lyr-bg-rgb), ${titlebarBg})`,
             borderColor: 'rgba(var(--lyr-brd-rgb), 0.08)'
           }}
         >
+          {/* 上/左/右边缘哨兵条（.subtitle-tb-edge，宽 TB_EDGE_PX）：在整条 drag 区
+              的三边 punch 出 no-drag 窄条 —— drag 区内部出窗是事件黑洞，经由这三条
+              边出窗时 DOM 才收得到真实的 leave（判定逻辑见舞台 onMouseLeave 注）。
+              6px 恰在标题栏 7px 内边距之外，不碰任何按钮；无视觉、只占事件，
+              代价是边缘 6px 抓不住拖拽（drag 区本体 24px 高不受影响）。 */}
+          <div
+            className="subtitle-tb-edge"
+            style={{ left: 0, top: 0, right: 0, height: TB_EDGE_PX }}
+          />
+          <div
+            className="subtitle-tb-edge"
+            style={{ left: 0, top: 0, bottom: 0, width: TB_EDGE_PX }}
+          />
+          <div
+            className="subtitle-tb-edge"
+            style={{ right: 0, top: 0, bottom: 0, width: TB_EDGE_PX }}
+          />
           {/* 歌名 - 歌手：超长行内滚动（TitleMarquee），没在播歌显示占位灰字。
               纯展示、无交互，整段留在标题栏 drag 区里 —— 拖歌名也能拖窗。 */}
           <TitleMarquee text={songLabel} dim={!snap?.songTitle} />

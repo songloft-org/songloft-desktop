@@ -237,11 +237,14 @@ html[data-form='mini'] body {
    交互件上（.bigscreen 那条的同一课）。
    ★ 整行都是 drag 区的代价：drag 区吞掉所有指针事件（官方文档明说 enter/exit
    也在内），鼠标从歌词区挪上标题栏那一刻，DOM 视为「离开了页面」—— 舞台的
-   mouseleave 在这时触发、3 秒后整条淡出，「悬浮标题栏 = 移出窗口」。豁免在
-   渲染层做：mouseleave 带坐标，落在标题栏矩形附近就当作移到了标题栏上（见
-   SubtitleApp 的 onMouseLeave）—— Wayland 下没有窗口级悬浮 API，这是唯一
-   不动拖拽几何的补救；从标题栏上缘出窗无法与悬停区分，标题栏会多显到鼠标
-   下次回窗。 */
+   mouseleave 在这时触发、整条淡出，「悬浮标题栏 = 移出窗口」。豁免在渲染层做：
+   mouseleave 带坐标，落在标题栏矩形附近且不在哨兵条内就当作移到了标题栏上
+   （见 SubtitleApp 的 onMouseLeave）—— Wayland 下没有窗口级悬浮 API。
+   从标题栏边缘出窗原本与悬停同样静默（drag 区内部出窗是事件黑洞，标题栏会
+   永远不隐藏），用户拍板：上/左/右三边各 punch 一道 6px 的 no-drag 哨兵条
+   （.subtitle-tb-edge），让经由这三条边出窗的 leave 能被舞台捕获、立即隐藏。
+   代价：标题栏边缘 6px 抓不住拖拽；极快的甩出可能整帧跳过哨兵条（指针事件
+   按帧采样），仍会多显到下次回窗。 */
 .subtitle-titlebar {
   -webkit-app-region: drag;
 }
@@ -249,12 +252,21 @@ html[data-form='mini'] body {
 .subtitle-titlebar input {
   -webkit-app-region: no-drag;
 }
-/* 标题栏自动隐藏：歌词窗失焦 / 鼠标移出 3 秒后平滑淡出到全透明（延迟在
-   shared/ipc.ts 的 SUBTITLE_TITLEBAR_HIDE_DELAY，SubtitleApp 按倒计时切
-   .is-hidden）。隐藏时同时转 no-drag + pointer-events:none —— 看不见的把手
-   不该抓得住、看不见的按钮不该点得着；点一下窗口（焦点回来）就恢复。淡出只动
-   opacity、标题栏照常占位（整行高度不变），布局不跳动；背景色同理渐变 ——
-   70% 地板随显隐切换时不会猛跳。 */
+/* 边缘哨兵条：绝对定位铺在标题栏三条边上（几何由 JSX 内联给定，见 SubtitleApp），
+   只做一件事 —— 在 drag 区上挖出三道 no-drag 缺口，让边缘出窗的 leave 能到达
+   DOM。无背景无视觉；Chromium 收集拖拽区看的是元素盒子，no-drag 生效不依赖
+   可见性。 */
+.subtitle-tb-edge {
+  position: absolute;
+  -webkit-app-region: no-drag;
+}
+/* 标题栏自动隐藏：鼠标真实移出窗口**立即**平滑淡出到全透明（用户拍板，不等
+   3 秒；SubtitleApp 的 onMouseLeave 检出真实出窗直接切 .is-hidden）；拖动结束
+   等其它退出路径仍走 3 秒倒计时（延迟在 shared/ipc.ts 的
+   SUBTITLE_TITLEBAR_HIDE_DELAY）。隐藏时同时转 no-drag + pointer-events:none ——
+   看不见的把手不该抓得住、看不见的按钮不该点得着；点一下窗口（焦点回来）就恢复。
+   淡出只动 opacity、标题栏照常占位（整行高度不变），布局不跳动；背景色同理
+   渐变 —— 70% 地板随显隐切换时不会猛跳。 */
 .subtitle-titlebar {
   transition:
     opacity 250ms ease,
