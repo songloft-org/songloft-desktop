@@ -12,8 +12,6 @@ const MODES = [
 
 const MBTN_CORE =
   '[&.on]:text-accent [&.play]:bg-accent [&.play]:text-white [&.play]:h-6 [&.play]:rounded-full [&.play]:w-6 [&.play_.icon]:fill-white [&.play_.icon]:h-[13px] [&.play_.icon]:stroke-none [&.play_.icon]:w-[13px] [&_.icon]:h-[15px] [&_.icon]:w-[15px] text-ink-2 grid flex-none h-4.5 place-items-center w-4.5'
-const MBTN_CORE_HIDDEN =
-  '[&.on]:text-accent [&.play]:bg-accent [&.play]:text-white [&.play]:h-6 [&.play]:rounded-full [&.play]:w-6 [&.play_.icon]:fill-white [&.play_.icon]:h-[13px] [&.play_.icon]:stroke-none [&.play_.icon]:w-[13px] [&_.icon]:h-[15px] [&_.icon]:w-[15px] hidden flex-none h-4.5 place-items-center w-4.5'
 
 const M_COVER =
   'm-cover [&_svg]:h-full [&_svg]:w-full h-[45px] left-0 overflow-hidden absolute rounded-[8px_0_0_0] top-0 w-[45px]'
@@ -24,12 +22,14 @@ const M_COVER =
 const M_WIN_ACTIONS =
   'm-win-actions [&_.icon]:h-2.5 [&_.icon]:stroke-[2] [&_.icon]:w-2.5 [&_button:hover]:text-ink [&_button]:text-ink-3 [&_button]:grid [&_button]:h-[13px] [&_button]:place-items-center [&_button]:w-3.5 items-center flex gap-1.5 h-[13px] justify-end left-[45px] pr-1.5 absolute right-0 top-0 z-2'
 /*
- * 信息层（歌曲 + 时间）：flex-1 占据控制层左侧的空间；被挤压时可缩到只剩内边距
- * （M_SONG / M_TIME 都可截断），给显形组腾位。显隐由 base.css 的
- * `.m-body:has(.m-h:hover)` 判据以 opacity 切换（元素常驻，无 display 切换）。
+ * 信息层 = 「背景」（2026-11-27 用户定稿：隐藏改 100% 透明、可触发 hover）：
+ * 绝对定位铺在封面右侧（left-45 → right-0），垫在控制层（.m-h）底下 —— DOM 顺序
+ * 在前、同为定位元素，按钮层自然盖在它上面。文字因此可以横跨整条（透明按钮
+ * 不遮挡视觉），默认完整可读；.m-h hover 时整层淡出（opacity 判据在 base.css），
+ * 与显形组原地交叉换面，无布局跳变。落 .titlebar drag 基线（其露出的窄条可拖窗）。
  */
 const M_INFO =
-  'm-info ml-[45px] flex h-[45px] min-w-0 flex-1 items-center pl-2 pr-1 transition-opacity duration-150'
+  'm-info left-[45px] right-0 absolute top-0 flex h-[45px] items-center pl-2 pr-1 transition-opacity duration-150'
 /* 信息层内容（歌曲 + 时间）：opacity 由 base.css 的 .m-body:has(.m-h:hover) 判据压到 0（元素常驻，不是 display 切换） */
 const M_D = 'm-d items-center flex gap-[3px] h-full w-full'
 const M_SONG =
@@ -38,21 +38,22 @@ const M_TIME =
   'm-time [&_b]:text-ink-2 [&_b]:font-semibold min-w-0 overflow-hidden text-ellipsis text-ink-3 text-[10px] whitespace-nowrap'
 /*
  * 控制层（.m-h）：一行九颗按钮 —— 收藏 / 音量 / 播放顺序 / DLNA / 上一首 /
- * 播放暂停 / 下一首 / 歌词 / 播放列表。整层显式 no-drag（上层不可拖区；层内混着
- * role=slider 的音量条，不在 `.titlebar button/input` 规则射程内，必须整层摘出
- * 拖拽区，音量拖动才到得了指针事件）。
- * ★ 收藏 / 音量 / 播放顺序 / DLNA 默认隐藏（MBTN_CORE_HIDDEN 的 hidden），
- *   显形判据挂 .m-h 自己的 hover 上（base.css）—— 悬浮按钮组才显形；悬浮
- *   歌曲信息不点亮任何东西（drag 区内 :hover 本就不生效）。
+ * 播放暂停 / 下一首 / 歌词 / 播放列表。绝对定位右锚、整幅覆盖信息层之上，整层
+ * 显式 no-drag（层内混着 role=slider 的音量条，不在 `.titlebar button/input`
+ * 规则射程内，必须整层摘出拖拽区，音量拖动才到得了指针事件）。
+ * ★ 宽度恒等于九钮全显的宽度（236px）：隐藏组靠 opacity 透明占位（base.css），
+ *   常驻布局、常驻命中 —— 悬浮透明按钮 / 背景信息区都能触发 .m-h:hover 显形
+ *   （用户 2026-11-27 明令：隐藏改 100% 透明、可触发 hover），显形无布局跳变。
  */
-const M_H = 'm-h flex h-[45px] flex-none items-center gap-[2px] pr-1.5 [-webkit-app-region:no-drag]'
-const M_BTN_LIKE = `m-btn m-fade m-transient [&.on_.icon]:fill-current ${MBTN_CORE_HIDDEN}`
-const M_BTN_MODE = `m-btn mode-on m-transient text-ink-2 ${MBTN_CORE_HIDDEN}`
-const M_BTN_CAST = `m-btn m-transient ${MBTN_CORE_HIDDEN}`
+const M_H =
+  'm-h absolute right-0 top-0 flex h-[45px] items-center gap-[2px] pr-1.5 [-webkit-app-region:no-drag]'
+const M_BTN_LIKE = `m-btn m-fade m-transient [&.on_.icon]:fill-current ${MBTN_CORE}`
+const M_BTN_MODE = `m-btn mode-on m-transient text-ink-2 ${MBTN_CORE}`
+const M_BTN_CAST = `m-btn m-transient ${MBTN_CORE}`
 const M_BTN = `m-btn ${MBTN_CORE}`
 const M_BTN_PLAY = `m-btn play ${MBTN_CORE}`
 const M_VOL =
-  'm-vol m-transient hidden flex-none items-center gap-[5px] [&_.icon]:text-ink-2 [&_.icon]:flex-none [&_.icon]:h-3.5 [&_.icon]:w-3.5'
+  'm-vol m-transient flex flex-none items-center gap-[5px] [&_.icon]:text-ink-2 [&_.icon]:flex-none [&_.icon]:h-3.5 [&_.icon]:w-3.5'
 const M_MUTE =
   'm-mute cursor-pointer grid flex-none h-4.5 place-items-center w-4.5 [&_.icon]:h-3.5 [&_.icon]:w-3.5 [&.on]:text-accent text-ink-2'
 
@@ -283,8 +284,8 @@ export function MiniBar({
       >
         <i style={{ width: `${Math.max(0, Math.min(1, ratio)) * 100}%` }}></i>
       </div>
-      {/* 控制层：九颗按钮一行 —— 收藏 / 音量 / 播放顺序 / DLNA 默认隐藏（hidden），
-          .m-h hover 时显形（判据在 base.css）；分隔线与后五颗常显 */}
+      {/* 控制层：九颗按钮一行 —— 收藏 / 音量 / 播放顺序 / DLNA 透明占位（opacity 0），
+          .m-h hover 时淡入（判据在 base.css）；分隔线与后五颗常显 */}
       <div className={M_H}>
         <button className={`${M_BTN_LIKE}${likedOn ? ' on' : ''}`} onClick={toggleLike}>
           <Icon name="i-heart" />
