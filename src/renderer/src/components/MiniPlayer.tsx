@@ -40,7 +40,7 @@ const M_TIME =
  */
 const M_H =
   'm-h absolute inset-0 z-2 flex items-center gap-[3px] opacity-0 pointer-events-none transition-opacity duration-150'
-const M_BTN_LIKE = `m-btn m-fade ${MBTN_CORE}`
+const M_BTN_LIKE = `m-btn m-fade [&.on_.icon]:fill-current ${MBTN_CORE}`
 const M_BTN_MODE = `m-btn mode-on m-transient text-ink-2 ${MBTN_CORE_HIDDEN}`
 const M_BTN_CAST = `m-btn m-transient ${MBTN_CORE_HIDDEN}`
 const M_BTN = `m-btn ${MBTN_CORE}`
