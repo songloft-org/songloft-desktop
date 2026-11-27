@@ -59,9 +59,13 @@ function currentZoom(): number {
  *   宽度 = 用户拖右缘手柄调出来并记住的 subtitleWidth（拖动期间由拖宽状态实时接管）、
  *   高度由内容撑出（字号 × 行数）—— 字幕卡（整行标题栏 + 歌词）铺满舞台；设置菜单
  *   是**悬浮叠加层**，与字幕卡叠放在同一 grid 格（见 base.css）：从标题栏里的齿轮
- *   正下方向下展开、盖在字幕之上，比卡片高出的部分把舞台（窗口）向下撑大、菜单完全
- *   可见 —— 全部纯 CSS，没有任何 JS 测量或几何计算。ResizeObserver 只量舞台上报
- *   subtitle.layout（窗口尺寸只有主进程改得动，这是绕不开的唯一一份 JS）。
+ *   （操作区中段）正下方向下展开、盖在字幕之上，比卡片高出的部分把舞台（窗口）
+ *   向下撑大、菜单完全可见 —— 全部纯 CSS，没有任何 JS 测量或几何计算。ResizeObserver
+ *   只量舞台上报 subtitle.layout（窗口尺寸只有主进程改得动，这是绕不开的唯一一份 JS）。
+ *
+ * ★ 标题栏内容：左 grip（拖动视觉锚点）→「歌名 - 歌手」（TitleMarquee，超长行内
+ *   滚动、不省略号截断；没在播歌显示占位）→ 分隔符 → 右侧操作区（偏移量 ±/数值框
+ *   → 设置 → 置顶）。歌名段在 drag 区里（纯展示），拖它也是拖窗。
  *
  * ★ 宽度可拖（右缘手柄，调好落盘记住，之后锁定）；高度**不可拖**（用户明令：不给
  *   任何拖高的余地，也没有 ns/nwse 光标）—— 永远由字号与行数自动算出，文字换行
@@ -381,6 +385,13 @@ export function SubtitleApp() {
   /* position 已含用户偏移；words 是当前句的逐字时间轴（纯文本歌词为空数组） */
   const position = snap?.position ?? 0
   const words = snap?.words ?? []
+  /* 标题栏左侧的「歌名 - 歌手」：歌手缺失只显歌名，没在播歌显示占位（TitleMarquee
+     里超长滚动、短了原样左对齐） */
+  const songLabel = snap?.songTitle
+    ? snap.songArtist
+      ? `${snap.songTitle} - ${snap.songArtist}`
+      : snap.songTitle
+    : '未在播放'
 
   return (
     /* 舞台：完全透明的 grid 容器，宽度 = 字幕宽度、高度由内容撑出。
@@ -439,12 +450,13 @@ export function SubtitleApp() {
           borderColor: titlebarHidden ? 'transparent' : 'rgba(var(--lyr-brd-rgb), 0.08)'
         }}
       >
-        {/* 标题栏（整行）：系统级拖窗把手，最左 grip 是拖动图标的视觉锚点；
-            按钮各自摘出拖拽区（no-drag），click 不被吞。★ 整行 drag 区吞掉
-            enter/leave —— 悬停标题栏要靠舞台 mouseleave 的坐标豁免兜住（见
-            舞台 onMouseLeave 注），否则悬停即被视为出窗、3 秒整条淡出。鼠标
-            移出窗口 3 秒整条淡出（.is-hidden，见 base.css），拖动 / 菜单 /
-            编辑偏移量都会复位常显。 */}
+        {/* 标题栏（整行）：系统级拖窗把手。布局 = 左 grip（拖动把手的视觉锚点）+
+            「歌名 - 歌手」跑马灯（TitleMarquee，超长滚动）+ 分隔符 + 右侧操作区
+            （偏移量 ±/数值框 → 设置 → 置顶）；按钮各自摘出拖拽区（no-drag），
+            click 不被吞。★ 整行 drag 区吞掉 enter/leave —— 悬停标题栏要靠舞台
+            mouseleave 的坐标豁免兜住（见舞台 onMouseLeave 注），否则悬停即被视为
+            出窗、3 秒整条淡出。鼠标移出窗口 3 秒整条淡出（.is-hidden，见 base.css），
+            拖动 / 菜单 / 编辑偏移量都会复位常显。 */}
         <div
           ref={titlebarRef}
           className={`subtitle-titlebar flex h-9 flex-none items-center gap-1 border-b px-2.5 py-[7px]${titlebarHidden ? ' is-hidden' : ''}`}
@@ -453,43 +465,14 @@ export function SubtitleApp() {
             borderColor: 'rgba(var(--lyr-brd-rgb), 0.08)'
           }}
         >
-          {/* 拖动图标：窗口拖动把手的视觉锚点（拖动本身由标签 / 衬底的 drag 区完成） */}
+          {/* 拖动图标：窗口拖动把手的视觉锚点（拖动本身由标题栏整行的 drag 区完成） */}
           <span className="grid place-items-center text-[var(--lyr-btn)]">
             <Icon name="i-grip" />
           </span>
-          <Tooltip content={pinned ? '取消置顶' : '置顶'}>
-            <button
-              className={pinned ? 'text-accent' : 'text-[var(--lyr-btn)]'}
-              onClick={() => void window.songloft.subtitle.pin()}
-            >
-              <Icon name="i-pin" />
-            </button>
-          </Tooltip>
-          <Tooltip content="设置">
-            <button
-              ref={gearRef}
-              className={settingsOpen ? 'text-accent' : 'text-[var(--lyr-btn)]'}
-              onClick={() => {
-                if (settingsOpen) {
-                  setSettingsOpen(false)
-                  return
-                }
-                // 先拿 room 再开菜单：钳高判定在菜单 mount 的 layout effect 里做，
-                // room 不到就开窗会先撑大窗口再收回、闪一下（本地 IPC，毫秒级）
-                void (async () => {
-                  try {
-                    menuRoomRef.current = await window.songloft.subtitle.menuRoom()
-                  } catch {
-                    menuRoomRef.current = Number.POSITIVE_INFINITY // 查不到就维持现行为
-                  }
-                  setSettingsOpen(true)
-                })()
-              }}
-            >
-              <Icon name="i-gear" />
-            </button>
-          </Tooltip>
-          {/* 分隔符：置顶 / 设置是窗体操作，± / 偏移量是歌词微调 —— 两组之间画一道竖线
+          {/* 歌名 - 歌手：超长行内滚动（TitleMarquee），没在播歌显示占位灰字。
+              纯展示、无交互，整段留在标题栏 drag 区里 —— 拖歌名也能拖窗。 */}
+          <TitleMarquee text={songLabel} dim={!snap?.songTitle} />
+          {/* 分隔符：歌名是展示、右边一整片是操作区 —— 一道竖线隔开
               （与 PlayerBar 的 divider 同一套：1px 竖线、行内高度；色用字幕自己的边框变量） */}
           <span
             className="mx-0.5 h-3.5 w-px flex-none"
@@ -535,6 +518,43 @@ export function SubtitleApp() {
           <Tooltip content={`歌词延后 0.5 秒`}>
             <button className="text-[var(--lyr-btn)]" onClick={() => nudgeOffset(1)}>
               <Icon name="i-plus" />
+            </button>
+          </Tooltip>
+          {/* 分隔符：偏移量是歌词微调，设置 / 置顶是窗体操作 —— 两组之间一道竖线 */}
+          <span
+            className="mx-0.5 h-3.5 w-px flex-none"
+            style={{ background: 'rgba(var(--lyr-brd-rgb), 0.35)' }}
+          />
+          <Tooltip content="设置">
+            <button
+              ref={gearRef}
+              className={settingsOpen ? 'text-accent' : 'text-[var(--lyr-btn)]'}
+              onClick={() => {
+                if (settingsOpen) {
+                  setSettingsOpen(false)
+                  return
+                }
+                // 先拿 room 再开菜单：钳高判定在菜单 mount 的 layout effect 里做，
+                // room 不到就开窗会先撑大窗口再收回、闪一下（本地 IPC，毫秒级）
+                void (async () => {
+                  try {
+                    menuRoomRef.current = await window.songloft.subtitle.menuRoom()
+                  } catch {
+                    menuRoomRef.current = Number.POSITIVE_INFINITY // 查不到就维持现行为
+                  }
+                  setSettingsOpen(true)
+                })()
+              }}
+            >
+              <Icon name="i-gear" />
+            </button>
+          </Tooltip>
+          <Tooltip content={pinned ? '取消置顶' : '置顶'}>
+            <button
+              className={pinned ? 'text-accent' : 'text-[var(--lyr-btn)]'}
+              onClick={() => void window.songloft.subtitle.pin()}
+            >
+              <Icon name="i-pin" />
             </button>
           </Tooltip>
         </div>
@@ -635,6 +655,57 @@ export function SubtitleApp() {
           <SubtitleSettings settings={settings} onPatch={patch} />
         </div>
       ) : null}
+    </div>
+  )
+}
+
+/**
+ * 标题栏歌曲名跑马灯：宽度装不下就在行内往返滚动，**绝不省略号截断**（用户明令）。
+ *
+ * 溢出判定（JS 量一次）：内层 nowrap 宽度超出外层可视宽度即给外层挂 data-scroll ——
+ * 内层起 CSS 动画（见 base.css 的 subtitle-marquee），位移量与时长按溢出像素写进
+ * CSS 变量（35px/s 的滚动速度，时长钳 6–20s、两端有停顿便于阅读）。量测时机：
+ * 文本变化（切歌）与外层尺寸变化（拖宽手柄）—— 窗口实时变宽变窄，滚动随开随停。
+ * 短了（放得下）就是一段普通的左对齐文本，不动。
+ *
+ * ★ 整块在标题栏 drag 区里（纯展示、没有交互），量 offsetWidth / scrollWidth
+ *   不受 app-region 影响。
+ */
+function TitleMarquee(props: { text: string; dim?: boolean }) {
+  const outerRef = useRef<HTMLDivElement>(null)
+  const innerRef = useRef<HTMLDivElement>(null)
+
+  useLayoutEffect(() => {
+    const outer = outerRef.current
+    const inner = innerRef.current
+    if (!outer || !inner) return
+    const apply = (): void => {
+      const shift = Math.ceil(inner.scrollWidth - outer.clientWidth)
+      if (shift > 0) {
+        outer.dataset.scroll = 'true'
+        const dur = Math.min(20, Math.max(6, shift / 35))
+        inner.style.setProperty('--marquee-shift', `${-shift}px`)
+        inner.style.setProperty('--marquee-dur', `${dur.toFixed(1)}s`)
+      } else {
+        delete outer.dataset.scroll
+        inner.style.removeProperty('--marquee-shift')
+        inner.style.removeProperty('--marquee-dur')
+      }
+    }
+    apply()
+    const ro = new ResizeObserver(apply)
+    ro.observe(outer)
+    return () => ro.disconnect()
+  }, [props.text])
+
+  return (
+    <div
+      ref={outerRef}
+      className={`subtitle-marquee min-w-0 flex-1${props.dim ? ' subtitle-marquee-dim' : ''}`}
+    >
+      <div ref={innerRef} className="subtitle-marquee-inner">
+        {props.text}
+      </div>
     </div>
   )
 }
