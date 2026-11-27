@@ -318,24 +318,20 @@ export function App() {
   // 迷你形态的队列浮层（同一窗口内的展开态；窗口高度由主进程跟着改）
   const [miniQueueOpen, setMiniQueueOpen] = useState(false)
 
-  /* ── 迷你舞台：迷你条在透明舞台里自由拖动，包络（含拖动位置）上报主进程钉窗口 ── */
+  /* ── 迷你舞台：字幕模块同款「舞台 = 内容」结构（见 JSX 注）——
+     舞台是一片透明 grid 容器，尺寸由条块 + 摆放 margin + 余量 padding 撑出，
+     没有任何包络计算；RO 只量舞台上报主进程（窗口尺寸只有主进程改得动）。
+     迷你条块在舞台里自由拖动（useFreeDrag），拖动位置 = margin。 */
 
-  /** 条块（迷你条 + 队列浮层）实测尺寸；form-mini 在主形态下 display:none，量出来的 0 不采纳 */
-  const [miniBlock, setMiniBlock] = useState({ w: 300, h: 48 })
-  const mqRef = useRef<HTMLDivElement>(null)
   const miniStageRef = useRef<HTMLDivElement>(null)
-  /** 迷你条块左上角在舞台内的位置（layout 像素）。运行期状态：还原主形态再进来，条块在原地 */
-  const [miniBoost, setMiniBoost] = useState({ w: 0, h: 0 })
-  const onMiniDragActive = (active: boolean): void => {
-    const el = miniStageRef.current
-    setMiniBoost(active && el ? { w: el.offsetWidth, h: el.offsetHeight } : { w: 0, h: 0 })
-  }
+  /** 拖动激活中（跨过阈值那一刻到松手）：舞台朝右/下临时撑出头寸，见 MINI_DRAG_HEADROOM */
+  const [miniDragActive, setMiniDragActive] = useState(false)
   const { pos: miniPos, handlers: miniDragHandlers } = useFreeDrag(
     { x: MINI_DRAG_PAD, y: MINI_DRAG_PAD },
     {
       pad: MINI_DRAG_PAD,
       accept: miniDragAccept,
-      onActiveChange: onMiniDragActive
+      onActiveChange: setMiniDragActive
     }
   )
   // 桌面歌词窗（独立 BrowserWindow，见 main/subtitle-window.ts）：这里只管
@@ -548,27 +544,16 @@ export function App() {
   }))
 
   /*
-   * 迷你窗口尺寸的上报：舞台尺寸一变（拖动顶大 / 队列开合 / 条块实测变化）就经
+   * 迷你窗口尺寸的上报：舞台尺寸一变（拖动顶大 / 队列开合 / 条块内容变化）就经
    * stage RO 报给主进程。原来 toggleMiniQueue / restoreMainWindow 里的显式
    * miniLayout 调用（老公式粗调）退役了 —— 舞台化后包络只有渲染层算得准，
    * 单一上报点不再有「两次传参之间的中间尺寸」。
    * RO 的首轮回调顺带兜住 enterMini 那份老公式占位（第一次进迷你 / 主进程重启）。
    * expanded 等三个量在 stage 模式下主进程不看，从 ref 读只为如实填写。
+   * （舞台是 grid 内容撑尺寸的容器 —— 与字幕窗同款，自身无需 JS 量包络。）
    */
   const miniQueueOpenRef = useRef(miniQueueOpen)
   miniQueueOpenRef.current = miniQueueOpen
-
-  useLayoutEffect(() => {
-    const el = mqRef.current
-    if (!el) return
-    const ro = new ResizeObserver(() => {
-      // 主形态下 form-mini 是 display:none，量出来是 0 —— 不采纳，保住上一次的真实值
-      if (el.offsetWidth === 0 && el.offsetHeight === 0) return
-      setMiniBlock({ w: el.offsetWidth, h: el.offsetHeight })
-    })
-    ro.observe(el)
-    return () => ro.disconnect()
-  }, [])
 
   useLayoutEffect(() => {
     if (windowForm !== 'mini') return
@@ -590,8 +575,8 @@ export function App() {
     return () => ro.disconnect()
   }, [windowForm])
 
-  /* 队列浮层只是开 / 关一个 state —— 窗口尺寸由舞台 RO 链条接管（mq-stage 实测 →
-     舞台 style → stage RO 上报），不需要这里再插一手。 */
+  /* 队列浮层只是开 / 关一个 state —— 窗口尺寸由舞台 RO 链条接管（舞台被条块
+     内容撑大 → stage RO 上报），不需要这里再插一手。 */
   const toggleMiniQueue = () => {
     setMiniQueueOpen((v) => !v)
   }
@@ -606,17 +591,9 @@ export function App() {
     setWindowForm('main')
   }
 
-  /* 舞台包络：条块顶到右/下边缘就被拖动顶大（左/上方向钳在 DRAG_PAD，同字幕窗口径）；
-     拖动激活时叠一份 headroom，指针到不了 OS 窗口边缘（Wayland 出 surface 即断流） */
-  const miniStageW = Math.max(
-    miniBlock.w,
-    miniPos.x + miniBlock.w + MINI_STAGE_PAD,
-    miniBoost.w + MINI_DRAG_HEADROOM
-  )
-  const miniStageH = Math.max(
-    miniPos.y + miniBlock.h + MINI_STAGE_PAD,
-    miniBoost.h + MINI_DRAG_HEADROOM
-  )
+  /* 拖动激活时舞台朝右/下撑出的余量（MINI_STAGE_PAD 常备 + headroom）；
+     常态下条块右/下的透明余量恒为 MINI_STAGE_PAD（与字幕窗 STAGE_PAD 同口径） */
+  const stageOverhang = MINI_STAGE_PAD + (miniDragActive ? MINI_DRAG_HEADROOM : 0)
 
   return (
     <>
@@ -777,17 +754,21 @@ export function App() {
           所以播放状态（队列 / 当前曲 / 播放中）原地连续，不存在两份状态要对齐。
         */}
         <div className="form-mini" data-hidden={windowForm !== 'mini'}>
-          {/* 舞台：完全透明的容器，迷你条块在里面自由摆放（拖空白处 = 移动整窗，见 base.css；
-              尺寸 = 条块包络 + 余量，ResizeObserver 量它上报主进程钉窗口） */}
+          {/*
+            舞台（字幕模块 .subtitle-stage 同款结构）：完全透明的 grid 容器，
+            尺寸由内容撑出 —— 条块的摆放 margin（拖动位置）+ 条块自身 +
+            右/下的余量 padding（常备 MINI_STAGE_PAD，拖动中加撑 MINI_DRAG_HEADROOM），
+            没有任何 JS 包络计算；RO 只量它上报主进程钉窗口。
+            拖空白处 = 移动整窗（.mini-stage 的 drag，见 base.css）。
+          */}
           <div
             ref={miniStageRef}
-            className="mini-stage absolute left-0 top-0"
-            style={{ width: miniStageW, height: miniStageH }}
+            className="mini-stage"
+            style={{ paddingRight: stageOverhang, paddingBottom: stageOverhang }}
           >
             <div
-              ref={mqRef}
-              className="mq-stage absolute flex w-[300px] flex-col gap-1.5"
-              style={{ left: miniPos.x, top: miniPos.y }}
+              className="mq-stage flex w-[300px] flex-col gap-1.5"
+              style={{ marginLeft: miniPos.x, marginTop: miniPos.y }}
               {...miniDragHandlers}
             >
               <MiniForm
