@@ -219,6 +219,15 @@ export function openSubtitleWindow(): void {
     transparent: true,
     backgroundColor: '#00000000',
     show: false,
+    /*
+     * skipTaskbar: 挂件不该在任务栏里再占一格。★ 但这只在 Windows / macOS 上生效 ——
+     * Electron 20 起把 skipTaskbar 在整个 Linux 上移除了（X11 实现删除，Wayland 协议
+     * 根本没有对应概念，GNOME 的绕法需要开 unsafe mode，见 electron PR #33226）。
+     * 所以 Linux 下任务栏 / dash-to-panel 悬停预览仍会出现这个窗口的缩略图（与主窗口
+     * 分列两格），这是平台限制，应用侧无解 —— 与 index.ts collapseWindow 注释里记的
+     * 「最小化窗口出现在 Alt-Tab」是同一个根。别再尝试用 parent/type='toolbar' 绕：
+     * 前者在 Wayland 上 mutter 不把它当 attached dialog、后者只在 X11 有意义。
+     */
     skipTaskbar: true,
     /*
      * resizable: true + 每次 applyBounds 把 min=max 钉回去 —— 与 mini-window.ts 完全同一套
