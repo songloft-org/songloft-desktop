@@ -36,8 +36,9 @@ const COLOR_FALLBACK = '#888888'
 
 /** 设置菜单宽度（与 base.css .subtitle-menu 的 width 同值，改时两边同步） */
 const MENU_WIDTH = 260
-/** 菜单与齿轮按钮之间的缝 */
-const MENU_GAP = 4
+/** 菜单与齿轮按钮之间的缝：要大到菜单顶边不钻进标签（h-[37px]）底下 —— 齿轮在
+    标签里垂直居中，按钮底边离标签底边还差几像素，8px 刚好清过 */
+const MENU_GAP = 8
 
 /** 当前 CSS zoom（uiScale）：尺寸上报要在这个倍率上换算 */
 function currentZoom(): number {
@@ -50,18 +51,20 @@ function currentZoom(): number {
  * ★ 它是**纯显示**窗：歌词是主窗口算好推来的三行（SubtitleLyricState），这里一个播放
  *   状态都不持有 —— 所以不 import usePlayer（那份东西在这一窗会指向镜像/核心，都是多余）。
  *
- * ★ 布局是「舞台 = 字幕」：舞台（.subtitle-stage）是一片**完全透明的 grid 容器**，
- *   宽度恒等于 SUBTITLE_WIDTH、高度由内容撑出 —— 字幕块铺满舞台、贴格顶（屏幕位置
- *   恒定不随菜单开合移动）；设置菜单是**悬浮叠加层**，与字幕块叠放在同一 grid 格
- *   （见 base.css）：就地从字幕顶部向下展开、盖在字幕之上，比字幕高出的部分把
- *   舞台（窗口）向下撑大、菜单完全可见 —— 全部纯 CSS，没有任何 JS 测量或几何计算。
- *   ResizeObserver 只量舞台上报 subtitle.layout（窗口尺寸只有主进程改得动，
- *   这是绕不开的唯一一份 JS）。
+ * ★ 布局是「舞台 = 标签 + 字幕卡」：舞台（.subtitle-stage）是一片**完全透明的 grid
+ *   容器**，宽度恒等于 SUBTITLE_WIDTH、高度由内容撑出 —— 第 1 行是标题栏（透明
+ *   衬底上居中的一条标签页式操作条，下沿与下方字幕卡片连成一体），第 2 行是字幕
+ *   卡片（只剩歌词，屏幕位置恒定不随菜单开合移动）；设置菜单是**悬浮叠加层**，
+ *   横跨两行叠在上方（见 base.css）：从标签里的齿轮正下方向下展开、盖在字幕之上，
+ *   比卡片高出的部分把舞台（窗口）向下撑大、菜单完全可见 —— 全部纯 CSS，没有任何
+ *   JS 测量或几何计算。ResizeObserver 只量舞台上报 subtitle.layout（窗口尺寸
+ *   只有主进程改得动，这是绕不开的唯一一份 JS）。
  *
- * ★ 字幕块整块是**系统级拖窗把手**（app-region drag，见 base.css）：拖块 = 合成器移动
- *   整个窗口。窗口除块外全透明，视觉上「块拖动」与「窗口拖动」完全等价 —— 一次手势
- *   就能到达屏幕任意位置（包括顶部边缘），原生 Wayland 下也不会撞墙（拖动由合成器
- *   执行，没有「指针出 surface 断流」这回事）。标题栏的按钮各自摘出拖拽区。
+ * ★ 舞台、标题栏与字幕块都是**系统级拖窗把手**（app-region drag，见 base.css）：
+ *   拖哪里 = 合成器移动整个窗口。窗口除可见面外全透明，视觉上「拖块」与「拖窗」
+ *   完全等价 —— 一次手势就能到达屏幕任意位置（包括顶部边缘），原生 Wayland 下也
+ *   不会撞墙（拖动由合成器执行，没有「指针出 surface 断流」这回事）。标题栏最左
+ *   的 grip 是拖动把手的视觉锚点；按钮各自摘出拖拽区。
  *
  * ★ 标题栏与歌词背景**两块底色、两个透明度**：
  *   · 歌词背景 = subtitleBgOpacity，用户说了算（可以透到 0）；
@@ -306,27 +309,27 @@ export function SubtitleApp() {
       onMouseEnter={() => setHovered(true)}
       onMouseLeave={() => setHovered(false)}
     >
-      {/* 字幕块：标题栏 + 三行歌词。整块是系统级拖窗把手（app-region drag，见 base.css）：
-          拖它 = 合成器移动整个窗口，一次手势可达屏幕任意位置（包括屏幕顶部边缘）。
-          不带阴影：窗口 = 字幕尺寸，阴影必然被边缘裁掉；带了只会在菜单撑高窗口
-          时露下半圈（时有时无），干脆一致地没有。 */}
+      {/* 标题栏：透明衬底上居中的一条**标签页式操作条** —— 标签上圆角、去底边、
+          向下探 1px 盖住卡片顶边（-mb-px），与下方歌词卡片连成一体；不全宽、
+          左右留舞台余量、min-w 保证不太窄。最左侧的 grip 是拖动图标（纯装饰：
+          整条仍是 app-region drag 把手，拖它 / 拖标签 / 拖两侧衬底都 = 合成器
+          移窗，见 base.css）；按钮各自摘出拖拽区。关闭按钮移除 —— 关歌词窗走
+          主窗口那颗按钮。窗口失焦 3 秒整条淡出（.is-hidden，见 base.css），
+          拿回焦点 / 菜单 / 编辑偏移量都会复位常显。 */}
       <div
-        className="subtitle-card select-none overflow-hidden rounded-[10px] border"
-        style={{
-          background: `rgba(var(--lyr-bg-rgb), ${bgOpacity})`,
-          borderColor: 'rgba(var(--lyr-brd-rgb), 0.08)'
-        }}
+        className={`subtitle-titlebar flex flex-none items-start justify-center${titlebarHidden ? ' is-hidden' : ''}`}
       >
-        {/* 标题栏：与块体同为拖窗把手；按钮各自摘出拖拽区（no-drag），click 不被吞。
-            窗口失焦 3 秒后整条淡出到全透明（.is-hidden，见 base.css），拿回焦点 /
-            菜单 / 编辑偏移量都会复位常显。 */}
         <div
-          className={`subtitle-titlebar flex h-9 flex-none items-center gap-1 border-b px-2.5 py-[7px]${titlebarHidden ? ' is-hidden' : ''}`}
+          className="subtitle-tab relative z-10 -mb-px flex h-[37px] min-w-[240px] items-center gap-1 rounded-t-[10px] border border-b-0 px-2"
           style={{
             background: `rgba(var(--lyr-bg-rgb), ${titlebarOpacity})`,
             borderColor: 'rgba(var(--lyr-brd-rgb), 0.08)'
           }}
         >
+          {/* 拖动图标：窗口拖动把手的视觉锚点（拖动本身由标签 / 衬底的 drag 区完成） */}
+          <span className="grid place-items-center text-[var(--lyr-btn)]">
+            <Icon name="i-grip" />
+          </span>
           <Tooltip content={pinned ? '取消置顶' : '置顶'}>
             <button
               className={pinned ? 'text-accent' : 'text-[var(--lyr-btn)]'}
@@ -392,17 +395,19 @@ export function SubtitleApp() {
               <Icon name="i-plus" />
             </button>
           </Tooltip>
-          <div className="flex-1" />
-          <Tooltip content="关闭">
-            <button
-              className="text-[var(--lyr-btn)]"
-              onClick={() => void window.songloft.subtitle.close()}
-            >
-              <Icon name="i-close" />
-            </button>
-          </Tooltip>
         </div>
+      </div>
 
+      {/* 字幕卡片：三行歌词（标题栏已拆出去做标签）。顶边中部那条 1px 边框被标签
+          盖住（标签 -mb-px 探下来），视觉上标签与卡片连成一体；不带阴影 —— 窗口
+          = 舞台尺寸，阴影必然被边缘裁掉，带了只会在菜单撑高窗口时露下半圈。 */}
+      <div
+        className="subtitle-card select-none overflow-hidden rounded-[10px] border"
+        style={{
+          background: `rgba(var(--lyr-bg-rgb), ${bgOpacity})`,
+          borderColor: 'rgba(var(--lyr-brd-rgb), 0.08)'
+        }}
+      >
         {/* 歌词区：三行定高（上一句 / 当前句 / 下一句），当前句居中、略大一号 */}
         <div className="flex flex-none flex-col items-stretch px-5">
           <div
@@ -457,9 +462,9 @@ export function SubtitleApp() {
         </div>
       </div>
 
-      {/* 设置菜单（点击齿轮弹出的悬浮菜单）：叠放在字幕同一 grid 格上层，
-          左缘对齐齿轮、顶边紧贴按钮下方（menuPos），就地向下展开盖在字幕上；
-          标题栏上半部与按钮露在外面，随时可点齿轮收回。
+      {/* 设置菜单（点击齿轮弹出的悬浮菜单）：横跨标题栏与卡片两行、叠在上层，
+          左缘对齐齿轮、顶边紧贴标签下沿（menuPos），就地向下展开盖在字幕上；
+          标签露在菜单外面，随时可点齿轮收回。
           舞台随菜单实际高度自动撑大（纯 CSS grid，见 base.css）。 */}
       {settingsOpen ? (
         <div
