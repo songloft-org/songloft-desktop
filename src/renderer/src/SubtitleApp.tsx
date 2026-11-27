@@ -520,7 +520,13 @@ export function SubtitleApp() {
             卡片的 overflow 圆角只裁最外圈，裁不到这块的顶角。 */}
         <div
           className="subtitle-content flex flex-1 flex-col items-stretch justify-center px-5"
-          style={{ background: `rgba(var(--lyr-bg-rgb), ${contentBg})` }}
+          style={{
+            background: `rgba(var(--lyr-bg-rgb), ${contentBg})`,
+            /* 最小高度 = 当前句单行行高：cur 空串（句间空隙等）时该行没有 line
+               box、高为 0，内容区会塌陷下去；钳在单行高度上，无内容 / 行数切换
+               时区域不再收缩（高度下限见卡片 minHeight，这里是更底层的兜底） */
+            minHeight: (fs + 4) * 1.5
+          }}
         >
           {lines >= 3 ? (
             <LyricLine fontSize={fs} color={unplayedColor}>
