@@ -2,7 +2,6 @@ import { useRef, useState } from 'react'
 import { CoverArt, Icon } from './ui/Icon'
 import { CoverImg } from './ui/CoverImg'
 import { Slider } from './ui/Slider'
-import { Tooltip } from './ui/Tooltip'
 
 /** 播放模式轮换：随机 → 列表循环 → 单曲循环（与原稿全局 script 一致，默认列表循环） */
 const MODES = [
@@ -96,10 +95,8 @@ export function MiniBar({
   onVolumeCommit,
   muteIcon,
   muteOn,
-  muteTip,
   onToggleMute,
   castOn,
-  castTip,
   onCast
 }: {
   initialPlaying: boolean
@@ -156,11 +153,9 @@ export function MiniBar({
   /** 静音钮的图标与高亮（投送期间由 MiniForm 分流成设备语义，见 PlayerBar 同款口径） */
   muteIcon?: 'i-volume' | 'i-volume-x'
   muteOn?: boolean
-  muteTip?: string
   onToggleMute?: () => void
-  /** DLNA 投送：开着时高亮，tooltip 说明投到哪台设备（点击始终只是打开选择框） */
+  /** DLNA 投送：开着时高亮（点击始终只是打开选择框） */
   castOn?: boolean
-  castTip?: string
   onCast?: () => void
 }) {
   const [localModeIdx, setLocalModeIdx] = useState(1)
@@ -208,11 +203,9 @@ export function MiniBar({
         <CoverImg raw={coverUrl} width={96} />
       </div>
       <div className={M_TOP}>
-        <Tooltip content="还原为主窗口">
-          <button onClick={() => onRestore?.()}>
-            <Icon name="i-restore" />
-          </button>
-        </Tooltip>
+        <button onClick={() => onRestore?.()}>
+          <Icon name="i-restore" />
+        </button>
       </div>
       <div className={M_BODY}>
         {/* 中栏：文本层与控制层**两层并存**（旧版 renderer-ui2 的 .mini-info 同款结构）；
@@ -228,20 +221,16 @@ export function MiniBar({
             </div>
           </div>
           <div className={M_H}>
-            <Tooltip content="喜欢">
-              <button className={`${M_BTN_LIKE}${likedOn ? ' on' : ''}`} onClick={toggleLike}>
-                <Icon name="i-heart" />
-              </button>
-            </Tooltip>
+            <button className={`${M_BTN_LIKE}${likedOn ? ' on' : ''}`} onClick={toggleLike}>
+              <Icon name="i-heart" />
+            </button>
             <div className={M_VOL}>
-              <Tooltip content={muteTip ?? (muteOn ? '取消静音' : '静音')}>
-                <button
-                  className={`${M_MUTE}${muteOn ? ' on' : ''}`}
-                  onClick={() => onToggleMute?.()}
-                >
-                  <Icon name={muteIcon ?? 'i-volume'} />
-                </button>
-              </Tooltip>
+              <button
+                className={`${M_MUTE}${muteOn ? ' on' : ''}`}
+                onClick={() => onToggleMute?.()}
+              >
+                <Icon name={muteIcon ?? 'i-volume'} />
+              </button>
               {volume !== undefined && onVolume !== undefined ? (
                 <div className="flex min-w-0 flex-1 items-center">
                   <Slider
@@ -261,50 +250,36 @@ export function MiniBar({
           </div>
         </div>
         <div className="m-transport items-center flex flex-none gap-[3px]">
-          <Tooltip content={MODES[modeIdx].title}>
-            <button className={M_BTN_MODE} onClick={cycleMode}>
-              <Icon name={MODES[modeIdx].icon} />
-            </button>
-          </Tooltip>
-          <Tooltip content={castTip ?? 'DLNA 投放'}>
-            <button className={`${M_BTN_CAST}${castOn ? ' on' : ''}`} onClick={() => onCast?.()}>
-              <Icon name="i-cast" />
-            </button>
-          </Tooltip>
-          <Tooltip content="上一首">
-            <button className={M_BTN} onClick={() => onPrev?.()}>
-              <Icon name="i-prev" />
-            </button>
-          </Tooltip>
-          <Tooltip content={playing ? '暂停' : '播放'}>
-            <button className={M_BTN_PLAY} onClick={togglePlay}>
-              <Icon name={playing ? 'i-pause' : 'i-play'} />
-            </button>
-          </Tooltip>
-          <Tooltip content="下一首">
-            <button className={M_BTN} onClick={() => onNext?.()}>
-              <Icon name="i-next" />
-            </button>
-          </Tooltip>
+          <button className={M_BTN_MODE} onClick={cycleMode}>
+            <Icon name={MODES[modeIdx].icon} />
+          </button>
+          <button className={`${M_BTN_CAST}${castOn ? ' on' : ''}`} onClick={() => onCast?.()}>
+            <Icon name="i-cast" />
+          </button>
+          <button className={M_BTN} onClick={() => onPrev?.()}>
+            <Icon name="i-prev" />
+          </button>
+          <button className={M_BTN_PLAY} onClick={togglePlay}>
+            <Icon name={playing ? 'i-pause' : 'i-play'} />
+          </button>
+          <button className={M_BTN} onClick={() => onNext?.()}>
+            <Icon name="i-next" />
+          </button>
         </div>
         <div className="m-sep bg-line flex-none h-[13px] w-[1px]"></div>
         <div className="m-actions items-center flex flex-none gap-[3px]">
-          <Tooltip content="桌面歌词">
-            <button
-              className={`m-btn${(subtitleOn ?? true) ? ' on' : ''} ${MBTN_CORE}`}
-              onClick={() => onSubtitle?.()}
-            >
-              <Icon name="i-cc" />
-            </button>
-          </Tooltip>
-          <Tooltip content="队列">
-            <button
-              className={`m-btn${queueOn ? ' on' : ''} ${MBTN_CORE}`}
-              onClick={() => onQueue?.()}
-            >
-              <Icon name="i-queue" />
-            </button>
-          </Tooltip>
+          <button
+            className={`m-btn${(subtitleOn ?? true) ? ' on' : ''} ${MBTN_CORE}`}
+            onClick={() => onSubtitle?.()}
+          >
+            <Icon name="i-cc" />
+          </button>
+          <button
+            className={`m-btn${queueOn ? ' on' : ''} ${MBTN_CORE}`}
+            onClick={() => onQueue?.()}
+          >
+            <Icon name="i-queue" />
+          </button>
         </div>
       </div>
       <div

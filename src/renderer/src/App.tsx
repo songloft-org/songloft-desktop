@@ -129,7 +129,6 @@ function MiniForm({
   const flushVolume = usePlayer((s) => s.flushVolume)
 
   const dlnaCasting = useDlna((s) => s.casting)
-  const dlnaDeviceName = useDlna((s) => s.activeDevice?.name ?? '音箱')
   const dlnaVolume = useDlna((s) => s.status?.volume ?? -1)
   const dlnaMuted = useDlna((s) => s.mutedOnDevice)
   const toggleDeviceMute = useDlna((s) => s.toggleDeviceMute)
@@ -186,15 +185,11 @@ function MiniForm({
       }}
       muteIcon={muteIcon}
       muteOn={muteOn}
-      muteTip={
-        volumeOnDevice ? (dlnaMuted ? '取消音箱静音' : '音箱静音') : muted ? '取消静音' : '静音'
-      }
       onToggleMute={() => {
         if (volumeOnDevice) toggleDeviceMute()
         else toggleMute()
       }}
       castOn={dlnaCasting}
-      castTip={dlnaCasting ? `正在投送到「${dlnaDeviceName}」，点击更换` : 'DLNA 投放'}
       onCast={openDlnaDialog}
     />
   )
