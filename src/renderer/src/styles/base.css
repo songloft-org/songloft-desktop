@@ -231,9 +231,7 @@ html[data-form='mini'] body {
   -webkit-app-region: no-drag;
 }
 
-/* 歌词窗标题栏：系统级拖窗把手 —— 拖它移动整个窗口（合成器执行，Wayland 合法），
-   与块体的 JS 拖块分工：块体在舞台内移动（受死边限制），标题栏把整窗带到屏幕
-   任意位置（包括屏幕顶部这些舞台朝不了负方向长的死区）。
+/* 歌词窗标题栏：系统级拖窗把手 —— 拖它移动整个窗口（合成器执行，Wayland 合法）。
    app-region 后代显式 drag 不受祖先 no-drag 约束（收集不看遮挡与继承）；按钮
    显式摘出 —— Chromium 收集拖拽区不看遮挡与 z-index，no-drag 必须落在每个
    交互件上（.bigscreen 那条的同一课）。 */
@@ -243,6 +241,22 @@ html[data-form='mini'] body {
 .subtitle-titlebar button,
 .subtitle-titlebar input {
   -webkit-app-region: no-drag;
+}
+/* 标题栏自动隐藏：歌词窗失焦 / 鼠标移出 3 秒后平滑淡出到全透明（延迟在
+   shared/ipc.ts 的 SUBTITLE_TITLEBAR_HIDE_DELAY，SubtitleApp 按倒计时切
+   .is-hidden）。隐藏时同时转 no-drag + pointer-events:none —— 看不见的把手
+   不该抓得住、看不见的按钮不该点得着；点一下窗口（焦点回来）就恢复。淡出只动
+   opacity、标题栏照常占位（整行高度不变），布局不跳动；背景色同理渐变 ——
+   70% 地板随显隐切换时不会猛跳。 */
+.subtitle-titlebar {
+  transition:
+    opacity 250ms ease,
+    background-color 250ms ease;
+}
+.subtitle-titlebar.is-hidden {
+  opacity: 0;
+  -webkit-app-region: no-drag;
+  pointer-events: none;
 }
 
 /* 标题栏以下是「侧栏 + 内容面」 */
@@ -462,35 +476,123 @@ html[data-mini='true'] #root {
 }
 
 /* ── 桌面歌词窗 ──────────────────────────────────────────────────────────────
-   舞台（.subtitle-stage，完全透明的 grid 容器）：宽度 = 字幕宽度、高度由内容
-   撑出。字幕块铺满舞台；设置菜单是**悬浮叠加层**：与字幕块叠放在同一 grid 格
-   （grid-area: 1/1），两者都贴格顶 —— 字幕屏幕位置不随菜单开合移动，菜单
-   就地从字幕顶部向下展开、盖在字幕（歌词区）之上；菜单比字幕高出的部分把
-   舞台（窗口）向下撑大，菜单完全可见不被裁剪 —— 纯 CSS 自适应、零 JS 测量。
-   菜单不随舞台拉满宽度：固定 260px（与 SubtitleApp 的 MENU_WIDTH 同值）、
-   水平贴 start（摆放由 JSX 的 margin-left / margin-top 控制：左缘对齐齿轮
-   按钮、顶边紧贴按钮下方，从触发它的按钮正下方向下展开）。
-   菜单 margin-top 顶开标题栏高度（h-9 = 36px，改标题栏高度时同步这里）：
-   标题栏常露在外面，齿轮始终可点、菜单关得掉。
-   DOM 上菜单在字幕之后，叠放次序自然正确（菜单在上层）。
-   舞台与字幕块都是系统级拖拽区 —— 拖哪里都是移动整个窗口（合成器执行，
-   Wayland 下也一次手势到达任意位置，见 SubtitleApp 文件头）。菜单显式摘出
-   （里面全是滑条 / 拾色器 / 按钮，pointer 交互件不能进拖拽区）。标题栏的
-   按钮另有 .subtitle-titlebar button/input 的 no-drag 兜底。 */
+   舞台（.subtitle-stage，完全透明的 grid 容器）：宽度 = 字幕宽度、高度 =
+   max(拖出来的下限, 内容实际高度) —— 文字换行行数变多时容器自动撑开（卡片
+   min-height 见 SubtitleApp 的 minCardHeight 注）。
+   ★ 舞台与字幕卡**永久 no-drag**（默认值，不写 app-region）：drag 区吞掉所有
+   指针事件（mouseenter/mouseleave 在内）—— 块体曾是激活态的拖窗把手，激活时
+   悬浮信号到不了 DOM，标题栏显隐只能靠焦点间接推断，拖动一失焦（Linux 按下
+   drag 区即 blur 的 #34967 类缺陷）就误启动隐藏倒计时。块体摘出 drag 后鼠标
+   事件永远流动，「鼠标在不在这个窗口上」成为可靠电平信号，自动隐藏只看它。
+   代价：拖窗只剩标题栏这一条把手（.subtitle-titlebar 的 drag 不受影响）。
+   设置菜单是**悬浮叠加层**：与字幕卡叠放在同一 grid 格（grid-area: 1/1）——
+   菜单比卡片高出的部分把舞台（窗口）向下撑大，菜单完全可见不被裁剪 —— 纯
+   CSS 自适应、零 JS 测量。菜单不随舞台拉满宽度：固定 260px（与 SubtitleApp
+   的 MENU_WIDTH 同值）、水平贴 start（摆放由 JSX 的 margin-left / margin-top
+   控制：左缘对齐齿轮按钮、顶边紧贴按钮下方，从整行标题栏里的齿轮正下方向下
+   展开）。
+   DOM 上菜单在字幕之后，叠放次序自然正确（菜单在上层）。菜单里的滑条 / 拾色器 /
+   按钮是 pointer 交互件，显式 no-drag（.subtitle-menu 自己那条）。 */
 .subtitle-stage {
   display: grid;
-  -webkit-app-region: drag;
 }
-.subtitle-card,
+.subtitle-card {
+  grid-area: 1 / 1;
+  align-self: start;
+  /* 卡片不铺底：标题栏 / 内容区两块底色各画各的（互不叠加），背景渐变随各自的层。
+     边框色由 JSX 按标题栏显隐切换（藏起切透明），跟着渐变别瞬隐 */
+  transition: border-color 250ms ease;
+}
+/* 内容区的底色层（标题栏显示期钳 50% 地板、藏起后按用户值渲染）：地板切换与
+   标题栏淡出同步渐变过去，别在标题栏淡出的同一瞬间猛跳一档 */
+.subtitle-content {
+  transition:
+    background-color 250ms ease,
+    border-radius 250ms ease;
+}
+/* 标题栏藏起后（.subtitle-tb-hidden 挂在舞台上，JSX 按 titlebarHidden 切换）：
+   标题栏虽已全透但照常占位（显隐只动 opacity，布局不跳动），内容区的顶边因此
+   悬在卡片中部 —— 卡片的 overflow 圆角只裁最外圈、裁不到它的顶角，顶边会露成
+   直角。藏起时给内容区自己补全圆角（10px 与卡片同值），与卡片轮廓吻合；
+   重新显示时圆角随 250ms 渐变收回直角。 */
+.subtitle-stage.subtitle-tb-hidden .subtitle-content {
+  border-radius: 10px;
+}
 .subtitle-menu {
   grid-area: 1 / 1;
   align-self: start;
-}
-.subtitle-menu {
   justify-self: start;
   width: 260px;
+  /* 必须自己也是定位元素：字幕卡挂着 relative（手柄 / 边框切换用），同一层叠
+     上下文里定位元素画在静态元素之上 —— 菜单若是静态定位，DOM 在后也会被
+     字幕卡整块盖住。两边都定位后按 DOM 顺序画，菜单（在后）就压在字幕上 */
+  position: relative;
   -webkit-app-region: no-drag;
 }
+/* 三条缩放手柄：拖它们调整字幕容器的宽 / 高（调好落盘记住）。no-drag 摘出
+   拖拽区才有指针事件（拖拽区吞一切，见 base.css 各处同款教训）；各自的双向
+   箭头光标，hover 时亮主题色提示可抓。::before 是手柄的可见细条。
+   角柄在 DOM 里最后、盖住右缘 / 底缘柄的交叉区，右下角两手一起调。 */
+.subtitle-resize {
+  position: absolute;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  -webkit-app-region: no-drag;
+}
+/* 右缘：整高竖条，ew-resize */
+.subtitle-resize-w {
+  top: 0;
+  right: 0;
+  bottom: 0;
+  width: 10px;
+  cursor: ew-resize;
+}
+.subtitle-resize-w::before {
+  height: 40%;
+  width: 3px;
+  border-radius: 2px;
+  background: rgba(var(--lyr-brd-rgb), 0.45);
+  transition: background 150ms;
+}
+/* 底缘：整宽横条，ns-resize */
+.subtitle-resize-h {
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 10px;
+  cursor: ns-resize;
+}
+.subtitle-resize-h::before {
+  height: 3px;
+  width: 40%;
+  border-radius: 2px;
+  background: rgba(var(--lyr-brd-rgb), 0.45);
+  transition: background 150ms;
+}
+/* 右下角：小方块，nwse-resize（两手一起） */
+.subtitle-resize-c {
+  right: 0;
+  bottom: 0;
+  width: 16px;
+  height: 16px;
+  cursor: nwse-resize;
+}
+.subtitle-resize-c::before {
+  height: 3px;
+  width: 10px;
+  border-radius: 2px;
+  background: rgba(var(--lyr-brd-rgb), 0.45);
+  transform: rotate(-45deg);
+  transition: background 150ms;
+}
+.subtitle-resize:hover::before {
+  background: var(--color-accent);
+}
+/* 块体已永久 no-drag（见 .subtitle-stage 那条的大注）：偏移量编辑（.subtitle-editing）、
+   菜单开合（.subtitle-menu-open）、窗口未激活（.subtitle-unfocused）的老三态
+   no-drag 规则随之退役 —— no-drag 本来就是默认值。悬浮信号（mouseenter /
+   mouseleave）在任何状态下都真实流动，标题栏显隐只看它。 */
 
 /* 桌面应用：输入框与歌词是允许选中与编辑的两处 */
 input,

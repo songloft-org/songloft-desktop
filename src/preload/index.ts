@@ -96,9 +96,11 @@ const bridge: SongloftBridge = {
       ipcRenderer.invoke(IPC.subtitlePush, state) as Promise<void>,
     close: () => ipcRenderer.invoke(IPC.subtitleClose) as Promise<void>,
     pin: () => ipcRenderer.invoke(IPC.subtitlePin) as Promise<boolean>,
+    menuRoom: () => ipcRenderer.invoke(IPC.subtitleMenuRoom) as Promise<number>,
     onOpen: (handler) => subscribe<boolean>(IPC.onSubtitleOpen, handler),
     onState: (handler) => subscribe<SubtitleLyricState>(IPC.onSubtitleState, handler),
     onPin: (handler) => subscribe<boolean>(IPC.onSubtitlePin, handler),
+    onDragging: (handler) => subscribe<boolean>(IPC.onSubtitleDragging, handler),
     onRequest: (handler) => subscribe<void>(IPC.onSubtitleRequest, () => handler())
   },
   cast: {

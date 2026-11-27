@@ -373,7 +373,12 @@ export function App() {
       const lines = lyrics?.lines ?? []
       const pos = s.currentTime + offset
       const idx = lines.length ? findCurrentLine(lines, pos) : -1
-      const line = idx >= 0 && idx < lines.length ? lines[idx] : null
+      /* 前奏阶段（还没唱到第一句时间点）：findCurrentLine 返回 -1，快照 cur 会是
+         空串、歌词窗开头一片空白 —— 改把第一句先推过去当当前句。第一句的逐字
+         时间轴都落在 pos 之后，渲染层整句按未播放色暗显（天然就是「预显示」）；
+         到第一句时间点 findCurrentLine 自然返回 0，进度照常接管。 */
+      const effIdx = idx === -1 && lines.length > 0 ? 0 : idx
+      const line = effIdx >= 0 && effIdx < lines.length ? lines[effIdx] : null
       // 词区间：end = 下一词起点；句尾兜底用下一行起点（没有下一行就多给一拍）
       const rawWords = line?.words ?? []
       const words = rawWords.map((w, i) => ({
@@ -382,26 +387,26 @@ export function App() {
         end:
           i + 1 < rawWords.length
             ? rawWords[i + 1].time
-            : idx + 1 < lines.length
-              ? lines[idx + 1].time
+            : effIdx + 1 < lines.length
+              ? lines[effIdx + 1].time
               : w.time + 5
       }))
       // 逐字行位置每 tick 都在变，必须推；纯文本行维持「行变了才推」
       const changed =
-        idx !== pushedLine ||
+        effIdx !== pushedLine ||
         s.playing !== pushedPlaying ||
         lyrics !== pushedLyrics ||
         pos !== pushedPos ||
         words.length > 0
       if (!force && !changed) return
-      pushedLine = idx
+      pushedLine = effIdx
       pushedPlaying = s.playing
       pushedLyrics = lyrics
       pushedPos = pos
       const state: SubtitleLyricState = {
-        prev: idx > 0 ? lines[idx - 1].text : '',
+        prev: effIdx > 0 ? lines[effIdx - 1].text : '',
         cur: line?.text ?? '',
-        next: idx >= 0 && idx + 1 < lines.length ? lines[idx + 1].text : '',
+        next: effIdx >= 0 && effIdx + 1 < lines.length ? lines[effIdx + 1].text : '',
         hasLyric: lines.length > 0,
         playing: s.playing,
         position: pos,

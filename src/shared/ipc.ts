@@ -162,6 +162,16 @@ export const IPC = {
    * （推流那一份）可能比窗口晚到 —— HMR、渲染层刷新都会把它重装一遍。
    */
   subtitleIsOpen: 'subtitle:is-open',
+  /**
+   * 歌词窗 → 主进程：窗口顶到**所在显示器工作区底**还有多远（DIP，含窗口自身高度）。
+   *
+   * 设置菜单「下方放不放得下」的判定依据：菜单顶在窗口内是固定几何，放不放得下
+   * 只差「窗口底下还有多少屏幕」。★ 只能是**最佳近似** —— 原生 Wayland 下窗口的
+   * 实际位置只有合成器知道（getPosition 返回幽灵值，拖动后失真，见 SubtitleApp
+   * 文件头），默认摆放位置（底部居中）与未拖动时是准的；拖动后判错由渲染层的
+   * 钳高滚动兜底（菜单永远可滚到，不会伸到屏幕外裁掉）。
+   */
+  subtitleMenuRoom: 'subtitle:menu-room',
 
   // ── 投送到局域网音箱（DLNA）────────────────────────────────────────────
   /*
@@ -203,6 +213,14 @@ export const IPC = {
   onSubtitleState: 'subtitle:state',
   /** 歌词窗置顶状态变了（推给歌词窗：重载后它不知道自己现在浮不浮着） */
   onSubtitlePin: 'subtitle:pin-state',
+  /**
+   * 歌词窗拖动中（推给歌词窗：标题栏显隐状态机看它）。主进程监听窗口 move 事件：
+   * 用户按住可拖动区拖窗时，按下那一刻窗口会先失焦（Linux 上 Electron #34967 类
+   * 缺陷），合成器接管拖动期间指针事件又完全断流 —— 渲染层收不到任何鼠标事件、
+   * 也无从分辨这次失焦，标题栏会在拖动一开始就被藏掉。move 连续到来即拖动中，
+   * 停摆一段（subtitle-window 的 DRAG_SETTLE_MS）即结束。
+   */
+  onSubtitleDragging: 'subtitle:dragging',
   /** 歌词窗在要快照（推给主窗口：请立刻推一份歌词快照） */
   onSubtitleRequest: 'subtitle:request',
   /**
@@ -412,19 +430,53 @@ export type MiniPanel = 'lyrics' | 'queue'
 // ── 桌面歌词窗的类型与常量（窗口本体见 main/subtitle-window.ts）────────────────
 
 /**
- * 歌词窗可见面的宽度。窗口 = 它 + 两侧阴影边距（SUBTITLE_SHADOW_EDGE）。
+ * 歌词窗可见面的**默认**宽度。
  *
  * ★ 520 不是随手挑的：桌面歌词要整句可读，一句十来字的歌词在 28px 字号下约占 400px，
  *   长句折行也要折得体面 —— 太窄每行两三个字，太宽浮在屏幕上像条横幅。
+ * ★ 真实宽度由用户拖右缘的手柄调整（subtitleWidth 设置，范围见 SUBTITLE_WIDTH_MIN /
+ *   MAX），这个值只是出厂默认与开窗瞬间的兜底；调好落盘记住，之后宽度锁定不变。
  */
 export const SUBTITLE_WIDTH = 520
+/** 歌词窗宽度可拖拽调整的范围（px） */
+export const SUBTITLE_WIDTH_MIN = 240
+export const SUBTITLE_WIDTH_MAX = 960
+/**
+ * 歌词窗可见面的**默认**高度（按「标题栏 + 默认字号三行歌词」估的一档）。
+ *
+ * ★ 高度模型：用户拖底缘手柄调出一个**高度下限**（subtitleHeight，调好落盘记住），
+ *   实际高度永远 max(下限, 内容实际高度) —— 文字在宽度内自动换行，换行行数变多时
+ *   容器高度自动撑开；宽度锁定不变，高度只随文字增高、不随文字缩到下限以下。
+ */
+export const SUBTITLE_HEIGHT = 168
+/** 歌词窗高度可拖拽调整的范围（px） */
+export const SUBTITLE_HEIGHT_MIN = 96
+export const SUBTITLE_HEIGHT_MAX = 600
 /** 歌词窗背景不透明度的下限（%）：透到没字可看就没有意义了 */
 export const SUBTITLE_BG_OPACITY_MIN = 30
 /** 歌词字号范围（px）。下限是「桌面上隔着一步还能读」的下限，上限受窗口宽度约束（同 miniLyricFontSize 的思路） */
 export const SUBTITLE_FONT_SIZE_MIN = 16
 export const SUBTITLE_FONT_SIZE_MAX = 64
-/** 标题栏不透明度的地板（%）：需求明说「不低于 70%」——拖拽把手太透会抓不住 */
+/** 歌词窗显示行数的范围：1 = 仅当前句；2 = 当前句 + 下一句；3 = 上一句 + 当前句 + 下一句 */
+export const SUBTITLE_LINES_MIN = 1
+export const SUBTITLE_LINES_MAX = 3
+/**
+ * 字幕窗两块背景的显隐透明度规则（显示 / 隐藏两态**相互独立**，各自一个常量锚点）：
+ *
+ * · 显示态（标题栏可见）：标题栏背景与内容区背景**各自**有不透明度地板（%）——
+ *   配置值更低也按地板渲染。标题栏 70%（拖动把手 / 按钮要一直看得清、抓得住），
+ *   内容区 50%（透过头字底下的桌面就花了看不清字）。只动背景 —— 文字永远 100%
+ *   实色。两块背景互不叠加（标题栏、内容区各画各的底色，见 SubtitleApp / base.css）。
+ * · 隐藏态（标题栏淡出）：标题栏整体 opacity:0 完全隐藏（.is-hidden）；内容区
+ *   **不强制**任何地板，按用户配置的 subtitleBgOpacity 原样渲染。
+ */
 export const SUBTITLE_TITLEBAR_OPACITY_FLOOR = 70
+export const SUBTITLE_CONTENT_OPACITY_FLOOR = 50
+/**
+ * 歌词窗失焦后标题栏的隐藏延迟（ms）：窗口失去焦点开始计时，3 秒后标题栏
+ * 平滑淡出到全透明；期间窗口重新拿回焦点（或菜单开着 / 偏移量在编辑）就取消。
+ */
+export const SUBTITLE_TITLEBAR_HIDE_DELAY = 3000
 /** 歌词进度微调的范围与步进（秒）：±10s、每按一下 0.5s —— 0.5 的二进制表示精确，连按不积累误差 */
 export const SUBTITLE_LYRIC_OFFSET_RANGE = 10
 export const SUBTITLE_LYRIC_OFFSET_STEP = 0.5
@@ -435,6 +487,8 @@ export const SUBTITLE_LYRIC_OFFSET_STEP = 0.5
  * ★ 只推三行而不是整份歌词：歌词可能上百行，每次行进都整份重发纯属白烧；
  *   歌词窗也只需要画这三行（当前句居中、上下各露一行）。
  * ★ 空串 = 那一行不存在（歌曲开头没有上一句、结尾没有下一句、没词时三行全空）。
+ *   歌曲开头**还没唱到第一句**时 cur 是第一句（前奏预显示，推流处换行，见
+ *   App.tsx 的 effIdx 注）—— 开头不空白。
  */
 export interface SubtitleLyricState {
   prev: string
@@ -900,10 +954,29 @@ export interface AppSettings {
    *   设置面板**里，设置页（那套档位界面）没有它们的座 —— 放 uiSettings 只会多一层
    *   「档位 ↔ 实值」的映射。
    */
-  /** 歌词窗背景不透明度 0–100。标题栏跟随它但钳到不低于 SUBTITLE_TITLEBAR_OPACITY_FLOOR */
+  /**
+   * 歌词窗背景不透明度 0–100（**内容区**的配置值）。标题栏显示期间内容区钳到不低于
+   * SUBTITLE_CONTENT_OPACITY_FLOOR、标题栏背景钳到不低于 SUBTITLE_TITLEBAR_OPACITY_FLOOR；
+   * 标题栏隐藏后内容区按此值原样渲染（不设下限）。
+   */
   subtitleBgOpacity: number
   /** 歌词窗字号 px（范围见 SUBTITLE_FONT_SIZE_MIN / MAX）。与主窗/迷你窗歌词字号各存一份，互不影响 */
   subtitleFontSize: number
+  /**
+   * 歌词窗宽度 px（SUBTITLE_WIDTH_MIN–MAX）。右缘的手柄拖拽调整，落盘持久；
+   * 调好之后宽度锁定，文字只在宽度内自动换行。
+   */
+  subtitleWidth: number
+  /**
+   * 歌词窗高度下限 px（SUBTITLE_HEIGHT_MIN–MAX）。底缘的手柄拖拽调整，落盘持久；
+   * 实际高度 = max(它, 内容实际高度) —— 文字换行行数变多时自动增高。
+   */
+  subtitleHeight: number
+  /**
+   * 歌词窗显示的歌词行数（SUBTITLE_LINES_MIN–MAX）：
+   * 1 = 仅当前句；2 = 当前句 + 下一句；3 = 上一句 + 当前句 + 下一句。
+   */
+  subtitleLyricLines: number
   /** 已播放与当前句的颜色：true = 跟随主题色（accent），false = 用 subtitlePlayedColor */
   subtitlePlayedFollow: boolean
   /** 已播放与当前句的自定义颜色（#rrggbb）。subtitlePlayedFollow 为 true 时不生效；空串 = 从未自定义过 */
@@ -1059,6 +1132,12 @@ export const DEFAULT_SETTINGS: AppSettings = {
   // 两档颜色默认都「跟随」——自定义色只在用户主动选过之后才写进来
   subtitleBgOpacity: 85,
   subtitleFontSize: 28,
+  // 字幕宽度默认 SUBTITLE_WIDTH（520）、高度默认 SUBTITLE_HEIGHT（168）：右缘手柄调宽、
+  // 底缘手柄调高，见 AppSettings.subtitleWidth / subtitleHeight
+  subtitleWidth: SUBTITLE_WIDTH,
+  subtitleHeight: SUBTITLE_HEIGHT,
+  // 显示行数默认 3（上一句 + 当前句 + 下一句）= 行数可调之前写死的行为
+  subtitleLyricLines: 3,
   subtitlePlayedFollow: true,
   subtitlePlayedColor: '',
   subtitleUnplayedFollow: true,

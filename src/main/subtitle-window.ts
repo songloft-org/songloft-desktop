@@ -42,6 +42,9 @@ const SHOW_FALLBACK_MS = 1500
 /** 「渲染层迟迟不报 ready」的兜底时限（同 mini-window.ts 的 LOAD_FALLBACK_MS） */
 const LOAD_FALLBACK_MS = 8000
 
+/** move 停摆这么久就开始怀疑拖动结束（合成器的拖动没有明确的结束事件可听） */
+const DRAG_SETTLE_MS = 300
+
 export interface SubtitleWindowBridge {
   /** 歌词窗开 / 关了：告诉主窗口（按钮高亮、要不要继续推快照都看它） */
   onOpenChanged: (open: boolean) => void
@@ -68,6 +71,41 @@ let pinned = true
 
 /** 「渲染层迟迟没报 ready」那个兜底定时器 */
 let loadFallback: NodeJS.Timeout | null = null
+
+/**
+ * 歌词窗是否正被拖动。
+ *
+ * ★ 信号的生命周期 = 从第一次 move 到**重新拿回焦点**：拖动全程窗口处于失焦
+ *   （Linux 上按下可拖动区即 blur、松手才 re-focus，#34967 类缺陷），所以 move
+ *   停摆 DRAG_SETTLE_MS 只是「怀疑结束」，不能直接收尾 —— 挪到一半停手瞄准、
+ *   极慢的微调都会停摆，但只要焦点还没回来就八成还在拖。长拖中途收尾会让渲染层
+ *   走 3 秒倒计时把标题栏藏掉（「拖久了标题栏消失」的根因）。
+ *   焦点回来（松手 re-focus，或用户点回来）是拖动结束的确定信号。
+ *   代价：极少数情况下拖完焦点没回来（合成器行为差异），拖动信号会一直挂着、
+ *   标题栏常显 —— 下次这窗拿到焦点（focus 监听）即自愈，无害。
+ */
+let dragging = false
+let dragSettleTimer: NodeJS.Timeout | null = null
+
+/** 拖动状态变化时推给歌词窗（只在变化时推 —— move 事件本身每挪一像素都来） */
+function setDragging(next: boolean): void {
+  if (dragging === next) return
+  dragging = next
+  sendToSubtitleWindow(IPC.onSubtitleDragging, next)
+}
+
+/**
+ * move 停摆后的收尾：**焦点已回来才算拖动结束**。停摆时焦点还没回来就保持
+ * 拖动信号（还在拖 / 挪到一半停手），下一次 move 会重排本定时器，松手后的
+ * re-focus 会来收尾（见 focus 监听）。
+ */
+function scheduleDragSettle(win: BrowserWindow): void {
+  if (dragSettleTimer) clearTimeout(dragSettleTimer)
+  dragSettleTimer = setTimeout(() => {
+    dragSettleTimer = null
+    if (win.isDestroyed() || win.isFocused()) setDragging(false)
+  }, DRAG_SETTLE_MS)
+}
 
 function clearLoadFallback(): void {
   if (!loadFallback) return
@@ -171,6 +209,15 @@ export function openSubtitleWindow(): void {
     transparent: true,
     backgroundColor: '#00000000',
     show: false,
+    /*
+     * skipTaskbar: 挂件不该在任务栏里再占一格。★ 但这只在 Windows / macOS 上生效 ——
+     * Electron 20 起把 skipTaskbar 在整个 Linux 上移除了（X11 实现删除，Wayland 协议
+     * 根本没有对应概念，GNOME 的绕法需要开 unsafe mode，见 electron PR #33226）。
+     * 所以 Linux 下任务栏 / dash-to-panel 悬停预览仍会出现这个窗口的缩略图（与主窗口
+     * 分列两格），这是平台限制，应用侧无解 —— 与 index.ts collapseWindow 注释里记的
+     * 「最小化窗口出现在 Alt-Tab」是同一个根。别再尝试用 parent/type='toolbar' 绕：
+     * 前者在 Wayland 上 mutter 不把它当 attached dialog、后者只在 X11 有意义。
+     */
     skipTaskbar: true,
     /*
      * resizable: true + 每次 applyBounds 把 min=max 钉回去 —— 与 mini-window.ts 完全同一套
@@ -213,14 +260,56 @@ export function openSubtitleWindow(): void {
     console.error(`[subtitle] 页面加载失败：${errorDescription}（${errorCode}）${validatedURL}`)
   })
 
+  /*
+   * 拖动中信号：按下可拖动区拖窗的那一刻窗口会先失焦（Linux 上 Electron #34967
+   * 类缺陷），合成器接管拖动期间指针事件完全断流 —— 渲染层无法靠鼠标事件把标题
+   * 栏按住。move 连续到来即拖动中；停摆 DRAG_SETTLE_MS 只是「怀疑结束」，真正
+   * 收尾要等焦点回来（scheduleDragSettle / dragging 注）—— 长拖中途停手瞄准时
+   * 标题栏不消失。applyBounds 的尺寸钉制也会带来零星 move，多显一会儿无害。
+   */
+  win.on('move', () => {
+    if (!rendererReady) return
+    setDragging(true)
+    scheduleDragSettle(win)
+  })
+
+  // 拿回焦点 = 拖动结束的确定信号（松手 re-focus，或用户自己点回来）：立即收尾、
+  // 不等停摆定时器。也兜住「停摆已到但焦点还没回来」的挂起态（见 dragging 注）。
+  win.on('focus', () => {
+    if (dragSettleTimer) {
+      clearTimeout(dragSettleTimer)
+      dragSettleTimer = null
+    }
+    setDragging(false)
+  })
+
   win.on('closed', () => {
     if (subtitleWindow === win) subtitleWindow = null
     rendererReady = false
+    if (dragSettleTimer) {
+      clearTimeout(dragSettleTimer)
+      dragSettleTimer = null
+    }
+    dragging = false
     clearLoadFallback()
     bridge?.onOpenChanged(false)
   })
 
   applySubtitleOnTop()
+
+  /*
+   * 最大化 / 全屏彻底禁用：歌词窗是浮在桌面上的挂件，铺满屏幕毫无意义。
+   * 构造时已 maximizable / fullscreenable 关死（双击拖拽区、双击标题栏的行为
+   * 由 Chromium 按窗口能力判定，关死就不会放大）；这里再把事件兜住 —— 万一
+   * WM 手势或后续 Chromium 行为变化把窗口最大化 / 全屏了，立刻还原。字幕
+   * 永远不该铺满屏幕。
+   */
+  win.on('maximize', () => {
+    if (!win.isDestroyed()) win.unmaximize()
+  })
+  win.on('enter-full-screen', () => {
+    if (!win.isDestroyed()) win.setFullScreen(false)
+  })
 
   /*
    * 界面靠 hash 分流（见 renderer/src/main.tsx）：同一个入口文件，歌词窗取自己那一段。
@@ -287,6 +376,25 @@ export function handleSubtitleLayout(layout: SubtitleLayout): void {
 }
 
 /**
+ * 窗口顶到**所在显示器工作区底**的距离（DIP，含窗口自身高度）。
+ *
+ * 设置菜单「下方放不放得下」的判定依据：菜单顶在窗口内是固定几何，够不够只差
+ * 「窗口底下还有多少屏幕」，而屏幕工作区只有主进程量得到。
+ *
+ * ★ 只能是**最佳近似**：原生 Wayland 下窗口实际位置只有合成器知道（getPosition
+ *   返回幽灵值 —— 拖动后失真，本项目在悬浮轮询上验证过，见 SubtitleApp 文件头）；
+ *   默认摆放（底部居中）与未拖动时是准的。判错的代价由渲染层兜底 —— 菜单钳高
+ *   滚动，永远可滚到、不会伸到屏幕外被裁。
+ */
+export function getSubtitleMenuRoom(): number {
+  const win = subtitleWindow
+  if (!win || win.isDestroyed()) return 0
+  const [x, y] = win.getPosition()
+  const { workArea } = screen.getDisplayNearestPoint({ x, y })
+  return Math.max(0, workArea.y + workArea.height - y)
+}
+
+/**
  * 歌词窗的界面就绪了：推一份置顶状态对齐（重载后它不知道自己浮不浮着），
  * 再向主窗口要一份快照，然后等快照到了露面（兜底 1.5 秒，同 handleMiniReady）。
  */
@@ -311,6 +419,11 @@ export function installSubtitleWindow(handlers: SubtitleWindowBridge): void {
 /** 应用退出前清引用（避免销毁过程中的事件再往一个死窗口上写） */
 export function disposeSubtitleWindow(): void {
   clearLoadFallback()
+  if (dragSettleTimer) {
+    clearTimeout(dragSettleTimer)
+    dragSettleTimer = null
+  }
+  dragging = false
   bridge = null
   subtitleWindow = null
 }
