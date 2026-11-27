@@ -495,12 +495,24 @@ html[data-mini='true'] #root {
 .subtitle-card {
   grid-area: 1 / 1;
   align-self: start;
-  /* 卡片不铺底：标题栏 / 内容区两块底色各画各的（互不叠加），背景渐变随各自的层 */
+  /* 卡片不铺底：标题栏 / 内容区两块底色各画各的（互不叠加），背景渐变随各自的层。
+     边框色由 JSX 按标题栏显隐切换（藏起切透明），跟着渐变别瞬隐 */
+  transition: border-color 250ms ease;
 }
 /* 内容区的底色层（标题栏显示期钳 50% 地板、藏起后按用户值渲染）：地板切换与
    标题栏淡出同步渐变过去，别在标题栏淡出的同一瞬间猛跳一档 */
 .subtitle-content {
-  transition: background-color 250ms ease;
+  transition:
+    background-color 250ms ease,
+    border-radius 250ms ease;
+}
+/* 标题栏藏起后（.subtitle-tb-hidden 挂在舞台上，JSX 按 titlebarHidden 切换）：
+   标题栏虽已全透但照常占位（显隐只动 opacity，布局不跳动），内容区的顶边因此
+   悬在卡片中部 —— 卡片的 overflow 圆角只裁最外圈、裁不到它的顶角，顶边会露成
+   直角。藏起时给内容区自己补全圆角（10px 与卡片同值），与卡片轮廓吻合；
+   重新显示时圆角随 250ms 渐变收回直角。 */
+.subtitle-stage.subtitle-tb-hidden .subtitle-content {
+  border-radius: 10px;
 }
 .subtitle-menu {
   grid-area: 1 / 1;

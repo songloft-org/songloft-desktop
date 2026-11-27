@@ -321,7 +321,7 @@ export function SubtitleApp() {
        无害 —— 激活时标题栏本来就常显，hovered 用不上。 */
     <div
       ref={stageRef}
-      className={`subtitle-stage relative${offsetDraft !== null ? ' subtitle-editing' : ''}${settingsOpen ? ' subtitle-menu-open' : ''}${focused ? '' : ' subtitle-unfocused'}`}
+      className={`subtitle-stage relative${offsetDraft !== null ? ' subtitle-editing' : ''}${settingsOpen ? ' subtitle-menu-open' : ''}${focused ? '' : ' subtitle-unfocused'}${titlebarHidden ? ' subtitle-tb-hidden' : ''}`}
       style={{ width: SUBTITLE_WIDTH }}
       onMouseEnter={() => setHovered(true)}
       onMouseLeave={() => setHovered(false)}
@@ -331,10 +331,14 @@ export function SubtitleApp() {
           整块是系统级拖窗把手（app-region drag，见 base.css）：拖它 = 合成器移动
           整个窗口，一次手势可达屏幕任意位置（包括屏幕顶部边缘）。标题栏显示期间
           两块背景各有 50% 地板（用户值更高就随用户），文字永远实色；不带阴影 ——
-          窗口 = 舞台尺寸，阴影必然被边缘裁掉，带了只会在菜单撑高窗口时露下半圈。 */}
+          窗口 = 舞台尺寸，阴影必然被边缘裁掉，带了只会在菜单撑高窗口时露下半圈。
+          标题栏藏起后边框一并淡出（borderColor 切透明 + 250ms 渐变，见 base.css）
+          —— 否则全透的标题栏虽不可见、卡片轮廓还在它外面围一圈空框。 */}
       <div
         className="subtitle-card select-none overflow-hidden rounded-[10px] border"
-        style={{ borderColor: 'rgba(var(--lyr-brd-rgb), 0.08)' }}
+        style={{
+          borderColor: titlebarHidden ? 'transparent' : 'rgba(var(--lyr-brd-rgb), 0.08)'
+        }}
       >
         {/* 标题栏（整行）：系统级拖窗把手，最左 grip 是拖动图标的视觉锚点；
             按钮各自摘出拖拽区（no-drag），click 不被吞。失焦 / 鼠标移出 3 秒
@@ -421,7 +425,9 @@ export function SubtitleApp() {
         {/* 歌词区（内容区）：按 subtitleLyricLines 显示 1–3 行（上一句 / 当前句 /
             下一句），当前句略大一号；行数少了窗口随之变矮（舞台高度由内容撑出）。
             底色画在这一层自己身上（与标题栏两块独立底色、互不叠加）：标题栏显示
-            期间钳在 50% 地板之上，标题栏藏起后按用户配置值原样渲染（不设下限）。 */}
+            期间钳在 50% 地板之上，标题栏藏起后按用户配置值原样渲染（不设下限）；
+            藏起后还整块补 10px 全圆角（.subtitle-tb-hidden，见 base.css）——
+            卡片的 overflow 圆角只裁最外圈，裁不到这块的顶角。 */}
         <div
           className="subtitle-content flex flex-none flex-col items-stretch px-5"
           style={{ background: `rgba(var(--lyr-bg-rgb), ${contentBg})` }}
