@@ -495,8 +495,11 @@ html[data-mini='true'] #root {
 .subtitle-card {
   grid-area: 1 / 1;
   align-self: start;
-  /* 背景地板随标题栏显隐切换（显示期 ≥50%、藏起后回用户值）：跟着淡出渐变过去，
-     别在标题栏淡出的同一瞬间猛跳一档 */
+  /* 卡片不铺底：标题栏 / 内容区两块底色各画各的（互不叠加），背景渐变随各自的层 */
+}
+/* 内容区的底色层（标题栏显示期钳 50% 地板、藏起后按用户值渲染）：地板切换与
+   标题栏淡出同步渐变过去，别在标题栏淡出的同一瞬间猛跳一档 */
+.subtitle-content {
   transition: background-color 250ms ease;
 }
 .subtitle-menu {

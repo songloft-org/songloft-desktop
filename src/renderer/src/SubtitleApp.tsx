@@ -7,6 +7,7 @@ import {
   SUBTITLE_LYRIC_OFFSET_STEP,
   SUBTITLE_LINES_MAX,
   SUBTITLE_LINES_MIN,
+  SUBTITLE_CONTENT_OPACITY_FLOOR,
   SUBTITLE_TITLEBAR_HIDE_DELAY,
   SUBTITLE_TITLEBAR_OPACITY_FLOOR,
   SUBTITLE_WIDTH,
@@ -66,9 +67,11 @@ function currentZoom(): number {
  *   不会撞墙（拖动由合成器执行，没有「指针出 surface 断流」这回事）。标题栏最左
  *   的 grip 是拖动把手的视觉锚点；按钮各自摘出拖拽区。
  *
- * ★ 标题栏与歌词背景**两块底色、一个地板**：subtitleBgOpacity 是用户值；标题栏
- *   显示期间两块背景都钳在不低于 50%（半透明挂件透出桌面没问题，透过头字就花了）
- *   —— 只动背景，文字永远 100% 实色；标题栏藏起后内容区回归用户值（可透到 0）。
+ * ★ 标题栏与歌词区是**两个独立区域、两块底色**：字幕卡只画边框不铺底，标题栏背景
+ *   只铺在标题栏上、内容区背景只铺在歌词区上，互不叠加。subtitleBgOpacity 是用户
+ *   值；标题栏显示期间两块背景各自钳在 50% 地板之上（半透明挂件透出桌面没问题，
+ *   透过头字就花了）—— 只动背景，文字永远 100% 实色；标题栏藏起后标题栏整体
+ *   完全透明（.is-hidden 的 opacity:0），内容区不设地板、按用户值原样渲染（可透到 0）。
  *
  * ★ 标题栏显隐状态机（悬浮 = DOM mouseenter/mouseleave，只在窗口未激活时可测，
  *   见 base.css 的 .subtitle-unfocused）：
@@ -202,18 +205,18 @@ export function SubtitleApp() {
   const settings = useSettings((s) => s.settings)
 
   const userBg = clamp(settings.subtitleBgOpacity, 0, 100) / 100
-  /* 标题栏显示期间两块背景（标题栏 / 内容区）都有 50% 的地板（用户值更高就随
-     用户），标题栏藏起后内容区回归用户值 —— 只动背景，文字永远 100% 实色。
-     地板切换发生在 .is-hidden 置位那一刻，与标题栏的淡出同步（background-color
-     各有 250ms 渐变，见 base.css），不会猛跳一档。 */
-  const bgOpacity = titlebarHidden
-    ? userBg
-    : Math.max(userBg, SUBTITLE_TITLEBAR_OPACITY_FLOOR / 100)
+  /* 显隐两态的透明度规则相互独立：
+     · 显示态：标题栏 / 内容区两块背景**各画各的、互不叠加**（见 .subtitle-card
+       结构与文件头 ★ 注），各自钳在地板之上（用户值更高就随用户）
+     · 隐藏态：标题栏整体 opacity:0 完全隐藏（.is-hidden 兜底）；内容区不设地板、
+       按用户值原样渲染
+     地板切换发生在 .is-hidden 置位那一刻，与标题栏淡出同步（两块背景各有 250ms
+     background-color 渐变，见 base.css），不会猛跳一档。 */
+  const titlebarBg = Math.max(userBg, SUBTITLE_TITLEBAR_OPACITY_FLOOR / 100)
+  const contentBg = titlebarHidden ? userBg : Math.max(userBg, SUBTITLE_CONTENT_OPACITY_FLOOR / 100)
   const fs = clamp(settings.subtitleFontSize, SUBTITLE_FONT_SIZE_MIN, SUBTITLE_FONT_SIZE_MAX)
   /* 显示行数：1 = 仅当前句；2 = 当前句 + 下一句；3 = 上一句 + 当前句 + 下一句 */
   const lines = clamp(settings.subtitleLyricLines, SUBTITLE_LINES_MIN, SUBTITLE_LINES_MAX)
-  /* 标题栏跟随同一地板（隐藏态无所谓 —— CSS 的 opacity:0 兜底） */
-  const titlebarOpacity = Math.max(bgOpacity, SUBTITLE_TITLEBAR_OPACITY_FLOOR / 100)
 
   /* 两档颜色：「跟随」指向主题 token（明暗 / 换肤自动跟着变），自定义用存的那个色 */
   const playedColor =
@@ -323,17 +326,15 @@ export function SubtitleApp() {
       onMouseEnter={() => setHovered(true)}
       onMouseLeave={() => setHovered(false)}
     >
-      {/* 字幕卡片：标题栏（整行）+ 歌词区。整块是系统级拖窗把手（app-region drag，
-          见 base.css）：拖它 = 合成器移动整个窗口，一次手势可达屏幕任意位置（包括
-          屏幕顶部边缘）。标题栏显示期间两块背景都有 50% 地板（用户值更高就随
-          用户），文字永远实色；不带阴影 —— 窗口 = 舞台尺寸，阴影必然被边缘裁掉，
-          带了只会在菜单撑高窗口时露下半圈。 */}
+      {/* 字幕卡片：标题栏（整行）+ 歌词区，两个独立区域。卡片自己**不铺底** ——
+          底色由两块区域各画各的（标题栏画标题栏的、歌词区画歌词区的），互不叠加；
+          整块是系统级拖窗把手（app-region drag，见 base.css）：拖它 = 合成器移动
+          整个窗口，一次手势可达屏幕任意位置（包括屏幕顶部边缘）。标题栏显示期间
+          两块背景各有 50% 地板（用户值更高就随用户），文字永远实色；不带阴影 ——
+          窗口 = 舞台尺寸，阴影必然被边缘裁掉，带了只会在菜单撑高窗口时露下半圈。 */}
       <div
         className="subtitle-card select-none overflow-hidden rounded-[10px] border"
-        style={{
-          background: `rgba(var(--lyr-bg-rgb), ${bgOpacity})`,
-          borderColor: 'rgba(var(--lyr-brd-rgb), 0.08)'
-        }}
+        style={{ borderColor: 'rgba(var(--lyr-brd-rgb), 0.08)' }}
       >
         {/* 标题栏（整行）：系统级拖窗把手，最左 grip 是拖动图标的视觉锚点；
             按钮各自摘出拖拽区（no-drag），click 不被吞。失焦 / 鼠标移出 3 秒
@@ -342,7 +343,7 @@ export function SubtitleApp() {
         <div
           className={`subtitle-titlebar flex h-9 flex-none items-center gap-1 border-b px-2.5 py-[7px]${titlebarHidden ? ' is-hidden' : ''}`}
           style={{
-            background: `rgba(var(--lyr-bg-rgb), ${titlebarOpacity})`,
+            background: `rgba(var(--lyr-bg-rgb), ${titlebarBg})`,
             borderColor: 'rgba(var(--lyr-brd-rgb), 0.08)'
           }}
         >
@@ -417,9 +418,14 @@ export function SubtitleApp() {
           </Tooltip>
         </div>
 
-        {/* 歌词区：按 subtitleLyricLines 显示 1–3 行（上一句 / 当前句 / 下一句），
-            当前句略大一号；行数少了窗口随之变矮（舞台高度由内容撑出） */}
-        <div className="flex flex-none flex-col items-stretch px-5">
+        {/* 歌词区（内容区）：按 subtitleLyricLines 显示 1–3 行（上一句 / 当前句 /
+            下一句），当前句略大一号；行数少了窗口随之变矮（舞台高度由内容撑出）。
+            底色画在这一层自己身上（与标题栏两块独立底色、互不叠加）：标题栏显示
+            期间钳在 50% 地板之上，标题栏藏起后按用户配置值原样渲染（不设下限）。 */}
+        <div
+          className="subtitle-content flex flex-none flex-col items-stretch px-5"
+          style={{ background: `rgba(var(--lyr-bg-rgb), ${contentBg})` }}
+        >
           {lines >= 3 ? (
             <div
               className="truncate text-center"
