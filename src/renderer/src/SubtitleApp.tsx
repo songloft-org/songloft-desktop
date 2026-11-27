@@ -119,6 +119,21 @@ export function SubtitleApp() {
   const offsetInputRef = useRef<HTMLInputElement>(null)
   /** 设置菜单浮块：点外关闭时用它判断「点在菜单里」 */
   const menuRef = useRef<HTMLDivElement>(null)
+  /**
+   * 菜单的最大高度（CSS px；null = 不设限，向下展开把窗口撑大 —— 现行为）。
+   *
+   * 「下方放不放得下」的判定：菜单顶在窗口内是固定几何，够不够只差「窗口底下
+   * 还有多少屏幕」。开菜单前向主进程要一份 room（窗口顶到所在显示器工作区底的
+   * DIP 距离，见 IPC.subtitleMenuRoom 的 Wayland 幽灵位置注），换算出菜单可用
+   * 高度上限 = room / zoom - menuTop - 8（菜单顶以下、工作区底以上 —— 窗口能
+   * 向下长的极限）。放不下就钳 maxHeight + 内部滚动：菜单收在窗内（视觉上向
+   * 上收，不再伸到屏幕外被裁），条目永远滚得到。★ 原生 Wayland 下窗口不能
+   * 自行上移 / 向上长（xdg_toplevel 位置归合成器），「反转菜单 + 窗口上移」
+   * 的经典做法在这里走不通，钳高滚动是唯一既完整又可靠的落地方式。
+   */
+  const [menuCap, setMenuCap] = useState<number | null>(null)
+  /** 开菜单那一刻拉到的 room（ref 存放，不参与渲染） */
+  const menuRoomRef = useRef(Number.POSITIVE_INFINITY)
 
   /** 歌词窗此刻有没有焦点。初始按「有焦点」算 —— 窗口 show() 会拿到焦点；
       mount 时窗口还藏着，hasFocus() 此刻必然是 false，拿它初始化会让标题栏
@@ -319,6 +334,20 @@ export function SubtitleApp() {
     return () => ro.disconnect()
   }, [])
 
+  /* 菜单放不放得下（见 menuCap 注）：菜单 mount 后量自然高（此刻未钳），与 room
+     换算出的可用高度上限比。layout effect 里同步算完（setState 发生在 paint 前），
+     不会先闪一个超尺寸的窗口再收回。关闭时撤钳，下次开重新量。 */
+  useLayoutEffect(() => {
+    if (!settingsOpen) {
+      setMenuCap(null)
+      return
+    }
+    const menu = menuRef.current
+    if (!menu) return
+    const cap = menuRoomRef.current / currentZoom() - menuPos.top - 8
+    setMenuCap(menu.offsetHeight > cap ? cap : null)
+  }, [settingsOpen, menuPos])
+
   const patch = (p: Partial<AppSettings>): Promise<void> => useSettings.getState().patch(p)
 
   /* 标题栏那对 ± 的共用步进：与设置面板「进度微调」同一 clamp 口径 */
@@ -456,7 +485,22 @@ export function SubtitleApp() {
             <button
               ref={gearRef}
               className={settingsOpen ? 'text-accent' : 'text-[var(--lyr-btn)]'}
-              onClick={() => setSettingsOpen((v) => !v)}
+              onClick={() => {
+                if (settingsOpen) {
+                  setSettingsOpen(false)
+                  return
+                }
+                // 先拿 room 再开菜单：钳高判定在菜单 mount 的 layout effect 里做，
+                // room 不到就开窗会先撑大窗口再收回、闪一下（本地 IPC，毫秒级）
+                void (async () => {
+                  try {
+                    menuRoomRef.current = await window.songloft.subtitle.menuRoom()
+                  } catch {
+                    menuRoomRef.current = Number.POSITIVE_INFINITY // 查不到就维持现行为
+                  }
+                  setSettingsOpen(true)
+                })()
+              }}
             >
               <Icon name="i-gear" />
             </button>
@@ -612,10 +656,11 @@ export function SubtitleApp() {
       {settingsOpen ? (
         <div
           ref={menuRef}
-          className="subtitle-menu overflow-hidden rounded-[10px] border shadow-lg"
+          className={`subtitle-menu rounded-[10px] border shadow-lg${menuCap != null ? ' overflow-y-auto overflow-x-hidden' : ' overflow-hidden'}`}
           style={{
             marginLeft: menuPos.left,
             marginTop: menuPos.top,
+            maxHeight: menuCap ?? undefined,
             background: 'rgb(var(--lyr-bg-rgb))',
             borderColor: 'rgba(var(--lyr-brd-rgb), 0.08)'
           }}
