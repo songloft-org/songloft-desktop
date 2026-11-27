@@ -13,6 +13,7 @@ import { join } from 'node:path'
 
 import { IPC, type WindowState } from '@shared/ipc'
 import { loadAppIcon } from './app-icon'
+import { getWindowForm } from './window-form'
 import type { ConfigStore } from './store'
 
 /**
@@ -181,6 +182,8 @@ export function createMainWindow(store: ConfigStore): BrowserWindow {
     if (saveTimer) clearTimeout(saveTimer)
     saveTimer = setTimeout(() => {
       if (window.isDestroyed()) return
+      /* 迷你形态的 300×48 不是主窗口自己的几何，落盘会让重启后以迷你条尺寸开场 */
+      if (getWindowForm(window) !== 'main') return
       const maximized = window.isMaximized()
       if (!maximized && !window.isFullScreen()) {
         const [width, height] = window.getSize()
@@ -200,7 +203,7 @@ export function createMainWindow(store: ConfigStore): BrowserWindow {
     scheduleSave()
     if (saveTimer) clearTimeout(saveTimer)
     saveTimer = null
-    if (!window.isDestroyed()) {
+    if (!window.isDestroyed() && getWindowForm(window) === 'main') {
       const maximized = window.isMaximized()
       const [width, height] = window.getSize()
       const [x, y] = window.getPosition()

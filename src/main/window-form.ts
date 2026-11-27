@@ -105,6 +105,11 @@ function formOf(win: BrowserWindow): WindowForm {
   return currentForm.get(win.id) ?? 'main'
 }
 
+/** 当前形态（windows.ts 的位置尺寸记忆用：迷你态的窗口尺寸不是主窗口几何，不落盘） */
+export function getWindowForm(win: BrowserWindow): WindowForm {
+  return formOf(win)
+}
+
 function layoutOf(win: BrowserWindow): MiniWindowLayout {
   return lastLayout.get(win.id) ?? { expanded: false, panelHeight: 0, menu: false }
 }
