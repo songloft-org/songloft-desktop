@@ -23,7 +23,7 @@ import { WinTopBar } from './components/WinTopBar'
 import type { PaneId, Track } from './lib/data'
 import { gradOf } from './lib/grad-of'
 import { rowDuration } from './lib/song-row'
-import { sec } from '@/lib/format'
+import { displayArtist, sec } from '@/lib/format'
 import { currentZoom, useFreeDrag } from './lib/use-free-drag'
 import { subscribeCastState, useDlna } from './state/dlna'
 import { useAuth } from './state/useAuth'
@@ -365,6 +365,8 @@ export function App() {
     let pushedPlaying: boolean | null = null
     let pushedLyrics: unknown = null
     let pushedPos = Number.NaN
+    /** 上次推的当前歌（引用比较）：切歌要立刻重推标题栏的歌名 / 歌手 */
+    let pushedSong: unknown = null
     let offset = useSettings.getState().settings.subtitleLyricOffset
 
     const push = (force = false): void => {
@@ -392,21 +394,26 @@ export function App() {
               : w.time + 5
       }))
       // 逐字行位置每 tick 都在变，必须推；纯文本行维持「行变了才推」
+      const song = s.currentSong()
       const changed =
         effIdx !== pushedLine ||
         s.playing !== pushedPlaying ||
         lyrics !== pushedLyrics ||
         pos !== pushedPos ||
+        song !== pushedSong ||
         words.length > 0
       if (!force && !changed) return
       pushedLine = effIdx
       pushedPlaying = s.playing
       pushedLyrics = lyrics
       pushedPos = pos
+      pushedSong = song
       const state: SubtitleLyricState = {
         prev: effIdx > 0 ? lines[effIdx - 1].text : '',
         cur: line?.text ?? '',
         next: effIdx >= 0 && effIdx + 1 < lines.length ? lines[effIdx + 1].text : '',
+        songTitle: song?.title ?? null,
+        songArtist: song ? displayArtist(song.artist) : null,
         hasLyric: lines.length > 0,
         playing: s.playing,
         position: pos,

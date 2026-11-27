@@ -485,6 +485,13 @@ export interface SubtitleLyricState {
   prev: string
   cur: string
   next: string
+  /** 当前歌曲标题（null = 没在播歌，标题栏显示占位） */
+  songTitle: string | null
+  /**
+   * 歌手（多歌手已由 displayArtist 格式化成展示串；null = 未知）。
+   * 标题栏拼「歌名 - 歌手」，歌手缺失就只显示歌名。
+   */
+  songArtist: string | null
   /** 有没有可用歌词（false = 显示「暂无歌词」的占位，三行内容不看） */
   hasLyric: boolean
   /** 是否正在播放（暂停时歌词窗不跟着走，当前句也不再呼吸） */
