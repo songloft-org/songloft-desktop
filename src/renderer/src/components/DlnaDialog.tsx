@@ -30,6 +30,17 @@ import { useDlna } from '@/state/dlna'
 const ROW =
   'flex h-[52px] w-full flex-none items-center gap-2.5 rounded-md px-1.5 text-left transition-colors duration-[120ms]'
 
+/**
+ * 迷你形态打开本框时，舞台要为窗口垫出的净高（App 的迷你舞台垫片用）。
+ *
+ * 300×48 的 OS 窗口本身就是裁剪边界 —— 框体 portal 到 .win 也画不出窗外，必须把
+ * 窗口长到装得下。窗口目标高 450 = 框体 420（边框 2 + 上 15 + 头 22 + 间 10 +
+ * 体 320 + 间 12 + 脚 26 + 下 13）+ 蒙版上下 p-3.5 共 28；垫片净高再减迷你条
+ * 48 与 mq-stage 纵向 gap 6。垫片随 dialogOpen 挂 / 摘：RO 量到舞台变高后经
+ * setMiniFormLayout 把窗口钉过来，关框自动缩回条块高度（队列浮层同一条链）。
+ */
+export const DLNA_MINI_STAGE_H = 396
+
 export function DlnaDialog(): React.JSX.Element | null {
   const open = useDlna((s) => s.dialogOpen)
   const devices = useDlna((s) => s.devices)

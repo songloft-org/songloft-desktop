@@ -7,7 +7,7 @@ import type { PlayMode, Song as ServerSong } from '@shared/types'
 
 import { getRandomSongs } from './api/endpoints'
 import { BigScreen } from './components/BigScreen'
-import { DlnaDialog } from './components/DlnaDialog'
+import { DlnaDialog, DLNA_MINI_STAGE_H } from './components/DlnaDialog'
 import { ExtendedMode } from './components/ExtendedMode'
 import type { ExtView } from './components/ExtensionsPane'
 import { HomePane } from './components/HomePane'
@@ -298,6 +298,8 @@ export function App() {
   const showLogin = authStatus === 'unauthenticated' && !guest
   // 迷你形态的队列浮层（同一窗口内的展开态；窗口高度由主进程跟着改）
   const [miniQueueOpen, setMiniQueueOpen] = useState(false)
+  // DLNA 框开着没（全局 store；迷你形态开着时舞台要垫出框体高度，见下方垫片）
+  const dlnaDialogOpen = useDlna((s) => s.dialogOpen)
 
   /* ── 迷你舞台：舞台 = 迷你条块本身（用户拍板：条块紧贴舞台边缘、无位移）——
      舞台是一片透明 grid 容器，尺寸由条块内容直接撑出（无 margin、无余量 padding、
@@ -755,6 +757,15 @@ export function App() {
                   onRowClick={onPlayIdx}
                   onRemove={onRemoveIdx}
                 />
+              ) : null}
+              {dlnaDialogOpen ? (
+                /*
+                 * DLNA 框在迷你形态开着：给舞台垫出框体高度，窗口经 RO →
+                 * setMiniFormLayout 长到 450，蒙版 + 框体（DlnaDialog portal 到
+                 * .win）才进得来 —— 否则 300×48 的 OS 窗口把整个 modal 裁掉，
+                 * 表现就是点 DLNA「没反应」。关框垫片撤除，窗口自动缩回条块高度。
+                 */
+                <div aria-hidden className="flex-none" style={{ height: DLNA_MINI_STAGE_H }} />
               ) : null}
             </div>
           </div>
