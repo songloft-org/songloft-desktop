@@ -469,8 +469,11 @@ html[data-form='mini'] body {
  * · 隐藏组（收藏 / 音量 / 播放顺序 / DLNA）**透明占位**：opacity:0 但常驻布局、
  *   常驻命中（opacity 不参与命中剔除，display:none / visibility:hidden 才会）——
  *   悬浮透明按钮或背景信息区都能触发 .m-h:hover，整组原地淡入，无布局跳变；
- * · 同时信息层以 opacity 淡出（元素常驻，交叉换面；用 :has() 反查兄弟 ——
- *   .m-info 在 .m-h 之前，兄弟选择器够不着）。
+ * · 同时信息层以 opacity 淡出（元素常驻，交叉换面；用 :has() 反查 —— .m-info 在
+ *   .m-h 之前，兄弟选择器够不着）。
+ * ★ 判据挂在 .mini-player（根）自己的框上：旧写法 `.mini-player .m-body:has(...)`
+ *   是死选择器 —— 重构后 mini-player 与 m-body 是**同一个元素**，自己不能当自己的
+ *   后代（探针实锤：规则在 CSSOM 里但永不命中，信息层从不淡出）。
  * ★ 显形瞬间布局不变，旧版 display 切换的「按钮出现把信息挤走 → 鼠标掉出 .m-h →
  *   收回 → 再显形」边界抖动随之根除。
  */
@@ -483,7 +486,7 @@ html[data-form='mini'] body {
   opacity: 1;
 }
 
-.mini-player .m-body:has(.m-h:hover) .m-info {
+.mini-player:has(.m-h:hover) .m-info {
   opacity: 0;
 }
 
