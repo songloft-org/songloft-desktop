@@ -116,11 +116,16 @@ export function SubtitleApp() {
       false：drag 期间事件停流，这份值会冻结，失焦后若还留着 true，titlebarShown
       永远为真，标题栏就藏不掉了（本轮「不会隐藏」的另一半根因）。 */
   const [hovered, setHovered] = useState(false)
-  /** 失焦那一刻渲染层对鼠标位置一无所知（此前块体全是 drag 区，事件被吞）——
-      先按「不在内容区」处理立即隐藏；若鼠标其实就在块上，下一次移动立即恢复。 */
-  const immediateHideRef = useRef(false)
   /** 标题栏隐藏态（透明与可交互性的切换都由 .is-hidden 做） */
   const [titlebarHidden, setTitlebarHidden] = useState(false)
+  /**
+   * 拖动中（主进程监听窗口 move 推来，见 IPC.onSubtitleDragging）。按下 drag 区
+   * 开始拖窗的那一刻窗口会先失焦（Linux 上 Electron #34967 类缺陷：mouse down
+   * 可拖动区 → blur，mouse up 才重新 focus），合成器接管拖动期间指针事件又完全
+   * 断流 —— 这段时间 hovered / focused 都不可信，拖动中强制常显，否则标题栏
+   * 拖到一半就没了。
+   */
+  const [dragging, setDragging] = useState(false)
 
   /* 窗口失焦（点了别的应用 / 本应用其它窗口）时主动退出编辑态并收起菜单：输入框
      的 DOM focus 还挂着，:focus 底线不会自己灭，必须手动 blur（触发 onBlur 提交清理）。
@@ -133,10 +138,9 @@ export function SubtitleApp() {
       const pickingColor =
         document.activeElement instanceof HTMLInputElement &&
         document.activeElement.type === 'color'
-      // 失焦那一刻悬浮信号不可信（此前块体全是 drag 区，渲染层根本没收到过鼠标
-      // 事件），一律按「鼠标不在内容区」立即隐藏；若其实还在块上，下一次移动
-      // 会让 mouseenter 恢复常显。取色器例外（见下）。
-      if (!pickingColor) immediateHideRef.current = true
+      // 失焦不在这里触发隐藏 —— 它与鼠标移出走同一条 3 秒倒计时（见下）：按下
+      // drag 区拖窗那一刻也会失焦（Linux 上 #34967 类缺陷），立即隐藏会让标题栏
+      // 在拖动一开始就消失。取色器例外（见下）。
       if (pickingColor) return
       setSettingsOpen(false)
     }
@@ -156,23 +160,21 @@ export function SubtitleApp() {
 
   /* 标题栏显隐状态机（单个 timeout 挂在 effect 上，依赖一变先清旧的再按需起新的，
      重复进出 / 反复失焦聚焦不会叠计时，也没有跨状态的残留标记）：
-     · 常显 = 有焦点 ∨ 鼠标在内容区 ∨ 菜单开着 ∨ 偏移量在编辑（交互件在标题栏里）
-     · 失焦 → 立即淡出（immediateHideRef，见上：失焦那一刻悬浮信号不可信）
+     · 常显 = 有焦点 ∨ 拖动中（主进程 move 信号）∨ 鼠标在内容区 ∨ 菜单开着 ∨
+       偏移量在编辑（交互件在标题栏里）
+     · 失焦与鼠标移出内容区**同走一条 3 秒倒计时**：失焦不再立即隐藏 —— 按下
+       drag 区拖窗那一刻也会失焦（Linux 上 #34967 类缺陷），且合成器接管拖动期间
+       指针事件断流，渲染层无从分辨「拖窗的瞬态失焦」与「真的切走」；立即隐藏
+       会让标题栏拖到一半消失。倒计时路径下短拖全程常显，拖完焦点回来立即恢复
      · 未激活时鼠标移入内容区 → 立即恢复并取消倒计时（DOM mouseenter）
      · 未激活时鼠标移出内容区 → 3 秒倒计时到点淡出（DOM mouseleave） */
-  const titlebarShown = focused || hovered || settingsOpen || offsetDraft !== null
+  const titlebarShown = focused || dragging || hovered || settingsOpen || offsetDraft !== null
   useEffect(() => {
     if (titlebarShown) {
-      immediateHideRef.current = false
       setTitlebarHidden(false)
       return
     }
-    const immediate = immediateHideRef.current
-    immediateHideRef.current = false
-    const timer = setTimeout(
-      () => setTitlebarHidden(true),
-      immediate ? 0 : SUBTITLE_TITLEBAR_HIDE_DELAY
-    )
+    const timer = setTimeout(() => setTitlebarHidden(true), SUBTITLE_TITLEBAR_HIDE_DELAY)
     return () => clearTimeout(timer)
   }, [titlebarShown])
 
@@ -229,12 +231,14 @@ export function SubtitleApp() {
     )
     const offState = window.songloft.subtitle.onState(setSnap)
     const offPin = window.songloft.subtitle.onPin(setPinned)
+    const offDragging = window.songloft.subtitle.onDragging(setDragging)
     // ready 之后主进程才显示窗口、才会来要快照 —— 越早报到越好
     void window.songloft.subtitle.ready()
     return () => {
       offSettings()
       offState()
       offPin()
+      offDragging()
     }
   }, [])
 

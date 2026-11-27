@@ -203,6 +203,14 @@ export const IPC = {
   onSubtitleState: 'subtitle:state',
   /** 歌词窗置顶状态变了（推给歌词窗：重载后它不知道自己现在浮不浮着） */
   onSubtitlePin: 'subtitle:pin-state',
+  /**
+   * 歌词窗拖动中（推给歌词窗：标题栏显隐状态机看它）。主进程监听窗口 move 事件：
+   * 用户按住可拖动区拖窗时，按下那一刻窗口会先失焦（Linux 上 Electron #34967 类
+   * 缺陷），合成器接管拖动期间指针事件又完全断流 —— 渲染层收不到任何鼠标事件、
+   * 也无从分辨这次失焦，标题栏会在拖动一开始就被藏掉。move 连续到来即拖动中，
+   * 停摆一段（subtitle-window 的 DRAG_SETTLE_MS）即结束。
+   */
+  onSubtitleDragging: 'subtitle:dragging',
   /** 歌词窗在要快照（推给主窗口：请立刻推一份歌词快照） */
   onSubtitleRequest: 'subtitle:request',
   /**

@@ -154,6 +154,8 @@ export interface SongloftBridge {
     onState(handler: (state: SubtitleLyricState) => void): () => void
     /** 歌词窗：置顶状态变了（重载后对齐用） */
     onPin(handler: (pinned: boolean) => void): () => void
+    /** 歌词窗：拖动状态变了（主进程按窗口 move 事件判定，拖动中标题栏强制常显） */
+    onDragging(handler: (dragging: boolean) => void): () => void
     /** 主窗口：歌词窗在要快照，请立刻推一份 */
     onRequest(handler: () => void): () => void
   }

@@ -42,6 +42,9 @@ const SHOW_FALLBACK_MS = 1500
 /** 「渲染层迟迟不报 ready」的兜底时限（同 mini-window.ts 的 LOAD_FALLBACK_MS） */
 const LOAD_FALLBACK_MS = 8000
 
+/** move 停摆这么久就认为拖动结束（合成器的拖动没有明确的结束事件可听） */
+const DRAG_SETTLE_MS = 300
+
 export interface SubtitleWindowBridge {
   /** 歌词窗开 / 关了：告诉主窗口（按钮高亮、要不要继续推快照都看它） */
   onOpenChanged: (open: boolean) => void
@@ -68,6 +71,17 @@ let pinned = true
 
 /** 「渲染层迟迟没报 ready」那个兜底定时器 */
 let loadFallback: NodeJS.Timeout | null = null
+
+/** 歌词窗是否正被拖动（move 连续到来即拖动中，停摆 DRAG_SETTLE_MS 即结束） */
+let dragging = false
+let dragSettleTimer: NodeJS.Timeout | null = null
+
+/** 拖动状态变化时推给歌词窗（只在变化时推 —— move 事件本身每挪一像素都来） */
+function setDragging(next: boolean): void {
+  if (dragging === next) return
+  dragging = next
+  sendToSubtitleWindow(IPC.onSubtitleDragging, next)
+}
 
 function clearLoadFallback(): void {
   if (!loadFallback) return
@@ -222,9 +236,30 @@ export function openSubtitleWindow(): void {
     console.error(`[subtitle] 页面加载失败：${errorDescription}（${errorCode}）${validatedURL}`)
   })
 
+  /*
+   * 拖动中信号：按下可拖动区拖窗的那一刻窗口会先失焦（Linux 上 Electron #34967
+   * 类缺陷），合成器接管拖动期间指针事件完全断流 —— 渲染层无法靠鼠标事件把标题
+   * 栏按住。move 连续到来即拖动中，停摆 DRAG_SETTLE_MS 即结束；applyBounds 的
+   * 尺寸钉制也会带来零星 move，多显 300ms 无害。
+   */
+  win.on('move', () => {
+    if (!rendererReady) return
+    setDragging(true)
+    if (dragSettleTimer) clearTimeout(dragSettleTimer)
+    dragSettleTimer = setTimeout(() => {
+      dragSettleTimer = null
+      setDragging(false)
+    }, DRAG_SETTLE_MS)
+  })
+
   win.on('closed', () => {
     if (subtitleWindow === win) subtitleWindow = null
     rendererReady = false
+    if (dragSettleTimer) {
+      clearTimeout(dragSettleTimer)
+      dragSettleTimer = null
+    }
+    dragging = false
     clearLoadFallback()
     bridge?.onOpenChanged(false)
   })
@@ -320,6 +355,11 @@ export function installSubtitleWindow(handlers: SubtitleWindowBridge): void {
 /** 应用退出前清引用（避免销毁过程中的事件再往一个死窗口上写） */
 export function disposeSubtitleWindow(): void {
   clearLoadFallback()
+  if (dragSettleTimer) {
+    clearTimeout(dragSettleTimer)
+    dragSettleTimer = null
+  }
+  dragging = false
   bridge = null
   subtitleWindow = null
 }
