@@ -192,8 +192,9 @@ export function openSubtitleWindow(): void {
 
   const { workArea } = screen.getPrimaryDisplay()
   /*
-   * 窗口矩形 = 可见面（阴影已交系统，见 base.css 的 .win 注释；迷你窗那圈透明边距是
-   * 它自己版式的遗留，歌词窗不走那套）：宽度就是 SUBTITLE_WIDTH，没有额外余量。
+   * 窗口矩形 = 可见面（迷你窗那圈透明边距是它自己版式的遗留，歌词窗不走那套）：
+   * 宽度就是 SUBTITLE_WIDTH，没有额外余量。★ 阴影不是交给系统的 —— 见下面
+   * hasShadow: false，Wayland 的 GTK 装饰阴影与扩展缩放边界是一个包，要关一起关。
    */
   const width = SUBTITLE_WIDTH
   const win = new BrowserWindow({
@@ -209,6 +210,17 @@ export function openSubtitleWindow(): void {
     transparent: true,
     backgroundColor: '#00000000',
     show: false,
+    /*
+     * hasShadow: false —— 必须关。官方文档（Custom Window Styles → Frameless
+     * windows）原文：Wayland(Linux) 上无边框窗口默认带 **GTK 阴影 + 扩展缩放
+     * 边界（extended resize boundaries）**，要完全无边框就得 hasShadow: false。
+     * 装饰层的缩放边界套在整圈窗口上：①顶 / 底 / 左 / 右缘出现**原生缩放光标**
+     * （用户看到「悬停上 / 下边缘变成可缩放光标」）；②边缘按下被装饰层抢先当
+     * 缩放手势、到不了网页 —— 右缘自绘宽度手柄就死在这一层上（宽度拖不动）。
+     * 代价：Wayland 下窗口不再有系统投影（挂件贴桌更「平」）；CSS 阴影会被
+     * 窗口边缘裁掉（窗口 = 可见面），要补偿就得走迷你窗那圈透明边距的路。
+     */
+    hasShadow: false,
     /*
      * skipTaskbar: 挂件不该在任务栏里再占一格。★ 但这只在 Windows / macOS 上生效 ——
      * Electron 20 起把 skipTaskbar 在整个 Linux 上移除了（X11 实现删除，Wayland 协议
