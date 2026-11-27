@@ -259,10 +259,10 @@ export interface WindowState {
 export type WindowForm = 'main' | 'mini'
 
 export const MINI_BAR_HEIGHT = 64
-/** 播放条（与面板）自己的宽度 —— **窗口**比它宽，两侧多出来的那圈留给阴影，见 MINI_SHADOW_EDGE */
+/** 播放条（与面板）自己的宽度 = **窗口**宽度（窗口矩形 = 可见面，阴影交系统，见 hasShadow） */
 export const MINI_WIDTH = 380
 /**
- * 菜单开着（且面板没展开）时的**窗口总高**：上下那两圈阴影边距 + 播放条 + 一份完整菜单。
+ * 菜单开着（且面板没展开）时的**窗口总高**：播放条 + 一份完整菜单。
  * 加高的是**窗口**，不是播放器：条永远 64px、面板永远是自己那个高度，多出来的全落在
  * .mini-slack 那块透明容器里（见 MiniWindowLayout.menu）。
  *
@@ -271,7 +271,7 @@ export const MINI_WIDTH = 380
  *   1. **菜单要有地方画**：一行 51px（标题 + 一条 range，见 components.css 的 .menu-slider），
  *      四行加菜单自身的内边距与描边是 215px；菜单顶端在**那颗钮的下缘再往下 6px** 处
  *      （见 MiniPlayer 的 toggleMenu），而那颗钮落在条顶部那条空隙里、下缘在窗口顶部
- *      往下 29px —— 于是菜单下缘落在 250px，再留出下边那圈阴影边距（MINI_SHADOW_EDGE）→ 260。
+ *      往下 29px —— 于是菜单下缘落在 250px。
  *      窗口比它矮，菜单就被窗口下边缘**裁掉**（HTML 画不出窗口之外）。
  *   2. **.context-menu 自己的 `max-height: 60vh`**：要放得下 215px 就得 359px 以上（215 / 0.6）
  *      —— 这一条才是真正卡住下限的（低于它菜单会变成一条带滚动条的缝）。
@@ -280,19 +280,8 @@ export const MINI_WIDTH = 380
  *   核法就是把那份菜单放进一个这一档高的页面里量一次 offsetHeight，与 `60vh` 比谁大。
  */
 export const MINI_MENU_HEIGHT = 380
-/**
- * 窗口四周留给**窗口阴影**的透明边距（每边这么多）。
- *
- * ★ 为什么需要它：窗口是透明的（frame: false + transparent），阴影只能画在窗口**内部** ——
- *   `box-shadow` 画在元素框**外面**，可见面若贴着窗口边缘，那圈阴影就被窗口边界裁掉了。
- *   于是可见面（.mini-player / .shell）从窗口边缘缩进这一圈，缩出来的地方只画阴影
- *   （见 styles/base.css 的 #root 与 --win-shadow）。
- * ★ 与样式表里的 `--win-edge` 是同一个数（那边给渲染层用，这边给主进程算窗口尺寸用）——
- *   与 MINI_WIDTH / --mini-w 是同一个道理：两处差一档，条就会比窗口窄出一块或反过来被裁。
- */
-export const MINI_SHADOW_EDGE = 10
-/** 迷你窗**窗口**的尺寸 = 播放器本体 + 两侧留给阴影的那一圈 */
-export const MINI_WINDOW_WIDTH = MINI_WIDTH + MINI_SHADOW_EDGE * 2
+/** 迷你窗**窗口**的尺寸 = 播放器本体（窗口矩形 = 可见面，投影交给系统） */
+export const MINI_WINDOW_WIDTH = MINI_WIDTH
 /** 面板能拖到的最小高度：再矮就只剩一行歌词的位置，那个高度没有意义（两块共用同一个下限） */
 export const MINI_PANEL_MIN_HEIGHT = 180
 /** 两块面板的默认高度（首次打开 / 这块还没拖过时用；两块可以各自拖成不一样高） */
@@ -333,7 +322,7 @@ export interface MiniWindowLayout {
    * **舞台化（形态窗迷你形态）专属**：渲染层量好的舞台尺寸（透明容器，迷你条在里面
    * 自由拖动，见 App.tsx 的 mini-stage 与 lib/use-free-drag）。
    *
-   * 有值时主进程直接按「stage + 窗口阴影边距（FORM_EDGE×2）」钉窗口尺寸 —— 拖动顶到
+   * 有值时主进程直接按 stage 尺寸钉窗口（窗口矩形 = 可见面，阴影交系统）—— 拖动顶到
    * 右/下边缘把舞台顶大、窗口跟着长，与歌词窗的 subtitle.layout 同一条思路；
    * expanded / panelHeight / menu 三个量就此**退役为兜底**（stage 缺省时才走老公式，
    * 独立迷你窗 mini-window.ts 不传 stage，仍走老公式）。

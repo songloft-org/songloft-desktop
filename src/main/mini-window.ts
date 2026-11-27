@@ -34,7 +34,6 @@ import {
   MINI_BAR_HEIGHT,
   MINI_MENU_HEIGHT,
   MINI_PANEL_MIN_HEIGHT,
-  MINI_SHADOW_EDGE,
   MINI_WINDOW_WIDTH,
   type MiniCommand,
   type MiniPlayerSnapshot,
@@ -135,18 +134,16 @@ function applyBounds(layout: MiniWindowLayout): void {
 
   const panel = Math.max(MINI_PANEL_MIN_HEIGHT, Math.round(layout.panelHeight))
   const bar = MINI_BAR_HEIGHT + (layout.expanded ? panel : 0)
-  /* 上下各留一圈给窗口阴影（渲染层那边由 #root 的 padding 让出来，见 base.css） */
-  const pad = MINI_SHADOW_EDGE * 2
   /* 菜单那一档：菜单画在条下方那片（.mini-slack 让出来的）地方，见 applyBounds 上面那段 */
-  const height = layout.menu ? Math.max(bar + pad, MINI_MENU_HEIGHT) : bar + pad
+  const height = layout.menu ? Math.max(bar, MINI_MENU_HEIGHT) : bar
 
   const [x, y] = win.getPosition()
   const { workArea } = screen.getDisplayNearestPoint({ x, y })
   // 工作区兜底：面板拖到比屏幕还高时窗口不该比屏幕还高
-  const maxHeight = Math.max(MINI_BAR_HEIGHT + pad, workArea.height - MARGIN)
+  const maxHeight = Math.max(MINI_BAR_HEIGHT, workArea.height - MARGIN)
   const target = Math.min(height, maxHeight)
 
-  win.setMinimumSize(MINI_WINDOW_WIDTH, MINI_BAR_HEIGHT + pad)
+  win.setMinimumSize(MINI_WINDOW_WIDTH, MINI_BAR_HEIGHT)
   win.setMaximumSize(MINI_WINDOW_WIDTH, target)
   win.setBounds({ x, y, width: MINI_WINDOW_WIDTH, height: target })
   win.setMinimumSize(MINI_WINDOW_WIDTH, target)
@@ -199,15 +196,17 @@ export function openMiniWindow(role: MiniRole = 'mini'): void {
     x: workArea.x + workArea.width - MINI_WINDOW_WIDTH - MARGIN,
     y: workArea.y + MARGIN,
     width: MINI_WINDOW_WIDTH,
-    height: MINI_BAR_HEIGHT + MINI_SHADOW_EDGE * 2,
+    height: MINI_BAR_HEIGHT,
     minWidth: MINI_WINDOW_WIDTH,
-    minHeight: MINI_BAR_HEIGHT + MINI_SHADOW_EDGE * 2,
+    minHeight: MINI_BAR_HEIGHT,
     /* 宽度是死的（迷你条只有一个宽度），顺手也钉住上限；高度那一头由 applyBounds 每次现调 */
     maxWidth: MINI_WINDOW_WIDTH,
-    maxHeight: MINI_BAR_HEIGHT + MINI_SHADOW_EDGE * 2,
+    maxHeight: MINI_BAR_HEIGHT,
     icon: loadAppIcon() ?? undefined,
     frame: false,
-    // 与主窗口同一套：透明窗口 + 自绘界面（条/面板的底色由渲染层画，桌面能透过来）
+    // 与主窗口同一套：透明窗口 + 自绘界面（条/面板的底色由渲染层画，桌面能透过来）；
+    // 投影也同一套 —— 交给系统（窗口矩形 = 可见面，条不再自绘外阴影、不留边距圈）
+    hasShadow: true,
     transparent: true,
     backgroundColor: '#00000000',
     show: false,

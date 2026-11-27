@@ -199,16 +199,15 @@ html[data-fullscreen='true'] .win {
   display: flex;
   flex: 1;
   flex-direction: column;
-  /* 迷你窗口宽度就是条宽 + 阴影边距，居中即可 */
+  /* 迷你窗口宽度就是条块宽（阴影边距已撤） */
   align-items: center;
   min-height: 0;
   position: relative;
 }
 
-/* 迷你形态：外壳不再是一张卡片（条自己画描边与阴影），
-   四周留出 10px 透明边距给阴影，与主进程的 FORM_EDGE 同值。 */
+/* 迷你形态：外壳不再是一张卡片（条自己画描边），窗口矩形 = 可见面 ——
+   投影交给系统（窗口 hasShadow，与主播放器同一套），不再留透明边距圈。 */
 .win[data-form='mini'] {
-  padding: 10px;
   background: transparent;
   border: 0;
   border-radius: 0;

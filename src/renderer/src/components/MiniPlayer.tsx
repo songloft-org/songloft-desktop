@@ -52,9 +52,11 @@ const M_MUTE =
 /*
  * 整条都是窗口拖拽区（封面 + 按钮之外的空白都能拖窗口）；
  * 里面的 button 由 base.css 的 `.titlebar button` 规则统一 no-drag，保证可点。
+ * ★ 阴影与主播放器同一套：不自绘外阴影（已撤）—— 窗口矩形 = 可见面，
+ *   投影交给系统（窗口 hasShadow，见 windows.ts / mini-window.ts / window-form.ts）。
  */
 const MINI_PLAYER =
-  'mini-player titlebar bg-surface border-line border-solid border h-12 overflow-hidden relative rounded-[9px] shadow-[var(--shadow)] w-[300px]'
+  'mini-player titlebar bg-surface border-line border-solid border h-12 overflow-hidden relative rounded-[9px] w-[300px]'
 /*
  * 进度条：贴在条底的 3px 细线（容器自带 bg-line 轨道），填充 `i` 的宽度由**真实播放
  * 进度**决定（受控时）；`before` 是向上多出的隐形命中带（同旧版），拖拽 / 点击都在

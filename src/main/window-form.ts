@@ -14,17 +14,14 @@ import { MIN_HEIGHT, MIN_WIDTH } from './windows'
  *   · 播放状态天然连续：渲染进程、React 树、`<audio>` 单例、模块级 store 全都没被动过；
  *   · 不需要快照桥：没有第二个渲染层，也就不存在两份状态漂移的问题。
  *
- * ★ 尺寸口径与渲染层的迷你条一致：300×48 的 `.mini-player` + 每边 10px 阴影边距 = 320×68。
- *   原生 Wayland 不允许客户端定位窗口，缩窄时左边缘不动、右边缘左移，
+ * ★ 尺寸口径与渲染层的迷你条一致：300×48 的 `.mini-player`。原生 Wayland 不允许
+ *   客户端定位窗口，缩窄时左边缘不动、右边缘左移，
  *   所以迷你条落在主窗口左上角（放弃右上角对齐），隐藏宽度随窗口一起真正消失。
  */
 
 /** 迷你条本体（与原型 `.mini-player` 的 w-[300px] h-12 一致） */
 const FORM_BAR_WIDTH = 300
 const FORM_BAR = 48
-/** 四周留给窗口阴影的透明边距（与 styles/base.css 的 --win-edge 同值） */
-const FORM_EDGE = 10
-const PAD = FORM_EDGE * 2
 
 /** 「原点」：进入迷你形态前那份主窗口几何，还原时按它恢复宽高（位置另算） */
 type MainBounds = { x: number; y: number; width: number; height: number; maximized: boolean }
@@ -112,10 +109,10 @@ function layoutOf(win: BrowserWindow): MiniWindowLayout {
   return lastLayout.get(win.id) ?? { expanded: false, panelHeight: 0, menu: false }
 }
 
-/** 迷你形态的窗口高度：条 + （展开时的）面板 + 阴影边距；菜单那一档同旧实现 */
+/** 迷你形态的窗口高度：条 + （展开时的）面板；菜单那一档同旧实现 */
 function miniHeight(layout: MiniWindowLayout): number {
   const panel = layout.expanded ? Math.max(180, Math.round(layout.panelHeight)) : 0
-  return FORM_BAR + panel + PAD
+  return FORM_BAR + panel
 }
 
 /**
@@ -146,7 +143,7 @@ export function applyFormOnTop(win: BrowserWindow, store: ConfigStore, form?: Wi
 
 /** 锁成固定尺寸：min = max = 目标值（与旧迷你窗同一套理由，见 mini-window.ts 的 applyBounds） */
 function lockSize(win: BrowserWindow, width: number, height: number): void {
-  win.setMinimumSize(width, FORM_BAR + PAD)
+  win.setMinimumSize(width, FORM_BAR)
   win.setMaximumSize(width, height)
   win.setMinimumSize(width, height)
 }
@@ -189,15 +186,13 @@ function enterMini(win: BrowserWindow, store: ConfigStore): void {
    */
   const layout = layoutOf(win)
   const stage = layout.stage
-  const width = stage
-    ? Math.max(FORM_BAR_WIDTH, Math.round(stage.width)) + PAD
-    : FORM_BAR_WIDTH + PAD
-  const height = stage ? Math.max(FORM_BAR, Math.round(stage.height)) + PAD : miniHeight(layout)
+  const width = stage ? Math.max(FORM_BAR_WIDTH, Math.round(stage.width)) : FORM_BAR_WIDTH
+  const height = stage ? Math.max(FORM_BAR, Math.round(stage.height)) : miniHeight(layout)
   /*
    * ★ 窗口真的缩到舞台的大小，隐藏宽度彻底消除。
    *   Wayland 下 x 请求会被忽略，左边缘不动、右边缘左移 —— 条落在主窗口左上角。
    */
-  win.setMinimumSize(width, FORM_BAR + PAD)
+  win.setMinimumSize(width, FORM_BAR)
   win.setMaximumSize(width, height)
   win.setBounds({ x: bounds.x, y: bounds.y, width, height })
   lockSize(win, width, height)
@@ -261,13 +256,13 @@ export function setMiniFormLayout(win: BrowserWindow, layout: MiniWindowLayout):
   let width = bounds.width
   let height = miniHeight(layout)
   if (layout.stage) {
-    // 舞台尺寸 + .win 的阴影边距圈（每边 FORM_EDGE）= 窗口尺寸；下限兜到「条本身」那一档
-    width = Math.max(FORM_BAR_WIDTH, Math.round(layout.stage.width)) + PAD
-    height = Math.max(FORM_BAR, Math.round(layout.stage.height)) + PAD
+    // 舞台尺寸 = 窗口尺寸（窗口矩形 = 可见面，阴影交系统）；下限兜到「条本身」那一档
+    width = Math.max(FORM_BAR_WIDTH, Math.round(layout.stage.width))
+    height = Math.max(FORM_BAR, Math.round(layout.stage.height))
   }
 
   // 先松上限才能长大；缩小时先松下限（与旧迷你窗同一顺序）
-  win.setMinimumSize(width, FORM_BAR + PAD)
+  win.setMinimumSize(width, FORM_BAR)
   win.setMaximumSize(width, height)
   win.setBounds({ x: bounds.x, y: bounds.y, width, height })
   lockSize(win, width, height)
