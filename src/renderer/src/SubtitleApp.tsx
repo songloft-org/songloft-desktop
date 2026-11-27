@@ -63,9 +63,9 @@ function currentZoom(): number {
  *   向下撑大、菜单完全可见 —— 全部纯 CSS，没有任何 JS 测量或几何计算。ResizeObserver
  *   只量舞台上报 subtitle.layout（窗口尺寸只有主进程改得动，这是绕不开的唯一一份 JS）。
  *
- * ★ 标题栏内容：左 grip（拖动视觉锚点）→「歌名 - 歌手」（TitleMarquee，超长行内
- *   滚动、不省略号截断；没在播歌显示占位）→ 分隔符 → 右侧操作区（偏移量 ±/数值框
- *   → 设置 → 置顶）。歌名段在 drag 区里（纯展示），拖它也是拖窗。
+ * ★ 标题栏内容：左「歌名 - 歌手」（TitleMarquee，超长行内滚动、不省略号截断；没在播歌
+ *   显示占位）→ 右侧操作区（偏移量 ±/数值框 → 设置 → 置顶，偏移量与设置之间用空隙
+ *   分组）。歌名段在 drag 区里（纯展示），拖它也是拖窗。
  *
  * ★ 宽度可拖（右缘手柄，调好落盘记住，之后锁定）；高度**不可拖**（用户明令：不给
  *   任何拖高的余地，也没有 ns/nwse 光标）—— 永远由字号与行数自动算出，文字换行
@@ -450,9 +450,9 @@ export function SubtitleApp() {
           borderColor: titlebarHidden ? 'transparent' : 'rgba(var(--lyr-brd-rgb), 0.08)'
         }}
       >
-        {/* 标题栏（整行）：系统级拖窗把手。布局 = 左 grip（拖动把手的视觉锚点）+
-            「歌名 - 歌手」跑马灯（TitleMarquee，超长滚动）+ 分隔符 + 右侧操作区
-            （偏移量 ±/数值框 → 设置 → 置顶）；按钮各自摘出拖拽区（no-drag），
+        {/* 标题栏（整行）：系统级拖窗把手。布局 = 「歌名 - 歌手」跑马灯（TitleMarquee，
+            超长滚动）+ 右侧操作区（偏移量 ±/数值框 → 设置 → 置顶，偏移量与设置之间
+            用空隙分组）；按钮各自摘出拖拽区（no-drag），
             click 不被吞。★ 整行 drag 区吞掉 enter/leave —— 悬停标题栏要靠舞台
             mouseleave 的坐标豁免兜住（见舞台 onMouseLeave 注），否则悬停即被视为
             出窗、3 秒整条淡出。鼠标移出窗口 3 秒整条淡出（.is-hidden，见 base.css），
@@ -465,19 +465,9 @@ export function SubtitleApp() {
             borderColor: 'rgba(var(--lyr-brd-rgb), 0.08)'
           }}
         >
-          {/* 拖动图标：窗口拖动把手的视觉锚点（拖动本身由标题栏整行的 drag 区完成） */}
-          <span className="grid place-items-center text-[var(--lyr-btn)]">
-            <Icon name="i-grip" />
-          </span>
           {/* 歌名 - 歌手：超长行内滚动（TitleMarquee），没在播歌显示占位灰字。
               纯展示、无交互，整段留在标题栏 drag 区里 —— 拖歌名也能拖窗。 */}
           <TitleMarquee text={songLabel} dim={!snap?.songTitle} />
-          {/* 分隔符：歌名是展示、右边一整片是操作区 —— 一道竖线隔开
-              （与 PlayerBar 的 divider 同一套：1px 竖线、行内高度；色用字幕自己的边框变量） */}
-          <span
-            className="mx-0.5 h-3.5 w-px flex-none"
-            style={{ background: 'rgba(var(--lyr-brd-rgb), 0.35)' }}
-          />
           {/* 进度微调 ±：settings 面板开都不用开，亮起跟不住/抢跑时直接在标题栏挪；
               中间的数值框直接显示当前偏移量、也可手动填写（Enter / 失焦生效） */}
           <Tooltip content={`歌词提前 0.5 秒`}>
@@ -520,15 +510,12 @@ export function SubtitleApp() {
               <Icon name="i-plus" />
             </button>
           </Tooltip>
-          {/* 分隔符：偏移量是歌词微调，设置 / 置顶是窗体操作 —— 两组之间一道竖线 */}
-          <span
-            className="mx-0.5 h-3.5 w-px flex-none"
-            style={{ background: 'rgba(var(--lyr-brd-rgb), 0.35)' }}
-          />
+          {/* 偏移量与设置之间不加分隔线 —— 靠空隙分组（用户拍板），ml-1.5 让间隙比
+              行内 gap-1 再宽一档，两组语义（歌词微调 vs 窗体操作）看得出来 */}
           <Tooltip content="设置">
             <button
               ref={gearRef}
-              className={settingsOpen ? 'text-accent' : 'text-[var(--lyr-btn)]'}
+              className={`ml-1.5 ${settingsOpen ? 'text-accent' : 'text-[var(--lyr-btn)]'}`}
               onClick={() => {
                 if (settingsOpen) {
                   setSettingsOpen(false)
