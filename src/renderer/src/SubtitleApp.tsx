@@ -19,6 +19,17 @@ const clamp = (v: number, min: number, max: number): number => Math.min(max, Mat
 /** 偏移显示口径：正数带 +，0 原样（滑到 ±10s 封顶） */
 const fmtOffset = (v: number): string => (v > 0 ? `+${v}s` : v < 0 ? `${v}s` : '0s')
 
+/**
+ * 解析标题栏手动填写的偏移量：容忍尾缀 s 与正负号（"+4.5s" / "-3" / "2"），
+ * clamp 到 ±RANGE；解析不出来（空串 / 乱填）就保持原值不动。
+ */
+const parseOffset = (raw: string, fallback: number): number => {
+  const n = Number.parseFloat(raw.trim().replace(/s$/i, ''))
+  return Number.isFinite(n)
+    ? clamp(n, -SUBTITLE_LYRIC_OFFSET_RANGE, SUBTITLE_LYRIC_OFFSET_RANGE)
+    : fallback
+}
+
 /** 颜色输入框在「还没自定义过」（空串）时的兜底色 —— 只影响拾色器初值，不写回设置 */
 const COLOR_FALLBACK = '#888888'
 
@@ -67,6 +78,8 @@ export function SubtitleApp() {
   /** 置顶状态（主进程在 ready 后推来对齐；标题栏那颗图钉切换） */
   const [pinned, setPinned] = useState(true)
   const [settingsOpen, setSettingsOpen] = useState(false)
+  /** 标题栏偏移量输入框的编辑草稿（null = 非编辑态，显示格式化后的当前值） */
+  const [offsetDraft, setOffsetDraft] = useState<string | null>(null)
 
   /**
    * 设置菜单的摆放（相对舞台）：左缘对齐齿轮按钮、顶边紧贴按钮下方 —— 菜单从
@@ -196,26 +209,12 @@ export function SubtitleApp() {
             borderColor: 'rgba(var(--lyr-brd-rgb), 0.08)'
           }}
         >
-          <span className="mr-1.5 grid place-items-center text-[var(--lyr-btn)]">
-            <Icon name="i-grip" />
-          </span>
           <Tooltip content={pinned ? '取消置顶' : '置顶'}>
             <button
               className={pinned ? 'text-accent' : 'text-[var(--lyr-btn)]'}
               onClick={() => void window.songloft.subtitle.pin()}
             >
               <Icon name="i-pin" />
-            </button>
-          </Tooltip>
-          {/* 进度微调 ±：settings 面板开都不用开，亮起跟不住/抢跑时直接在标题栏挪 */}
-          <Tooltip content={`歌词提前 0.5 秒 · 当前 ${fmtOffset(settings.subtitleLyricOffset)}`}>
-            <button className="text-[var(--lyr-btn)]" onClick={() => nudgeOffset(-1)}>
-              <Icon name="i-minus" />
-            </button>
-          </Tooltip>
-          <Tooltip content={`歌词延后 0.5 秒 · 当前 ${fmtOffset(settings.subtitleLyricOffset)}`}>
-            <button className="text-[var(--lyr-btn)]" onClick={() => nudgeOffset(1)}>
-              <Icon name="i-plus" />
             </button>
           </Tooltip>
           <Tooltip content="设置">
@@ -225,6 +224,41 @@ export function SubtitleApp() {
               onClick={() => setSettingsOpen((v) => !v)}
             >
               <Icon name="i-gear" />
+            </button>
+          </Tooltip>
+          {/* 进度微调 ±：settings 面板开都不用开，亮起跟不住/抢跑时直接在标题栏挪；
+              中间的数值框直接显示当前偏移量、也可手动填写（Enter / 失焦生效） */}
+          <Tooltip content={`歌词提前 0.5 秒`}>
+            <button className="text-[var(--lyr-btn)]" onClick={() => nudgeOffset(-1)}>
+              <Icon name="i-minus" />
+            </button>
+          </Tooltip>
+          <input
+            type="text"
+            inputMode="decimal"
+            title="歌词偏移量（秒），可手动填写，回车或失焦生效"
+            className="h-5.5 w-11 rounded-[4px] border border-line bg-transparent text-center text-[10px] font-semibold text-accent outline-none focus:border-accent"
+            value={offsetDraft ?? fmtOffset(settings.subtitleLyricOffset)}
+            onFocus={(e) => {
+              setOffsetDraft(fmtOffset(settings.subtitleLyricOffset))
+              e.target.select()
+            }}
+            onChange={(e) => setOffsetDraft(e.target.value)}
+            onBlur={() => {
+              if (offsetDraft !== null) {
+                patch({
+                  subtitleLyricOffset: parseOffset(offsetDraft, settings.subtitleLyricOffset)
+                })
+              }
+              setOffsetDraft(null)
+            }}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') e.currentTarget.blur()
+            }}
+          />
+          <Tooltip content={`歌词延后 0.5 秒`}>
+            <button className="text-[var(--lyr-btn)]" onClick={() => nudgeOffset(1)}>
+              <Icon name="i-plus" />
             </button>
           </Tooltip>
           <div className="flex-1" />
