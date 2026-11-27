@@ -23,13 +23,15 @@ const M_WIN_ACTIONS =
   'm-win-actions [&_.icon]:h-2.5 [&_.icon]:stroke-[2] [&_.icon]:w-2.5 [&_button:hover]:text-ink [&_button]:text-ink-3 [&_button]:grid [&_button]:h-[13px] [&_button]:place-items-center [&_button]:w-3.5 items-center flex gap-1.5 h-[13px] justify-end left-[45px] pr-1.5 absolute right-0 top-0 z-2'
 /*
  * 信息层 = 「背景」（2026-11-27 用户定稿：隐藏改 100% 透明、可触发 hover）：
- * 绝对定位铺在封面右侧（left-45 → right-0），垫在控制层（.m-h）底下 —— DOM 顺序
- * 在前、同为定位元素，按钮层自然盖在它上面。文字因此可以横跨整条（透明按钮
- * 不遮挡视觉），默认完整可读；.m-h hover 时整层淡出（opacity 判据在 base.css），
- * 与显形组原地交叉换面，无布局跳变。落 .titlebar drag 基线（其露出的窄条可拖窗）。
+ * 绝对定位铺在封面右侧，垫在控制层（.m-h）底下 —— DOM 顺序在前、同为定位元素，
+ * 按钮层自然盖在它上面。右边界收到**常显按钮簇**之前（right-[113px]：五颗可见钮
+ * prev/play/next/歌词/列表 + 分隔线 + 间距合计 113px，探针实测从 x=186 起）——
+ * 文字不许铺到常显钮底下；透明按钮区（收藏/音量/播放顺序/DLNA 占位段）可以垫，
+ * 它们不悬浮时不可见。.m-h hover 时整层淡出（判据在 base.css），与显形组原地
+ * 交叉换面，无布局跳变。落 .titlebar drag 基线（其露出的窄条可拖窗）。
  */
 const M_INFO =
-  'm-info left-[45px] right-0 absolute top-0 flex h-[45px] items-center pl-2 pr-1 transition-opacity duration-150'
+  'm-info left-[45px] right-[113px] absolute top-0 flex h-[45px] items-center pl-2 pr-1 transition-opacity duration-150'
 /* 信息层内容（歌曲 + 时间）：opacity 由 base.css 的 .m-body:has(.m-h:hover) 判据压到 0（元素常驻，不是 display 切换） */
 const M_D = 'm-d items-center flex gap-[3px] h-full w-full'
 const M_SONG =
