@@ -67,6 +67,10 @@ function currentZoom(): number {
  *   · 歌词背景 = subtitleBgOpacity，用户说了算（可以透到 0）；
  *   · 标题栏 = max(subtitleBgOpacity, 70%) —— 跟随背景但不低于 70%：拖拽把手太透抓不住。
  *
+ * ★ 标题栏显隐状态机（悬浮 = 主进程轮询光标求交推送，见 onSubtitleHover）：
+ *   有焦点 / 悬浮 / 菜单 / 编辑偏移量任一成立即常显；失焦且鼠标不在内容区
+ *   立即淡出，失焦后鼠标移出 3 秒淡出 —— 全程 opacity 渐变，无瞬隐。
+ *
  * ★ 颜色规则（需求原文）：已播放 + 当前句用**主题色**（--color-accent），未播放句用
  *   **默认字色**（--color-ink）；设置面板里两档各可切「跟随主题 / 自定义」。
  */
@@ -87,12 +91,26 @@ export function SubtitleApp() {
   /** 设置菜单浮块：点外关闭时用它判断「点在菜单里」 */
   const menuRef = useRef<HTMLDivElement>(null)
 
-  /** 歌词窗此刻有没有焦点：失焦 3 秒后标题栏淡出（SUBTITLE_TITLEBAR_HIDE_DELAY）。
-      初始按「有焦点」算 —— 窗口 show() 会拿到焦点；mount 时窗口还藏着，hasFocus()
-      此刻必然是 false，拿它初始化会让标题栏一露面就开始倒计时。 */
+  /** 歌词窗此刻有没有焦点。初始按「有焦点」算 —— 窗口 show() 会拿到焦点；
+      mount 时窗口还藏着，hasFocus() 此刻必然是 false，拿它初始化会让标题栏
+      一露面就开始倒计时。 */
   const [focused, setFocused] = useState(true)
-  /** 标题栏隐藏态（倒计时到点置 true；透明与可交互性的切换都由 .is-hidden 做） */
+  /** 鼠标悬浮在字幕内容区上没有（= 窗口矩形，主进程轮询光标求交后推来：
+      drag 区连 mouseenter/mouseleave 都不派发，渲染层自己测不到悬浮） */
+  const [hovered, setHovered] = useState(false)
+  const hoveredRef = useRef(false)
+  /** 失焦那一刻鼠标就不在内容区 → 跳过 3 秒延迟立即隐藏（失焦后鼠标移出
+      内容区才走 SUBTITLE_TITLEBAR_HIDE_DELAY 倒计时） */
+  const immediateHideRef = useRef(false)
+  /** 标题栏隐藏态（透明与可交互性的切换都由 .is-hidden 做） */
   const [titlebarHidden, setTitlebarHidden] = useState(false)
+
+  useEffect(() => {
+    return window.songloft.subtitle.onHover((h) => {
+      hoveredRef.current = h
+      setHovered(h)
+    })
+  }, [])
 
   /* 窗口失焦（点了别的应用 / 本应用其它窗口）时主动退出编辑态并收起菜单：输入框
      的 DOM focus 还挂着，:focus 底线不会自己灭，必须手动 blur（触发 onBlur 提交清理）。
@@ -102,8 +120,11 @@ export function SubtitleApp() {
     const onWinBlur = (): void => {
       setFocused(false)
       offsetInputRef.current?.blur()
-      const active = document.activeElement
-      if (active instanceof HTMLInputElement && active.type === 'color') return
+      const pickingColor =
+        document.activeElement instanceof HTMLInputElement &&
+        document.activeElement.type === 'color'
+      if (!pickingColor && !hoveredRef.current) immediateHideRef.current = true
+      if (pickingColor) return
       setSettingsOpen(false)
     }
     const onWinFocus = (): void => setFocused(true)
@@ -115,17 +136,25 @@ export function SubtitleApp() {
     }
   }, [])
 
-  /* 标题栏自动隐藏：窗口失焦 3 秒后平滑淡出到全透明；重新拿回焦点（拖一下 /
-     点一下窗口都算，drag 区的点击同样会激活窗口）或菜单开着 / 偏移量在编辑
-     （交互件在标题栏里，必须常露）就复位常显。单个 timeout 挂在 titlebarShown
-     上 —— 每次状态变化先清掉旧的再按需起新的，重复失焦/聚焦不会叠计时。 */
-  const titlebarShown = focused || settingsOpen || offsetDraft !== null
+  /* 标题栏显隐状态机（单个 timeout 挂在 effect 上，依赖一变先清旧的再按需起新的，
+     重复进出 / 反复失焦聚焦不会叠计时，也没有跨状态的残留标记）：
+     · 常显 = 有焦点 ∨ 鼠标在内容区 ∨ 菜单开着 ∨ 偏移量在编辑（交互件在标题栏里）
+     · 失焦瞬间鼠标就不在内容区 → 立即淡出（immediateHideRef，见上）
+     · 失焦后鼠标移出内容区 → 3 秒倒计时到点淡出
+     · 未激活时鼠标移入内容区 → 立即恢复并取消倒计时 */
+  const titlebarShown = focused || hovered || settingsOpen || offsetDraft !== null
   useEffect(() => {
     if (titlebarShown) {
+      immediateHideRef.current = false
       setTitlebarHidden(false)
       return
     }
-    const timer = setTimeout(() => setTitlebarHidden(true), SUBTITLE_TITLEBAR_HIDE_DELAY)
+    const immediate = immediateHideRef.current
+    immediateHideRef.current = false
+    const timer = setTimeout(
+      () => setTitlebarHidden(true),
+      immediate ? 0 : SUBTITLE_TITLEBAR_HIDE_DELAY
+    )
     return () => clearTimeout(timer)
   }, [titlebarShown])
 
