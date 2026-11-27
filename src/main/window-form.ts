@@ -224,11 +224,13 @@ function exitMini(win: BrowserWindow, store: ConfigStore): void {
   /* 迷你态没有改过 x/y，直接沿用即可 */
   const target = { x: miniBounds.x, y: miniBounds.y }
 
-  // 顺序：先松上限、再松下限，最后摆尺寸 —— 反过来会被旧的 min/max 卡住
+  // 顺序：**先恢复缩放能力**（Linux resizable:false 会把尺寸写死，之后 min/max
+  // 与 setBounds 都被它挡住 —— setMiniFormLayout 已验证的 true→松→摆 同款手法），
+  // 再松上限、松下限，最后摆尺寸 —— 反过来会被旧的 min/max 卡住
+  win.setResizable(true)
   const { workArea } = screen.getDisplayNearestPoint({ x: target.x, y: target.y })
   win.setMaximumSize(workArea.width, workArea.height)
   win.setMinimumSize(MIN_WIDTH, MIN_HEIGHT)
-  win.setResizable(true)
   win.setBounds({ x: target.x, y: target.y, width, height })
   /*
    * 队列浮层刚收起时，合成器手里还有一次在途的 resize；紧跟其后的 setBounds
