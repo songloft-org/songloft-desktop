@@ -29,7 +29,7 @@ const M_WIN_ACTIONS =
  * `.m-body:has(.m-h:hover)` 判据以 opacity 切换（元素常驻，无 display 切换）。
  */
 const M_INFO =
-  'm-info flex h-[45px] min-w-0 flex-1 items-center pl-2 pr-1 transition-opacity duration-150'
+  'm-info ml-[45px] flex h-[45px] min-w-0 flex-1 items-center pl-2 pr-1 transition-opacity duration-150'
 /* 信息层内容（歌曲 + 时间）：opacity 由 base.css 的 .m-body:has(.m-h:hover) 判据压到 0（元素常驻，不是 display 切换） */
 const M_D = 'm-d items-center flex gap-[3px] h-full w-full'
 const M_SONG =
