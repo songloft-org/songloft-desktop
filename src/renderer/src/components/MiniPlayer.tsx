@@ -20,11 +20,15 @@ const M_COVER =
 const M_TOP =
   'm-top [&_.icon]:h-2.5 [&_.icon]:stroke-[2] [&_.icon]:w-2.5 [&_button:hover]:text-ink [&_button]:text-ink-3 [&_button]:grid [&_button]:h-[13px] [&_button]:place-items-center [&_button]:w-3.5 items-center flex gap-1.5 h-[13px] justify-end left-[45px] pr-1.5 absolute right-0 top-0 z-2'
 /*
- * 交互带：中栏 + 播放控件整行，整块退出拖拽区（旧版 .mini-stage 的「能操作的洞」同款）——
- * 悬停换层与点钮都只在这一行里成立；带上下的空带、封面仍是拖拽区。
+ * 底层交互带（用户拍板的两层规划）：中栏 + 播放控件整行。**不再整带 no-drag**——
+ * 歌曲信息 / 时间落在 .titlebar 拖拽区内（可拖窗），常显按钮由 base.css 的
+ * `.titlebar button` 规则摘出。控制层（.m-h）与进度条各自显式 no-drag。
+ * ★ 显形判据的连带效果：drag 区内 :hover 不生效（base.css 的历史教训），悬浮
+ *   歌曲信息 / 时间不再点亮 .m-body:hover —— 控制层只在悬浮到（no-drag 的）
+ *   按钮行时显形，正是「仅在鼠标悬浮到按钮组时显示」。
  */
 const M_BODY =
-  'm-body [&:hover_.m-transient]:grid items-center flex gap-1 h-[45px] left-[45px] absolute px-2 py-0 right-0 top-0 [-webkit-app-region:no-drag]'
+  'm-body [&:hover_.m-transient]:grid items-center flex gap-1 h-[45px] left-[45px] absolute px-2 py-0 right-0 top-0'
 /* 常态两行：换面时由 base.css 的判据把 opacity 压到 0（元素常驻，不是 display 切换） */
 const M_D = 'm-d items-center flex gap-[3px] h-full w-full'
 const M_SONG =
@@ -36,9 +40,12 @@ const M_TIME =
  * absolute inset-0 铺满中栏，默认 opacity:0 且不拦事件；判据命中时淡入并交还指针。
  * ★ 与旧版一致用 **opacity 淡入**而不是 display 切换 —— 两层都常驻布局，没有元素
  *   增删，Chromium 的 hover 链不会因换面被重算，也就没有闪烁问题。
+ * ★ 整层显式 no-drag（用户两层规划：控制层属上层不可拖区）：层内混着自定义滑条
+ *   （Slider 是 role=slider 的 div，不在 `.titlebar button/input` 规则射程内），
+ *   必须整层摘出拖拽区，音量拖动才到得了指针事件。
  */
 const M_H =
-  'm-h absolute inset-0 z-2 flex items-center gap-[3px] opacity-0 pointer-events-none transition-opacity duration-150'
+  'm-h absolute inset-0 z-2 flex items-center gap-[3px] opacity-0 pointer-events-none transition-opacity duration-150 [-webkit-app-region:no-drag]'
 const M_BTN_LIKE = `m-btn m-fade [&.on_.icon]:fill-current ${MBTN_CORE}`
 const M_BTN_MODE = `m-btn mode-on m-transient text-ink-2 ${MBTN_CORE_HIDDEN}`
 const M_BTN_CAST = `m-btn m-transient ${MBTN_CORE_HIDDEN}`
@@ -50,8 +57,10 @@ const M_MUTE =
   'm-mute cursor-pointer grid flex-none h-4.5 place-items-center w-4.5 [&_.icon]:h-3.5 [&_.icon]:w-3.5 [&.on]:text-accent text-ink-2'
 
 /*
- * 整条都是窗口拖拽区（封面 + 按钮之外的空白都能拖窗口）；
- * 里面的 button 由 base.css 的 `.titlebar button` 规则统一 no-drag，保证可点。
+ * 整条是窗口拖拽区基线（.titlebar drag），按用户两层规划分派：
+ * · 底层可拖：封面、歌曲信息、时间（无显式 app-region，落在基线内）；
+ * · 上层不可拖：进度条与控制层各自显式 no-drag（见 M_PROG / M_H），常显按钮
+ *   由 base.css 的 `.titlebar button` 规则统一摘出，按钮操作不触发拖窗。
  * ★ 阴影与主播放器同一套：不自绘外阴影（已撤）—— 窗口矩形 = 可见面，
  *   投影交给系统（窗口 hasShadow，见 windows.ts / mini-window.ts / window-form.ts）。
  */
@@ -64,7 +73,7 @@ const MINI_PLAYER =
  * ★ 未接真实状态时（原型演示）保持 44% 的静态填充，视觉与原稿一致。
  */
 const M_PROG =
-  "m-prog group/prog [&_i]:bg-accent [&_i]:block [&_i]:h-full [&_i]:relative [&_i::after]:bg-accent [&_i::after]:content-[''] [&_i::after]:h-1.5 [&_i::after]:absolute [&_i::after]:rounded-full [&_i::after]:right-[-3px] [&_i::after]:top-[-1.5px] [&_i::after]:w-1.5 [&_i::after]:opacity-0 group-data-[scrubbing=true]/prog:[&_i::after]:opacity-100 group-hover/prog:[&_i::after]:opacity-100 before:absolute before:-bottom-0.5 before:content-[''] before:left-0 before:right-0 before:-top-1 bg-line bottom-0 cursor-pointer h-[3px] left-0 absolute right-0 z-4 [touch-action:none]"
+  "m-prog group/prog [&_i]:bg-accent [&_i]:block [&_i]:h-full [&_i]:relative [&_i::after]:bg-accent [&_i::after]:content-[''] [&_i::after]:h-1.5 [&_i::after]:absolute [&_i::after]:rounded-full [&_i::after]:right-[-3px] [&_i::after]:top-[-1.5px] [&_i::after]:w-1.5 [&_i::after]:opacity-0 group-data-[scrubbing=true]/prog:[&_i::after]:opacity-100 group-hover/prog:[&_i::after]:opacity-100 before:absolute before:-bottom-0.5 before:content-[''] before:left-0 before:right-0 before:-top-1 bg-line bottom-0 cursor-pointer h-[3px] left-0 absolute right-0 z-4 [touch-action:none] [-webkit-app-region:no-drag]"
 
 /** 单个迷你播放器条（原稿五个实例的公共结构；hover 换面全靠 class 串里的 CSS 变体，无需 JS） */
 export function MiniBar({
@@ -287,9 +296,9 @@ export function MiniBar({
       <div
         ref={progRef}
         className={M_PROG}
-        /* 进度条自己有一套 pointer scrub（按住就动）。原 data-nodrag 标记是给
-           舞台化宿主的拖动准入（useFreeDrag）用的，该机制已随「舞台 = 条块、
-           无位移」退役 —— 无人消费的标记一并撤掉。 */
+        /* 进度条自己有一套 pointer scrub（按住就动）。用户两层规划：进度条属
+           上层不可拖区 —— 显式 no-drag（M_PROG 串里）让它退出 .titlebar 拖拽
+           基线，scrub 的指针事件才到得了这里。 */
         data-scrubbing={scrubRatio !== null}
         role={canScrub ? 'slider' : undefined}
         tabIndex={canScrub ? 0 : undefined}
