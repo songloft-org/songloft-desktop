@@ -434,8 +434,12 @@ export const SUBTITLE_FONT_SIZE_MAX = 64
 /** 歌词窗显示行数的范围：1 = 仅当前句；2 = 当前句 + 下一句；3 = 上一句 + 当前句 + 下一句 */
 export const SUBTITLE_LINES_MIN = 1
 export const SUBTITLE_LINES_MAX = 3
-/** 标题栏不透明度的地板（%）：需求明说「不低于 70%」——拖拽把手太透会抓不住 */
-export const SUBTITLE_TITLEBAR_OPACITY_FLOOR = 70
+/**
+ * 标题栏显示期间两块背景（标题栏 / 内容区）统一的不透明度地板（%）：
+ * 半透明挂件透出桌面没问题，透过头字底下的桌面就花了看不清字。只动背景 ——
+ * 文字永远 100% 实色；标题栏藏起后内容区回归用户自己的 subtitleBgOpacity。
+ */
+export const SUBTITLE_TITLEBAR_OPACITY_FLOOR = 50
 /**
  * 歌词窗失焦后标题栏的隐藏延迟（ms）：窗口失去焦点开始计时，3 秒后标题栏
  * 平滑淡出到全透明；期间窗口重新拿回焦点（或菜单开着 / 偏移量在编辑）就取消。

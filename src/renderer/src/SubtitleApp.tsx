@@ -38,9 +38,8 @@ const COLOR_FALLBACK = '#888888'
 
 /** 设置菜单宽度（与 base.css .subtitle-menu 的 width 同值，改时两边同步） */
 const MENU_WIDTH = 260
-/** 菜单与齿轮按钮之间的缝：要大到菜单顶边不钻进标签（h-[37px]）底下 —— 齿轮在
-    标签里垂直居中，按钮底边离标签底边还差几像素，8px 刚好清过 */
-const MENU_GAP = 8
+/** 菜单与齿轮按钮之间的缝：从按钮正下方展开、盖过整行标题栏的下半部 */
+const MENU_GAP = 4
 
 /** 当前 CSS zoom（uiScale）：尺寸上报要在这个倍率上换算 */
 function currentZoom(): number {
@@ -54,14 +53,12 @@ function currentZoom(): number {
  *   状态都不持有 —— 所以不 import usePlayer（那份东西在这一窗会指向镜像/核心，都是多余）。
  *   快照恒为三行，显示几行由 subtitleLyricLines 决定（渲染层自行取舍，主进程不参与）。
  *
- * ★ 布局是「舞台 = 标签 + 字幕卡」：舞台（.subtitle-stage）是一片**完全透明的 grid
- *   容器**，宽度恒等于 SUBTITLE_WIDTH、高度由内容撑出 —— 第 1 行是标题栏（透明
- *   衬底上居中的一条标签页式操作条，下沿与下方字幕卡片连成一体），第 2 行是字幕
- *   卡片（只剩歌词，屏幕位置恒定不随菜单开合移动）；设置菜单是**悬浮叠加层**，
- *   横跨两行叠在上方（见 base.css）：从标签里的齿轮正下方向下展开、盖在字幕之上，
- *   比卡片高出的部分把舞台（窗口）向下撑大、菜单完全可见 —— 全部纯 CSS，没有任何
- *   JS 测量或几何计算。ResizeObserver 只量舞台上报 subtitle.layout（窗口尺寸
- *   只有主进程改得动，这是绕不开的唯一一份 JS）。
+ * ★ 布局是「舞台 = 字幕卡」：舞台（.subtitle-stage）是一片**完全透明的 grid 容器**，
+ *   宽度恒等于 SUBTITLE_WIDTH、高度由内容撑出 —— 字幕卡（整行标题栏 + 歌词）铺满
+ *   舞台；设置菜单是**悬浮叠加层**，与字幕卡叠放在同一 grid 格（见 base.css）：
+ *   从标题栏里的齿轮正下方向下展开、盖在字幕之上，比卡片高出的部分把舞台（窗口）
+ *   向下撑大、菜单完全可见 —— 全部纯 CSS，没有任何 JS 测量或几何计算。ResizeObserver
+ *   只量舞台上报 subtitle.layout（窗口尺寸只有主进程改得动，这是绕不开的唯一一份 JS）。
  *
  * ★ 舞台、标题栏与字幕块都是**系统级拖窗把手**（app-region drag，见 base.css）：
  *   拖哪里 = 合成器移动整个窗口。窗口除可见面外全透明，视觉上「拖块」与「拖窗」
@@ -69,15 +66,16 @@ function currentZoom(): number {
  *   不会撞墙（拖动由合成器执行，没有「指针出 surface 断流」这回事）。标题栏最左
  *   的 grip 是拖动把手的视觉锚点；按钮各自摘出拖拽区。
  *
- * ★ 标题栏与歌词背景**两块底色、两个透明度**：
- *   · 歌词背景 = subtitleBgOpacity，用户说了算（可以透到 0）；
- *   · 标题栏 = max(subtitleBgOpacity, 70%) —— 跟随背景但不低于 70%：拖拽把手太透抓不住。
+ * ★ 标题栏与歌词背景**两块底色、一个地板**：subtitleBgOpacity 是用户值；标题栏
+ *   显示期间两块背景都钳在不低于 50%（半透明挂件透出桌面没问题，透过头字就花了）
+ *   —— 只动背景，文字永远 100% 实色；标题栏藏起后内容区回归用户值（可透到 0）。
  *
  * ★ 标题栏显隐状态机（悬浮 = DOM mouseenter/mouseleave，只在窗口未激活时可测，
  *   见 base.css 的 .subtitle-unfocused）：
- *   有焦点 / 悬浮 / 菜单 / 编辑偏移量任一成立即常显；失焦立即淡出（渲染层在
- *   失焦那一刻对鼠标位置一无所知，先按不在内容区处理），未激活后鼠标移出
- *   内容区 3 秒淡出、移入立即恢复 —— 全程 opacity 渐变，无瞬隐。
+ *   有焦点 / 拖动中（主进程 move 信号）/ 悬浮 / 菜单 / 编辑偏移量任一成立即常显；
+ *   失焦与鼠标移出同走 3 秒倒计时（拖窗按下那一刻也会失焦，立即隐藏会让标题栏
+ *   拖到一半消失，见 IPC.onSubtitleDragging 注），未激活时移入立即恢复 ——
+ *   全程 opacity 渐变，无瞬隐。
  *
  * ★ 为什么悬浮不在主进程轮询光标求交：原生 Wayland 下窗口的**实际位置只有合成器
  *   知道**（客户端无法得知，getBounds 只是自己当初的请求值）—— 拿它算「光标在不
@@ -203,11 +201,18 @@ export function SubtitleApp() {
 
   const settings = useSettings((s) => s.settings)
 
-  const bgOpacity = clamp(settings.subtitleBgOpacity, 0, 100) / 100
+  const userBg = clamp(settings.subtitleBgOpacity, 0, 100) / 100
+  /* 标题栏显示期间两块背景（标题栏 / 内容区）都有 50% 的地板（用户值更高就随
+     用户），标题栏藏起后内容区回归用户值 —— 只动背景，文字永远 100% 实色。
+     地板切换发生在 .is-hidden 置位那一刻，与标题栏的淡出同步（background-color
+     各有 250ms 渐变，见 base.css），不会猛跳一档。 */
+  const bgOpacity = titlebarHidden
+    ? userBg
+    : Math.max(userBg, SUBTITLE_TITLEBAR_OPACITY_FLOOR / 100)
   const fs = clamp(settings.subtitleFontSize, SUBTITLE_FONT_SIZE_MIN, SUBTITLE_FONT_SIZE_MAX)
   /* 显示行数：1 = 仅当前句；2 = 当前句 + 下一句；3 = 上一句 + 当前句 + 下一句 */
   const lines = clamp(settings.subtitleLyricLines, SUBTITLE_LINES_MIN, SUBTITLE_LINES_MAX)
-  /* 标题栏跟随背景透明度，但钳在地板上（70%）——拖拽把手太透抓不住 */
+  /* 标题栏跟随同一地板（隐藏态无所谓 —— CSS 的 opacity:0 兜底） */
   const titlebarOpacity = Math.max(bgOpacity, SUBTITLE_TITLEBAR_OPACITY_FLOOR / 100)
 
   /* 两档颜色：「跟随」指向主题 token（明暗 / 换肤自动跟着变），自定义用存的那个色 */
@@ -318,18 +323,24 @@ export function SubtitleApp() {
       onMouseEnter={() => setHovered(true)}
       onMouseLeave={() => setHovered(false)}
     >
-      {/* 标题栏：透明衬底上居中的一条**标签页式操作条** —— 标签上圆角、去底边、
-          向下探 1px 盖住卡片顶边（-mb-px），与下方歌词卡片连成一体；不全宽、
-          左右留舞台余量、min-w 保证不太窄。最左侧的 grip 是拖动图标（纯装饰：
-          整条仍是 app-region drag 把手，拖它 / 拖标签 / 拖两侧衬底都 = 合成器
-          移窗，见 base.css）；按钮各自摘出拖拽区。关闭按钮移除 —— 关歌词窗走
-          主窗口那颗按钮。窗口失焦 3 秒整条淡出（.is-hidden，见 base.css），
-          拿回焦点 / 菜单 / 编辑偏移量都会复位常显。 */}
+      {/* 字幕卡片：标题栏（整行）+ 歌词区。整块是系统级拖窗把手（app-region drag，
+          见 base.css）：拖它 = 合成器移动整个窗口，一次手势可达屏幕任意位置（包括
+          屏幕顶部边缘）。标题栏显示期间两块背景都有 50% 地板（用户值更高就随
+          用户），文字永远实色；不带阴影 —— 窗口 = 舞台尺寸，阴影必然被边缘裁掉，
+          带了只会在菜单撑高窗口时露下半圈。 */}
       <div
-        className={`subtitle-titlebar flex flex-none items-start justify-center${titlebarHidden ? ' is-hidden' : ''}`}
+        className="subtitle-card select-none overflow-hidden rounded-[10px] border"
+        style={{
+          background: `rgba(var(--lyr-bg-rgb), ${bgOpacity})`,
+          borderColor: 'rgba(var(--lyr-brd-rgb), 0.08)'
+        }}
       >
+        {/* 标题栏（整行）：系统级拖窗把手，最左 grip 是拖动图标的视觉锚点；
+            按钮各自摘出拖拽区（no-drag），click 不被吞。失焦 / 鼠标移出 3 秒
+            整条淡出（.is-hidden，见 base.css），拿回焦点 / 拖动 / 菜单 / 编辑
+            偏移量都会复位常显。 */}
         <div
-          className="subtitle-tab relative z-10 -mb-px flex h-[37px] min-w-[240px] items-center gap-1 rounded-t-[10px] border border-b-0 px-2"
+          className={`subtitle-titlebar flex h-9 flex-none items-center gap-1 border-b px-2.5 py-[7px]${titlebarHidden ? ' is-hidden' : ''}`}
           style={{
             background: `rgba(var(--lyr-bg-rgb), ${titlebarOpacity})`,
             borderColor: 'rgba(var(--lyr-brd-rgb), 0.08)'
@@ -405,18 +416,7 @@ export function SubtitleApp() {
             </button>
           </Tooltip>
         </div>
-      </div>
 
-      {/* 字幕卡片：三行歌词（标题栏已拆出去做标签）。顶边中部那条 1px 边框被标签
-          盖住（标签 -mb-px 探下来），视觉上标签与卡片连成一体；不带阴影 —— 窗口
-          = 舞台尺寸，阴影必然被边缘裁掉，带了只会在菜单撑高窗口时露下半圈。 */}
-      <div
-        className="subtitle-card select-none overflow-hidden rounded-[10px] border"
-        style={{
-          background: `rgba(var(--lyr-bg-rgb), ${bgOpacity})`,
-          borderColor: 'rgba(var(--lyr-brd-rgb), 0.08)'
-        }}
-      >
         {/* 歌词区：按 subtitleLyricLines 显示 1–3 行（上一句 / 当前句 / 下一句），
             当前句略大一号；行数少了窗口随之变矮（舞台高度由内容撑出） */}
         <div className="flex flex-none flex-col items-stretch px-5">
@@ -476,9 +476,9 @@ export function SubtitleApp() {
         </div>
       </div>
 
-      {/* 设置菜单（点击齿轮弹出的悬浮菜单）：横跨标题栏与卡片两行、叠在上层，
-          左缘对齐齿轮、顶边紧贴标签下沿（menuPos），就地向下展开盖在字幕上；
-          标签露在菜单外面，随时可点齿轮收回。
+      {/* 设置菜单（点击齿轮弹出的悬浮菜单）：与字幕卡叠放在同一 grid 格、盖在上层，
+          左缘对齐齿轮、顶边紧贴按钮下方（menuPos），就地向下展开盖在字幕上；
+          标题栏上半部露在菜单外面，随时可点齿轮收回。
           舞台随菜单实际高度自动撑大（纯 CSS grid，见 base.css）。 */}
       {settingsOpen ? (
         <div
