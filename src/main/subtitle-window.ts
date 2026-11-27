@@ -139,10 +139,16 @@ function applyBounds(layout: SubtitleLayout): void {
   const targetW = Math.min(width, workArea.width)
   const targetH = Math.min(height, workArea.height)
 
+  /* 平时 resizable:false（xdg_toplevel min=max 写死，合成器不提供边缘缩放 ——
+     见构造注），编程改尺寸在这份「写死」下会被 WM 挡回去（mini-window.ts 踩过的
+     老坑），所以摆窗的瞬间临时放开、摆完立刻收回。三步顺序（松下限 → 摆上限 →
+     摆尺寸再收下限）不变。 */
+  win.setResizable(true)
   win.setMinimumSize(1, 1)
   win.setMaximumSize(targetW, targetH)
   win.setBounds({ x, y, width: targetW, height: targetH })
   win.setMinimumSize(targetW, targetH)
+  win.setResizable(false)
 }
 
 /**
@@ -232,8 +238,14 @@ export function openSubtitleWindow(): void {
      */
     skipTaskbar: true,
     /*
-     * resizable: true + 每次 applyBounds 把 min=max 钉回去 —— 与 mini-window.ts 完全同一套
-     * 理由（Linux 上 resizable:false 会把尺寸提示一次性写死，之后主进程改尺寸会被 WM 挡回去）。
+     * resizable: true 起步（构造期的 setBounds 要它），**窗口一建好立刻
+     * setResizable(false)**（见下面创建完的第一条语句与 applyBounds 注）：
+     * ★ 为什么平时必须 false —— Wayland 的合成器（mutter / libdecor）对
+     *   resizable 窗口在整圈窗口边缘提供**原生缩放命中区**：上下缘出现系统
+     *   缩放光标、边缘按下被合成器抢当缩放手势、到不了网页 —— 右缘自绘的
+     *   宽度手柄就死在这一层上（hasShadow:false 挡不住它，实测无效）。
+     *   false 之后 xdg_toplevel 的 min=max 写死、合成器不再提供缩放交互，
+     *   边缘事件全部归网页。编程改尺寸走 applyBounds 的临时放开，见下。
      * maximizable / fullscreenable 关死：桌面歌词没有这两个语义。
      */
     resizable: true,
@@ -250,6 +262,14 @@ export function openSubtitleWindow(): void {
   })
 
   subtitleWindow = win
+
+  /*
+   * 建好立刻收回缩放能力（平时 resizable:false，理由见上面构造注）：构造期那句
+   * resizable:true 只服务构造参数自带的初始摆位。false 之后合成器不再提供整圈
+   * 边缘的缩放命中区 —— 上下缘不再出现系统缩放光标、边缘事件全部归网页（右缘
+   * 自绘宽度手柄才收得到事件）；此后每次改尺寸都走 applyBounds 的临时放开。
+   */
+  win.setResizable(false)
 
   // 与主窗口同一条导航围栏
   win.webContents.setWindowOpenHandler(({ url }) => {
