@@ -344,6 +344,12 @@ export function SubtitleApp() {
               <Icon name="i-gear" />
             </button>
           </Tooltip>
+          {/* 分隔符：置顶 / 设置是窗体操作，± / 偏移量是歌词微调 —— 两组之间画一道竖线
+              （与 PlayerBar 的 divider 同一套：1px 竖线、行内高度；色用字幕自己的边框变量） */}
+          <span
+            className="mx-0.5 h-3.5 w-px flex-none"
+            style={{ background: 'rgba(var(--lyr-brd-rgb), 0.35)' }}
+          />
           {/* 进度微调 ±：settings 面板开都不用开，亮起跟不住/抢跑时直接在标题栏挪；
               中间的数值框直接显示当前偏移量、也可手动填写（Enter / 失焦生效） */}
           <Tooltip content={`歌词提前 0.5 秒`}>
