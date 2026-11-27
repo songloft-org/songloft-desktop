@@ -521,6 +521,66 @@ html[data-mini='true'] #root {
   width: 260px;
   -webkit-app-region: no-drag;
 }
+/* ── 歌词行跑马灯（SubtitleApp 的 MarqueeLine）：宽度装不下就在行内滚动，
+   绝不省略号截断。溢出判定在 JS（内层 scrollWidth > 外层 clientWidth），
+   外层挂 data-scroll：对齐从 center 换 start（溢出时居中会让句首被裁掉），
+   内层起动画 —— 位移量 / 时长按溢出像素由 JS 写进 CSS 变量，速度 35px/s。 */
+.subtitle-marquee {
+  overflow: hidden;
+  text-align: center;
+}
+.subtitle-marquee[data-scroll='true'] {
+  text-align: start;
+}
+.subtitle-marquee-inner {
+  display: inline-block;
+  white-space: nowrap;
+}
+.subtitle-marquee[data-scroll='true'] .subtitle-marquee-inner {
+  animation: subtitle-marquee var(--marquee-dur, 10s) linear infinite;
+}
+@keyframes subtitle-marquee {
+  0%,
+  10% {
+    transform: translateX(0);
+  }
+  45%,
+  55% {
+    transform: translateX(var(--marquee-shift, 0px));
+  }
+  90%,
+  100% {
+    transform: translateX(0);
+  }
+}
+/* 宽度手柄（卡片右缘竖条）：拖它调整字幕宽度 —— 字幕窗唯一可拖的几何维度，
+   高度由字号与行数自动算出，**没有**高度手柄 / 高度光标。no-drag 摘出拖拽区
+   才有指针事件（拖拽区吞一切，见 base.css 各处同款教训）；ew-resize 双向
+   箭头光标，hover 时亮主题色提示可抓。 */
+.subtitle-resize {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  display: flex;
+  width: 10px;
+  align-items: center;
+  justify-content: flex-end;
+  padding-right: 2px;
+  cursor: ew-resize;
+  -webkit-app-region: no-drag;
+}
+.subtitle-resize::before {
+  content: '';
+  height: 40%;
+  width: 3px;
+  border-radius: 2px;
+  background: rgba(var(--lyr-brd-rgb), 0.45);
+  transition: background 150ms;
+}
+.subtitle-resize:hover::before {
+  background: var(--color-accent);
+}
 /* 偏移量输入框编辑期间（.subtitle-editing）/ 设置菜单开着（.subtitle-menu-open）
    时（两个 class 都挂在舞台上，JSX 按状态切换）：字幕块转 no-drag —— drag 区
    吞掉所有指针事件（点歌词区连 blur 都不会发生，输入框退不出编辑态、菜单也

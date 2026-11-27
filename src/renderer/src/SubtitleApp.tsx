@@ -10,7 +10,8 @@ import {
   SUBTITLE_CONTENT_OPACITY_FLOOR,
   SUBTITLE_TITLEBAR_HIDE_DELAY,
   SUBTITLE_TITLEBAR_OPACITY_FLOOR,
-  SUBTITLE_WIDTH,
+  SUBTITLE_WIDTH_MAX,
+  SUBTITLE_WIDTH_MIN,
   type AppSettings,
   type SubtitleLyricState
 } from '@shared/ipc'
@@ -55,11 +56,19 @@ function currentZoom(): number {
  *   快照恒为三行，显示几行由 subtitleLyricLines 决定（渲染层自行取舍，主进程不参与）。
  *
  * ★ 布局是「舞台 = 字幕卡」：舞台（.subtitle-stage）是一片**完全透明的 grid 容器**，
- *   宽度恒等于 SUBTITLE_WIDTH、高度由内容撑出 —— 字幕卡（整行标题栏 + 歌词）铺满
+ *   宽度 = 用户拖右缘手柄调出来的 subtitleWidth（拖动期间由拖宽状态实时接管）、高度
+ *   由内容撑出（字号 × 行数，不给拖高的余地）—— 字幕卡（整行标题栏 + 歌词）铺满
  *   舞台；设置菜单是**悬浮叠加层**，与字幕卡叠放在同一 grid 格（见 base.css）：
  *   从标题栏里的齿轮正下方向下展开、盖在字幕之上，比卡片高出的部分把舞台（窗口）
  *   向下撑大、菜单完全可见 —— 全部纯 CSS，没有任何 JS 测量或几何计算。ResizeObserver
  *   只量舞台上报 subtitle.layout（窗口尺寸只有主进程改得动，这是绕不开的唯一一份 JS）。
+ *
+ * ★ 宽度可拖（标题栏右缘手柄，ew-resize）：按下记起点，move 里把新宽度写进
+ *   dragWidth → 舞台宽度变 → RO 把新宽度上报主进程摆窗口 —— 窗口跟着指针长 / 缩，
+ *   松手落盘 subtitleWidth。高度没有手柄：它永远由内容自动算出。
+ *
+ * ★ 歌词行**不省略号截断**：宽度不足以完整显示时在行内来回滚动（MarqueeLine，
+ *   JS 量溢出 + CSS 动画，溢出量与时长写进 CSS 变量；拖宽时随开随停）。
  *
  * ★ 舞台、标题栏与字幕块都是**系统级拖窗把手**（app-region drag，见 base.css）：
  *   拖哪里 = 合成器移动整个窗口。窗口除可见面外全透明，视觉上「拖块」与「拖窗」
@@ -129,6 +138,13 @@ export function SubtitleApp() {
    * dragging 注）—— 长拖中途不再被 3 秒倒计时藏掉。
    */
   const [dragging, setDragging] = useState(false)
+  /**
+   * 拖宽手柄时的实时宽度（null = 不在拖）。舞台宽度 = 它 ?? 设置值：拖动期间覆盖
+   * 设置值、RO 随之把新宽度上报主进程摆窗口；松手落盘 subtitleWidth 后要**等设置
+   * 真正落回 store 再撤覆盖**（settings.patch 走 IPC 不是乐观更新，立即撤会让舞台
+   * 闪回旧宽、窗口跟着抖两下）。
+   */
+  const [dragWidth, setDragWidth] = useState<number | null>(null)
 
   /* 窗口失焦（点了别的应用 / 本应用其它窗口）时主动退出编辑态并收起菜单：输入框
      的 DOM focus 还挂着，:focus 底线不会自己灭，必须手动 blur（触发 onBlur 提交清理）。
@@ -206,6 +222,11 @@ export function SubtitleApp() {
 
   const settings = useSettings((s) => s.settings)
 
+  /* 舞台宽度：拖宽手柄期间用实时值，其余时候用设置值（clamp 防旧数据越界）。
+     高度不在其中 —— 由字号与行数撑出，主进程按上报值钉死 min=max，不可拖。 */
+  const stageWidth =
+    dragWidth ?? clamp(settings.subtitleWidth, SUBTITLE_WIDTH_MIN, SUBTITLE_WIDTH_MAX)
+
   const userBg = clamp(settings.subtitleBgOpacity, 0, 100) / 100
   /* 显隐两态的透明度规则相互独立：
      · 显示态：标题栏 / 内容区两块背景**各画各的、互不叠加**（见 .subtitle-card
@@ -253,15 +274,21 @@ export function SubtitleApp() {
   }, [])
 
   /* 测齿轮按钮的几何（相对舞台 = offsetParent，见舞台上的 relative）：
-     左对齐优先，右侧放不下改右对齐；顶边紧贴按钮下方。mount 一次即可 */
+     左对齐优先，右侧放不下改右对齐；顶边紧贴按钮下方。mount 一次 + 窗口宽度
+     一变重算 —— 宽度可拖之后，左/右对齐的判定随窗口宽度翻转。 */
   useLayoutEffect(() => {
-    const gear = gearRef.current
-    const stage = stageRef.current
-    if (!gear || !stage) return
-    const gearRight = gear.offsetLeft + gear.offsetWidth
-    const left =
-      gearRight + MENU_WIDTH <= stage.offsetWidth ? gear.offsetLeft : gearRight - MENU_WIDTH
-    setMenuPos({ left, top: gear.offsetTop + gear.offsetHeight + MENU_GAP })
+    const measure = (): void => {
+      const gear = gearRef.current
+      const stage = stageRef.current
+      if (!gear || !stage) return
+      const gearRight = gear.offsetLeft + gear.offsetWidth
+      const left =
+        gearRight + MENU_WIDTH <= stage.offsetWidth ? gear.offsetLeft : gearRight - MENU_WIDTH
+      setMenuPos({ left, top: gear.offsetTop + gear.offsetHeight + MENU_GAP })
+    }
+    measure()
+    window.addEventListener('resize', measure)
+    return () => window.removeEventListener('resize', measure)
   }, [])
 
   /* 尺寸一变就报给主进程（菜单展开撑高舞台、字号变化都算）：
@@ -283,9 +310,7 @@ export function SubtitleApp() {
     return () => ro.disconnect()
   }, [])
 
-  const patch = (p: Partial<AppSettings>): void => {
-    void useSettings.getState().patch(p)
-  }
+  const patch = (p: Partial<AppSettings>): Promise<void> => useSettings.getState().patch(p)
 
   /* 标题栏那对 ± 的共用步进：与设置面板「进度微调」同一 clamp 口径 */
   const nudgeOffset = (dir: 1 | -1): void => {
@@ -298,6 +323,36 @@ export function SubtitleApp() {
     })
   }
 
+  /* 宽度手柄（卡片右缘竖条）：按下记起点，move 里换算新宽度（clamp 到设置范围）
+     写进 dragWidth —— 舞台宽度变、RO 随之把新宽度上报、窗口跟着指针长 / 缩。
+     松手落盘 subtitleWidth，等设置真正落回 store 再撤拖宽覆盖（见 dragWidth 注，
+     settings.patch 走 IPC 不是乐观更新，立即撤会让舞台闪回旧宽、窗口抖两下）。
+     高度没有对应的手柄：字幕高度永远由字号与行数自动算出，不给拖的余地。 */
+  const dragStartRef = useRef<{ x: number; w: number } | null>(null)
+  const onResizeStart = (e: React.PointerEvent<HTMLDivElement>): void => {
+    e.preventDefault()
+    dragStartRef.current = { x: e.clientX, w: stageWidth }
+    setDragWidth(stageWidth)
+    e.currentTarget.setPointerCapture(e.pointerId)
+  }
+  const onResizeMove = (e: React.PointerEvent<HTMLDivElement>): void => {
+    const s = dragStartRef.current
+    if (!s) return
+    setDragWidth(clamp(s.w + (e.clientX - s.x), SUBTITLE_WIDTH_MIN, SUBTITLE_WIDTH_MAX))
+  }
+  const onResizeEnd = (): void => {
+    if (!dragStartRef.current) return
+    dragStartRef.current = null
+    const final = dragWidth
+    if (final != null) {
+      void patch({ subtitleWidth: final }).finally(() => {
+        setDragWidth((cur) => (cur === final ? null : cur))
+      })
+    } else {
+      setDragWidth(null)
+    }
+  }
+
   const prev = snap?.prev ?? ''
   const cur = snap?.cur ?? ''
   const next = snap?.next ?? ''
@@ -305,11 +360,6 @@ export function SubtitleApp() {
   /* position 已含用户偏移；words 是当前句的逐字时间轴（纯文本歌词为空数组） */
   const position = snap?.position ?? 0
   const words = snap?.words ?? []
-
-  const rowStyle = (px: number): React.CSSProperties => ({
-    height: `${px}px`,
-    lineHeight: `${px}px`
-  })
 
   return (
     /* 舞台：完全透明的 grid 容器，宽度 = 字幕宽度、高度由内容撑出。
@@ -324,7 +374,7 @@ export function SubtitleApp() {
     <div
       ref={stageRef}
       className={`subtitle-stage relative${offsetDraft !== null ? ' subtitle-editing' : ''}${settingsOpen ? ' subtitle-menu-open' : ''}${focused ? '' : ' subtitle-unfocused'}${titlebarHidden ? ' subtitle-tb-hidden' : ''}`}
-      style={{ width: SUBTITLE_WIDTH }}
+      style={{ width: stageWidth }}
       onMouseEnter={() => setHovered(true)}
       onMouseLeave={() => setHovered(false)}
     >
@@ -338,7 +388,7 @@ export function SubtitleApp() {
           标题栏藏起后边框一并淡出（borderColor 切透明 + 250ms 渐变，见 base.css）
           —— 否则全透的标题栏虽不可见、卡片轮廓还在它外面围一圈空框。 */}
       <div
-        className="subtitle-card select-none overflow-hidden rounded-[10px] border"
+        className="subtitle-card relative select-none overflow-hidden rounded-[10px] border"
         style={{
           borderColor: titlebarHidden ? 'transparent' : 'rgba(var(--lyr-brd-rgb), 0.08)'
         }}
@@ -427,6 +477,7 @@ export function SubtitleApp() {
 
         {/* 歌词区（内容区）：按 subtitleLyricLines 显示 1–3 行（上一句 / 当前句 /
             下一句），当前句略大一号；行数少了窗口随之变矮（舞台高度由内容撑出）。
+            三行都不省略号截断 —— 宽度装不下就在行内滚动（MarqueeLine）。
             底色画在这一层自己身上（与标题栏两块独立底色、互不叠加）：标题栏显示
             期间钳在 50% 地板之上，标题栏藏起后按用户配置值原样渲染（不设下限）；
             藏起后还整块补 10px 全圆角（.subtitle-tb-hidden，见 base.css）——
@@ -436,20 +487,16 @@ export function SubtitleApp() {
           style={{ background: `rgba(var(--lyr-bg-rgb), ${contentBg})` }}
         >
           {lines >= 3 ? (
-            <div
-              className="truncate text-center"
-              style={{ ...rowStyle(fs * 1.5), fontSize: `${fs}px`, color: unplayedColor }}
-            >
+            <MarqueeLine height={fs * 1.5} fontSize={fs} color={unplayedColor} measureKey={prev}>
               {prev}
-            </div>
+            </MarqueeLine>
           ) : null}
-          <div
-            className="truncate text-center font-semibold"
-            style={{
-              ...rowStyle((fs + 4) * 1.5),
-              fontSize: `${fs + 4}px`,
-              color: hasLyric ? playedColor : 'var(--color-ink-3)'
-            }}
+          <MarqueeLine
+            height={(fs + 4) * 1.5}
+            fontSize={fs + 4}
+            color={hasLyric ? playedColor : 'var(--color-ink-3)'}
+            className="font-semibold"
+            measureKey={hasLyric && words.length > 0 ? words.map((w) => w.text).join('') : cur}
           >
             {hasLyric && words.length > 0
               ? /* 逐字亮起：已唱整词上主题色；正在唱的词按区间进度做双色渐变填充；
@@ -479,16 +526,26 @@ export function SubtitleApp() {
                   )
                 })
               : cur || (hasLyric ? '' : '暂无歌词')}
-          </div>
+          </MarqueeLine>
           {lines >= 2 ? (
-            <div
-              className="truncate text-center"
-              style={{ ...rowStyle(fs * 1.5), fontSize: `${fs}px`, color: unplayedColor }}
-            >
+            <MarqueeLine height={fs * 1.5} fontSize={fs} color={unplayedColor} measureKey={next}>
               {next}
-            </div>
+            </MarqueeLine>
           ) : null}
         </div>
+
+        {/* 宽度手柄：贴卡片右缘的竖条，拖它调整字幕宽度（高度没有手柄 —— 高度由
+            字号与行数自动算出，不给拖的余地）。no-drag 摘出拖拽区才有指针事件，
+            ew-resize 双向箭头光标、hover 亮主题色（见 base.css）。宽到装不下时
+            歌词在行内滚动（MarqueeLine），所以拖窄也不会截断文本。 */}
+        <div
+          className="subtitle-resize"
+          title="拖动调整字幕宽度"
+          onPointerDown={onResizeStart}
+          onPointerMove={onResizeMove}
+          onPointerUp={onResizeEnd}
+          onPointerCancel={onResizeEnd}
+        />
       </div>
 
       {/* 设置菜单（点击齿轮弹出的悬浮菜单）：与字幕卡叠放在同一 grid 格、盖在上层，
@@ -509,6 +566,69 @@ export function SubtitleApp() {
           <SubtitleSettings settings={settings} onPatch={patch} />
         </div>
       ) : null}
+    </div>
+  )
+}
+
+/**
+ * 歌词行：宽度不足以完整显示时在行内来回滚动（跑马灯），**绝不省略号截断**。
+ *
+ * 溢出判定（JS 量一次）：内层 nowrap 宽度超出外层可视宽度即给外层挂 data-scroll ——
+ * 外层 text-align 从 center 换 start（溢出时居中会让句首被裁掉，见 base.css），
+ * 内层起 CSS 动画，位移量与时长按溢出像素写进 CSS 变量。量测时机：文本 / 字号
+ * 变化（effect 依赖）与外层尺寸变化（ResizeObserver）—— 拖宽手柄时窗口实时
+ * 变窄变宽，滚动随开随停，收窄也不会出现省略号。
+ */
+function MarqueeLine(props: {
+  height: number
+  fontSize: number
+  color: string
+  className?: string
+  /** 参与溢出量测的文本内容（变化即重新量；逐字行的实色进度不改变宽度，不用进 key） */
+  measureKey: string
+  children: React.ReactNode
+}) {
+  const outerRef = useRef<HTMLDivElement>(null)
+  const innerRef = useRef<HTMLDivElement>(null)
+
+  useLayoutEffect(() => {
+    const outer = outerRef.current
+    const inner = innerRef.current
+    if (!outer || !inner) return
+    const apply = (): void => {
+      const shift = Math.ceil(inner.scrollWidth - outer.clientWidth)
+      if (shift > 0) {
+        outer.dataset.scroll = 'true'
+        // 35px/s 的滚动速度：太快看不清字，太慢等下一轮等到心焦；时长钳在 6–20s
+        const dur = Math.min(20, Math.max(6, shift / 35))
+        inner.style.setProperty('--marquee-shift', `${-shift}px`)
+        inner.style.setProperty('--marquee-dur', `${dur.toFixed(1)}s`)
+      } else {
+        delete outer.dataset.scroll
+        inner.style.removeProperty('--marquee-shift')
+        inner.style.removeProperty('--marquee-dur')
+      }
+    }
+    apply()
+    const ro = new ResizeObserver(apply)
+    ro.observe(outer)
+    return () => ro.disconnect()
+  }, [props.measureKey, props.fontSize])
+
+  return (
+    <div
+      ref={outerRef}
+      className={`subtitle-marquee${props.className ? ` ${props.className}` : ''}`}
+      style={{
+        height: `${props.height}px`,
+        lineHeight: `${props.height}px`,
+        fontSize: `${props.fontSize}px`,
+        color: props.color
+      }}
+    >
+      <div ref={innerRef} className="subtitle-marquee-inner">
+        {props.children}
+      </div>
     </div>
   )
 }
