@@ -478,21 +478,23 @@ html[data-mini='true'] #root {
 /* ── 桌面歌词窗 ──────────────────────────────────────────────────────────────
    舞台（.subtitle-stage，完全透明的 grid 容器）：宽度 = 字幕宽度、高度 =
    max(拖出来的下限, 内容实际高度) —— 文字换行行数变多时容器自动撑开（卡片
-   min-height 见 SubtitleApp 的 minCardHeight 注）。字幕卡（整行标题栏 + 歌词）
-   铺满舞台；设置菜单是**悬浮叠加层**：与字幕卡叠放在同一 grid 格（grid-area:
-   1/1）—— 菜单比卡片高出的部分把舞台（窗口）向下撑大，菜单完全可见不被裁剪
-   —— 纯 CSS 自适应、零 JS 测量。菜单不随舞台拉满宽度：固定 260px（与
-   SubtitleApp 的 MENU_WIDTH 同值）、水平贴 start（摆放由 JSX 的 margin-left /
-   margin-top 控制：左缘对齐齿轮按钮、顶边紧贴按钮下方，从整行标题栏里的齿轮
-   正下方向下展开）。
-   DOM 上菜单在字幕之后，叠放次序自然正确（菜单在上层）。
-   舞台与字幕卡都是系统级拖拽区 —— 拖哪里都是移动整个窗口（合成器执行，Wayland
-   下也一次手势到达任意位置，见 SubtitleApp 文件头）。菜单显式摘出（里面全是
-   滑条 / 拾色器 / 按钮，pointer 交互件不能进拖拽区）。标题栏的按钮另有
-   .subtitle-titlebar button/input 的 no-drag 兜底。 */
+   min-height 见 SubtitleApp 的 minCardHeight 注）。
+   ★ 舞台与字幕卡**永久 no-drag**（默认值，不写 app-region）：drag 区吞掉所有
+   指针事件（mouseenter/mouseleave 在内）—— 块体曾是激活态的拖窗把手，激活时
+   悬浮信号到不了 DOM，标题栏显隐只能靠焦点间接推断，拖动一失焦（Linux 按下
+   drag 区即 blur 的 #34967 类缺陷）就误启动隐藏倒计时。块体摘出 drag 后鼠标
+   事件永远流动，「鼠标在不在这个窗口上」成为可靠电平信号，自动隐藏只看它。
+   代价：拖窗只剩标题栏这一条把手（.subtitle-titlebar 的 drag 不受影响）。
+   设置菜单是**悬浮叠加层**：与字幕卡叠放在同一 grid 格（grid-area: 1/1）——
+   菜单比卡片高出的部分把舞台（窗口）向下撑大，菜单完全可见不被裁剪 —— 纯
+   CSS 自适应、零 JS 测量。菜单不随舞台拉满宽度：固定 260px（与 SubtitleApp
+   的 MENU_WIDTH 同值）、水平贴 start（摆放由 JSX 的 margin-left / margin-top
+   控制：左缘对齐齿轮按钮、顶边紧贴按钮下方，从整行标题栏里的齿轮正下方向下
+   展开）。
+   DOM 上菜单在字幕之后，叠放次序自然正确（菜单在上层）。菜单里的滑条 / 拾色器 /
+   按钮是 pointer 交互件，显式 no-drag（.subtitle-menu 自己那条）。 */
 .subtitle-stage {
   display: grid;
-  -webkit-app-region: drag;
 }
 .subtitle-card {
   grid-area: 1 / 1;
@@ -587,32 +589,10 @@ html[data-mini='true'] #root {
 .subtitle-resize:hover::before {
   background: var(--color-accent);
 }
-/* 偏移量输入框编辑期间（.subtitle-editing）/ 设置菜单开着（.subtitle-menu-open）
-   时（两个 class 都挂在舞台上，JSX 按状态切换）：字幕块转 no-drag —— drag 区
-   吞掉所有指针事件（点歌词区连 blur 都不会发生，输入框退不出编辑态、菜单也
-   收不掉），这两种瞬态下摘掉 drag，点块体任何地方都是普通 DOM 事件（失焦 /
-   document pointerdown 判定点外关闭）。标题栏有自己的 drag 规则
-   （.subtitle-titlebar，不受祖先 no-drag 影响），两种状态下仍可拖窗。 */
-.subtitle-stage.subtitle-editing,
-.subtitle-stage.subtitle-editing .subtitle-card,
-.subtitle-stage.subtitle-menu-open,
-.subtitle-stage.subtitle-menu-open .subtitle-card {
-  -webkit-app-region: no-drag;
-}
-
-/* 窗口未激活（.subtitle-unfocused 挂在舞台上，JSX 按 focused 切换）：舞台与字幕块
-   转 no-drag —— 与上面两种瞬态同一机制，但目的不同：drag 区吞掉所有指针事件
-   （mouseenter/mouseleave 也一样），未激活时摘掉 drag，鼠标悬浮才有 DOM 事件
-   可言，标题栏「未激活悬停即显示 / 移出 3 秒隐藏」的悬浮信号就是它（渲染层
-   测悬浮只有这一条真路：原生 Wayland 下窗口实际位置只有合成器知道，主进程
-   拿 getBounds 求交是在跟幽灵矩形算，见 SubtitleApp 文件头）。
-   代价：未激活时拖块体不能直接拖窗了 —— 按下会先走点击聚焦（GNOME 原生窗口
-   本来就是这个行为），激活后块体转回 drag 区照常单手势拖动。标题栏自己的
-   drag 规则不受影响，未激活时仍可直接拖窗。 */
-.subtitle-stage.subtitle-unfocused,
-.subtitle-stage.subtitle-unfocused .subtitle-card {
-  -webkit-app-region: no-drag;
-}
+/* 块体已永久 no-drag（见 .subtitle-stage 那条的大注）：偏移量编辑（.subtitle-editing）、
+   菜单开合（.subtitle-menu-open）、窗口未激活（.subtitle-unfocused）的老三态
+   no-drag 规则随之退役 —— no-drag 本来就是默认值。悬浮信号（mouseenter /
+   mouseleave）在任何状态下都真实流动，标题栏显隐只看它。 */
 
 /* 桌面应用：输入框与歌词是允许选中与编辑的两处 */
 input,

@@ -75,11 +75,11 @@ function currentZoom(): number {
  * ★ 歌词行**不省略号截断**：宽度装不下就在容器宽度内自动换行（行高 1.5、居中、
  *   break-words 兜长单词）；换行行数变多时容器高度随之自动撑开。
  *
- * ★ 舞台、标题栏与字幕块都是**系统级拖窗把手**（app-region drag，见 base.css）：
- *   拖哪里 = 合成器移动整个窗口。窗口除可见面外全透明，视觉上「拖块」与「拖窗」
- *   完全等价 —— 一次手势就能到达屏幕任意位置（包括顶部边缘），原生 Wayland 下也
- *   不会撞墙（拖动由合成器执行，没有「指针出 surface 断流」这回事）。标题栏最左
- *   的 grip 是拖动把手的视觉锚点；按钮各自摘出拖拽区。
+ * ★ 唯一的**系统级拖窗把手**是标题栏（app-region drag，见 base.css）：拖它 =
+ *   合成器移动整个窗口，一次手势可达屏幕任意位置（包括顶部边缘）。歌词块体
+ *   **永久 no-drag**：drag 区吞掉所有指针事件（mouseenter/mouseleave 在内），
+ *   块体曾是激活态的拖窗把手，激活时悬浮信号到不了 DOM —— 摘出 drag 后鼠标
+ *   事件永远流动，「鼠标在不在这个窗口上」才有可靠的电平信号（hovered）。
  *
  * ★ 标题栏与歌词区是**两个独立区域、两块底色**：字幕卡只画边框不铺底，标题栏背景
  *   只铺在标题栏上、内容区背景只铺在歌词区上，互不叠加。subtitleBgOpacity 是用户
@@ -87,18 +87,19 @@ function currentZoom(): number {
  *   头字底下不能花）—— 只动背景，文字永远 100% 实色；标题栏藏起后标题栏整体
  *   完全透明（.is-hidden 的 opacity:0），内容区不设地板、按用户值原样渲染（可透到 0）。
  *
- * ★ 标题栏显隐状态机（悬浮 = DOM mouseenter/mouseleave，只在窗口未激活时可测，
- *   见 base.css 的 .subtitle-unfocused）：
- *   有焦点 / 拖动中（主进程 move 信号）/ 悬浮 / 菜单 / 编辑偏移量任一成立即常显；
- *   失焦与鼠标移出同走 3 秒倒计时（拖窗按下那一刻也会失焦，立即隐藏会让标题栏
- *   拖到一半消失，见 IPC.onSubtitleDragging 注），未激活时移入立即恢复 ——
- *   全程 opacity 渐变，无瞬隐。
+ * ★ 标题栏显隐状态机（自动隐藏的**唯一触发条件 = 鼠标离开窗口**）：
+ *   hovered（鼠标在窗口上，DOM mouseenter/mouseleave 电平，块体 no-drag 后任何
+ *   状态下都可靠）/ 拖动中（主进程 move 信号兜底）/ 菜单 / 编辑偏移量任一成立
+ *   即常显；鼠标离开窗口起 3 秒倒计时（SUBTITLE_TITLEBAR_HIDE_DELAY）淡出。
+ *   ★ 失焦不再参与显隐：拖窗按下那一刻窗口就会失焦（Linux 上 #34967 类缺陷），
+ *   焦点推断驱动隐藏正是「拖到一半标题栏消失」的根因；且块体 no-drag 后悬浮
+ *   信号在激活态也可测，焦点不再是必需的判据 —— 鼠标在窗口上就常显，哪怕窗口
+ *   未激活；鼠标离开（哪怕窗口还激活着）才倒计时。
  *
  * ★ 为什么悬浮不在主进程轮询光标求交：原生 Wayland 下窗口的**实际位置只有合成器
  *   知道**（客户端无法得知，getBounds 只是自己当初的请求值）—— 拿它算「光标在不
  *   在窗口里」是在跟一个幽灵矩形求交，鼠标明明不在字幕上轮询却报悬浮，标题栏
- *   就永远藏不掉。DOM 事件只在 no-drag 区域流动，所以未激活时把块体转 no-drag，
- *   悬浮判定就成了渲染层自己的地面真值，与窗口在哪无关。
+ *   就永远藏不掉。DOM 事件是渲染层自己的地面真值，与窗口在哪无关。
  *
  * ★ 颜色规则（需求原文）：已播放 + 当前句用**主题色**（--color-accent），未播放句用
  *   **默认字色**（--color-ink）；设置面板里两档各可切「跟随主题 / 自定义」。
@@ -135,27 +136,23 @@ export function SubtitleApp() {
   /** 开菜单那一刻拉到的 room（ref 存放，不参与渲染） */
   const menuRoomRef = useRef(Number.POSITIVE_INFINITY)
 
-  /** 歌词窗此刻有没有焦点。初始按「有焦点」算 —— 窗口 show() 会拿到焦点；
-      mount 时窗口还藏着，hasFocus() 此刻必然是 false，拿它初始化会让标题栏
-      一露面就开始倒计时。 */
-  const [focused, setFocused] = useState(true)
-  /** 鼠标悬浮在字幕内容区上没有。★ 只在窗口**未激活**时可测：激活时块体是 drag 区，
-      drag 区吞掉所有指针事件（mouseenter/mouseleave 也在内），悬浮信号到不了 DOM；
-      未激活时块体转 no-drag（.subtitle-unfocused，见 base.css），鼠标事件真实流动。
-      激活时标题栏本来就常显、悬浮信号用不上 —— 所以 focus 时必须把 hovered 复位成
-      false：drag 期间事件停流，这份值会冻结，失焦后若还留着 true，titlebarShown
-      永远为真，标题栏就藏不掉了（本轮「不会隐藏」的另一半根因）。 */
+  /**
+   * 鼠标在不在窗口上。★ 显隐的**唯一环境判据**：块体永久 no-drag（见 base.css
+   * 的 .subtitle-stage 大注），mouseenter/mouseleave 在窗口激活与否的状态下都
+   * 真实流动 —— 鼠标在窗口上一票常显（用户明令：忽略其它条件），鼠标离开窗口
+   * 才是自动隐藏倒计时的唯一起点。不再用焦点推断：拖窗按下即失焦（#34967），
+   * 焦点信号在拖动场景必然失真。
+   */
   const [hovered, setHovered] = useState(false)
   /** 标题栏隐藏态（透明与可交互性的切换都由 .is-hidden 做） */
   const [titlebarHidden, setTitlebarHidden] = useState(false)
   /**
-   * 拖动中（主进程监听窗口 move 推来，见 IPC.onSubtitleDragging）。按下 drag 区
-   * 开始拖窗的那一刻窗口会先失焦（Linux 上 Electron #34967 类缺陷：mouse down
-   * 可拖动区 → blur，mouse up 才重新 focus），合成器接管拖动期间指针事件又完全
-   * 断流 —— 这段时间 hovered / focused 都不可信，拖动中强制常显，否则标题栏
-   * 拖到一半就没了。主进程侧这份信号从第一次 move 一直保持到**重新拿回焦点**
-   * （挪到一半停手瞄准 / 极慢微调也算拖动中，见 main/subtitle-window.ts 的
-   * dragging 注）—— 长拖中途不再被 3 秒倒计时藏掉。
+   * 拖动中（主进程监听窗口 move 推来，见 IPC.onSubtitleDragging）。拖动期间
+   * 指针事件断流（合成器接管，Linux 上按下 drag 区还会先失焦，#34967）——
+   * 这段时间 DOM 的 hovered 可能冻结，拖动中强制常显是最后一份兜底（正常路径
+   * 下鼠标相对窗口不动、hovered 保持 true，轮不到它）。主进程侧这份信号从第
+   * 一次 move 一直保持到**重新拿回焦点**（挪到一半停手瞄准 / 极慢微调也算拖动
+   * 中，见 main/subtitle-window.ts 的 dragging 注）。
    */
   const [dragging, setDragging] = useState(false)
   /**
@@ -170,45 +167,34 @@ export function SubtitleApp() {
   /* 窗口失焦（点了别的应用 / 本应用其它窗口）时主动退出编辑态并收起菜单：输入框
      的 DOM focus 还挂着，:focus 底线不会自己灭，必须手动 blur（触发 onBlur 提交清理）。
      例外：原生取色器（input[type=color]，GTK 独立窗口）打开时本窗口也会失焦，
-     activeElement 是拾色器就别动菜单，否则选色流程直接被打断。 */
+     activeElement 是拾色器就别动菜单，否则选色流程直接被打断。
+     ★ 失焦**不参与**标题栏显隐（显隐唯一判据是 hovered，见上）：拖窗按下即失焦
+     （#34967），焦点信号在拖动场景必然失真，不能拿它驱动隐藏。 */
   useEffect(() => {
     const onWinBlur = (): void => {
-      setFocused(false)
       offsetInputRef.current?.blur()
       const pickingColor =
         document.activeElement instanceof HTMLInputElement &&
         document.activeElement.type === 'color'
-      // 失焦不在这里触发隐藏 —— 它与鼠标移出走同一条 3 秒倒计时（见下）：按下
-      // drag 区拖窗那一刻也会失焦（Linux 上 #34967 类缺陷），立即隐藏会让标题栏
-      // 在拖动一开始就消失。取色器例外（见下）。
       if (pickingColor) return
       setSettingsOpen(false)
     }
-    const onWinFocus = (): void => {
-      setFocused(true)
-      // 激活后块体转回 drag 区、鼠标事件停流，hovered 从此冻结 —— 必须复位，
-      // 否则这份陈旧的 true 会在下次失焦后把标题栏永久钉住（见 hovered 注）
-      setHovered(false)
-    }
     window.addEventListener('blur', onWinBlur)
-    window.addEventListener('focus', onWinFocus)
-    return () => {
-      window.removeEventListener('blur', onWinBlur)
-      window.removeEventListener('focus', onWinFocus)
-    }
+    return () => window.removeEventListener('blur', onWinBlur)
   }, [])
 
   /* 标题栏显隐状态机（单个 timeout 挂在 effect 上，依赖一变先清旧的再按需起新的，
-     重复进出 / 反复失焦聚焦不会叠计时，也没有跨状态的残留标记）：
-     · 常显 = 有焦点 ∨ 拖动中（主进程 move 信号）∨ 鼠标在内容区 ∨ 菜单开着 ∨
-       偏移量在编辑（交互件在标题栏里）
-     · 失焦与鼠标移出内容区**同走一条 3 秒倒计时**：失焦不再立即隐藏 —— 按下
-       drag 区拖窗那一刻也会失焦（Linux 上 #34967 类缺陷），且合成器接管拖动期间
-       指针事件断流，渲染层无从分辨「拖窗的瞬态失焦」与「真的切走」；立即隐藏
-       会让标题栏拖到一半消失。倒计时路径下短拖全程常显，拖完焦点回来立即恢复
-     · 未激活时鼠标移入内容区 → 立即恢复并取消倒计时（DOM mouseenter）
-     · 未激活时鼠标移出内容区 → 3 秒倒计时到点淡出（DOM mouseleave） */
-  const titlebarShown = focused || dragging || hovered || settingsOpen || offsetDraft !== null
+     重复进出不会叠计时，也没有跨状态的残留标记）。★ 用户明令：hovered 一票
+     常显、忽略其它条件；自动隐藏的**唯一起点 = 鼠标离开窗口**（mouseleave 起
+     3 秒倒计时，SUBTITLE_TITLEBAR_HIDE_DELAY）：
+     · 常显 = 鼠标在窗口上（hovered）∨ 拖动中（主进程 move 信号兜底）∨ 菜单
+       开着 ∨ 偏移量在编辑（交互件在标题栏里）
+     · 失焦不参与显隐：拖窗按下即失焦（Linux #34967），焦点信号在拖动场景必然
+       失真；块体 no-drag 后悬浮信号激活态也可测，鼠标在窗口上就常显，哪怕
+       窗口未激活
+     · 鼠标移入窗口 → 立即恢复并取消倒计时（DOM mouseenter）
+     · 鼠标移出窗口 → 3 秒倒计时到点淡出（DOM mouseleave） */
+  const titlebarShown = dragging || hovered || settingsOpen || offsetDraft !== null
   useEffect(() => {
     if (titlebarShown) {
       setTitlebarHidden(false)
@@ -219,8 +205,8 @@ export function SubtitleApp() {
   }, [titlebarShown])
 
   /* 设置菜单的点外关闭：开着时监听 document pointerdown（捕获），点在菜单与齿轮
-     按钮之外就收起。前提与输入框编辑态相同 —— 菜单开着时块体转 no-drag
-     （.subtitle-menu-open，见 base.css），歌词区 / 舞台的点击才能到达 DOM。 */
+     按钮之外就收起。块体永久 no-drag（见 base.css），歌词区 / 舞台的点击天然
+     能到达 DOM，不再需要任何前置转 no-drag 的铺垫。 */
   useEffect(() => {
     if (!settingsOpen) return
     const onDocPointerDown = (e: PointerEvent): void => {
@@ -426,24 +412,20 @@ export function SubtitleApp() {
   return (
     /* 舞台：完全透明的 grid 容器，宽度 = 字幕宽度、高度由内容撑出。
        relative 让齿轮按钮的 offsetParent 落在舞台上（菜单对齐用）。
-       舞台与字幕块都是 app-region 拖拽区（拖哪里 = 移动整个窗口，见 base.css）；
-       偏移量输入框编辑期间挂 .subtitle-editing、设置菜单开着挂 .subtitle-menu-open、
-       窗口未激活挂 .subtitle-unfocused —— 拖拽区吞所有指针事件，这三种状态下把
-       块体转 no-drag：编辑 / 菜单是为了点歌词区能失焦、能点外关闭，未激活是为了
-       mouseenter/mouseleave 能流动（标题栏悬浮显隐的悬浮信号，见文件头）。
-       onMouseEnter/Leave 只在未激活时有意义（激活时事件被 drag 区吞掉），但它
-       无害 —— 激活时标题栏本来就常显，hovered 用不上。 */
+       舞台与字幕块**永久 no-drag**（块体曾是拖窗把手、激活时吞掉悬浮信号，
+       显隐判定被焦点推断绑架 —— 见文件头与 base.css）：鼠标事件永远流动，
+       onMouseEnter/Leave 就是标题栏显隐的地面真值。唯一的系统级拖窗把手是
+       标题栏（.subtitle-titlebar 的 drag 区）。 */
     <div
       ref={stageRef}
-      className={`subtitle-stage relative${offsetDraft !== null ? ' subtitle-editing' : ''}${settingsOpen ? ' subtitle-menu-open' : ''}${focused ? '' : ' subtitle-unfocused'}${titlebarHidden ? ' subtitle-tb-hidden' : ''}`}
+      className={`subtitle-stage relative${titlebarHidden ? ' subtitle-tb-hidden' : ''}`}
       style={{ width: stageWidth }}
       onMouseEnter={() => setHovered(true)}
       onMouseLeave={() => setHovered(false)}
     >
       {/* 字幕卡片：标题栏（整行）+ 歌词区，两个独立区域。卡片自己**不铺底** ——
           底色由两块区域各画各的（标题栏画标题栏的、歌词区画歌词区的），互不叠加；
-          整块是系统级拖窗把手（app-region drag，见 base.css）：拖它 = 合成器移动
-          整个窗口，一次手势可达屏幕任意位置（包括屏幕顶部边缘）。标题栏显示期间
+          卡片是永久 no-drag 的普通 DOM（悬浮信号的载体，见舞台注）。标题栏显示期间
           标题栏背景钳 70% 地板、内容区钳 50%（用户值更高就随用户），文字永远实色；
           不带阴影 ——
           窗口 = 舞台尺寸，阴影必然被边缘裁掉，带了只会在菜单撑高窗口时露下半圈。
