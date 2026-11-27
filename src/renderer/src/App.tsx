@@ -79,7 +79,8 @@ function MiniForm({
   subtitleOn,
   onSubtitle,
   liked,
-  onLike
+  onLike,
+  onCast
 }: {
   track: Track
   playing: boolean
@@ -98,6 +99,11 @@ function MiniForm({
   /** 喜欢（当前曲目收没收藏 + 切换）：与主播放条同一份事实源（usePlaylists.favoriteIds） */
   liked: boolean
   onLike: () => void
+  /**
+   * 投送钮点击。缺省直接打开 DLNA 框（store）；迷你形态传入包装版做面板互斥
+   * （开框先收队列）—— 互斥知识在 App 根（队列 state 在那儿），MiniForm 不背。
+   */
+  onCast?: () => void
 }) {
   const currentTime = usePlayer((s) => s.currentTime)
   const playerDuration = usePlayer((s) => s.duration)
@@ -171,7 +177,7 @@ function MiniForm({
         else toggleMute()
       }}
       castOn={dlnaCasting}
-      onCast={openDlnaDialog}
+      onCast={onCast ?? openDlnaDialog}
     />
   )
 }
@@ -300,6 +306,8 @@ export function App() {
   const [miniQueueOpen, setMiniQueueOpen] = useState(false)
   // DLNA 框开着没（全局 store；迷你形态开着时舞台要垫出框体高度，见下方垫片）
   const dlnaDialogOpen = useDlna((s) => s.dialogOpen)
+  const openDlnaDialog = useDlna((s) => s.openDialog)
+  const closeDlnaDialog = useDlna((s) => s.closeDialog)
 
   /* ── 迷你舞台：舞台 = 迷你条块本身（用户拍板：条块紧贴舞台边缘、无位移）——
      舞台是一片透明 grid 容器，尺寸由条块内容直接撑出（无 margin、无余量 padding、
@@ -552,8 +560,12 @@ export function App() {
   }, [windowForm])
 
   /* 队列浮层只是开 / 关一个 state —— 窗口尺寸由舞台 RO 链条接管（舞台被条块
-     内容撑大 → stage RO 上报），不需要这里再插一手。 */
+     内容撑大 → stage RO 上报），不需要这里再插一手。
+     ★ 迷你形态两个展开面板互斥：开队列先收 DLNA 框（反向在 form-mini 的
+       onCast 包装里）。DLNA 框不是队列的兄弟面板就是内联排在一列，同时开着
+       会叠出两截互不相干的面板。 */
   const toggleMiniQueue = () => {
+    if (dlnaDialogOpen) closeDlnaDialog()
     setMiniQueueOpen((v) => !v)
   }
 
@@ -754,6 +766,11 @@ export function App() {
                 onSubtitle={() => void window.songloft.subtitle.setOpen(!subtitleWinOpen)}
                 liked={liked}
                 onLike={onLike}
+                onCast={() => {
+                  /* 迷你形态两个展开面板互斥：开 DLNA 框先收队列（反向在 toggleMiniQueue） */
+                  setMiniQueueOpen(false)
+                  openDlnaDialog()
+                }}
               />
               {miniQueueOpen ? (
                 <QueuePanel
