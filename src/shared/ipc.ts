@@ -423,6 +423,9 @@ export const SUBTITLE_BG_OPACITY_MIN = 30
 /** 歌词字号范围（px）。下限是「桌面上隔着一步还能读」的下限，上限受窗口宽度约束（同 miniLyricFontSize 的思路） */
 export const SUBTITLE_FONT_SIZE_MIN = 16
 export const SUBTITLE_FONT_SIZE_MAX = 64
+/** 歌词窗显示行数的范围：1 = 仅当前句；2 = 当前句 + 下一句；3 = 上一句 + 当前句 + 下一句 */
+export const SUBTITLE_LINES_MIN = 1
+export const SUBTITLE_LINES_MAX = 3
 /** 标题栏不透明度的地板（%）：需求明说「不低于 70%」——拖拽把手太透会抓不住 */
 export const SUBTITLE_TITLEBAR_OPACITY_FLOOR = 70
 /**
@@ -909,6 +912,11 @@ export interface AppSettings {
   subtitleBgOpacity: number
   /** 歌词窗字号 px（范围见 SUBTITLE_FONT_SIZE_MIN / MAX）。与主窗/迷你窗歌词字号各存一份，互不影响 */
   subtitleFontSize: number
+  /**
+   * 歌词窗显示的歌词行数（SUBTITLE_LINES_MIN–MAX）：
+   * 1 = 仅当前句；2 = 当前句 + 下一句；3 = 上一句 + 当前句 + 下一句。
+   */
+  subtitleLyricLines: number
   /** 已播放与当前句的颜色：true = 跟随主题色（accent），false = 用 subtitlePlayedColor */
   subtitlePlayedFollow: boolean
   /** 已播放与当前句的自定义颜色（#rrggbb）。subtitlePlayedFollow 为 true 时不生效；空串 = 从未自定义过 */
@@ -1064,6 +1072,8 @@ export const DEFAULT_SETTINGS: AppSettings = {
   // 两档颜色默认都「跟随」——自定义色只在用户主动选过之后才写进来
   subtitleBgOpacity: 85,
   subtitleFontSize: 28,
+  // 显示行数默认 3（上一句 + 当前句 + 下一句）= 行数可调之前写死的行为
+  subtitleLyricLines: 3,
   subtitlePlayedFollow: true,
   subtitlePlayedColor: '',
   subtitleUnplayedFollow: true,

@@ -5,6 +5,8 @@ import {
   SUBTITLE_FONT_SIZE_MIN,
   SUBTITLE_LYRIC_OFFSET_RANGE,
   SUBTITLE_LYRIC_OFFSET_STEP,
+  SUBTITLE_LINES_MAX,
+  SUBTITLE_LINES_MIN,
   SUBTITLE_TITLEBAR_HIDE_DELAY,
   SUBTITLE_TITLEBAR_OPACITY_FLOOR,
   SUBTITLE_WIDTH,
@@ -50,6 +52,7 @@ function currentZoom(): number {
  *
  * ★ 它是**纯显示**窗：歌词是主窗口算好推来的三行（SubtitleLyricState），这里一个播放
  *   状态都不持有 —— 所以不 import usePlayer（那份东西在这一窗会指向镜像/核心，都是多余）。
+ *   快照恒为三行，显示几行由 subtitleLyricLines 决定（渲染层自行取舍，主进程不参与）。
  *
  * ★ 布局是「舞台 = 标签 + 字幕卡」：舞台（.subtitle-stage）是一片**完全透明的 grid
  *   容器**，宽度恒等于 SUBTITLE_WIDTH、高度由内容撑出 —— 第 1 行是标题栏（透明
@@ -200,6 +203,8 @@ export function SubtitleApp() {
 
   const bgOpacity = clamp(settings.subtitleBgOpacity, 0, 100) / 100
   const fs = clamp(settings.subtitleFontSize, SUBTITLE_FONT_SIZE_MIN, SUBTITLE_FONT_SIZE_MAX)
+  /* 显示行数：1 = 仅当前句；2 = 当前句 + 下一句；3 = 上一句 + 当前句 + 下一句 */
+  const lines = clamp(settings.subtitleLyricLines, SUBTITLE_LINES_MIN, SUBTITLE_LINES_MAX)
   /* 标题栏跟随背景透明度，但钳在地板上（70%）——拖拽把手太透抓不住 */
   const titlebarOpacity = Math.max(bgOpacity, SUBTITLE_TITLEBAR_OPACITY_FLOOR / 100)
 
@@ -408,14 +413,17 @@ export function SubtitleApp() {
           borderColor: 'rgba(var(--lyr-brd-rgb), 0.08)'
         }}
       >
-        {/* 歌词区：三行定高（上一句 / 当前句 / 下一句），当前句居中、略大一号 */}
+        {/* 歌词区：按 subtitleLyricLines 显示 1–3 行（上一句 / 当前句 / 下一句），
+            当前句略大一号；行数少了窗口随之变矮（舞台高度由内容撑出） */}
         <div className="flex flex-none flex-col items-stretch px-5">
-          <div
-            className="truncate text-center"
-            style={{ ...rowStyle(fs * 1.5), fontSize: `${fs}px`, color: unplayedColor }}
-          >
-            {prev}
-          </div>
+          {lines >= 3 ? (
+            <div
+              className="truncate text-center"
+              style={{ ...rowStyle(fs * 1.5), fontSize: `${fs}px`, color: unplayedColor }}
+            >
+              {prev}
+            </div>
+          ) : null}
           <div
             className="truncate text-center font-semibold"
             style={{
@@ -453,12 +461,14 @@ export function SubtitleApp() {
                 })
               : cur || (hasLyric ? '' : '暂无歌词')}
           </div>
-          <div
-            className="truncate text-center"
-            style={{ ...rowStyle(fs * 1.5), fontSize: `${fs}px`, color: unplayedColor }}
-          >
-            {next}
-          </div>
+          {lines >= 2 ? (
+            <div
+              className="truncate text-center"
+              style={{ ...rowStyle(fs * 1.5), fontSize: `${fs}px`, color: unplayedColor }}
+            >
+              {next}
+            </div>
+          ) : null}
         </div>
       </div>
 
@@ -532,6 +542,7 @@ function SubtitleSettings(props: {
   const { settings, onPatch } = props
   const fs = clamp(settings.subtitleFontSize, SUBTITLE_FONT_SIZE_MIN, SUBTITLE_FONT_SIZE_MAX)
   const bg = clamp(settings.subtitleBgOpacity, 0, 100)
+  const lines = clamp(settings.subtitleLyricLines, SUBTITLE_LINES_MIN, SUBTITLE_LINES_MAX)
 
   return (
     <div className="p-4">
@@ -549,6 +560,26 @@ function SubtitleSettings(props: {
             onChange={(e) => onPatch({ subtitleFontSize: Number(e.target.value) })}
           />
           <span className="w-6.5 text-right text-[10px] font-semibold text-accent">{fs}</span>
+        </div>
+      </div>
+
+      {/* 显示行数：1 行 = 当前句；2 行 = 当前句 + 下一句；3 行 = 上一句 + 当前句 + 下一句。
+          分段按钮与下面两档颜色的「跟随主题 / 自定义」同一套样式。 */}
+      <div className="mb-3.5 flex items-center justify-between">
+        <span className="text-[11px] text-ink-2">显示行数</span>
+        <div className="flex overflow-hidden rounded-[5px] border border-line">
+          {[1, 2, 3].map((n) => (
+            <button
+              key={n}
+              title={
+                n === 1 ? '仅显示当前句' : n === 2 ? '当前句 + 下一句' : '上一句 + 当前句 + 下一句'
+              }
+              className={lines === n ? 'bg-accent-soft text-accent' : 'bg-surface-2 text-ink-3'}
+              onClick={() => onPatch({ subtitleLyricLines: n })}
+            >
+              {n} 行
+            </button>
+          ))}
         </div>
       </div>
 
