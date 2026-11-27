@@ -302,8 +302,9 @@ export function App() {
   /* ── 迷你舞台：舞台 = 迷你条块本身（用户拍板：条块紧贴舞台边缘、无位移）——
      舞台是一片透明 grid 容器，尺寸由条块内容直接撑出（无 margin、无余量 padding、
      零包络计算）；RO 只量舞台上报主进程（窗口尺寸只有主进程改得动）。
-     移动窗口走条块自身的原生拖拽区（.mini-player 的 .titlebar drag：封面、空带），
-     交互带（.m-body）no-drag 保证按钮 / 滑条可点 —— 原「条块在舞台里自由拖动」
+     移动窗口走条块自身的原生拖拽区（根 .m-body 的 .titlebar drag：封面、歌曲
+     信息 / 时间），控制层 .m-h 与进度条 .m-prog 显式 no-drag 保证按钮 / 滑条
+     可点 —— 原「条块在舞台里自由拖动」
      （useFreeDrag + 拖动撑大舞台）机制随「无位移」要求整体退役。 */
 
   const miniStageRef = useRef<HTMLDivElement>(null)
@@ -727,7 +728,7 @@ export function App() {
             舞台 = 迷你条块本身（用户拍板：紧贴边缘、无位移）：完全透明的 grid 容器，
             尺寸由条块内容直接撑出 —— 无摆放 margin、无余量 padding、零包络计算；
             RO 只量它上报主进程钉窗口。移动窗口走条块自身的原生拖拽区
-            （.mini-player 的 .titlebar drag：封面与空带）。
+            （根 .m-body 的 .titlebar drag：封面、歌曲信息 / 时间）。
           */}
           <div ref={miniStageRef} className="mini-stage">
             <div className="mq-stage flex w-[300px] flex-col gap-1.5">
