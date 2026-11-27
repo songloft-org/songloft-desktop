@@ -717,8 +717,13 @@ export function App() {
             </div>
           ) : null}
 
-          {/* 投送设备选择（控制栏 / 大屏那颗投送钮点出来；自己 portal 到 .win） */}
-          <DlnaDialog />
+          {/*
+            投送设备选择（控制栏 / 大屏那颗投送钮点出来；自己 portal 到 .win）。
+            ★ 只在主形态挂载：.win 是 form-main 与 form-mini 的共同父容器，portal
+              落在 form-main 的 display:none 作用范围**之外** —— 迷你形态下若不摘，
+              蒙版模态照常渲染，和 form-mini 里的内联面板叠出两个 DLNA。
+          */}
+          {windowForm === 'main' ? <DlnaDialog /> : null}
         </div>
 
         {/*
