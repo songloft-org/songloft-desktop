@@ -83,14 +83,38 @@ export function SubtitleApp() {
   /** Escape 退出编辑时不提交草稿（onBlur 据此区分「失焦提交」与「Esc 取消」） */
   const discardDraftRef = useRef(false)
   const offsetInputRef = useRef<HTMLInputElement>(null)
+  /** 设置菜单浮块：点外关闭时用它判断「点在菜单里」 */
+  const menuRef = useRef<HTMLDivElement>(null)
 
-  /* 窗口失焦（点了别的应用 / 本应用其它窗口）时主动退出编辑态：输入框的 DOM
-     focus 还挂着，:focus 底线不会自己灭，必须手动 blur（触发 onBlur 提交清理） */
+  /* 窗口失焦（点了别的应用 / 本应用其它窗口）时主动退出编辑态并收起菜单：输入框
+     的 DOM focus 还挂着，:focus 底线不会自己灭，必须手动 blur（触发 onBlur 提交清理）。
+     例外：原生取色器（input[type=color]，GTK 独立窗口）打开时本窗口也会失焦，
+     activeElement 是拾色器就别动菜单，否则选色流程直接被打断。 */
   useEffect(() => {
-    const onWinBlur = (): void => offsetInputRef.current?.blur()
+    const onWinBlur = (): void => {
+      offsetInputRef.current?.blur()
+      const active = document.activeElement
+      if (active instanceof HTMLInputElement && active.type === 'color') return
+      setSettingsOpen(false)
+    }
     window.addEventListener('blur', onWinBlur)
     return () => window.removeEventListener('blur', onWinBlur)
   }, [])
+
+  /* 设置菜单的点外关闭：开着时监听 document pointerdown（捕获），点在菜单与齿轮
+     按钮之外就收起。前提与输入框编辑态相同 —— 菜单开着时块体转 no-drag
+     （.subtitle-menu-open，见 base.css），歌词区 / 舞台的点击才能到达 DOM。 */
+  useEffect(() => {
+    if (!settingsOpen) return
+    const onDocPointerDown = (e: PointerEvent): void => {
+      const target = e.target as Node | null
+      if (menuRef.current?.contains(target)) return
+      if (gearRef.current?.contains(target)) return // 齿轮自己 toggle，别抢
+      setSettingsOpen(false)
+    }
+    document.addEventListener('pointerdown', onDocPointerDown, true)
+    return () => document.removeEventListener('pointerdown', onDocPointerDown, true)
+  }, [settingsOpen])
 
   /**
    * 设置菜单的摆放（相对舞台）：左缘对齐齿轮按钮、顶边紧贴按钮下方 —— 菜单从
@@ -200,11 +224,12 @@ export function SubtitleApp() {
     /* 舞台：完全透明的 grid 容器，宽度 = 字幕宽度、高度由内容撑出。
        relative 让齿轮按钮的 offsetParent 落在舞台上（菜单对齐用）。
        舞台与字幕块都是 app-region 拖拽区（拖哪里 = 移动整个窗口，见 base.css）；
-       偏移量输入框编辑期间挂 .subtitle-editing —— 拖拽区吞所有指针事件，编辑时
-       必须把块体转 no-drag，点歌词区才能正常失焦退出编辑态（见 base.css）。 */
+       偏移量输入框编辑期间挂 .subtitle-editing、设置菜单开着挂 .subtitle-menu-open
+       —— 拖拽区吞所有指针事件，这两种状态下必须把块体转 no-drag，点歌词区才能
+       正常失焦 / 关闭菜单（见 base.css）。 */
     <div
       ref={stageRef}
-      className={`subtitle-stage relative${offsetDraft !== null ? ' subtitle-editing' : ''}`}
+      className={`subtitle-stage relative${offsetDraft !== null ? ' subtitle-editing' : ''}${settingsOpen ? ' subtitle-menu-open' : ''}`}
       style={{ width: SUBTITLE_WIDTH }}
     >
       {/* 字幕块：标题栏 + 三行歌词。整块是系统级拖窗把手（app-region drag，见 base.css）：
@@ -356,6 +381,7 @@ export function SubtitleApp() {
           舞台随菜单实际高度自动撑大（纯 CSS grid，见 base.css）。 */}
       {settingsOpen ? (
         <div
+          ref={menuRef}
           className="subtitle-menu overflow-hidden rounded-[10px] border shadow-lg"
           style={{
             marginLeft: menuPos.left,

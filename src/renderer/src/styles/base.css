@@ -491,13 +491,16 @@ html[data-mini='true'] #root {
   width: 260px;
   -webkit-app-region: no-drag;
 }
-/* 偏移量输入框编辑期间（.subtitle-editing 挂在舞台上，JSX 按 offsetDraft 切换）：
-   字幕块转 no-drag —— drag 区吞掉所有指针事件（点歌词区连 blur 都不会发生，
-   输入框永远退不出编辑态），编辑时摘掉 drag，点块体任何地方都能正常失焦。
-   标题栏有自己的 drag 规则（.subtitle-titlebar，不受祖先 no-drag 影响），
-   编辑期间仍可拖窗。 */
+/* 偏移量输入框编辑期间（.subtitle-editing）/ 设置菜单开着（.subtitle-menu-open）
+   时（两个 class 都挂在舞台上，JSX 按状态切换）：字幕块转 no-drag —— drag 区
+   吞掉所有指针事件（点歌词区连 blur 都不会发生，输入框退不出编辑态、菜单也
+   收不掉），这两种瞬态下摘掉 drag，点块体任何地方都是普通 DOM 事件（失焦 /
+   document pointerdown 判定点外关闭）。标题栏有自己的 drag 规则
+   （.subtitle-titlebar，不受祖先 no-drag 影响），两种状态下仍可拖窗。 */
 .subtitle-stage.subtitle-editing,
-.subtitle-stage.subtitle-editing .subtitle-card {
+.subtitle-stage.subtitle-editing .subtitle-card,
+.subtitle-stage.subtitle-menu-open,
+.subtitle-stage.subtitle-menu-open .subtitle-card {
   -webkit-app-region: no-drag;
 }
 
