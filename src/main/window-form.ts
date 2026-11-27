@@ -148,6 +148,16 @@ function lockSize(win: BrowserWindow, width: number, height: number): void {
   win.setMinimumSize(width, height)
 }
 
+/*
+ * 迷你形态平时收回缩放能力（resizable:false）：min=max 已把尺寸锁死，合成器
+ * 不再提供整圈窗口边缘的原生缩放命中区 —— 鼠标移到迷你条边缘不会出现系统
+ * 缩放光标，边缘事件全部归网页（用户明令：边缘不得有拖动/缩放状态）。
+ * ★ Linux 坑（mini-window.ts 注释同源）：resizable:false 会把尺寸一次性写死，
+ *   之后主进程 setBounds 被 WM 挡 —— 所以**摆尺寸前必须临时放开、摆完再收回**
+ *   （setMiniFormLayout 同此口径；exitMini 回主形态本就要恢复可缩放，直接
+ *   setResizable(true)）。
+ */
+
 /**
  * 进迷你形态：窗口缩成条本身大小（320×68），左上角不动。
  * 原生 Wayland 不能定位窗口，所以条落在主窗口左上角，而不是右上角。
@@ -196,6 +206,9 @@ function enterMini(win: BrowserWindow, store: ConfigStore): void {
   win.setMaximumSize(width, height)
   win.setBounds({ x: bounds.x, y: bounds.y, width, height })
   lockSize(win, width, height)
+  /* 尺寸摆完才收回缩放能力（Linux 上 resizable:false 会写死尺寸、之后的
+     setBounds 被 WM 挡 —— 见上面的大注），边缘缩放光标随之消失 */
+  win.setResizable(false)
   enforceNonMaximized(win)
   applyFormOnTop(win, store, 'mini')
 }
@@ -261,11 +274,16 @@ export function setMiniFormLayout(win: BrowserWindow, layout: MiniWindowLayout):
     height = Math.max(FORM_BAR, Math.round(layout.stage.height))
   }
 
-  // 先松上限才能长大；缩小时先松下限（与旧迷你窗同一顺序）
+  // 先松上限才能长大；缩小时先松下限（与旧迷你窗同一顺序）。
+  // ★ resizable:false 态下 setBounds 被 WM 挡（Linux 尺寸写死坑，见 lockSize 上的
+  //   大注）—— 队列开合要改窗口高度，这里临时放开、摆完立刻收回，照字幕窗
+  //   applyBounds 的同一套手法。
+  win.setResizable(true)
   win.setMinimumSize(width, FORM_BAR)
   win.setMaximumSize(width, height)
   win.setBounds({ x: bounds.x, y: bounds.y, width, height })
   lockSize(win, width, height)
+  win.setResizable(false)
 }
 
 /** 窗口销毁时清掉记账，避免 id 复用后串形态 */
