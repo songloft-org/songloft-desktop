@@ -107,6 +107,10 @@ function currentZoom(): number {
 export function SubtitleApp() {
   const stageRef = useRef<HTMLDivElement>(null)
   const gearRef = useRef<HTMLButtonElement>(null)
+  /** 标题栏：整行都是 drag 区，drag 区吞掉所有指针事件（enter/leave 在内）——
+      「移到标题栏上」在 DOM 眼里等于「离开了页面」，舞台的 mouseleave 会在这时
+      触发，但边界事件的坐标就落在标题栏矩形附近，拿它豁免（见 onMouseLeave）。 */
+  const titlebarRef = useRef<HTMLDivElement>(null)
 
   /** 主窗口推来的歌词快照（null = 还没收到第一份） */
   const [snap, setSnap] = useState<SubtitleLyricState | null>(null)
@@ -412,16 +416,45 @@ export function SubtitleApp() {
   return (
     /* 舞台：完全透明的 grid 容器，宽度 = 字幕宽度、高度由内容撑出。
        relative 让齿轮按钮的 offsetParent 落在舞台上（菜单对齐用）。
-       舞台与字幕块**永久 no-drag**（块体曾是拖窗把手、激活时吞掉悬浮信号，
+       舞台与字幕卡**永久 no-drag**（块体曾是拖窗把手、激活时吞掉悬浮信号，
        显隐判定被焦点推断绑架 —— 见文件头与 base.css）：鼠标事件永远流动，
        onMouseEnter/Leave 就是标题栏显隐的地面真值。唯一的系统级拖窗把手是
-       标题栏（.subtitle-titlebar 的 drag 区）。 */
+       标题栏（.subtitle-titlebar 的 drag 区），它上面的悬浮靠 mouseleave
+       坐标豁免（见 onMouseLeave）。 */
     <div
       ref={stageRef}
       className={`subtitle-stage relative${titlebarHidden ? ' subtitle-tb-hidden' : ''}`}
       style={{ width: stageWidth }}
       onMouseEnter={() => setHovered(true)}
-      onMouseLeave={() => setHovered(false)}
+      onMouseLeave={(e) => {
+        /* 标题栏整行都是 drag 区：drag 区吞掉所有指针事件（官方文档明说
+           enter/exit 也在内），鼠标从歌词区挪上标题栏那一刻，DOM 视为「离开
+           了页面」—— 舞台收到 mouseleave，若照常置 hovered=false，3 秒后标题
+           栏连同内容区背景一起淡出，悬停标题栏就等于悬停在窗外。
+           豁免：mouseleave 的坐标是最后已知位置，落在标题栏矩形附近（边界
+           事件带 ±px 的过冲，底边多放 8px）就当作「移到了标题栏上」，保持
+           悬浮；真正出窗的坐标在窗口边界上（左 / 右 / 下缘都在矩形之外），
+           正常起倒计时。
+           已知代价：从标题栏上缘出窗（窗口顶边 = 标题栏顶边）与悬停标题栏
+           事件上无法区分（进了 drag 区后不再有任何事件），豁免会让前者多显
+           一阵 —— 鼠标下次进入窗口即自愈（hovered 复位、下次正常 leave 收
+           尾）。Wayland 下没有窗口级悬浮 API，这是唯一不动拖拽几何的补救。
+           标题栏隐藏时它不占 drag 区（.is-hidden 整条 no-drag），出窗路径
+           全是普通 DOM，不豁免。 */
+        if (!titlebarHidden) {
+          const tb = titlebarRef.current?.getBoundingClientRect()
+          if (
+            tb &&
+            e.clientX >= tb.left - 2 &&
+            e.clientX <= tb.right + 2 &&
+            e.clientY >= tb.top - 2 &&
+            e.clientY <= tb.bottom + 8
+          ) {
+            return
+          }
+        }
+        setHovered(false)
+      }}
     >
       {/* 字幕卡片：标题栏（整行）+ 歌词区，两个独立区域。卡片自己**不铺底** ——
           底色由两块区域各画各的（标题栏画标题栏的、歌词区画歌词区的），互不叠加；
@@ -441,10 +474,13 @@ export function SubtitleApp() {
         }}
       >
         {/* 标题栏（整行）：系统级拖窗把手，最左 grip 是拖动图标的视觉锚点；
-            按钮各自摘出拖拽区（no-drag），click 不被吞。失焦 / 鼠标移出 3 秒
-            整条淡出（.is-hidden，见 base.css），拿回焦点 / 拖动 / 菜单 / 编辑
-            偏移量都会复位常显。 */}
+            按钮各自摘出拖拽区（no-drag），click 不被吞。★ 整行 drag 区吞掉
+            enter/leave —— 悬停标题栏要靠舞台 mouseleave 的坐标豁免兜住（见
+            舞台 onMouseLeave 注），否则悬停即被视为出窗、3 秒整条淡出。鼠标
+            移出窗口 3 秒整条淡出（.is-hidden，见 base.css），拖动 / 菜单 /
+            编辑偏移量都会复位常显。 */}
         <div
+          ref={titlebarRef}
           className={`subtitle-titlebar flex h-9 flex-none items-center gap-1 border-b px-2.5 py-[7px]${titlebarHidden ? ' is-hidden' : ''}`}
           style={{
             background: `rgba(var(--lyr-bg-rgb), ${titlebarBg})`,

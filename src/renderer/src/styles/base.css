@@ -234,7 +234,14 @@ html[data-form='mini'] body {
 /* 歌词窗标题栏：系统级拖窗把手 —— 拖它移动整个窗口（合成器执行，Wayland 合法）。
    app-region 后代显式 drag 不受祖先 no-drag 约束（收集不看遮挡与继承）；按钮
    显式摘出 —— Chromium 收集拖拽区不看遮挡与 z-index，no-drag 必须落在每个
-   交互件上（.bigscreen 那条的同一课）。 */
+   交互件上（.bigscreen 那条的同一课）。
+   ★ 整行都是 drag 区的代价：drag 区吞掉所有指针事件（官方文档明说 enter/exit
+   也在内），鼠标从歌词区挪上标题栏那一刻，DOM 视为「离开了页面」—— 舞台的
+   mouseleave 在这时触发、3 秒后整条淡出，「悬浮标题栏 = 移出窗口」。豁免在
+   渲染层做：mouseleave 带坐标，落在标题栏矩形附近就当作移到了标题栏上（见
+   SubtitleApp 的 onMouseLeave）—— Wayland 下没有窗口级悬浮 API，这是唯一
+   不动拖拽几何的补救；从标题栏上缘出窗无法与悬停区分，标题栏会多显到鼠标
+   下次回窗。 */
 .subtitle-titlebar {
   -webkit-app-region: drag;
 }
@@ -484,7 +491,8 @@ html[data-mini='true'] #root {
    悬浮信号到不了 DOM，标题栏显隐只能靠焦点间接推断，拖动一失焦（Linux 按下
    drag 区即 blur 的 #34967 类缺陷）就误启动隐藏倒计时。块体摘出 drag 后鼠标
    事件永远流动，「鼠标在不在这个窗口上」成为可靠电平信号，自动隐藏只看它。
-   代价：拖窗只剩标题栏这一条把手（.subtitle-titlebar 的 drag 不受影响）。
+   代价：拖窗只剩标题栏这一条把手（.subtitle-titlebar 的 drag 不受影响），
+   标题栏上的悬浮靠 mouseleave 坐标豁免（见 .subtitle-titlebar 那条注）。
    设置菜单是**悬浮叠加层**：与字幕卡叠放在同一 grid 格（grid-area: 1/1）——
    菜单比卡片高出的部分把舞台（窗口）向下撑大，菜单完全可见不被裁剪 —— 纯
    CSS 自适应、零 JS 测量。菜单不随舞台拉满宽度：固定 260px（与 SubtitleApp
