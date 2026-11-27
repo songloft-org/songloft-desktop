@@ -483,9 +483,9 @@ html[data-mini='true'] #root {
 }
 
 /* ── 桌面歌词窗 ──────────────────────────────────────────────────────────────
-   舞台（.subtitle-stage，完全透明的 grid 容器）：宽度 = 字幕宽度、高度 =
-   max(拖出来的下限, 内容实际高度) —— 文字换行行数变多时容器自动撑开（卡片
-   min-height 见 SubtitleApp 的 minCardHeight 注）。
+   舞台（.subtitle-stage，完全透明的 grid 容器）：宽度 = 字幕宽度（右缘手柄可拖，
+   调好记住）、高度由内容撑出（字号 × 行数）—— 文字换行行数变多时容器自动撑开，
+   高度不给拖的余地。
    ★ 舞台与字幕卡**永久 no-drag**（默认值，不写 app-region）：drag 区吞掉所有
    指针事件（mouseenter/mouseleave 在内）—— 块体曾是激活态的拖窗把手，激活时
    悬浮信号到不了 DOM，标题栏显隐只能靠焦点间接推断，拖动一失焦（Linux 按下
@@ -537,10 +537,12 @@ html[data-mini='true'] #root {
   position: relative;
   -webkit-app-region: no-drag;
 }
-/* 三条缩放手柄：拖它们调整字幕容器的宽 / 高（调好落盘记住）。no-drag 摘出
-   拖拽区才有指针事件（拖拽区吞一切，见 base.css 各处同款教训）；各自的双向
-   箭头光标，hover 时亮主题色提示可抓。::before 是手柄的可见细条。
-   角柄在 DOM 里最后、盖住右缘 / 底缘柄的交叉区，右下角两手一起调。 */
+/* 宽度手柄（卡片右缘竖条）：拖它调整字幕宽度 —— 字幕窗唯一可拖的几何维度。
+   no-drag 摘出拖拽区才有指针事件（拖拽区吞一切，见 base.css 各处同款教训）；
+   ew-resize 双向箭头光标，hover 时亮主题色提示可抓。::before 是手柄的可见细条。
+   ★ 高度没有手柄 / 光标：字幕高度永远由字号与行数自动算出，不给拖的余地
+   （用户明令：悬停上下边缘也不得出现缩放光标 —— 原生边界的部分见
+   main/subtitle-window.ts 的 hasShadow 注）。 */
 .subtitle-resize {
   position: absolute;
   display: flex;
@@ -548,7 +550,6 @@ html[data-mini='true'] #root {
   justify-content: center;
   -webkit-app-region: no-drag;
 }
-/* 右缘：整高竖条，ew-resize */
 .subtitle-resize-w {
   top: 0;
   right: 0;
@@ -561,37 +562,6 @@ html[data-mini='true'] #root {
   width: 3px;
   border-radius: 2px;
   background: rgba(var(--lyr-brd-rgb), 0.45);
-  transition: background 150ms;
-}
-/* 底缘：整宽横条，ns-resize */
-.subtitle-resize-h {
-  left: 0;
-  right: 0;
-  bottom: 0;
-  height: 10px;
-  cursor: ns-resize;
-}
-.subtitle-resize-h::before {
-  height: 3px;
-  width: 40%;
-  border-radius: 2px;
-  background: rgba(var(--lyr-brd-rgb), 0.45);
-  transition: background 150ms;
-}
-/* 右下角：小方块，nwse-resize（两手一起） */
-.subtitle-resize-c {
-  right: 0;
-  bottom: 0;
-  width: 16px;
-  height: 16px;
-  cursor: nwse-resize;
-}
-.subtitle-resize-c::before {
-  height: 3px;
-  width: 10px;
-  border-radius: 2px;
-  background: rgba(var(--lyr-brd-rgb), 0.45);
-  transform: rotate(-45deg);
   transition: background 150ms;
 }
 .subtitle-resize:hover::before {
