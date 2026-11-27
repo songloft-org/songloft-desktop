@@ -247,7 +247,7 @@ html[data-form='mini'] body {
    .is-hidden）。隐藏时同时转 no-drag + pointer-events:none —— 看不见的把手
    不该抓得住、看不见的按钮不该点得着；点一下窗口（焦点回来）就恢复。淡出只动
    opacity、标题栏照常占位（整行高度不变），布局不跳动；背景色同理渐变 ——
-   50% 地板随显隐切换时不会猛跳。 */
+   70% 地板随显隐切换时不会猛跳。 */
 .subtitle-titlebar {
   transition:
     opacity 250ms ease,

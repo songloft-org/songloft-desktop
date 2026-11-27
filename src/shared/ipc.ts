@@ -438,13 +438,13 @@ export const SUBTITLE_LINES_MAX = 3
  * 字幕窗两块背景的显隐透明度规则（显示 / 隐藏两态**相互独立**，各自一个常量锚点）：
  *
  * · 显示态（标题栏可见）：标题栏背景与内容区背景**各自**有不透明度地板（%）——
- *   配置值更低也按地板渲染；半透明挂件透出桌面没问题，透过头字底下的桌面就花了
- *   看不清字。只动背景 —— 文字永远 100% 实色。两块背景互不叠加（标题栏、内容区
- *   各画各的底色，见 SubtitleApp / base.css 的 .subtitle-card 结构）。
+ *   配置值更低也按地板渲染。标题栏 70%（拖动把手 / 按钮要一直看得清、抓得住），
+ *   内容区 50%（透过头字底下的桌面就花了看不清字）。只动背景 —— 文字永远 100%
+ *   实色。两块背景互不叠加（标题栏、内容区各画各的底色，见 SubtitleApp / base.css）。
  * · 隐藏态（标题栏淡出）：标题栏整体 opacity:0 完全隐藏（.is-hidden）；内容区
  *   **不强制**任何地板，按用户配置的 subtitleBgOpacity 原样渲染。
  */
-export const SUBTITLE_TITLEBAR_OPACITY_FLOOR = 50
+export const SUBTITLE_TITLEBAR_OPACITY_FLOOR = 70
 export const SUBTITLE_CONTENT_OPACITY_FLOOR = 50
 /**
  * 歌词窗失焦后标题栏的隐藏延迟（ms）：窗口失去焦点开始计时，3 秒后标题栏
