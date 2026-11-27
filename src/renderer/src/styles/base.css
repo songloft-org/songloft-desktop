@@ -476,13 +476,15 @@ html[data-mini='true'] #root {
 }
 
 /* ── 桌面歌词窗 ──────────────────────────────────────────────────────────────
-   舞台（.subtitle-stage，完全透明的 grid 容器）：宽度 = 字幕宽度、高度由内容
-   撑出。字幕卡（整行标题栏 + 歌词）铺满舞台；设置菜单是**悬浮叠加层**：与字幕卡
-   叠放在同一 grid 格（grid-area: 1/1）—— 菜单比卡片高出的部分把舞台（窗口）向下
-   撑大，菜单完全可见不被裁剪 —— 纯 CSS 自适应、零 JS 测量。菜单不随舞台拉满
-   宽度：固定 260px（与 SubtitleApp 的 MENU_WIDTH 同值）、水平贴 start（摆放由
-   JSX 的 margin-left / margin-top 控制：左缘对齐齿轮按钮、顶边紧贴按钮下方，
-   从整行标题栏里的齿轮正下方向下展开）。
+   舞台（.subtitle-stage，完全透明的 grid 容器）：宽度 = 字幕宽度、高度 =
+   max(拖出来的下限, 内容实际高度) —— 文字换行行数变多时容器自动撑开（卡片
+   min-height 见 SubtitleApp 的 minCardHeight 注）。字幕卡（整行标题栏 + 歌词）
+   铺满舞台；设置菜单是**悬浮叠加层**：与字幕卡叠放在同一 grid 格（grid-area:
+   1/1）—— 菜单比卡片高出的部分把舞台（窗口）向下撑大，菜单完全可见不被裁剪
+   —— 纯 CSS 自适应、零 JS 测量。菜单不随舞台拉满宽度：固定 260px（与
+   SubtitleApp 的 MENU_WIDTH 同值）、水平贴 start（摆放由 JSX 的 margin-left /
+   margin-top 控制：左缘对齐齿轮按钮、顶边紧贴按钮下方，从整行标题栏里的齿轮
+   正下方向下展开）。
    DOM 上菜单在字幕之后，叠放次序自然正确（菜单在上层）。
    舞台与字幕卡都是系统级拖拽区 —— 拖哪里都是移动整个窗口（合成器执行，Wayland
    下也一次手势到达任意位置，见 SubtitleApp 文件头）。菜单显式摘出（里面全是
@@ -521,29 +523,61 @@ html[data-mini='true'] #root {
   width: 260px;
   -webkit-app-region: no-drag;
 }
-/* 宽度手柄（卡片右缘竖条）：拖它调整字幕宽度 —— 字幕窗唯一可拖的几何维度，
-   高度由字号与行数自动算出，**没有**高度手柄 / 高度光标。no-drag 摘出拖拽区
-   才有指针事件（拖拽区吞一切，见 base.css 各处同款教训）；ew-resize 双向
-   箭头光标，hover 时亮主题色提示可抓。宽到装不下时歌词自动换行，拖窄也不截断。 */
+/* 三条缩放手柄：拖它们调整字幕容器的宽 / 高（调好落盘记住）。no-drag 摘出
+   拖拽区才有指针事件（拖拽区吞一切，见 base.css 各处同款教训）；各自的双向
+   箭头光标，hover 时亮主题色提示可抓。::before 是手柄的可见细条。
+   角柄在 DOM 里最后、盖住右缘 / 底缘柄的交叉区，右下角两手一起调。 */
 .subtitle-resize {
   position: absolute;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  -webkit-app-region: no-drag;
+}
+/* 右缘：整高竖条，ew-resize */
+.subtitle-resize-w {
   top: 0;
   right: 0;
   bottom: 0;
-  display: flex;
   width: 10px;
-  align-items: center;
-  justify-content: flex-end;
-  padding-right: 2px;
   cursor: ew-resize;
-  -webkit-app-region: no-drag;
 }
-.subtitle-resize::before {
-  content: '';
+.subtitle-resize-w::before {
   height: 40%;
   width: 3px;
   border-radius: 2px;
   background: rgba(var(--lyr-brd-rgb), 0.45);
+  transition: background 150ms;
+}
+/* 底缘：整宽横条，ns-resize */
+.subtitle-resize-h {
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 10px;
+  cursor: ns-resize;
+}
+.subtitle-resize-h::before {
+  height: 3px;
+  width: 40%;
+  border-radius: 2px;
+  background: rgba(var(--lyr-brd-rgb), 0.45);
+  transition: background 150ms;
+}
+/* 右下角：小方块，nwse-resize（两手一起） */
+.subtitle-resize-c {
+  right: 0;
+  bottom: 0;
+  width: 16px;
+  height: 16px;
+  cursor: nwse-resize;
+}
+.subtitle-resize-c::before {
+  height: 3px;
+  width: 10px;
+  border-radius: 2px;
+  background: rgba(var(--lyr-brd-rgb), 0.45);
+  transform: rotate(-45deg);
   transition: background 150ms;
 }
 .subtitle-resize:hover::before {

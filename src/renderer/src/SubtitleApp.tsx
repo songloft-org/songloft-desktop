@@ -8,6 +8,8 @@ import {
   SUBTITLE_LINES_MAX,
   SUBTITLE_LINES_MIN,
   SUBTITLE_CONTENT_OPACITY_FLOOR,
+  SUBTITLE_HEIGHT_MAX,
+  SUBTITLE_HEIGHT_MIN,
   SUBTITLE_TITLEBAR_HIDE_DELAY,
   SUBTITLE_TITLEBAR_OPACITY_FLOOR,
   SUBTITLE_WIDTH_MAX,
@@ -56,16 +58,19 @@ function currentZoom(): number {
  *   快照恒为三行，显示几行由 subtitleLyricLines 决定（渲染层自行取舍，主进程不参与）。
  *
  * ★ 布局是「舞台 = 字幕卡」：舞台（.subtitle-stage）是一片**完全透明的 grid 容器**，
- *   宽度 = 用户拖右缘手柄调出来的 subtitleWidth（拖动期间由拖宽状态实时接管）、高度
- *   由内容撑出（字号 × 行数，不给拖高的余地）—— 字幕卡（整行标题栏 + 歌词）铺满
- *   舞台；设置菜单是**悬浮叠加层**，与字幕卡叠放在同一 grid 格（见 base.css）：
- *   从标题栏里的齿轮正下方向下展开、盖在字幕之上，比卡片高出的部分把舞台（窗口）
- *   向下撑大、菜单完全可见 —— 全部纯 CSS，没有任何 JS 测量或几何计算。ResizeObserver
- *   只量舞台上报 subtitle.layout（窗口尺寸只有主进程改得动，这是绕不开的唯一一份 JS）。
+ *   宽度 = 用户拖右缘手柄调出来并记住的 subtitleWidth（拖动期间由拖宽状态实时接管）、
+ *   高度 = max(用户拖底缘手柄调出的下限 subtitleHeight, 内容实际高度) —— 字幕卡
+ *   （整行标题栏 + 歌词）铺满舞台；设置菜单是**悬浮叠加层**，与字幕卡叠放在同一
+ *   grid 格（见 base.css）：从标题栏里的齿轮正下方向下展开、盖在字幕之上，比卡片
+ *   高出的部分把舞台（窗口）向下撑大、菜单完全可见 —— 全部纯 CSS，没有任何 JS
+ *   测量或几何计算。ResizeObserver 只量舞台上报 subtitle.layout（窗口尺寸只有主
+ *   进程改得动，这是绕不开的唯一一份 JS）。
  *
- * ★ 宽度可拖（标题栏右缘手柄，ew-resize）：按下记起点，move 里把新宽度写进
- *   dragWidth → 舞台宽度变 → RO 把新宽度上报主进程摆窗口 —— 窗口跟着指针长 / 缩，
- *   松手落盘 subtitleWidth。高度没有手柄：它永远由内容自动算出。
+ * ★ 宽高都可拖（标题栏右缘手柄调宽、底缘手柄调高、右下角两手一起）：按下记起点，
+ *   move 里把新宽 / 高写进 dragWidth / dragHeight → 舞台变 → RO 把新尺寸上报主进程
+ *   摆窗口 —— 窗口跟着指针长 / 缩，松手落盘 subtitleWidth / subtitleHeight。
+ *   宽度是精确值；高度是**下限**（卡片 min-height）：文字换行行数变多时内容撑开
+ *   容器、高度自动增高，实际高度 = max(下限, 内容)，宽高调好都落盘记住。
  *
  * ★ 歌词行**不省略号截断**：宽度装不下就在容器宽度内自动换行（行高 1.5、居中、
  *   break-words 兜长单词）；换行行数变多时容器高度随之自动撑开。
@@ -139,12 +144,13 @@ export function SubtitleApp() {
    */
   const [dragging, setDragging] = useState(false)
   /**
-   * 拖宽手柄时的实时宽度（null = 不在拖）。舞台宽度 = 它 ?? 设置值：拖动期间覆盖
-   * 设置值、RO 随之把新宽度上报主进程摆窗口；松手落盘 subtitleWidth 后要**等设置
-   * 真正落回 store 再撤覆盖**（settings.patch 走 IPC 不是乐观更新，立即撤会让舞台
-   * 闪回旧宽、窗口跟着抖两下）。
+   * 拖手柄时的实时尺寸（null = 不在拖）。舞台宽 = dragWidth ?? 设置值、卡片高下限 =
+   * dragHeight ?? 设置值：拖动期间覆盖设置值、RO 随之把新尺寸上报主进程摆窗口；
+   * 松手落盘 subtitleWidth / subtitleHeight 后要**等设置真正落回 store 再撤覆盖**
+   * （settings.patch 走 IPC 不是乐观更新，立即撤会让舞台闪回旧尺寸、窗口跟着抖两下）。
    */
   const [dragWidth, setDragWidth] = useState<number | null>(null)
+  const [dragHeight, setDragHeight] = useState<number | null>(null)
 
   /* 窗口失焦（点了别的应用 / 本应用其它窗口）时主动退出编辑态并收起菜单：输入框
      的 DOM focus 还挂着，:focus 底线不会自己灭，必须手动 blur（触发 onBlur 提交清理）。
@@ -223,9 +229,12 @@ export function SubtitleApp() {
   const settings = useSettings((s) => s.settings)
 
   /* 舞台宽度：拖宽手柄期间用实时值，其余时候用设置值（clamp 防旧数据越界）。
-     高度不在其中 —— 由字号与行数撑出，主进程按上报值钉死 min=max，不可拖。 */
+     高度下限同口径：卡片 min-height = max(它, 内容自然高度) —— 内容更高就随
+     内容撑开（换行行数变多自动增高），下限更高就按拖出来的尺寸铺满。 */
   const stageWidth =
     dragWidth ?? clamp(settings.subtitleWidth, SUBTITLE_WIDTH_MIN, SUBTITLE_WIDTH_MAX)
+  const minCardHeight =
+    dragHeight ?? clamp(settings.subtitleHeight, SUBTITLE_HEIGHT_MIN, SUBTITLE_HEIGHT_MAX)
 
   const userBg = clamp(settings.subtitleBgOpacity, 0, 100) / 100
   /* 显隐两态的透明度规则相互独立：
@@ -323,33 +332,57 @@ export function SubtitleApp() {
     })
   }
 
-  /* 宽度手柄（卡片右缘竖条）：按下记起点，move 里换算新宽度（clamp 到设置范围）
-     写进 dragWidth —— 舞台宽度变、RO 随之把新宽度上报、窗口跟着指针长 / 缩。
-     松手落盘 subtitleWidth，等设置真正落回 store 再撤拖宽覆盖（见 dragWidth 注，
-     settings.patch 走 IPC 不是乐观更新，立即撤会让舞台闪回旧宽、窗口抖两下）。
-     高度没有对应的手柄：字幕高度永远由字号与行数自动算出，不给拖的余地。 */
-  const dragStartRef = useRef<{ x: number; w: number } | null>(null)
-  const onResizeStart = (e: React.PointerEvent<HTMLDivElement>): void => {
-    e.preventDefault()
-    dragStartRef.current = { x: e.clientX, w: stageWidth }
-    setDragWidth(stageWidth)
-    e.currentTarget.setPointerCapture(e.pointerId)
-  }
+  /* 三条缩放手柄（右缘调宽、底缘调高、右下角两手一起）：按下记起点与生效轴，
+     move 里换算新尺寸（clamp 到各自设置范围）写进 dragWidth / dragHeight ——
+     舞台变、RO 随之把新尺寸上报、窗口跟着指针长 / 缩。松手落盘 subtitleWidth /
+     subtitleHeight，等设置真正落回 store 再撤拖动覆盖（见 dragWidth 注，
+     settings.patch 走 IPC 不是乐观更新，立即撤会让舞台闪回旧尺寸、窗口抖两下）。
+     高度是下限不是精确值：拖到比内容矮时舞台停在内容自然高度上（手柄顶住），
+     文字换行变多时照样自动撑开。 */
+  const dragStartRef = useRef<{
+    x: number
+    y: number
+    w: number
+    h: number
+    /** 生效轴：w = 只调宽、h = 只调高、wh = 角柄两手一起 */
+    axes: 'w' | 'h' | 'wh'
+  } | null>(null)
+  const onResizeStart =
+    (axes: 'w' | 'h' | 'wh') =>
+    (e: React.PointerEvent<HTMLDivElement>): void => {
+      e.preventDefault()
+      dragStartRef.current = { x: e.clientX, y: e.clientY, w: stageWidth, h: minCardHeight, axes }
+      setDragWidth(stageWidth)
+      if (axes !== 'w') setDragHeight(minCardHeight)
+      e.currentTarget.setPointerCapture(e.pointerId)
+    }
   const onResizeMove = (e: React.PointerEvent<HTMLDivElement>): void => {
     const s = dragStartRef.current
     if (!s) return
-    setDragWidth(clamp(s.w + (e.clientX - s.x), SUBTITLE_WIDTH_MIN, SUBTITLE_WIDTH_MAX))
+    if (s.axes !== 'h') {
+      setDragWidth(clamp(s.w + (e.clientX - s.x), SUBTITLE_WIDTH_MIN, SUBTITLE_WIDTH_MAX))
+    }
+    if (s.axes !== 'w') {
+      setDragHeight(clamp(s.h + (e.clientY - s.y), SUBTITLE_HEIGHT_MIN, SUBTITLE_HEIGHT_MAX))
+    }
   }
   const onResizeEnd = (): void => {
-    if (!dragStartRef.current) return
+    const s = dragStartRef.current
+    if (!s) return
     dragStartRef.current = null
-    const final = dragWidth
-    if (final != null) {
-      void patch({ subtitleWidth: final }).finally(() => {
-        setDragWidth((cur) => (cur === final ? null : cur))
+    const w = dragWidth
+    const h = dragHeight
+    const p: Partial<AppSettings> = {}
+    if (s.axes !== 'h' && w != null) p.subtitleWidth = w
+    if (s.axes !== 'w' && h != null) p.subtitleHeight = h
+    if (p.subtitleWidth != null || p.subtitleHeight != null) {
+      void patch(p).finally(() => {
+        setDragWidth((cur) => (s.axes !== 'h' && cur === w ? null : cur))
+        setDragHeight((cur) => (s.axes !== 'w' && cur === h ? null : cur))
       })
     } else {
       setDragWidth(null)
+      setDragHeight(null)
     }
   }
 
@@ -388,9 +421,12 @@ export function SubtitleApp() {
           标题栏藏起后边框一并淡出（borderColor 切透明 + 250ms 渐变，见 base.css）
           —— 否则全透的标题栏虽不可见、卡片轮廓还在它外面围一圈空框。 */}
       <div
-        className="subtitle-card relative select-none overflow-hidden rounded-[10px] border"
+        className="subtitle-card relative flex select-none flex-col overflow-hidden rounded-[10px] border"
         style={{
-          borderColor: titlebarHidden ? 'transparent' : 'rgba(var(--lyr-brd-rgb), 0.08)'
+          borderColor: titlebarHidden ? 'transparent' : 'rgba(var(--lyr-brd-rgb), 0.08)',
+          /* 高度下限：max(它, 内容自然高度) —— 拖高的成果（卡片铺满、内容区居中填充），
+             文字换行变多时内容自然高度反超它、容器跟着撑开（见 minCardHeight 注） */
+          minHeight: minCardHeight
         }}
       >
         {/* 标题栏（整行）：系统级拖窗把手，最左 grip 是拖动图标的视觉锚点；
@@ -483,7 +519,7 @@ export function SubtitleApp() {
             藏起后还整块补 10px 全圆角（.subtitle-tb-hidden，见 base.css）——
             卡片的 overflow 圆角只裁最外圈，裁不到这块的顶角。 */}
         <div
-          className="subtitle-content flex flex-none flex-col items-stretch px-5"
+          className="subtitle-content flex flex-1 flex-col items-stretch justify-center px-5"
           style={{ background: `rgba(var(--lyr-bg-rgb), ${contentBg})` }}
         >
           {lines >= 3 ? (
@@ -532,14 +568,31 @@ export function SubtitleApp() {
           ) : null}
         </div>
 
-        {/* 宽度手柄：贴卡片右缘的竖条，拖它调整字幕宽度（高度没有手柄 —— 高度由
-            字号与行数自动算出，不给拖的余地）。no-drag 摘出拖拽区才有指针事件，
-            ew-resize 双向箭头光标、hover 亮主题色（见 base.css）。宽到装不下时
-            歌词在行内滚动（MarqueeLine），所以拖窄也不会截断文本。 */}
+        {/* 三条缩放手柄：右缘竖条调宽、底缘横条调高、右下角块两手一起。各自
+            no-drag 摘出拖拽区才有指针事件（拖拽区吞一切，见 base.css），光标
+            ew-resize / ns-resize / nwse-resize、hover 亮主题色（见 base.css）。
+            高度是下限：拖到比内容矮时手柄顶在内容自然高度上，拖高则卡片铺满、
+            歌词居中填充。 */}
         <div
-          className="subtitle-resize"
-          title="拖动调整字幕宽度"
-          onPointerDown={onResizeStart}
+          className="subtitle-resize subtitle-resize-w"
+          title="拖动调整宽度"
+          onPointerDown={onResizeStart('w')}
+          onPointerMove={onResizeMove}
+          onPointerUp={onResizeEnd}
+          onPointerCancel={onResizeEnd}
+        />
+        <div
+          className="subtitle-resize subtitle-resize-h"
+          title="拖动调整高度"
+          onPointerDown={onResizeStart('h')}
+          onPointerMove={onResizeMove}
+          onPointerUp={onResizeEnd}
+          onPointerCancel={onResizeEnd}
+        />
+        <div
+          className="subtitle-resize subtitle-resize-c"
+          title="拖动调整宽高"
+          onPointerDown={onResizeStart('wh')}
           onPointerMove={onResizeMove}
           onPointerUp={onResizeEnd}
           onPointerCancel={onResizeEnd}
