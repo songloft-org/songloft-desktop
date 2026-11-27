@@ -767,7 +767,15 @@ export function App() {
                 liked={liked}
                 onLike={onLike}
                 onCast={() => {
-                  /* 迷你形态两个展开面板互斥：开 DLNA 框先收队列（反向在 toggleMiniQueue） */
+                  /*
+                   * 迷你形态投送钮 = 开关（用户定稿）：开着就关（第二次按取消）；
+                   * 关着先收队列再开（互斥，反向在 toggleMiniQueue）。
+                   * 主形态投送钮保持「永远打开框」的既定语义（框里切出口）。
+                   */
+                  if (dlnaDialogOpen) {
+                    closeDlnaDialog()
+                    return
+                  }
                   setMiniQueueOpen(false)
                   openDlnaDialog()
                 }}
