@@ -521,6 +521,10 @@ html[data-mini='true'] #root {
   align-self: start;
   justify-self: start;
   width: 260px;
+  /* 必须自己也是定位元素：字幕卡挂着 relative（手柄 / 边框切换用），同一层叠
+     上下文里定位元素画在静态元素之上 —— 菜单若是静态定位，DOM 在后也会被
+     字幕卡整块盖住。两边都定位后按 DOM 顺序画，菜单（在后）就压在字幕上 */
+  position: relative;
   -webkit-app-region: no-drag;
 }
 /* 三条缩放手柄：拖它们调整字幕容器的宽 / 高（调好落盘记住）。no-drag 摘出
