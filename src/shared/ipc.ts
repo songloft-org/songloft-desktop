@@ -477,6 +477,8 @@ export const SUBTITLE_LYRIC_OFFSET_STEP = 0.5
  * ★ 只推三行而不是整份歌词：歌词可能上百行，每次行进都整份重发纯属白烧；
  *   歌词窗也只需要画这三行（当前句居中、上下各露一行）。
  * ★ 空串 = 那一行不存在（歌曲开头没有上一句、结尾没有下一句、没词时三行全空）。
+ *   歌曲开头**还没唱到第一句**时 cur 是第一句（前奏预显示，推流处换行，见
+ *   App.tsx 的 effIdx 注）—— 开头不空白。
  */
 export interface SubtitleLyricState {
   prev: string
