@@ -298,6 +298,20 @@ export function openSubtitleWindow(): void {
   applySubtitleOnTop()
 
   /*
+   * 最大化 / 全屏彻底禁用：歌词窗是浮在桌面上的挂件，铺满屏幕毫无意义。
+   * 构造时已 maximizable / fullscreenable 关死（双击拖拽区、双击标题栏的行为
+   * 由 Chromium 按窗口能力判定，关死就不会放大）；这里再把事件兜住 —— 万一
+   * WM 手势或后续 Chromium 行为变化把窗口最大化 / 全屏了，立刻还原。字幕
+   * 永远不该铺满屏幕。
+   */
+  win.on('maximize', () => {
+    if (!win.isDestroyed()) win.unmaximize()
+  })
+  win.on('enter-full-screen', () => {
+    if (!win.isDestroyed()) win.setFullScreen(false)
+  })
+
+  /*
    * 界面靠 hash 分流（见 renderer/src/main.tsx）：同一个入口文件，歌词窗取自己那一段。
    * 与迷你窗共用全部样式与组件，不另做 html 入口。
    */
