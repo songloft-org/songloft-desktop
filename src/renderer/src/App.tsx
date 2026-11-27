@@ -7,7 +7,7 @@ import type { PlayMode, Song as ServerSong } from '@shared/types'
 
 import { getRandomSongs } from './api/endpoints'
 import { BigScreen } from './components/BigScreen'
-import { DlnaDialog, DLNA_MINI_STAGE_H } from './components/DlnaDialog'
+import { DlnaDialog } from './components/DlnaDialog'
 import { ExtendedMode } from './components/ExtendedMode'
 import type { ExtView } from './components/ExtensionsPane'
 import { HomePane } from './components/HomePane'
@@ -760,12 +760,13 @@ export function App() {
               ) : null}
               {dlnaDialogOpen ? (
                 /*
-                 * DLNA 框在迷你形态开着：给舞台垫出框体高度，窗口经 RO →
-                 * setMiniFormLayout 长到 450，蒙版 + 框体（DlnaDialog portal 到
-                 * .win）才进得来 —— 否则 300×48 的 OS 窗口把整个 modal 裁掉，
-                 * 表现就是点 DLNA「没反应」。关框垫片撤除，窗口自动缩回条块高度。
+                 * DLNA 框在迷你形态：内联面板（用户定稿）——像队列浮层一样排在迷你条
+                 * 正下方，无蒙版无投影。它自身就是舞台内容，RO 量到舞台变高后经
+                 * setMiniFormLayout 把窗口撑过来装下它，关框窗口自动缩回条块高度
+                 * （与队列开合同一条链）。主形态仍是蒙版居中模态（form-main 里的
+                 * <DlnaDialog />，两个实例共享同一份 dlna store）。
                  */
-                <div aria-hidden className="flex-none" style={{ height: DLNA_MINI_STAGE_H }} />
+                <DlnaDialog inline />
               ) : null}
             </div>
           </div>
