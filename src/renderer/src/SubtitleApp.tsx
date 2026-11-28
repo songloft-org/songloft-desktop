@@ -808,6 +808,14 @@ function SubtitleSettings(props: {
   const bg = clamp(settings.subtitleBgOpacity, 0, 100)
   const lines = clamp(settings.subtitleLyricLines, SUBTITLE_LINES_MIN, SUBTITLE_LINES_MAX)
 
+  /*
+   * 进度微调数值框（用户定稿：可直接编辑输入）—— 与标题栏那颗同一套草稿模式：
+   * 聚焦全选、Enter / 失焦经 parseOffset 提交（clamp ±RANGE、容忍尾缀 s），
+   * Esc 丢弃草稿不提交。填 0 即归零。
+   */
+  const [offsetDraft, setOffsetDraft] = useState<string | null>(null)
+  const discardDraftRef = useRef(false)
+
   return (
     <div className="p-4">
       <h4 className="mb-3.5 text-[12px] text-ink">字幕设置</h4>
@@ -897,13 +905,35 @@ function SubtitleSettings(props: {
           >
             −
           </button>
-          <button
-            className="w-9 cursor-pointer text-center text-[10px] font-semibold text-accent"
-            title="点击归零"
-            onClick={() => onPatch({ subtitleLyricOffset: 0 })}
-          >
-            {fmtOffset(settings.subtitleLyricOffset)}
-          </button>
+          <input
+            type="text"
+            inputMode="decimal"
+            title="歌词偏移量（秒），可手动填写，回车或失焦生效，Esc 取消，填 0 归零"
+            className="h-5.5 w-9 bg-transparent text-center text-[10px] font-semibold text-accent outline-none shadow-[inset_0_-1px_0_transparent] transition-shadow focus:shadow-[inset_0_-1px_0_var(--color-accent)]"
+            value={offsetDraft ?? fmtOffset(settings.subtitleLyricOffset)}
+            onFocus={(e) => {
+              setOffsetDraft(fmtOffset(settings.subtitleLyricOffset))
+              e.target.select()
+            }}
+            onChange={(e) => setOffsetDraft(e.target.value)}
+            onBlur={() => {
+              if (discardDraftRef.current) {
+                discardDraftRef.current = false // Esc 取消：丢弃草稿不提交
+              } else if (offsetDraft !== null) {
+                onPatch({
+                  subtitleLyricOffset: parseOffset(offsetDraft, settings.subtitleLyricOffset)
+                })
+              }
+              setOffsetDraft(null)
+            }}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') e.currentTarget.blur()
+              if (e.key === 'Escape') {
+                discardDraftRef.current = true
+                e.currentTarget.blur()
+              }
+            }}
+          />
           <button
             className="grid h-5.5 w-5.5 cursor-pointer place-items-center rounded-[5px] border border-solid border-line bg-surface-2 text-ink-2 hover:border-accent hover:text-accent"
             title="歌词延后 0.5 秒"
