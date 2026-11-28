@@ -1,11 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 
-import type { Song as ServerSong, LibraryStats } from '@shared/types'
-import { getLibraryStats, getSongs } from '@/api/endpoints'
+import type { Song as ServerSong, LibraryStats, SongFacet } from '@shared/types'
+import { getFacets, getLibraryStats, getSongs } from '@/api/endpoints'
 import { gradOf } from '@/lib/grad-of'
 import { mapLimit } from '@/lib/concurrency'
 import { markFresh, useStaleReload } from '@/lib/stale'
-import { rowDuration } from '@/lib/song-row'
+import { formatRelative } from '@/lib/format'
 import { useAuth } from '@/state/useAuth'
 import { usePlayer } from '@/state/usePlayer'
 import { usePlaylists, regularPlaylists } from '@/state/usePlaylists'
@@ -15,8 +15,27 @@ import { CoverImg } from './ui/CoverImg'
 
 const SECTION_HEAD =
   'sec-head [&_.link:hover]:text-accent [&_.link]:text-ink-3 [&_.link]:text-[10px] [&_b]:text-ink [&_b]:text-[11.5px] [&_b]:font-semibold items-baseline flex justify-between mb-2'
-const ROW =
-  '[&.cur]:bg-accent-soft [&.cur_.ra]:text-accent [&.cur_.rb]:text-accent [&.cur_.rt]:text-accent [&.cur_.rt]:font-semibold [&_.ra]:text-ink-3 [&_.ra]:flex-none [&_.ra]:text-[10px] [&_.ra]:overflow-hidden [&_.ra]:text-ellipsis [&_.ra]:whitespace-nowrap [&_.ra]:w-24 [&_.rb]:text-ink-3 [&_.rb]:flex-1 [&_.rb]:text-[10px] [&_.rb]:text-ellipsis [&_.rb]:min-w-0 [&_.rb]:overflow-hidden [&_.rb]:whitespace-nowrap [&_.rd]:text-ink-3 [&_.rd]:flex-none [&_.rd]:text-[9.5px] [&_.rd]:tabular-nums [&_.rd]:text-right [&_.rd]:w-6.5 [&_.rt]:text-ink-2 [&_.rt]:flex-[1.5] [&_.rt]:text-[11px] [&_.rt]:min-w-0 [&_.rt]:overflow-hidden [&_.rt]:text-ellipsis [&_.rt]:whitespace-nowrap items-center flex gap-[9px] h-7 hover:bg-surface-2 px-1.5 py-0 rounded-[5px] cursor-pointer'
+const MINIROW =
+  'minirow [&.cur_.mt]:text-accent [&.cur_.mt]:font-semibold [&_.ma]:text-ink-3 [&_.ma]:min-w-0 [&_.ma]:flex-1 [&_.ma]:text-[9.5px] [&_.ma]:truncate [&_.mt]:text-ink-2 [&_.mt]:max-w-[62%] [&_.mt]:min-w-0 [&_.mt]:flex-none [&_.mt]:truncate [&_.mt]:text-[10.5px] [&_.mart]:flex-none [&_.mart]:h-5 [&_.mart]:rounded [&_.mart]:w-5 items-center flex gap-2 h-[27px] cursor-pointer rounded-[5px] px-1.5 hover:bg-surface-2'
+const SEG_BTN =
+  'sgb [&.on]:bg-surface [&.on]:text-ink [&.on]:font-semibold [&.on]:shadow-[0_1px_3px_rgba(40,35,80,.12)] [&:not(.on):hover]:text-accent cursor-pointer text-ink-3 text-[9.5px] px-2 py-[2.5px] rounded-[10px] transition-all'
+/** 歌单排序口径：记忆在 localStorage，跨会话沿用 */
+type PlSort = 'updated' | 'name' | 'count'
+const PL_SORT_KEY = 'home:pl-sort'
+const PL_SORTS: Array<{ id: PlSort; label: string }> = [
+  { id: 'updated', label: '最近更新' },
+  { id: 'name', label: '名称' },
+  { id: 'count', label: '首曲数' }
+]
+function readPlSort(): PlSort {
+  try {
+    const v = localStorage.getItem(PL_SORT_KEY)
+    if (v === 'name' || v === 'count') return v
+  } catch {
+    /* localStorage 不可用（禁存储等）：用默认口径 */
+  }
+  return 'updated'
+}
 
 /** 累计收听时长：一小时以上给小时（一位小数），否则给分钟 */
 function listenDuration(seconds: number): string {
@@ -28,12 +47,15 @@ function listenDuration(seconds: number): string {
 export function HomePane({
   active = true,
   onRandom,
-  onNavigate
+  onNavigate,
+  onOpenPlaylist
 }: {
   active?: boolean
   onRandom: () => void
-  /** 快捷卡 / 「查看全部」跳转（App 的 setPane；不传就只是摆设） */
+  /** 区头链接跳转（App 的 setPane；不传就只是摆设） */
   onNavigate?: (pane: 'liked' | 'recent' | 'playlists' | 'library') => void
+  /** 歌单卡点击 → 打开歌单详情（App 的 openPlaylist） */
+  onOpenPlaylist?: (id: number) => void
 }) {
   const authStatus = useAuth((s) => s.status)
   const client = useAuth((s) => (s.status === 'authenticated' ? s.client : null))
@@ -113,11 +135,52 @@ export function HomePane({
     loadHomeStats()
   }, [loadHomeStats])
 
+  // ── 常听歌手（曲库聚合 /songs/facets?field=artist，按曲目数排）──
+  const [artists, setArtists] = useState<SongFacet[]>([])
+  const artistsReqRef = useRef(0)
+  const loadHomeArtists = useCallback(() => {
+    if (!client) {
+      setArtists([])
+      return
+    }
+    const token = ++artistsReqRef.current
+    getFacets(client, 'artist', { sort: 'count', order: 'desc', limit: 10 })
+      .then((res) => {
+        if (token !== artistsReqRef.current) return
+        markFresh('home:artists')
+        setArtists(res.facets.filter((f) => f.value))
+      })
+      .catch(() => {})
+  }, [client])
+  useEffect(() => {
+    loadHomeArtists()
+  }, [loadHomeArtists])
+
+  // ── 我的歌单排序（localStorage 记忆）：先按所选口径稳定排序，再把置顶稳定提到最前 ──
+  const [plSort, setPlSortState] = useState<PlSort>(readPlSort)
+  const setPlSort = (s: PlSort) => {
+    setPlSortState(s)
+    try {
+      localStorage.setItem(PL_SORT_KEY, s)
+    } catch {
+      /* 写不进去就只记忆本次会话 */
+    }
+  }
+  const sortedPls = useMemo(() => {
+    const bySort = [...regularPlaylists(playlists)].sort((a, b) => {
+      if (plSort === 'name') return a.name.localeCompare(b.name, 'zh')
+      if (plSort === 'count') return b.song_count - a.song_count
+      return (b.updated_at || '').localeCompare(a.updated_at || '')
+    })
+    return [...bySort].sort((a, b) => Number(!!b.pinned_at) - Number(!!a.pinned_at))
+  }, [playlists, plSort])
+
   // 页面保活后的切回：首页数据过期才静默重拉（首页没有刷新钮，切回即兜底）
   useStaleReload(active, [
     { key: 'home:recent', reload: () => loadHomeRecent() },
     { key: 'home:added', reload: () => loadHomeAdded() },
-    { key: 'home:stats', reload: () => loadHomeStats() }
+    { key: 'home:stats', reload: () => loadHomeStats() },
+    { key: 'home:artists', reload: () => loadHomeArtists() }
   ])
 
   const playRecent = (id: string) => {
@@ -154,72 +217,203 @@ export function HomePane({
         </button>
       </div>
 
-      <div className="home-cols [align-items:start] grid flex-1 gap-5.5 grid-cols-[1fr_168px] min-h-0">
-        <section className="hsec flex flex-col min-w-0">
+      <div className="home-cols grid flex-1 grid-cols-[1fr_300px] items-start gap-5.5 min-h-0 overflow-hidden">
+        {/* ── 核心 1：我的歌单（大封面卡网格，页面第一视觉块）── */}
+        <section className="hsec flex min-w-0 flex-col overflow-hidden">
+          <div
+            className={`${SECTION_HEAD} [&_.cnt]:ml-1 [&_.cnt]:text-[9.5px] [&_.cnt]:text-ink-3 [&>div]:flex [&>div]:items-center [&>div]:gap-1`}
+          >
+            <div>
+              <b>我的歌单</b>
+              <span className="cnt">{sortedPls.length}</span>
+              <div className="ml-2.5 flex items-center gap-0.5 rounded-[12px] border border-line border-solid bg-surface-2 p-[1.5px]">
+                {PL_SORTS.map((s) => (
+                  <button
+                    key={s.id}
+                    className={`${SEG_BTN}${plSort === s.id ? ' on' : ''}`}
+                    onClick={() => setPlSort(s.id)}
+                  >
+                    {s.label}
+                  </button>
+                ))}
+              </div>
+              <button
+                className="cursor-pointer rounded-[12px] bg-accent-soft px-2.5 py-[3px] text-[10px] text-accent transition-all hover:bg-accent hover:text-white"
+                onClick={() => onNavigate?.('playlists')}
+              >
+                ＋ 新建
+              </button>
+            </div>
+            <button className="link cursor-pointer" onClick={() => onNavigate?.('playlists')}>
+              全部
+            </button>
+          </div>
+          <div className="pl-grid grid grid-cols-4 gap-x-3 gap-y-3.5 min-w-0">
+            {sortedPls.slice(0, 7).map((p) => (
+              <div
+                key={p.id}
+                className="plcard group min-w-0 cursor-pointer"
+                title={p.description || p.name}
+                onClick={() => onOpenPlaylist?.(p.id)}
+              >
+                <div
+                  className={`pl-cv relative aspect-square overflow-hidden rounded-[10px] shadow-[0_3px_10px_rgba(40,35,80,.1)] transition-all duration-150 group-hover:shadow-[0_6px_16px_rgba(40,35,80,.18)] ${
+                    p.cover_url ? 'bg-surface-2' : gradOf(p.name)
+                  }`}
+                >
+                  {p.cover_url ? (
+                    <CoverImg raw={p.cover_url} width={256} />
+                  ) : (
+                    <span className="grid h-full place-items-center text-[rgba(255,255,255,.9)] [&_.icon]:h-5 [&_.icon]:w-5">
+                      <Icon name="i-list-music" />
+                    </span>
+                  )}
+                </div>
+                <b className="mt-1.5 block truncate text-[11px] font-semibold text-ink">{p.name}</b>
+                <span className="block truncate text-[9.5px] text-ink-3">
+                  {p.song_count} 首 · {formatRelative(p.updated_at)}
+                </span>
+              </div>
+            ))}
+            {/* 新建歌单：与卡片同形的虚线位 */}
+            <div
+              className="plcard min-w-0 cursor-pointer"
+              onClick={() => onNavigate?.('playlists')}
+            >
+              <div className="grid aspect-square place-items-center rounded-[10px] border-[1.5px] border-dashed border-line text-[16px] text-ink-3 transition-all duration-150 hover:border-accent hover:text-accent">
+                ＋
+              </div>
+              <b className="mt-1.5 block text-[11px] font-medium text-ink-3">新建歌单</b>
+              <span className="block text-[9.5px] text-ink-3">去歌单页创建</span>
+            </div>
+            {sortedPls.length === 0 ? (
+              <div className="col-span-3 self-center px-1 text-[10px] leading-[1.7] text-ink-3">
+                {authStatus === 'authenticated'
+                  ? '还没有歌单。点「＋ 新建」建第一个歌单，把常听的歌归到一起。'
+                  : '连接服务器后可以创建歌单。'}
+              </div>
+            ) : null}
+          </div>
+        </section>
+
+        {/* ── 核心 2 + 次级内容（右栏纵队）── */}
+        <section className="hsec flex min-w-0 flex-col overflow-hidden">
           <div className={SECTION_HEAD}>
+            <b>常听歌手</b>
+            <button className="link cursor-pointer" onClick={() => onNavigate?.('library')}>
+              全部歌手
+            </button>
+          </div>
+          <div className="ar-grid grid grid-cols-3 gap-x-2 gap-y-3">
+            {artists.slice(0, 5).map((f) => (
+              <div
+                key={f.value}
+                className="arcell min-w-0 cursor-pointer text-center"
+                title={`${f.value} · ${f.count} 首`}
+                onClick={() => onNavigate?.('library')}
+              >
+                <div
+                  className={`relative mx-auto grid h-[58px] w-[58px] place-items-center overflow-hidden rounded-full shadow-[0_2px_8px_rgba(40,35,80,.18)] ${
+                    f.cover_url ? 'bg-surface-2' : gradOf(f.value)
+                  }`}
+                >
+                  {f.cover_url ? (
+                    <CoverImg raw={f.cover_url} width={128} />
+                  ) : (
+                    <span className="text-[17px] font-semibold text-white">
+                      {f.value.charAt(0).toUpperCase()}
+                    </span>
+                  )}
+                  <span className="absolute bottom-0 right-0 grid h-4 min-w-4 place-items-center rounded-full border border-line bg-surface px-1 text-[8.5px] font-semibold tabular-nums text-ink-2">
+                    {f.count}
+                  </span>
+                </div>
+                <span className="mt-1 block truncate text-[10px] text-ink-2">{f.value}</span>
+              </div>
+            ))}
+            <div
+              className="arcell min-w-0 cursor-pointer text-center"
+              onClick={() => onNavigate?.('library')}
+            >
+              <div className="mx-auto grid h-[58px] w-[58px] place-items-center rounded-full border-[1.5px] border-dashed border-line bg-surface-2 text-[14px] text-ink-3">
+                ⋯
+              </div>
+              <span className="mt-1 block truncate text-[10px] text-ink-2">全部歌手</span>
+            </div>
+            {artists.length === 0 ? (
+              <div className="col-span-3 px-1 py-2 text-[10px] leading-[1.7] text-ink-3">
+                {authStatus === 'authenticated'
+                  ? '曲库里还没有歌手信息'
+                  : '连接服务器后这里会显示常听歌手'}
+              </div>
+            ) : null}
+          </div>
+
+          <div className={`${SECTION_HEAD} mt-4`}>
             <b>最近播放</b>
             <button className="link cursor-pointer" onClick={() => onNavigate?.('recent')}>
               查看全部
             </button>
           </div>
-          <div className="rhead [&_.c-a]:flex-none [&_.c-a]:w-24 [&_.c-art]:flex-none [&_.c-art]:w-6 [&_.c-b]:flex-1 [&_.c-b]:min-w-0 [&_.c-d]:flex-none [&_.c-d]:text-right [&_.c-d]:w-6.5 [&_.c-t]:flex-[1.5] [&_.c-t]:min-w-0 [&_span]:text-ink-3 [&_span]:text-[9px] [&_span]:tracking-[.4px] [&_span]:whitespace-nowrap items-center flex gap-[9px] h-[15px] mb-[3px] px-1.5 py-0">
-            <span className="c-art"></span>
-            <span className="c-t">歌曲</span>
-            <span className="c-a">歌手</span>
-            <span className="c-b">专辑</span>
-            <span className="c-d">时长</span>
-          </div>
-          <div className="rlist flex flex-col gap-[1px] overflow-hidden">
-            {recent.map((s) => {
+          <div className="flex flex-col gap-px overflow-hidden">
+            {recent.slice(0, 4).map((s) => {
               const cur = queueSong ? String(queueSong.id) === String(s.id) : false
               return (
                 <div
                   key={s.id}
-                  className={`rrow ${ROW}${cur ? ' cur' : ''}`}
+                  className={`${MINIROW}${cur ? ' cur' : ''}`}
                   onClick={() => playRecent(String(s.id))}
                 >
-                  <span className={`r-art ${gradOf(s.title)} flex-none h-6 rounded w-6`}></span>
-                  <span className="rt">{s.title}</span>
-                  <span className="ra">{s.artist || ''}</span>
-                  <span className="rb">{s.album || ''}</span>
-                  <span className="rd">{rowDuration(s.duration)}</span>
+                  <span className={`mart ${gradOf(s.title)}`}></span>
+                  <span className="mt">{s.title}</span>
+                  <span className="ma">{s.artist || ''}</span>
                 </div>
               )
             })}
             {recent.length === 0 ? (
-              <div className="text-ink-3 px-1.5 py-2 text-[10px]">
-                {authStatus === 'authenticated'
-                  ? '还没有播放记录'
-                  : '连接服务器后开始播放，这里会记住你最近听过的歌'}
+              <div className="px-1.5 py-2 text-[10px] text-ink-3">
+                {authStatus === 'authenticated' ? '还没有播放记录' : '连接服务器后开始播放'}
               </div>
             ) : null}
           </div>
-        </section>
-        <section className="hsec flex flex-col min-w-0">
-          <div className={SECTION_HEAD}>
+
+          <div className={`${SECTION_HEAD} mt-4`}>
             <b>最近加入</b>
             <button className="link cursor-pointer" onClick={() => onNavigate?.('library')}>
               本地曲库
             </button>
           </div>
-          <div className="alb-grid grid gap-x-2 gap-y-[9px] grid-cols-2">
-            {recentAdded.map((s) => (
+          <div className="flex flex-col overflow-hidden">
+            {recentAdded.slice(0, 2).map((s) => (
               <div
                 key={s.id}
-                className="alb [&:hover_.alb-cover]:shadow-[0_6px_16px_rgba(40,35,80,.2)] [&_b]:text-ink [&_b]:block [&_b]:text-[10.5px] [&_b]:font-semibold [&_b]:mt-1 [&_b]:overflow-hidden [&_b]:text-ellipsis [&_b]:whitespace-nowrap [&_span]:text-ink-3 [&_span]:block [&_span]:text-[9.5px] [&_span]:leading-[1.35] [&_span]:mt-0 [&_span]:overflow-hidden [&_span]:text-ellipsis [&_span]:whitespace-nowrap min-w-0"
+                className="albmini flex cursor-pointer items-center gap-2.5 py-[5px]"
+                onClick={() => onNavigate?.('library')}
               >
                 <div
-                  className={`alb-cover ${gradOf(s.album || s.title)} [&_.icon]:bottom-[5px] [&_.icon]:text-[rgba(255,255,255,.85)] [&_.icon]:h-3 [&_.icon]:absolute [&_.icon]:right-[5px] [&_.icon]:w-3 aspect-square overflow-hidden relative rounded-[7px] shadow-[0_3px_10px_rgba(40,35,80,.1)] transition-all`}
+                  className={`relative h-[42px] w-[42px] flex-none overflow-hidden rounded-[7px] shadow-[0_3px_10px_rgba(40,35,80,.1)] ${
+                    s.cover_url || s.source_cover_url ? 'bg-surface-2' : gradOf(s.album || s.title)
+                  }`}
                 >
                   {s.cover_url || s.source_cover_url ? (
-                    <CoverImg raw={s.cover_url || s.source_cover_url} width={256} />
-                  ) : null}
-                  <Icon name="i-disc" />
+                    <CoverImg raw={s.cover_url || s.source_cover_url} width={128} />
+                  ) : (
+                    <span className="grid h-full place-items-center text-[rgba(255,255,255,.85)] [&_.icon]:h-3.5 [&_.icon]:w-3.5">
+                      <Icon name="i-disc" />
+                    </span>
+                  )}
                 </div>
-                <b>{s.album || s.title}</b>
-                <span>{s.artist || ''}</span>
+                <div className="m min-w-0">
+                  <b className="block truncate text-[10.5px] text-ink">{s.album || s.title}</b>
+                  <span className="mt-px block truncate text-[9.5px] text-ink-3">
+                    {s.artist || ''}
+                  </span>
+                </div>
               </div>
             ))}
+            {recentAdded.length === 0 ? (
+              <div className="px-1.5 py-2 text-[10px] text-ink-3">曲库还没有内容</div>
+            ) : null}
           </div>
         </section>
       </div>
