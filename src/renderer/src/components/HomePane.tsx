@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 
 import type { Song as ServerSong, LibraryStats, SongFacet } from '@shared/types'
-import { getFacets, getLibraryStats, getSongs } from '@/api/endpoints'
+import { getFacets, getLibraryStats, getPlaylistSongs, getSongs } from '@/api/endpoints'
 import { gradOf } from '@/lib/grad-of'
 import { mapLimit } from '@/lib/concurrency'
 import { markFresh, useStaleReload } from '@/lib/stale'
@@ -224,6 +224,18 @@ export function HomePane({
     void usePlayer.getState().playSongs(recent, idx, { type: 'recent', key: 'home' })
   }
 
+  /** 歌单卡 hover ▶：拉整单歌曲起播（与歌单详情同一 PlaybackContext 口径） */
+  const playPlaylist = (id: number) => {
+    if (!client) return
+    getPlaylistSongs(client, id, { limit: 500 })
+      .then((res) => {
+        if (res.songs.length > 0) {
+          void usePlayer.getState().playSongs(res.songs, 0, { type: 'playlist', key: String(id) })
+        }
+      })
+      .catch(() => {})
+  }
+
   const plCount = regularPlaylists(playlists).length
   const favCount = authStatus === 'authenticated' ? favoriteIds.size : 0
   const statSub =
@@ -293,6 +305,16 @@ export function HomePane({
                 <Icon name="i-list-music" />
               </span>
             )}
+            <button
+              className="pl-play absolute bottom-2 right-2 grid h-7 w-7 place-items-center rounded-full bg-[rgba(255,255,255,.94)] text-accent opacity-0 shadow-[0_2px_8px_rgba(30,25,70,.28)] transition-all duration-150 group-hover:opacity-100 hover:scale-105 [&_.icon]:h-3 [&_.icon]:w-3 [&_.icon]:fill-current [&_.icon]:stroke-none"
+              title="播放整个歌单"
+              onClick={(e) => {
+                e.stopPropagation()
+                playPlaylist(p.id)
+              }}
+            >
+              <Icon name="i-play" />
+            </button>
           </div>
           <b className="mt-1.5 block truncate text-[11px] font-semibold text-ink">{p.name}</b>
           <span className="block truncate text-[9.5px] text-ink-3">
