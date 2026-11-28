@@ -75,6 +75,7 @@ export function BigScreen({
 
   /* 投送（DLNA）：与播放条同一颗语义 —— 点它只开选择框，投送中高亮并提示当前设备 */
   const dlnaCasting = useDlna((s) => s.casting)
+  const dlnaDialogOpen = useDlna((s) => s.dialogOpen)
   const dlnaDeviceName = useDlna((s) => s.activeDevice?.name ?? '音箱')
   const openDlnaDialog = useDlna((s) => s.openDialog)
 
@@ -114,12 +115,13 @@ export function BigScreen({
   }
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') exit()
+      // DLNA 框开着时 Esc 归它（DlnaDialog 自己监听 document 关框），别把大屏一起退了
+      if (e.key === 'Escape' && !dlnaDialogOpen) exit()
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [])
+  }, [dlnaDialogOpen])
 
   // —— 滑动切歌：pointerdown 起点记 ref，move 更新 dragX 让封面+信息跟手；
   //    up 时过阈值则按方向切歌（dx<0 左滑=下一首），swipedRef 短暂置位挡掉同一次操作的 click
