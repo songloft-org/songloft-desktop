@@ -745,8 +745,9 @@ export function BigScreen({
               >
                 {/* 信息层级：细「正在播放」眉标 → 歌名 → 歌手 / 专辑，三级字号与
                     字重拉开；歌名沿用旧 renderer 的字重 650 / 收字距 / 行高 1.25，
-                    只把 clamp 上限抬到 30px 适配大窗，窄窗再用容器查询降档。 */}
-                <div className="mb-2 flex items-center gap-2 text-[10.5px] font-medium tracking-[0.18em] text-ink-3 uppercase">
+                    只把 clamp 上限抬到 30px 适配大窗，窄窗再用容器查询降档。
+                    歌名/歌手单行截断，长元数据不再把歌词往下挤。 */}
+                <div className="mb-2 flex items-center gap-2 text-[10px] font-medium tracking-[0.2em] text-ink-3/85 uppercase">
                   <span className="bg-accent h-1.5 w-1.5 rounded-full"></span>
                   正在播放
                   {/* 译 / 音固定在眉标右端；按钮在 swipe 区内，pointerdown 必须摘出来，
@@ -794,28 +795,31 @@ export function BigScreen({
                     </span>
                   ) : null}
                 </div>
-                <div className="bt items-center flex gap-2.5 text-ink text-[clamp(22px,2.2vw,30px)] font-[650] leading-[1.25] tracking-[-0.02em] @max-[820px]/big:text-[clamp(18px,2.6vw,24px)]">
-                  {track.title}
+                <div className="bt items-center flex min-w-0 gap-2.5 text-ink text-[clamp(22px,2.2vw,30px)] font-[650] leading-[1.25] tracking-[-0.02em] @max-[820px]/big:text-[clamp(18px,2.6vw,24px)]">
+                  <span className="truncate">{track.title}</span>
                   {playing ? (
-                    <span className="eq items-end flex gap-[2.5px] h-3.5" aria-hidden="true">
+                    <span
+                      className="eq items-end flex flex-none gap-[2.5px] h-3.5"
+                      aria-hidden="true"
+                    >
                       <i className="animate-eq bg-accent h-full origin-bottom rounded-full w-[3px]"></i>
                       <i className="animate-eq bg-accent h-full origin-bottom rounded-full w-[3px] [animation-delay:.15s]"></i>
                       <i className="animate-eq bg-accent h-full origin-bottom rounded-full w-[3px] [animation-delay:.3s]"></i>
                     </span>
                   ) : null}
                 </div>
-                <div className="ba mt-2 mb-4 text-ink-2 text-[clamp(12px,1.15vw,14px)]">
+                <div className="ba mt-1.5 mb-3 truncate text-ink-2 text-[clamp(12px,1.15vw,14px)]">
                   {track.artist} · 专辑 · {track.album}
                 </div>
                 {/* 歌词区：参照旧 renderer FullPlayer —— 撑满剩余高度自己滚
                     （flex-1 + overflow-y-auto，细滚动条）。当前行 accent 放大 + 左侧
                     短标尺；其余行从 ink-3 提到 ink-2，避免糊背景上读不清。
-                    限宽 660 防止超宽窗里一行拉太长，窄窗字号/行距再降一档。
+                    限宽 720 防止超宽窗里一行拉太长，窄窗字号/行距再降一档。
                     ★ 整块也是进度把手：pointer 拖动按落点选行，wheel 按行步进；
                       预览时只动 scrub（时间行/进度线/高亮同步），松手/停滚才 seek。
                     ★ 浏览增强：可滚时上下淡出、拖动时歌词跟手滚动、Shift+滚轮纯浏览；
                       落点虚线 / 浮标 / 回中按钮都挂在滚动容器外，不随内容滚也不被 mask 淡掉。 */}
-                <div className="relative flex min-h-0 max-w-[660px] flex-1 flex-col">
+                <div className="relative flex min-h-0 max-w-[720px] flex-1 flex-col">
                   {lyricDragging ? (
                     <div
                       aria-hidden="true"
