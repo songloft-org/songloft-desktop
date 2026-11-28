@@ -174,6 +174,9 @@ export function BigScreen({
   }
   const previewRef = useRef<LyricPreview | null>(null)
   const lyricDragRef = useRef(false)
+  // 拖动期间改用 pointer 手势：State 而非只改 ref，容器 class 要跟着重绘；
+  // body 上再兜一层，指针移出歌词区（或掠过浮标）时也保持手掌。
+  const [lyricDragging, setLyricDragging] = useState(false)
   const lineRectsRef = useRef<LineRectLike[]>([])
   const wheelAccRef = useRef(0)
   const wheelTimerRef = useRef<number | null>(null)
@@ -286,6 +289,10 @@ export function BigScreen({
     setScrub(null)
     manualScrollRef.current = false
     setShowBackToCurrent(false)
+    // 切歌可能在拖动中发生（队列点歌），别把 pointer 手势留在 body 上
+    lyricDragRef.current = false
+    setLyricDragging(false)
+    document.body.style.cursor = ''
     // 切歌后队列面板里的「当前行」已经变了，收起免得留着旧高亮误导
     setQueueOpen(false)
   }, [track.title])
@@ -305,6 +312,7 @@ export function BigScreen({
     () => () => {
       if (wheelTimerRef.current !== null) window.clearTimeout(wheelTimerRef.current)
       if (autoScrollTimerRef.current !== null) window.clearInterval(autoScrollTimerRef.current)
+      document.body.style.cursor = ''
     },
     []
   )
@@ -394,6 +402,8 @@ export function BigScreen({
     clearWheelTimer()
     manualScrollRef.current = false
     lyricDragRef.current = true
+    setLyricDragging(true)
+    document.body.style.cursor = 'pointer'
     lineRectsRef.current = collectLineRects()
     try {
       event.currentTarget.setPointerCapture(event.pointerId)
@@ -417,6 +427,8 @@ export function BigScreen({
     if (!lyricDragRef.current) return
     event.stopPropagation()
     lyricDragRef.current = false
+    setLyricDragging(false)
+    document.body.style.cursor = ''
     cancelAutoScroll()
     commitPreview()
   }
@@ -841,7 +853,9 @@ export function BigScreen({
                     aria-valuemax={Math.round(duration)}
                     aria-valuenow={Math.round(position)}
                     aria-valuetext={`${formatDuration(position)}，${activeLine?.text ?? '暂无歌词'}`}
-                    className="big-lyrics scroll relative flex min-h-0 flex-1 flex-col gap-[clamp(12px,1.2vw,18px)] overflow-y-auto py-1 pr-3 cursor-ns-resize outline-none focus-visible:ring-1 focus-visible:ring-accent/60 touch-none @max-[820px]/big:gap-[clamp(9px,1vw,14px)]"
+                    className={`big-lyrics scroll relative flex min-h-0 flex-1 flex-col gap-[clamp(12px,1.2vw,18px)] overflow-y-auto py-1 pr-3 outline-none focus-visible:ring-1 focus-visible:ring-accent/60 touch-none @max-[820px]/big:gap-[clamp(9px,1vw,14px)] ${
+                      lyricDragging ? 'cursor-pointer' : 'cursor-ns-resize'
+                    }`}
                     style={lyricsOverflow ? LYRIC_FADE_STYLE : undefined}
                     onScroll={updateBackButton}
                     onKeyDown={onLyricKeyDown}
