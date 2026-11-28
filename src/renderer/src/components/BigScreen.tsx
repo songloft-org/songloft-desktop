@@ -6,6 +6,7 @@ import { PlayerProgress } from './PlayerProgress'
 import { Slider } from './ui/Slider'
 import { Tooltip } from './ui/Tooltip'
 import { formatDuration, sec } from '@/lib/format'
+import { clampLineIndex, lineIndexAtY, wheelToPixels, type LineRectLike } from '@/lib/lyric-scrub'
 import { scrollRowToCenterIfHidden } from '@/lib/scroll'
 import { findCurrentLine } from '@shared/lyric'
 import { buildCoverUrl } from '@/lib/url'
@@ -20,12 +21,16 @@ const ICON_BTN =
 /** 滑动切歌阈值：横向位移超过它且横向主导（盖过纵向）才算一次滑动 */
 const SWIPE_MIN = 60
 
+/** 歌词滚轮：每积累这么多像素前进一行（一格 120px ≈ 一行，触控板小 delta 累加） */
+const WHEEL_LINE_PX = 100
+
 /**
  * 形态三：大屏播放（原稿 #s-big 的 .win.bigscreen）
  * 原稿 script 行为：播放模式轮换（随机→列表循环→单曲循环）、
  * 「退出大屏」data-goto 返回音乐模式（此处走 onBack prop）。
  * 播放状态与 App 共享：歌名/歌手/时长/播放暂停/喜欢/切歌都来自顶部播放条的同一份队列。
  * 交互：横向滑动切歌（拖拽跟手、松手弹回）、封面点击播放/暂停、Esc 退出；
+ * 歌词可拖动 / 滚轮定位：预览期间只改 scrub，松手 / 停滚才 seek；
  * 进场动画随 display 切换自动重放，退出先播退场动画再回落音乐模式。
  */
 export function BigScreen({
@@ -76,23 +81,161 @@ export function BigScreen({
   const muteIcon = muted || volume === 0 ? 'i-volume-x' : 'i-volume'
 
   /* 真歌词（player-core 已按当前曲目加载）：歌词区参照旧 renderer FullPlayer ——
-     列表撑满剩余高度自己滚、当前行 accent 放大；无词时一行弱灰占位（旧版是假数据） */
+     列表撑满剩余高度自己滚、当前行 accent 放大；无词时一行弱灰占位（旧版是假数据）。
+     ★ 歌词同时是「拖动 / 滚轮定位播放进度」的把手：预览期间只写 scrub（时间行、
+       进度线与高亮同步跟手），松手 / 停滚才 seek —— 与 PlayerProgress 的 scrub 协议
+       完全同构，不碰 store 的播放/切歌逻辑。 */
   const lyrics = usePlayer((s) => s.lyrics)
   const lyricLines = lyrics.lines
   const activeIdx =
     lyrics.synced && lyricLines.length > 0 ? findCurrentLine(lyricLines, position) : -1
   const lyricsRef = useRef<HTMLDivElement | null>(null)
+
+  type LyricPreviewKind = 'pointer' | 'wheel'
+  interface LyricPreview {
+    index: number
+    time: number
+    kind: LyricPreviewKind
+  }
+  const previewRef = useRef<LyricPreview | null>(null)
+  const lyricDragRef = useRef(false)
+  const lineRectsRef = useRef<LineRectLike[]>([])
+  const wheelAccRef = useRef(0)
+  const wheelTimerRef = useRef<number | null>(null)
+  const [previewKind, setPreviewKind] = useState<LyricPreviewKind | null>(null)
+  const activeIdxRef = useRef(activeIdx)
+  const lyricLinesRef = useRef(lyricLines)
+  activeIdxRef.current = activeIdx
+  lyricLinesRef.current = lyricLines
+
+  const clearWheelTimer = () => {
+    if (wheelTimerRef.current !== null) window.clearTimeout(wheelTimerRef.current)
+    wheelTimerRef.current = null
+  }
+
+  /** 预览某一行：只改 scrub，不写播放器；center 用于滚轮跨行时把目标带回视野 */
+  const previewLine = (index: number, kind: LyricPreviewKind, center = false) => {
+    const line = lyricLinesRef.current[index]
+    if (!line || !Number.isFinite(line.time)) return
+    const time = duration > 0 ? Math.min(line.time, duration) : Math.max(0, line.time)
+    previewRef.current = { index, time, kind }
+    setPreviewKind(kind)
+    setScrub(time)
+    if (center) {
+      scrollRowToCenterIfHidden(
+        lyricsRef.current?.querySelector<HTMLElement>(`[data-lyr="${index}"]`) ?? null,
+        'smooth'
+      )
+    }
+  }
+
+  /** 松手 / 停滚：把预览时间真正写进播放器，再撤掉 scrub */
+  const commitPreview = () => {
+    const preview = previewRef.current
+    if (!preview) return
+    clearWheelTimer()
+    wheelAccRef.current = 0
+    previewRef.current = null
+    setPreviewKind(null)
+    const line = lyricLinesRef.current[preview.index]
+    if (line && Number.isFinite(line.time)) {
+      seek(duration > 0 ? Math.min(line.time, duration) : Math.max(0, line.time))
+    }
+    setScrub(null)
+  }
+
+  // 自动跟随只服务正常播放；预览期间歌词由手势接管，别和 pointermove 抢 scrollTop。
   useEffect(() => {
-    // 当前行变化时滚进视野中央；切歌 / 无词（-1）查不到节点自然跳过。
-    // ★ 不用 scrollIntoView：它会把 document 也当可滚祖先一起滚，大屏是
-    //   absolute inset-0 浮层，那一下会把整窗内容顶上去（用户报「一播放界面
-    //   整体上移」）。项目里这个工具只滚第一个真能滚的容器（.big-lyrics），
-    //   且当前行已完整可见时不动，顺带省掉播放过程中的来回抽动。
+    if (previewRef.current) return
+    // 不用 scrollIntoView：它会连 document 一起滚，大屏浮层会被顶出视口。
     scrollRowToCenterIfHidden(
       lyricsRef.current?.querySelector<HTMLElement>(`[data-lyr="${activeIdx}"]`) ?? null,
       'smooth'
     )
   }, [activeIdx])
+
+  // 切歌 / 卸载时丢弃未提交的预览，免得旧歌的时间被 seek 到新歌上。
+  useEffect(() => {
+    clearWheelTimer()
+    wheelAccRef.current = 0
+    previewRef.current = null
+    setPreviewKind(null)
+    setScrub(null)
+  }, [track.title])
+  useEffect(
+    () => () => {
+      if (wheelTimerRef.current !== null) window.clearTimeout(wheelTimerRef.current)
+    },
+    []
+  )
+
+  // 滚轮走原生非 passive 监听：React 的 onWheel 是 passive，preventDefault 挡不住外层滚动。
+  useEffect(() => {
+    const el = lyricsRef.current
+    if (!el || !lyrics.synced || lyricLines.length === 0) return
+    const onWheel = (event: WheelEvent) => {
+      event.preventDefault()
+      event.stopPropagation()
+      const row = el.querySelector<HTMLElement>('[data-lyr="0"]')
+      wheelAccRef.current += wheelToPixels(event.deltaY, event.deltaMode, row?.offsetHeight ?? 0)
+      const step = Math.trunc(wheelAccRef.current / WHEEL_LINE_PX)
+      if (step === 0) return
+      wheelAccRef.current -= step * WHEEL_LINE_PX
+      const start =
+        previewRef.current?.index ?? (activeIdxRef.current >= 0 ? activeIdxRef.current : 0)
+      const next = clampLineIndex(start + step, lyricLinesRef.current.length)
+      if (next < 0 || next === start) return
+      previewLine(next, 'wheel', true)
+      clearWheelTimer()
+      wheelTimerRef.current = window.setTimeout(() => {
+        wheelTimerRef.current = null
+        commitPreview()
+      }, 480)
+    }
+    el.addEventListener('wheel', onWheel, { passive: false })
+    return () => el.removeEventListener('wheel', onWheel)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [lyrics.synced, lyricLines.length, duration])
+
+  const collectLineRects = (): LineRectLike[] => {
+    const el = lyricsRef.current
+    if (!el) return []
+    return Array.from(el.querySelectorAll<HTMLElement>('[data-lyr]')).map((node) => {
+      const rect = node.getBoundingClientRect()
+      return { top: rect.top, bottom: rect.bottom }
+    })
+  }
+
+  const onLyricDown = (event: PointerEvent<HTMLDivElement>) => {
+    if (!lyrics.synced || lyricLines.length === 0 || event.button !== 0) return
+    // 拦住冒泡，否则 big-main 的横向切歌手势会被同一次按下启动。
+    event.stopPropagation()
+    event.preventDefault()
+    clearWheelTimer()
+    lyricDragRef.current = true
+    lineRectsRef.current = collectLineRects()
+    try {
+      event.currentTarget.setPointerCapture(event.pointerId)
+    } catch {
+      /* 合成事件没有真实 pointerId，无碍 */
+    }
+    const index = lineIndexAtY(lineRectsRef.current, event.clientY)
+    if (index >= 0) previewLine(index, 'pointer')
+  }
+
+  const onLyricMove = (event: PointerEvent<HTMLDivElement>) => {
+    if (!lyricDragRef.current) return
+    event.stopPropagation()
+    const index = lineIndexAtY(lineRectsRef.current, event.clientY)
+    if (index >= 0) previewLine(index, 'pointer')
+  }
+
+  const onLyricUp = (event: PointerEvent<HTMLDivElement>) => {
+    if (!lyricDragRef.current) return
+    event.stopPropagation()
+    lyricDragRef.current = false
+    commitPreview()
+  }
 
   /* 投送（DLNA）：与播放条同一颗语义 —— 点它只开选择框，投送中高亮并提示当前设备 */
   const dlnaCasting = useDlna((s) => s.casting)
@@ -325,11 +468,28 @@ export function BigScreen({
                 {/* 歌词区：参照旧 renderer FullPlayer —— 撑满剩余高度自己滚
                     （flex-1 + overflow-y-auto，细滚动条）。当前行 accent 放大 + 左侧
                     短标尺；其余行从 ink-3 提到 ink-2，避免糊背景上读不清。
-                    限宽 660 防止超宽窗里一行拉太长，窄窗字号/行距再降一档。 */}
+                    限宽 660 防止超宽窗里一行拉太长，窄窗字号/行距再降一档。
+                    ★ 整块也是进度把手：pointer 拖动按落点选行，wheel 按行步进；
+                      预览时只动 scrub（时间行/进度线/高亮同步），松手/停滚才 seek。 */}
                 <div
                   ref={lyricsRef}
-                  className="big-lyrics scroll relative flex min-h-0 flex-1 flex-col gap-[clamp(12px,1.2vw,18px)] overflow-y-auto py-1 pr-3 max-w-[660px] @max-[820px]/big:gap-[clamp(9px,1vw,14px)]"
+                  className="big-lyrics scroll relative flex min-h-0 flex-1 flex-col gap-[clamp(12px,1.2vw,18px)] overflow-y-auto py-1 pr-3 max-w-[660px] cursor-ns-resize touch-none @max-[820px]/big:gap-[clamp(9px,1vw,14px)]"
+                  onPointerDown={onLyricDown}
+                  onPointerMove={onLyricMove}
+                  onPointerUp={onLyricUp}
+                  onPointerCancel={onLyricUp}
                 >
+                  {previewKind && scrub !== null ? (
+                    <div className="pointer-events-none absolute right-0 top-0 z-2 flex items-center gap-2 rounded-full bg-surface/90 px-2.5 py-1 text-[10.5px] shadow-[var(--tip-shadow)] backdrop-blur-[6px]">
+                      <span className="text-accent font-semibold tabular-nums">
+                        {formatDuration(scrub)}
+                      </span>{' '}
+                      <span className="text-ink-3 tabular-nums">/ {formatDuration(duration)}</span>
+                      <span className="text-ink-3">
+                        {previewKind === 'pointer' ? '松手跳转' : '停滚跳转'}
+                      </span>
+                    </div>
+                  ) : null}
                   {lyricLines.length > 0 ? (
                     lyricLines.map((line, i) => (
                       <div
