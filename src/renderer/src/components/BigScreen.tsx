@@ -714,7 +714,7 @@ export function BigScreen({
         </div>
         {/* 滑动手势区：仅封面+信息+歌词；select-none 防拖拽选字，pan-y 保留纵向页面滚动 */}
         <div
-          className="big-main items-center flex flex-1 justify-center min-h-0 px-15 @max-[820px]/big:px-8 py-4 relative z-1 cursor-grab select-none active:cursor-grabbing [touch-action:pan-y]"
+          className="big-main items-center flex flex-1 justify-center min-h-0 px-15 @max-[820px]/big:px-8 py-2 relative z-1 cursor-grab select-none active:cursor-grabbing [touch-action:pan-y]"
           onPointerDown={onDown}
           onPointerMove={onMove}
           onPointerUp={onUp}
@@ -724,12 +724,12 @@ export function BigScreen({
               这层只是排版容器：限宽限高 + 双栏居中，无任何视觉样式。
               ★ flex 列 + h-full：歌词区要 flex-1 撑满剩余高度自己滚（旧 renderer
               .fullplayer-lyrics 的同款前提 —— 外面得先是 flex 列，那句 flex:1 才有处生效），
-              h-full 提供确定的高度；max-h 防大窗拉得过长，超限时内容居中。 */}
-          <div className="flex h-full max-h-[760px] w-full max-w-[1240px] flex-col relative">
+              h-full 提供确定的高度；不再设 max-h —— 大窗把多出来的高度全给歌词。 */}
+          <div className="flex h-full w-full max-w-[1240px] flex-col relative">
             {/* 双栏网格对齐参考项目：封面列略窄、歌词列略宽；间距与内边距按容器宽度收放。
-                上下留白随窗口高度 clamp(12px,3vh,28px)：495px 矮窗收到 15px，把高度让给歌词 */}
+                上下留白随窗口高度 clamp(8px,2vh,20px)：尽量把高度让给歌词 */}
             <div
-              className="big-swiper relative z-1 grid w-full min-w-0 min-h-0 flex-1 grid-cols-[minmax(0,0.96fr)_minmax(0,1.04fr)] items-center gap-[clamp(36px,6vw,96px)] px-9 py-[clamp(12px,3vh,28px)] @max-[1000px]/big:gap-[clamp(28px,4vw,56px)] @max-[1000px]/big:px-7 @max-[820px]/big:grid-cols-[minmax(0,1fr)_minmax(0,1.1fr)] @max-[820px]/big:gap-5 @max-[820px]/big:px-5 @max-[820px]/big:py-4"
+              className="big-swiper relative z-1 grid w-full min-w-0 min-h-0 flex-1 grid-cols-[minmax(0,0.96fr)_minmax(0,1.04fr)] items-center gap-[clamp(36px,6vw,96px)] px-9 py-[clamp(8px,2vh,20px)] @max-[1000px]/big:gap-[clamp(28px,4vw,56px)] @max-[1000px]/big:px-7 @max-[820px]/big:grid-cols-[minmax(0,1fr)_minmax(0,1.1fr)] @max-[820px]/big:gap-5 @max-[820px]/big:px-5 @max-[820px]/big:py-2"
               style={
                 {
                   transform: `translateX(${dragX * 0.18}px)`,
@@ -739,71 +739,78 @@ export function BigScreen({
               }
             >
               {/* key 随曲目变化重挂 → 切歌时整块按 --dir 方向滑入（track-in） */}
-              <Tooltip content={playing ? '暂停' : '播放'}>
-                <div
-                  key={`cover:${track.title}`}
-                  role="button"
-                  tabIndex={0}
-                  className="big-cover-wrap animate-track-in group relative cursor-pointer justify-self-center outline-none focus-visible:ring-2 focus-visible:ring-accent/70 h-[clamp(170px,min(38vh,31vw),410px)] @max-[820px]/big:h-[clamp(160px,min(34vh,30vw),300px)]"
-                  onClick={() => {
-                    if (!swipedRef.current) onToggle()
-                  }}
-                  onKeyDown={(event) => {
-                    if (event.key !== 'Enter' && event.key !== ' ') return
-                    event.preventDefault()
-                    event.stopPropagation()
-                    onToggle()
-                  }}
-                >
-                  {/* 封面环境投影：accent 光晕垫底，让封面从背景层上「浮」起来。
+              <div
+                key={`cover:${track.title}`}
+                role="button"
+                aria-label={playing ? '暂停' : '播放'}
+                tabIndex={0}
+                className="big-cover-wrap animate-track-in group relative cursor-pointer justify-self-center outline-none focus-visible:ring-2 focus-visible:ring-accent/70 h-[clamp(170px,min(38vh,31vw),410px)] @max-[820px]/big:h-[clamp(160px,min(34vh,30vw),300px)]"
+                onClick={() => {
+                  if (!swipedRef.current) onToggle()
+                }}
+                onKeyDown={(event) => {
+                  if (event.key !== 'Enter' && event.key !== ' ') return
+                  event.preventDefault()
+                  event.stopPropagation()
+                  onToggle()
+                }}
+              >
+                {/* 封面环境投影：accent 光晕垫底，让封面从背景层上「浮」起来。
                       播放时全亮、暂停时减半 —— 只动不透明度，作为播放状态的弱提示 */}
-                  <div
-                    className={`bg-accent/30 blur-[38px] h-full inset-2 rounded-full scale-95 absolute translate-y-5 w-full transition-opacity duration-500 ${
-                      playing ? 'opacity-100' : 'opacity-50'
-                    }`}
-                  ></div>
-                  {/* 封面由**高度**定大小、宽度 aspect-ratio 推出来（旧 renderer
+                <div
+                  className={`bg-accent/30 blur-[38px] h-full inset-2 rounded-full scale-95 absolute translate-y-5 w-full transition-opacity duration-500 ${
+                    playing ? 'opacity-100' : 'opacity-50'
+                  }`}
+                ></div>
+                {/* 封面由**高度**定大小、宽度 aspect-ratio 推出来（旧 renderer
                       .fullplayer-art-box 的口径：min(52vh,100%)）—— 不能宽高都给定值，
                       窗口一宽就长成柱子。clamp(170px,min(38vh,31vw),410px)：
                       同时受高/宽约束（参考稿 45vh 口径，大窗封顶 410），
                       下限压到 170 让 495px 矮窗也放得下信息块 + 歌词，
                       小窗用容器查询降档；非方封面由 CoverImg 的 object-cover 居中裁切。 */}
-                  <div className="big-cover [&_svg]:h-full [&_svg]:w-full flex-none aspect-square h-full w-auto overflow-hidden rounded-[16px] ring-1 ring-white/20 shadow-[0_24px_60px_rgba(40,35,80,.28)] relative transition-[transform,box-shadow] duration-300 ease-out group-hover:scale-[1.015] group-hover:shadow-[0_30px_72px_rgba(40,35,80,.34)] group-active:scale-[0.985]">
-                    <CoverArt />
-                    {/* 服务端封面（coverUrl 原始路径 → CoverImg 拼 access_token）；失败回退品牌占位。
+                <div className="big-cover [&_svg]:h-full [&_svg]:w-full flex-none aspect-square h-full w-auto overflow-hidden rounded-[16px] ring-1 ring-white/20 shadow-[0_24px_60px_rgba(40,35,80,.28)] relative transition-[transform,box-shadow] duration-300 ease-out group-hover:scale-[1.015] group-hover:shadow-[0_30px_72px_rgba(40,35,80,.34)] group-active:scale-[0.985]">
+                  <CoverArt />
+                  {/* 服务端封面（coverUrl 原始路径 → CoverImg 拼 access_token）；失败回退品牌占位。
                         封面现在能到 ~420px，原图宽度提到 512（旧版满窗口径：大封面要原图级） */}
-                    <CoverImg raw={track.coverUrl} width={512} />
-                    {/* 玻璃高光：左上角一道极轻的斜向反光，给封面加一层「面」的质感；
+                  <CoverImg raw={track.coverUrl} width={512} />
+                  {/* 玻璃高光：左上角一道极轻的斜向反光，给封面加一层「面」的质感；
                         纯装饰层，不拦截指针 */}
-                    <div
-                      aria-hidden="true"
-                      className="pointer-events-none absolute inset-0 bg-linear-to-br from-white/16 via-white/0 to-transparent"
-                    ></div>
-                  </div>
+                  <div
+                    aria-hidden="true"
+                    className="pointer-events-none absolute inset-0 bg-linear-to-br from-white/16 via-white/0 to-transparent"
+                  ></div>
                 </div>
-              </Tooltip>
+              </div>
               <div
                 key={`info:${track.title}`}
-                className="big-info animate-track-in flex h-full min-h-0 flex-1 flex-col min-w-0 pl-3"
+                className="big-info animate-track-in flex h-full min-h-0 flex-1 flex-col min-w-0"
               >
-                {/* 信息层级：细「正在播放」眉标 → 歌名 → 歌手 / 专辑，三级字号与
-                    字重拉开；歌名沿用旧 renderer 的字重 650 / 收字距 / 行高 1.25，
+                {/* 信息层级：歌名 → 歌手 / 专辑，两行就够；不再用「正在播放」眉标
+                    占掉一整行高度，译 / 音开关并入元数据行右端，把空间让给歌词。
+                    歌名沿用旧 renderer 的字重 650 / 收字距 / 行高 1.25，
                     clamp 上限 32px：要压过非当前行歌词（上限 25px）才立得住标题。
-                    歌名/歌手单行截断，长元数据不再把歌词往下挤。
-                    ★ big-info 整块 pl-3 + 歌词容器 -ml-3 抵消：眉标/歌名/歌手与歌词
-                      文字落在同一条左缘线（歌词行的 12px 留给当前行标尺）。 */}
-                <div className="mb-2 flex items-center gap-2 text-[10px] font-medium tracking-[0.2em] text-ink-3 uppercase">
-                  <span
-                    aria-hidden="true"
-                    className={`bg-accent h-1.5 w-1.5 rounded-full transition-opacity ${
-                      playing ? 'animate-pulse' : 'opacity-45'
-                    }`}
-                  ></span>
-                  正在播放
-                  {/* 译 / 音固定在眉标右端；按钮在 swipe 区内，pointerdown 必须摘出来，
+                    歌名 / 歌手与歌词文字落在同一条左缘线，不额外让位给装饰。 */}
+                <div className="bt items-center flex min-w-0 gap-2.5 text-ink text-[clamp(22px,2.3vw,32px)] font-[650] leading-[1.25] tracking-[-0.02em] @max-[820px]/big:text-[clamp(18px,2.6vw,24px)]">
+                  <span className="truncate">{track.title}</span>
+                  {playing ? (
+                    <span
+                      className="eq items-end flex flex-none gap-[2.5px] h-3.5"
+                      aria-hidden="true"
+                    >
+                      <i className="animate-eq bg-accent h-full origin-bottom rounded-full w-[3px]"></i>
+                      <i className="animate-eq bg-accent h-full origin-bottom rounded-full w-[3px] [animation-delay:.15s]"></i>
+                      <i className="animate-eq bg-accent h-full origin-bottom rounded-full w-[3px] [animation-delay:.3s]"></i>
+                    </span>
+                  ) : null}
+                </div>
+                <div className="ba mt-1 mb-2 flex min-w-0 items-center gap-3 text-ink-2 text-[clamp(12px,1.15vw,14px)]">
+                  <span className="truncate">
+                    {track.artist} · 专辑 · {track.album}
+                  </span>
+                  {/* 译 / 音开关并入元数据行；按钮在 swipe 区内，pointerdown 必须摘出来，
                       否则点开关会同时启动 big-main 的横向切歌手势 */}
                   {hasTranslation || hasRoman ? (
-                    <span className="ml-auto flex items-center gap-1 normal-case tracking-normal">
+                    <span className="ml-auto flex flex-none items-center gap-1">
                       {hasTranslation ? (
                         <button
                           type="button"
@@ -845,25 +852,9 @@ export function BigScreen({
                     </span>
                   ) : null}
                 </div>
-                <div className="bt items-center flex min-w-0 gap-2.5 text-ink text-[clamp(22px,2.3vw,32px)] font-[650] leading-[1.25] tracking-[-0.02em] @max-[820px]/big:text-[clamp(18px,2.6vw,24px)]">
-                  <span className="truncate">{track.title}</span>
-                  {playing ? (
-                    <span
-                      className="eq items-end flex flex-none gap-[2.5px] h-3.5"
-                      aria-hidden="true"
-                    >
-                      <i className="animate-eq bg-accent h-full origin-bottom rounded-full w-[3px]"></i>
-                      <i className="animate-eq bg-accent h-full origin-bottom rounded-full w-[3px] [animation-delay:.15s]"></i>
-                      <i className="animate-eq bg-accent h-full origin-bottom rounded-full w-[3px] [animation-delay:.3s]"></i>
-                    </span>
-                  ) : null}
-                </div>
-                <div className="ba mt-1.5 mb-3 truncate text-ink-2 text-[clamp(12px,1.15vw,14px)]">
-                  {track.artist} · 专辑 · {track.album}
-                </div>
                 {/* 歌词区：参照旧 renderer FullPlayer —— 撑满剩余高度自己滚
-                    （flex-1 + overflow-y-auto，细滚动条）。当前行 accent / ink 放大 + 左侧
-                    短标尺；其余行按距离分相邻 / 远两档（LYRIC_TONE），远近分明又都读得清。
+                    （flex-1 + overflow-y-auto，细滚动条）。当前行 accent / ink 放大；
+                    其余行按距离分相邻 / 远两档（LYRIC_TONE），远近分明又都读得清。
                     限宽 720 防止超宽窗里一行拉太长，窄窗字号/行距再降一档。
                     字号比例：当前行 38 / 非当前行 25（≈1.5 倍）把焦点压到正在唱的那句，
                     译文 0.62em、音译 0.56em 依次退一级，不再和正文抢视线。
@@ -871,12 +862,12 @@ export function BigScreen({
                       预览时只动 scrub（时间行/进度线/高亮同步），松手/停滚才 seek。
                     ★ 浏览增强：可滚时上下淡出、拖动时歌词跟手滚动、Shift+滚轮纯浏览；
                       落点虚线 / 浮标 / 回中按钮都挂在滚动容器外，不随内容滚也不被 mask 淡掉。 */}
-                <div className="relative -ml-3 flex min-h-0 max-w-[720px] flex-1 flex-col">
+                <div className="relative flex min-h-0 max-w-[720px] flex-1 flex-col">
                   {lyricDragging ? (
                     <div
                       aria-hidden="true"
                       data-lyric-drop-line="true"
-                      className="border-accent/70 pointer-events-none absolute left-3 right-3 top-1/2 z-2 -translate-y-1/2 border-t-2 border-dashed"
+                      className="border-accent/70 pointer-events-none absolute left-0 right-3 top-1/2 z-2 -translate-y-1/2 border-t-2 border-dashed"
                     ></div>
                   ) : null}
                   {previewKind && scrub !== null ? (
@@ -922,18 +913,12 @@ export function BigScreen({
                           <div
                             key={i}
                             data-lyr={i}
-                            className={`bl relative pl-3 leading-[1.5] transition-all duration-[200ms] ${
+                            className={`bl relative leading-[1.5] transition-all duration-[200ms] ${
                               isActive
                                 ? `${worded ? tone.text : 'text-accent'} text-[clamp(21px,2.9vw,38px)] font-semibold @max-[820px]/big:text-[clamp(18px,3vw,28px)]`
                                 : `${tone.text} text-[clamp(15px,1.95vw,25px)] @max-[820px]/big:text-[clamp(13px,2.1vw,19px)]`
                             }`}
                           >
-                            {isActive ? (
-                              <span
-                                aria-hidden="true"
-                                className="bg-accent absolute left-0 top-1/2 h-[0.9em] w-[2px] -translate-y-1/2 rounded-full"
-                              ></span>
-                            ) : null}
                             {worded && activeWord ? (
                               <span aria-label={line.text}>
                                 {line.words.map((w, wi) => {
