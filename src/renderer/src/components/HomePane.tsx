@@ -8,6 +8,7 @@ import { markFresh, useStaleReload } from '@/lib/stale'
 import { formatRelative } from '@/lib/format'
 import { rowDuration } from '@/lib/song-row'
 import { useAuth } from '@/state/useAuth'
+import { usePlaylistCreate } from '@/state/usePlaylistCreate'
 import { usePlayer } from '@/state/usePlayer'
 import { usePlaylists, regularPlaylists } from '@/state/usePlaylists'
 import { useSettings } from '@/state/useSettings'
@@ -92,6 +93,7 @@ export function HomePane({
   onOpenPlaylist?: (id: number) => void
 }) {
   const authStatus = useAuth((s) => s.status)
+  const openCreate = usePlaylistCreate((s) => s.openCreate)
   const client = useAuth((s) => (s.status === 'authenticated' ? s.client : null))
   const recentIds = useSettings((s) => s.settings.recentSongIds)
   const favoriteIds = usePlaylists((s) => s.favoriteIds)
@@ -273,7 +275,7 @@ export function HomePane({
         </div>
         <button
           className="cursor-pointer rounded-[12px] bg-accent-soft px-2.5 py-[3px] text-[10px] text-accent transition-all hover:bg-accent hover:text-white"
-          onClick={() => onNavigate?.('playlists')}
+          onClick={openCreate}
         >
           ＋ 新建
         </button>
@@ -322,13 +324,13 @@ export function HomePane({
           </span>
         </div>
       ))}
-      {/* 新建歌单：与卡片同形的虚线位 */}
-      <div className="plcard min-w-0 cursor-pointer" onClick={() => onNavigate?.('playlists')}>
+      {/* 新建歌单：与卡片同形的虚线位 —— 点开全局创建弹窗（不再绕道歌单页） */}
+      <div className="plcard min-w-0 cursor-pointer" onClick={openCreate}>
         <div className="grid aspect-square place-items-center rounded-[10px] border-[1.5px] border-dashed border-line text-[16px] text-ink-3 transition-all duration-150 hover:border-accent hover:text-accent">
           ＋
         </div>
         <b className="mt-1.5 block text-[11px] font-medium text-ink-3">新建歌单</b>
-        <span className="block text-[9.5px] text-ink-3">去歌单页创建</span>
+        <span className="block text-[9.5px] text-ink-3">起个名就行</span>
       </div>
       {sortedPls.length === 0 ? (
         <div className="self-center px-1 text-[10px] leading-[1.7] text-ink-3">

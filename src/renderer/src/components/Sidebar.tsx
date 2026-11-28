@@ -3,6 +3,7 @@ import { useEffect, useMemo } from 'react'
 import { navItems, type PaneId } from '@/lib/data'
 import { gradOf } from '@/lib/grad-of'
 import { useAuth } from '@/state/useAuth'
+import { usePlaylistCreate } from '@/state/usePlaylistCreate'
 import { regularPlaylists, usePlaylists } from '@/state/usePlaylists'
 import { CoverImg } from './ui/CoverImg'
 import { Icon } from './ui/Icon'
@@ -31,6 +32,7 @@ export function Sidebar({
   const playlists = usePlaylists((s) => s.playlists)
   const authStatus = useAuth((s) => s.status)
   const openLogin = useAuth((s) => s.openLogin)
+  const openCreate = usePlaylistCreate((s) => s.openCreate)
   const authed = authStatus === 'authenticated'
   const mine = useMemo(() => regularPlaylists(playlists), [playlists])
   // 会话就绪拉一次（load 自带在途去重与静默口径；增删改后 store 自己补齐）
@@ -57,7 +59,11 @@ export function Sidebar({
           <div className="side-group items-center text-ink-3 flex flex-none text-[10px] gap-1.5 justify-between tracking-[.5px] pb-[5px] pl-[9px] pr-1 pt-[11px]">
             <span>我的歌单</span>
             <Tooltip content="新建歌单">
-              <button className="side-add [&_.icon]:h-3 [&_.icon]:w-3 bg-transparent border-0 text-ink-3 grid duration-[120ms] flex-none h-4.5 hover:bg-[rgba(127,119,221,.12)] hover:text-accent place-items-center rounded transition-all w-4.5">
+              <button
+                className="side-add [&_.icon]:h-3 [&_.icon]:w-3 bg-transparent border-0 text-ink-3 grid duration-[120ms] flex-none h-4.5 hover:bg-[rgba(127,119,221,.12)] hover:text-accent place-items-center rounded transition-all w-4.5"
+                aria-label="新建歌单"
+                onClick={openCreate}
+              >
                 <Icon name="i-plus" />
               </button>
             </Tooltip>
