@@ -839,11 +839,11 @@ export function BigScreen({
                 </div>
                 {/* 曲目信息：封面正下方居中排。层级仍是歌名 → 歌手 · 专辑，
                   两行就够（译 / 音开关并进元数据行右端），不再占右栏的固定高度。
-                  歌名沿用旧 renderer 的字重 650 / 收字距 / 行高 1.25；
-                  字号按「封面下的说明文字」收一档（上限 26px），它与歌词分属两栏，
-                  不需要再去压歌词的字号。宽度随封面列，超长用 truncate 守住一行。 */}
-                <div className="big-info animate-track-in flex w-full max-w-[420px] min-w-0 flex-col items-center gap-1.5 text-center">
-                  <div className="bt flex max-w-full min-w-0 items-center gap-2.5 text-ink text-[clamp(18px,2vw,30px)] font-[650] leading-[1.25] tracking-[-0.02em]">
+                  歌名是整页标题，字号给到 clamp(20px,2.8vw,38px)（上限 38、下限 20，
+                  比歌词当前行还大一档）、字重 700、字距收到 -0.028em —— 与歌词明确分层，
+                  不再和正在唱的那一句同量级。宽度随封面列，超长用 truncate 守住一行。 */}
+                <div className="big-info animate-track-in flex w-full max-w-[440px] min-w-0 flex-col items-center gap-1.5 text-center">
+                  <div className="bt flex max-w-full min-w-0 items-center gap-2.5 text-ink text-[clamp(20px,2.8vw,38px)] font-[700] leading-[1.2] tracking-[-0.028em]">
                     <span className="truncate">{track.title}</span>
                     {playing ? (
                       <span
@@ -856,7 +856,7 @@ export function BigScreen({
                       </span>
                     ) : null}
                   </div>
-                  <div className="ba flex max-w-full min-w-0 items-center justify-center gap-2 text-ink-2 text-[clamp(12px,1.1vw,14px)]">
+                  <div className="ba flex max-w-full min-w-0 items-center justify-center gap-2 text-ink-2 text-[clamp(12.5px,1.15vw,15px)]">
                     <span className="truncate">
                       {track.artist} · {track.album}
                     </span>
@@ -914,7 +914,9 @@ export function BigScreen({
                     （flex-1 + overflow-y-auto，细滚动条）。当前行 accent / ink 放大；
                     其余行按距离分相邻 / 远两档（LYRIC_TONE），远近分明又都读得清。
                     限宽 720 防止超宽窗里一行拉太长，窄窗字号/行距再降一档。
-                    字号比例：当前行 38 / 非当前行 25（≈1.5 倍）把焦点压到正在唱的那句，
+                    字号比例：当前行 32 / 非当前行 22（≈1.45 倍）把焦点压到正在唱的那句，
+                    两档都整体降了一档 —— 非当前行的上限 22 恒定小于歌名（clamp 20→38），
+                    层级从头到尾都是「歌名 > 歌词」，窄窗也一样（下限 14 < 歌名下限 20）；
                     译文 0.62em、音译 0.56em 依次退一级，不再和正文抢视线。
                     ★ 整块也是进度把手：pointer 拖动按落点选行，wheel 按行步进；
                       预览时只动 scrub（进度线/高亮同步，不弹时间浮标），松手/停滚才 seek。
@@ -969,8 +971,8 @@ export function BigScreen({
                             // 高亮行就会从正中慢慢漂走。
                             className={`bl relative leading-[1.5] transition-[color,opacity] duration-[200ms] ${
                               isActive
-                                ? `${worded ? tone.text : 'text-accent'} text-[clamp(21px,2.9vw,38px)] font-semibold @max-[820px]/big:text-[clamp(18px,3vw,28px)]`
-                                : `${tone.text} text-[clamp(15px,1.95vw,25px)] @max-[820px]/big:text-[clamp(13px,2.1vw,19px)]`
+                                ? `${worded ? tone.text : 'text-accent'} text-[clamp(19px,2.45vw,32px)] font-semibold @max-[820px]/big:text-[clamp(15px,2.45vw,24px)]`
+                                : `${tone.text} text-[clamp(14px,1.78vw,22px)] @max-[820px]/big:text-[clamp(12px,1.78vw,17.5px)]`
                             }`}
                           >
                             {worded && activeWord ? (
@@ -1025,7 +1027,7 @@ export function BigScreen({
                       })
                     ) : (
                       <div className="flex flex-1 flex-col items-center justify-center gap-1.5 py-8 text-center">
-                        <span className="text-ink-2 text-[clamp(15px,1.95vw,25px)] opacity-80">
+                        <span className="text-ink-2 text-[clamp(14px,1.78vw,22px)] opacity-80">
                           暂无歌词
                         </span>
                         <span className="text-ink-3 text-[12px]">当前曲目暂未提供歌词</span>
