@@ -34,6 +34,24 @@ html {
   --row-fs-micro: 9.5px;
 }
 
+/* 媒体元素的离屏容器（player-core.ts 常驻文档的那个，里面住着 <video>）。
+   ★ 这条规则不能丢：ui2 重建时没把它从旧 renderer 搬过来，video 按默认 300×150
+     排在 .win 下方，把 html scrollHeight 撑高 150px —— 页面就能滚动整窗高度之外，
+     一旦滚了整个 .win（连同锚在里面的大屏）一起上移，控制栏图标被推出窗口。
+   旧 renderer 同款参数：钉在视口左上角外 2×2、透明、不吃鼠标。
+   不能改用 display:none —— 容器仍在文档里是「挪回离屏不打断播放」的前提。 */
+.media-holder {
+  position: fixed;
+  top: -2px;
+  left: -2px;
+  z-index: -1;
+  width: 2px;
+  height: 2px;
+  overflow: hidden;
+  opacity: 0;
+  pointer-events: none;
+}
+
 /* 原型里的 chip 是拼在 className 上的一长串任意值；页面里要用同一个观感，
    统一收成这一条（换肤只改 token，不必每个 chip 各写一遍）。 */
 .chip {

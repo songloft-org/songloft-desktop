@@ -168,7 +168,7 @@ audio.playsInline = true
  *   **暂停**它（实测：remove 之后 paused=true、currentTime 不再前进）。而收起满窗只该停
  *   画面、不该停声音 —— 所以收起是「挪回离屏容器」。同一文档内换父节点不会中断播放
  *   （实测照旧推进），这也是唯二不打断它的搬运方式。
- * ★ 它常驻且不挡事：2×2 像素、透明、不吃鼠标（见 components.css 的 .media-holder）。
+ * ★ 它常驻且不挡事：2×2 像素、透明、不吃鼠标（见 styles/base.css 的 .media-holder）。
  */
 const mediaHolder = document.createElement('div')
 mediaHolder.className = 'media-holder'
