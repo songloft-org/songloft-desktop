@@ -6,6 +6,7 @@ import { PlayerProgress } from './PlayerProgress'
 import { Slider } from './ui/Slider'
 import { Tooltip } from './ui/Tooltip'
 import { formatDuration, sec } from '@/lib/format'
+import { findCurrentLine } from '@shared/lyric'
 import { buildCoverUrl } from '@/lib/url'
 import { useAuth } from '@/state/useAuth'
 import { useDlna } from '@/state/dlna'
@@ -72,6 +73,19 @@ export function BigScreen({
   const toggleMute = usePlayer((s) => s.toggleMute)
   const flushVolume = usePlayer((s) => s.flushVolume)
   const muteIcon = muted || volume === 0 ? 'i-volume-x' : 'i-volume'
+
+  /* 真歌词（player-core 已按当前曲目加载）：歌词区参照旧 renderer FullPlayer ——
+     列表撑满剩余高度自己滚、当前行 accent 放大；无词时一行弱灰占位（旧版是假数据） */
+  const lyrics = usePlayer((s) => s.lyrics)
+  const lyricLines = lyrics.lines
+  const activeIdx =
+    lyrics.synced && lyricLines.length > 0 ? findCurrentLine(lyricLines, position) : -1
+  const lyricsRef = useRef<HTMLDivElement | null>(null)
+  useEffect(() => {
+    // 当前行变化时滚进视野中央；切歌 / 无词（-1）查不到节点自然跳过
+    const el = lyricsRef.current?.querySelector<HTMLElement>(`[data-lyr="${activeIdx}"]`)
+    el?.scrollIntoView({ block: 'center', behavior: 'smooth' })
+  }, [activeIdx])
 
   /* 投送（DLNA）：与播放条同一颗语义 —— 点它只开选择框，投送中高亮并提示当前设备 */
   const dlnaCasting = useDlna((s) => s.casting)
@@ -212,21 +226,24 @@ export function BigScreen({
         </div>
         {/* 滑动手势区：仅封面+信息+歌词；select-none 防拖拽选字，pan-y 保留纵向页面滚动 */}
         <div
-          className="big-main items-center flex flex-1 justify-center min-h-0 px-15 @max-[820px]/big:px-8 @max-[560px]/big:px-5 py-0 relative z-1 cursor-grab select-none active:cursor-grabbing [touch-action:pan-y]"
+          className="big-main items-center flex flex-1 justify-center min-h-0 px-15 @max-[820px]/big:px-8 @max-[560px]/big:px-5 py-4 @max-[560px]/big:py-3 relative z-1 cursor-grab select-none active:cursor-grabbing [touch-action:pan-y]"
           onPointerDown={onDown}
           onPointerMove={onMove}
           onPointerUp={onUp}
           onPointerCancel={onUp}
         >
           {/* 毛玻璃内容面板（2026-11-28 用户定稿：模糊/半透明更明显、只贴合必要内容区）。
-              三层质感：① 糊封面底（blur 56px + saturate，opacity .65，inset 负值糊掉自己
-              四边）；② surface 半透明洗色保文字可读；③ 顶部内描边高光给玻璃反光感。
-              依旧不用 backdrop-filter —— 整窗采样主界面那条链在 Wayland/iGPU 上不可靠
-              （见文件上方注释），模糊只发生在小图上，任何窗口尺寸都稳定。 */}
-          <div className="big-glass w-full max-w-[880px] overflow-hidden rounded-[20px] shadow-[inset_0_1px_0_0_rgba(255,255,255,.18),0_18px_50px_rgba(30,26,60,.16)] relative">
+              三层质感：① 糊封面底（blur 64px + saturate 1.3，旧 renderer 实测参数，
+              opacity .65，inset 负值糊掉自己四边）；② surface 半透明洗色保文字可读；
+              ③ 顶部内描边高光给玻璃反光感。依旧不用 backdrop-filter —— 整窗采样主界面
+              那条链在 Wayland/iGPU 上不可靠（见文件上方注释），模糊只发生在小图上。
+              ★ flex 列 + h-full：歌词区要 flex-1 撑满剩余高度自己滚（旧 renderer
+              .fullplayer-lyrics 的同款前提 —— 外面得先是 flex 列，那句 flex:1 才有处生效），
+              h-full 提供确定的高度；max-h 防大窗拉得过长，超限时面板居中。 */}
+          <div className="big-glass flex h-full max-h-[620px] w-full max-w-[880px] flex-col overflow-hidden rounded-[20px] shadow-[inset_0_1px_0_0_rgba(255,255,255,.18),0_18px_50px_rgba(30,26,60,.16)] relative">
             <div
               aria-hidden="true"
-              className="absolute inset-[-10%] bg-cover bg-center opacity-65 [filter:blur(56px)_saturate(1.35)]"
+              className="absolute inset-[-10%] bg-cover bg-center opacity-65 [filter:blur(64px)_saturate(1.3)]"
               style={coverBgUrl ? { backgroundImage: `url("${coverBgUrl}")` } : undefined}
             />
             <div aria-hidden="true" className="bg-surface/55 absolute inset-0"></div>
@@ -235,7 +252,7 @@ export function BigScreen({
               className="bg-[linear-gradient(180deg,rgba(255,255,255,.09),transparent_55%)] absolute inset-0"
             ></div>
             <div
-              className="big-swiper relative z-1 flex w-full items-center gap-[clamp(16px,3vw,48px)] px-9 py-7 @max-[560px]/big:px-5 @max-[560px]/big:py-5 min-w-0"
+              className="big-swiper relative z-1 flex w-full flex-1 min-h-0 items-center gap-[clamp(16px,3vw,48px)] px-9 py-7 @max-[560px]/big:px-5 @max-[560px]/big:py-5 min-w-0"
               style={
                 {
                   transform: `translateX(${dragX * 0.18}px)`,
@@ -266,7 +283,7 @@ export function BigScreen({
               </Tooltip>
               <div
                 key={`info:${track.title}`}
-                className="big-info animate-track-in [&_.ba]:text-ink-3 [&_.ba]:text-[clamp(12px,1.15vw,14px)] [&_.ba]:mb-5.5 [&_.ba]:mt-1.5 [&_.ba]:mx-0 [&_.bt]:text-ink [&_.bt]:text-[clamp(18px,2vw,30px)] [&_.bt]:font-bold flex-1 min-w-0"
+                className="big-info animate-track-in flex h-full min-h-0 flex-1 flex-col [&_.ba]:text-ink-3 [&_.ba]:text-[clamp(12px,1.15vw,14px)] [&_.ba]:mb-5.5 [&_.ba]:mt-1.5 [&_.ba]:mx-0 [&_.bt]:text-ink [&_.bt]:text-[clamp(18px,2vw,30px)] [&_.bt]:font-bold min-w-0"
               >
                 <div className="bt items-center flex gap-2.5">
                   {track.title}
@@ -281,14 +298,37 @@ export function BigScreen({
                 <div className="ba">
                   {track.artist} · 专辑 · {track.album}
                 </div>
-                <div className="big-lyrics [&_.bl.cur]:text-accent [&_.bl.cur]:text-[clamp(14px,1.5vw,20px)] [&_.bl.cur]:font-semibold [&_.bl.cur_em]:text-accent-strong [&_.bl.cur_em]:not-italic [&_.bl]:text-ink-3 [&_.bl]:duration-[200ms] [&_.bl]:text-[clamp(12px,1.2vw,16px)] [&_.bl]:transition-all [&_.bl:not(.cur)]:opacity-75 flex flex-col gap-[clamp(8px,0.9vw,14px)]">
-                  <div className="bl">夜色漫过了街角</div>
-                  <div className="bl">风吹散喧嚣</div>
-                  <div className="bl cur">
-                    照亮<em>孤独</em>的星光
-                  </div>
-                  <div className="bl">我们在银河里远航</div>
-                  <div className="bl">不问归途多长</div>
+                {/* 歌词区：参照旧 renderer FullPlayer —— 撑满剩余高度自己滚
+                    （flex-1 + overflow-y-auto，细滚动条），当前行 accent 放大、
+                    其余弱灰；带翻译行则小字随行。无词时一行占位（旧版是假数据） */}
+                <div
+                  ref={lyricsRef}
+                  className="big-lyrics flex min-h-0 flex-1 flex-col gap-[clamp(8px,0.9vw,14px)] overflow-y-auto py-1 pr-1 [scrollbar-width:thin]"
+                >
+                  {lyricLines.length > 0 ? (
+                    lyricLines.map((line, i) => (
+                      <div
+                        key={i}
+                        data-lyr={i}
+                        className={`bl leading-[1.5] transition-all duration-[200ms] ${
+                          i === activeIdx
+                            ? 'text-accent text-[clamp(15px,1.7vw,22px)] font-semibold'
+                            : 'text-ink-3 text-[clamp(13px,1.3vw,17px)] opacity-75'
+                        }`}
+                      >
+                        {line.text}
+                        {line.translation ? (
+                          <div className="text-ink-3 text-[0.78em] opacity-80">
+                            {line.translation}
+                          </div>
+                        ) : null}
+                      </div>
+                    ))
+                  ) : (
+                    <div className="bl text-ink-3 text-[clamp(13px,1.3vw,17px)] opacity-75">
+                      暂无歌词
+                    </div>
+                  )}
                 </div>
               </div>
             </div>
