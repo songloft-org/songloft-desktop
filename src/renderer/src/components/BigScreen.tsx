@@ -312,8 +312,8 @@ export function BigScreen({
                         data-lyr={i}
                         className={`bl leading-[1.5] transition-all duration-[200ms] ${
                           i === activeIdx
-                            ? 'text-accent text-[clamp(15px,1.7vw,22px)] font-semibold'
-                            : 'text-ink-3 text-[clamp(13px,1.3vw,17px)] opacity-75'
+                            ? 'text-accent text-[clamp(18px,2.4vw,32px)] font-semibold'
+                            : 'text-ink-3 text-[clamp(15px,1.9vw,26px)] opacity-75'
                         }`}
                       >
                         {line.text}
@@ -325,7 +325,7 @@ export function BigScreen({
                       </div>
                     ))
                   ) : (
-                    <div className="bl text-ink-3 text-[clamp(13px,1.3vw,17px)] opacity-75">
+                    <div className="bl text-ink-3 text-[clamp(15px,1.9vw,26px)] opacity-75">
                       暂无歌词
                     </div>
                   )}
