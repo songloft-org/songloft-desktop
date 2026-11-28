@@ -2,6 +2,7 @@ import { Fragment, useCallback, useEffect, useRef, useState, type ReactNode } fr
 import { createPortal } from 'react-dom'
 import { Switch } from '@headlessui/react'
 import {
+  cancelFingerprintCompute,
   checkServerUpgrade,
   cleanCache,
   cleanMissingSongs,
@@ -570,18 +571,22 @@ function FailedFingerprintsModal({
             </p>
             <div className="mt-0 max-h-[46vh] overflow-y-auto pr-1">
               {items.map((item) => (
-                <div key={item.id} className="mb-2 last:mb-0">
-                  <div className="truncate text-[12.5px] text-ink">
+                /* 三行一组的行距：标题自带 1.5 行高，元数据两行各自加 3px 上距 ——
+                   原来全走 body 的 1.4 且零间隔，三行糊成一团（2026-11-28 反馈） */
+                <div key={item.id} className="mb-3 last:mb-0">
+                  <div className="truncate text-[12.5px] leading-[1.5] text-ink">
                     {item.title}
                     {item.artist ? <span className="text-ink-3"> — {item.artist}</span> : null}
                   </div>
-                  <div className="truncate text-[11px] text-ink-3">
+                  <div className="mt-[3px] truncate text-[11px] leading-[1.5] text-ink-3">
                     {item.file_path}
                     {item.attempted_at > 0
                       ? ` · ${formatRelative(unixSecondsToIso(item.attempted_at))}`
                       : ''}
                   </div>
-                  <div className="text-danger truncate text-[11px]">{item.error || '未知原因'}</div>
+                  <div className="mt-[3px] text-danger truncate text-[11px] leading-[1.5]">
+                    {item.error || '未知原因'}
+                  </div>
                 </div>
               ))}
             </div>
@@ -1459,6 +1464,16 @@ export function SettingsPane({
   const scanning = isScanRunning(scan?.status)
   const refreshing = isMetadataRefreshRunning(meta?.status)
   const fpRunning = fpProg?.status === 'running'
+  /**
+   * 后端这台机器能不能算指纹（ffmpeg 带 chromaprint）。缺了它「重试识别」「全量重算」
+   * 点了也是白点 —— 原 renderer 就按这个字段禁用，别只看失败数。
+   * fpStatus 还没读到时按不可用处理：宁可先灰一下，也不要让用户点进一个注定失败的动作。
+   */
+  const fpReady = fpStatus?.chromaprint_available === true
+  /** 分母优先用任务自己的 total（「本次要算几首」），没有再退曲库总数 */
+  const fpTotal = fpProg?.total || fpStatus?.total || 0
+  const fpPercent =
+    fpProg && fpTotal > 0 ? Math.min(100, Math.floor((fpProg.computed * 100) / fpTotal)) : 0
 
   // 进页先各读一次：面板可能比任务晚到，不读就会把「明明在扫」画成空闲
   useEffect(() => {
@@ -1626,11 +1641,21 @@ export function SettingsPane({
       .finally(() => setCheckingDup(false))
   }
 
+  /**
+   * 进度 + 统计一起读：任务已经不在跑（刚起跑就收工 / 刚中断）时顺手刷新统计 ——
+   * 否则「已算 N / 失败 N」会停在动手之前的旧数字，而轮询此刻已经停了。
+   */
+  const syncFingerprint = async (client: ApiClient): Promise<void> => {
+    const next = await getFingerprintProgress(client)
+    setFpProg(next)
+    if (next.status !== 'running') setFpStatus(await getFingerprintStatus(client))
+  }
+
   /** 触发一轮指纹计算并立刻把进度接上（重试 / 全量共用） */
   const startFingerprint = (options: { retryFailed?: boolean; recomputeAll?: boolean }) => {
     void runServer('fp', async (client) => {
       await computeFingerprints(client, options)
-      setFpProg(await getFingerprintProgress(client))
+      await syncFingerprint(client)
       return options.recomputeAll
         ? '已开始全量重算 · 重建全部指纹，耗时长'
         : '已开始重试识别 · 只处理上次识别失败的曲目'
@@ -1660,7 +1685,11 @@ export function SettingsPane({
     setFailedLoading(true)
     void getFailedFingerprints(client)
       .then(setFailedItems)
-      .catch(() => setFailedItems([]))
+      .catch((error: unknown) => {
+        // 读不到 ≠ 没有失败：关掉弹窗如实说，别让空清单冒充「全部算出来了」
+        setFailedOpen(false)
+        notify('读取失败清单失败：' + errText(error))
+      })
       .finally(() => setFailedLoading(false))
   }
 
@@ -1668,6 +1697,18 @@ export function SettingsPane({
   const retryFailedFp = () => {
     setFailedOpen(false)
     startFingerprint({ retryFailed: true })
+  }
+
+  /**
+   * 中断指纹计算：后端把运行态置 cancelled，不保证立刻停 —— 下一帧轮询读到非 running
+   * 才会把按钮区换回来，所以这里只负责发请求 + 把进度读回来（同 startFingerprint）。
+   */
+  const cancelFp = () => {
+    void runServer('fp-cancel', async (client) => {
+      await cancelFingerprintCompute(client)
+      await syncFingerprint(client)
+      return '已请求中断指纹计算'
+    })
   }
 
   const exportPlaylistsToFile = () => {
@@ -2807,62 +2848,94 @@ export function SettingsPane({
               <Row
                 title="重复歌曲检测"
                 tag
-                sub="同一段音频的不同副本指纹相同，靠它才能认出改过名的重复。指纹没算完时检测结果不完整。"
+                sub={
+                  fpRunning
+                    ? `指纹计算中 ${fpPercent}% · 已算 ${fpProg?.computed ?? 0}/${fpTotal}${
+                        fpProg && fpProg.failed > 0 ? ` · 失败 ${fpProg.failed}` : ''
+                      }`
+                    : fpStatus && !fpStatus.chromaprint_available
+                      ? '后端未安装带 chromaprint 的 ffmpeg，算不出指纹 —— 检测重复与重建指纹都不可用'
+                      : '同一段音频的不同副本指纹相同，靠它才能认出改过名的重复。指纹没算完时检测结果不完整。'
+                }
                 extra={
-                  <>
-                    {/* 全宽变体：四项统计一行排开，与下方全宽按钮组对齐（数字来自指纹状态接口） */}
-                    <div className="lib-stat wide">
-                      <div>
-                        <span>本地歌曲</span>
-                        <b>{fpStatus ? fpStatus.total : '—'}</b>
-                      </div>
-                      <div>
-                        <span>已算指纹</span>
-                        <b>{fpStatus ? fpStatus.computed : '—'}</b>
-                      </div>
-                      <div>
-                        <span>待计算</span>
-                        <b>{fpStatus ? fpStatus.missing : '—'}</b>
-                      </div>
-                      <div>
-                        <span>失败</span>
-                        <b className={fpStatus && fpStatus.failed > 0 ? 'bad' : ''}>
-                          {fpStatus ? fpStatus.failed : '—'}
-                        </b>
-                      </div>
-                    </div>
-                    <div className="lib-btns split">
-                      <button
-                        className="lib-primary join"
-                        disabled={checkingDup || act !== null}
-                        onClick={checkDup}
+                  fpRunning ? (
+                    /* 跑起来就换成进度条 + 中断：「检测重复」此刻结果不可信，菜单里的
+                       重试/重算也没意义 —— 整组收起来（口径同「扫描进度」那一行） */
+                    <>
+                      <div
+                        className="lib-prog"
+                        role="progressbar"
+                        aria-valuenow={fpPercent}
+                        aria-valuemin={0}
+                        aria-valuemax={100}
                       >
-                        <Icon
-                          name="i-fingerprint"
-                          className={`h-3 w-3${checkingDup ? ' animate-spin' : ''}`}
-                        />
-                        检测重复
-                      </button>
-                      <Tooltip content="更多检测选项">
-                        <button
-                          ref={dupCaretRef}
-                          className={`lib-caret${dupMenu ? ' open' : ''}`}
-                          aria-label="更多检测选项"
-                          aria-expanded={!!dupMenu}
-                          onClick={() => {
-                            if (dupMenu) {
-                              setDupMenu(null)
-                              return
-                            }
-                            const r = dupCaretRef.current!.getBoundingClientRect()
-                            setDupMenu({ x: r.right, y: r.bottom + 4 })
-                          }}
-                        >
-                          <Icon name="i-chev-down" className="h-3 w-3" />
+                        <i style={{ width: `${fpPercent}%` }}></i>
+                      </div>
+                      {/* 自然宽度的琥珀警示钮：w-full 的描边软按钮铺满整行时看
+                         起来像空输入框，不像按钮（2026-11-28 反馈） */}
+                      <div className="lib-btns justify-end">
+                        <button className="btn-warn" disabled={act !== null} onClick={cancelFp}>
+                          <Icon name="i-close" className="h-3 w-3" />
+                          {act === 'fp-cancel' ? '正在中断…' : '中断计算'}
                         </button>
-                      </Tooltip>
-                    </div>
-                  </>
+                      </div>
+                    </>
+                  ) : (
+                    <>
+                      {/* 全宽变体：四项统计一行排开，与下方全宽按钮组对齐（数字来自指纹状态接口） */}
+                      <div className="lib-stat wide">
+                        <div>
+                          <span>本地歌曲</span>
+                          <b>{fpStatus ? fpStatus.total : '—'}</b>
+                        </div>
+                        <div>
+                          <span>已算指纹</span>
+                          <b>{fpStatus ? fpStatus.computed : '—'}</b>
+                        </div>
+                        <div>
+                          <span>待计算</span>
+                          <b>{fpStatus ? fpStatus.missing : '—'}</b>
+                        </div>
+                        <div>
+                          <span>失败</span>
+                          <b className={fpStatus && fpStatus.failed > 0 ? 'bad' : ''}>
+                            {fpStatus ? fpStatus.failed : '—'}
+                          </b>
+                        </div>
+                      </div>
+                      <div className="lib-btns split">
+                        <button
+                          className="lib-primary join"
+                          disabled={checkingDup || act !== null}
+                          onClick={checkDup}
+                        >
+                          <Icon
+                            name="i-fingerprint"
+                            className={`h-3 w-3${checkingDup ? ' animate-spin' : ''}`}
+                          />
+                          检测重复
+                        </button>
+                        <Tooltip content="更多检测选项">
+                          <button
+                            ref={dupCaretRef}
+                            className={`lib-caret${dupMenu ? ' open' : ''}`}
+                            aria-label="更多检测选项"
+                            aria-expanded={!!dupMenu}
+                            onClick={() => {
+                              if (dupMenu) {
+                                setDupMenu(null)
+                                return
+                              }
+                              const r = dupCaretRef.current!.getBoundingClientRect()
+                              setDupMenu({ x: r.right, y: r.bottom + 4 })
+                            }}
+                          >
+                            <Icon name="i-chev-down" className="h-3 w-3" />
+                          </button>
+                        </Tooltip>
+                      </div>
+                    </>
+                  )
                 }
               />
             </div>
@@ -3610,7 +3683,8 @@ export function SettingsPane({
               >
                 <button
                   role="menuitem"
-                  disabled={act !== null || (fpStatus?.failed ?? 0) === 0}
+                  disabled={act !== null || !fpReady || (fpStatus?.failed ?? 0) === 0}
+                  title={!fpReady ? '后端缺少 chromaprint，算不出指纹' : undefined}
                   onClick={() => {
                     setDupMenu(null)
                     startFingerprint({ retryFailed: true })
@@ -3633,7 +3707,8 @@ export function SettingsPane({
                 <i className="dup-sep" />
                 <button
                   role="menuitem"
-                  disabled={act !== null}
+                  disabled={act !== null || !fpReady}
+                  title={!fpReady ? '后端缺少 chromaprint，算不出指纹' : undefined}
                   onClick={() => {
                     setDupMenu(null)
                     recomputeAll()

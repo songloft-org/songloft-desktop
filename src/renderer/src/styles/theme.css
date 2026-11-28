@@ -451,6 +451,7 @@
   .btn-solid .icon,
   .lib-primary .icon,
   .btn-danger .icon,
+  .btn-warn .icon,
   .lib-caret .icon,
   .ex-input button .icon {
     @apply h-3 w-3;
@@ -1942,6 +1943,48 @@
     padding: 3px 8px;
   }
 
+  /* 警示操作：与 .btn-danger 同形，只把红换成琥珀 —— 语义是「打断一个正在跑的
+     任务」而不是「毁数据」，用 danger 的红过重。琥珀取 .ext-btn.warn 那套固定值，
+     不跟 accent 走：警示色若被皮肤染成森林绿 / 樱粉就不成其为警示了。 */
+  .btn-warn {
+    align-items: center;
+    background: color-mix(in srgb, #c08a2d 8%, var(--color-surface));
+    border: 1px solid color-mix(in srgb, #c08a2d 55%, transparent);
+    border-radius: 14px;
+    /* 比 .ext-btn.warn 的 #a97b26 再深一档：10.5px 的小字压在白底上，
+       #a97b26 只有 3.8:1，够不到 AA；#8a6520 是 5.3:1（同族已有的深档） */
+    color: #8a6520;
+    cursor: pointer;
+    display: flex;
+    flex: none;
+    font: inherit;
+    font-size: 10.5px;
+    gap: 6px;
+    padding: 5px 12px;
+    white-space: nowrap;
+    transition:
+      background 0.15s,
+      border-color 0.15s,
+      filter 0.15s;
+  }
+  .btn-warn:hover {
+    background: color-mix(in srgb, #c08a2d 14%, var(--color-surface));
+    border-color: #c08a2d;
+  }
+  .btn-warn:active {
+    background: color-mix(in srgb, #c08a2d 20%, var(--color-surface));
+  }
+  /* 深底上 #a97b26 对比不足，提亮到琥珀 300 档；描边同色跟着提 */
+  [data-mode='dark'] .btn-warn {
+    background: color-mix(in srgb, #e0b166 10%, var(--color-surface));
+    border-color: color-mix(in srgb, #e0b166 55%, transparent);
+    color: #e0b166;
+  }
+  [data-mode='dark'] .btn-warn:hover {
+    background: color-mix(in srgb, #e0b166 16%, var(--color-surface));
+    border-color: #e0b166;
+  }
+
   /* ---- 按压态（:active）----
      hover 只在鼠标悬停时有反馈，点下去到弹 toast 之间没有可感知的响应；
      统一口径：实心/填充族压亮度，描边族在各自 hover 的方向上再加深一步。 */
@@ -2062,6 +2105,10 @@
     display: flex;
     gap: 6px;
     justify-content: flex-end;
+    /* footer 与内容之间必须有留白：内容常以滚动清单或 mb-0 的说明段收尾（失败清单、
+       缓存目录、更新包路径…），零间距会让按钮贴着最后一行。12px 与 .sd-p 的 11px
+       下边距同档；紧跟 .sd-p 时两者按块级外边距合并取大者，不会叠成 23px。 */
+    margin-top: 12px;
   }
   /* 弹窗底部的左侧工具组（验证 / 恢复默认）：margin-right:auto 与右侧确认对分开 */
   .sd-f .lead {
