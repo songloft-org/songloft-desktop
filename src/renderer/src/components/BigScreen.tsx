@@ -231,8 +231,8 @@ export function BigScreen({
   const lyricPadBottomRef = useRef<HTMLDivElement>(null)
   const centerTimerRef = useRef<number | null>(null)
   const manualScrollRef = useRef(false)
-  /* 落点虚线固定在歌词区垂直中央：拖动滚的是歌词，虚线本身不随内容位移。
-     这样屏幕上「虚线压住哪句」与松手会跳到哪句始终一致。 */
+  /* 落点固定在歌词区垂直中央：拖动滚的是歌词，落点本身不随内容位移。
+     这样「中央压住哪句」与松手会跳到哪句始终一致（横线提示已按用户要求去掉）。 */
 
   const clearWheelTimer = () => {
     if (wheelTimerRef.current !== null) window.clearTimeout(wheelTimerRef.current)
@@ -302,7 +302,7 @@ export function BigScreen({
       seek(duration > 0 ? Math.min(line.time, duration) : Math.max(0, line.time))
     }
     setScrub(null)
-    // 松手 / 停滚后把目标行钉回正中。此时它本来就贴在落点虚线上（差几像素），
+    // 松手 / 停滚后把目标行钉回正中。此时它本来就贴在中央落点上（差几像素），
     // 用即时对齐而不是平滑动画 —— 否则这段动画会和随后的自动跟随在同一帧打架。
     centerLyricRow(preview.index, 'instant')
   }
@@ -450,8 +450,8 @@ export function BigScreen({
     })
   }
 
-  /** 固定落点 = 歌词区垂直中央。拖动时滚的是列表，虚线留在原地，
-      以此刻压在虚线上的那行作为预览目标 —— 所见与松手后的跳点始终一致。 */
+  /** 固定落点 = 歌词区垂直中央。拖动时滚的是列表，落点钉在原地，
+      以此刻压在中央的那行作为预览目标 —— 所见与松手后的跳点始终一致。 */
   const previewAtCenter = () => {
     const el = lyricsRef.current
     if (!el) return
@@ -469,7 +469,7 @@ export function BigScreen({
     clearCenterTimer()
     manualScrollRef.current = false
     const el = event.currentTarget
-    // 按下哪句就把哪句摆到虚线处（固定落点），再以这一刻为拖动起点
+    // 按下哪句就把哪句摆到中央落点处，再以这一刻为拖动起点
     const index = lineIndexAtY(collectLineRects(), event.clientY)
     if (index >= 0) centerLyricRow(index, 'instant')
     dragScrollRef.current = { startY: event.clientY, startTop: el.scrollTop }
@@ -490,7 +490,7 @@ export function BigScreen({
     const drag = dragScrollRef.current
     const el = lyricsRef.current
     if (!drag || !el) return
-    // 内容跟手：指针向下 ⇒ scrollTop 减小，歌词往下走，中央虚线逐行换目标
+    // 内容跟手：指针向下 ⇒ scrollTop 减小，歌词往下走，中央落点逐行换目标
     el.scrollTop = drag.startTop - (event.clientY - drag.startY)
     previewAtCenter()
   }
@@ -908,7 +908,7 @@ export function BigScreen({
                 </div>
               </div>
               {/* 右栏：整列只放歌词 —— 没有固定信息栏，歌词从列顶铺到列底，
-                  拖动落点虚线因此恒在整列垂直正中（原来它被信息条往下压了一段）。 */}
+                  拖动落点因此恒在整列垂直正中（原来它被信息条往下压了一段）。 */}
               <div className="flex min-h-0 min-w-0 flex-col">
                 {/* 歌词区：参照旧 renderer FullPlayer —— 撑满剩余高度自己滚
                     （flex-1 + overflow-y-auto，细滚动条）。当前行 accent / ink 放大；
@@ -921,15 +921,10 @@ export function BigScreen({
                     ★ 整块也是进度把手：pointer 拖动按落点选行，wheel 按行步进；
                       预览时只动 scrub（进度线/高亮同步，不弹时间浮标），松手/停滚才 seek。
                     ★ 浏览增强：可滚时上下淡出、拖动时歌词跟手滚动、Shift+滚轮纯浏览；
-                      落点虚线 / 回中按钮都挂在滚动容器外，不随内容滚也不被 mask 淡掉。 */}
+                      回中按钮挂在滚动容器外，不随内容滚也不被 mask 淡掉。
+                    ★ 拖动时不再画落点虚线（2026-11-28 用户要求）：落点仍是「容器垂直正中」
+                      那一行，只是不再有横线提示 —— 拖动时高亮行本身就在正中，即所见落点。 */}
                 <div className="relative flex min-h-0 max-w-[720px] flex-1 flex-col">
-                  {lyricDragging ? (
-                    <div
-                      aria-hidden="true"
-                      data-lyric-drop-line="true"
-                      className="border-accent/70 pointer-events-none absolute left-0 right-3 top-1/2 z-2 -translate-y-1/2 border-t-2 border-dashed"
-                    ></div>
-                  ) : null}
                   <div
                     ref={lyricsRef}
                     role="slider"
