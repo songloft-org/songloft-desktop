@@ -170,18 +170,12 @@ export function BigScreen({
       <div
         className={`bigscreen [&.rel]:relative overflow-hidden bg-surface shadow-[inset_0_1px_0_0_rgba(255,255,255,.16)] [&_.ctrl-row]:pl-15 [&_.ctrl-row]:pr-15 [&_.playbar]:bg-transparent flex h-full flex-col relative ${closing ? 'animate-big-out' : 'animate-big-in'}`}
       >
-        {/* 沉浸氛围层：糊封面大色块（旧 renderer 同款：inset 负值糊掉自己的四边、
-            opacity 0.5 只当氛围不抢内容；无封面时露 surface 纯底）+ accent 光晕两团
-            + 顶部 accent-soft 渐弱洗色，全部读主题 token，明暗/换肤自适应 */}
+        {/* 氛围光斑（2026-11-28 用户定稿：背景不再整窗铺底）：只留两团局部 accent
+            光晕垫在内容面板后面；糊封面与半透明洗色收进下方 .big-glass 面板，
+            只贴合封面+信息+歌词的必要内容区 */}
         <div className="pointer-events-none absolute inset-0 z-0">
-          <div
-            aria-hidden="true"
-            className="absolute inset-[-10%] bg-cover bg-center opacity-50 [filter:blur(64px)_saturate(1.3)]"
-            style={coverBgUrl ? { backgroundImage: `url("${coverBgUrl}")` } : undefined}
-          />
-          <div className="bg-accent/14 blur-3xl h-[320px] rounded-full w-[320px] absolute -left-20 -top-10"></div>
-          <div className="bg-accent/10 blur-3xl h-[280px] rounded-full w-[280px] absolute bottom-0 -right-14"></div>
-          <div className="bg-[linear-gradient(180deg,var(--color-accent-soft)_0%,transparent_45%)] h-full opacity-60 absolute inset-0 w-full"></div>
+          <div className="bg-accent/14 blur-3xl h-[260px] rounded-full w-[260px] absolute -left-16 top-[22%]"></div>
+          <div className="bg-accent/10 blur-3xl h-[220px] rounded-full w-[220px] absolute -right-12 top-[55%]"></div>
         </div>
         <div className="big-top items-center flex justify-between px-5 py-3.5 relative z-1">
           {/* 退出大屏（2026-11-28 用户定稿：只留图标）—— 文字收进 Tooltip，
@@ -216,67 +210,84 @@ export function BigScreen({
         </div>
         {/* 滑动手势区：仅封面+信息+歌词；select-none 防拖拽选字，pan-y 保留纵向页面滚动 */}
         <div
-          className="big-main items-center flex flex-1 min-h-0 px-15 @max-[820px]/big:px-8 @max-[560px]/big:px-5 py-0 relative z-1 cursor-grab select-none active:cursor-grabbing [touch-action:pan-y]"
+          className="big-main items-center flex flex-1 justify-center min-h-0 px-15 @max-[820px]/big:px-8 @max-[560px]/big:px-5 py-0 relative z-1 cursor-grab select-none active:cursor-grabbing [touch-action:pan-y]"
           onPointerDown={onDown}
           onPointerMove={onMove}
           onPointerUp={onUp}
           onPointerCancel={onUp}
         >
-          <div
-            className="big-swiper flex flex-1 items-center gap-[clamp(16px,3vw,48px)] min-w-0"
-            style={
-              {
-                transform: `translateX(${dragX * 0.18}px)`,
-                transition: dragging ? 'none' : 'transform .25s cubic-bezier(.33, 1, .4, 1)',
-                '--dir': dir
-              } as CSSProperties
-            }
-          >
-            {/* key 随曲目变化重挂 → 切歌时整块按 --dir 方向滑入（track-in） */}
-            <Tooltip content={playing ? '暂停' : '播放'}>
-              <div
-                key={`cover:${track.title}`}
-                className="big-cover-wrap animate-track-in flex-none relative cursor-pointer"
-                onClick={() => {
-                  if (!swipedRef.current) onToggle()
-                }}
-              >
-                {/* 封面环境投影：accent 光晕垫底，让封面从 stage 上「浮」起来 */}
-                <div className="bg-accent/25 blur-2xl h-full inset-2 rounded-full scale-95 absolute translate-y-4 w-full"></div>
-                {/* 封面尺寸流式缩放（2026-11-28 用户定稿：随窗口变大变小、保持比例）：
-                    clamp(150px, 19vw, 320px) —— 窗口越宽封面越大，下限保小窗可读，上限防溢出 */}
-                <div className="big-cover [&_svg]:h-full [&_svg]:w-full flex-none h-[clamp(150px,19vw,320px)] overflow-hidden rounded-[14px] shadow-[0_20px_50px_rgba(40,35,80,.25)] relative w-[clamp(150px,19vw,320px)]">
-                  <CoverArt />
-                  {/* 服务端封面（coverUrl 原始路径 → CoverImg 拼 access_token）；失败回退品牌占位 */}
-                  <CoverImg raw={track.coverUrl} width={256} />
-                </div>
-              </div>
-            </Tooltip>
+          {/* 毛玻璃内容面板（2026-11-28 用户定稿：模糊/半透明更明显、只贴合必要内容区）。
+              三层质感：① 糊封面底（blur 56px + saturate，opacity .65，inset 负值糊掉自己
+              四边）；② surface 半透明洗色保文字可读；③ 顶部内描边高光给玻璃反光感。
+              依旧不用 backdrop-filter —— 整窗采样主界面那条链在 Wayland/iGPU 上不可靠
+              （见文件上方注释），模糊只发生在小图上，任何窗口尺寸都稳定。 */}
+          <div className="big-glass w-full max-w-[880px] overflow-hidden rounded-[20px] shadow-[inset_0_1px_0_0_rgba(255,255,255,.18),0_18px_50px_rgba(30,26,60,.16)] relative">
             <div
-              key={`info:${track.title}`}
-              className="big-info animate-track-in [&_.ba]:text-ink-3 [&_.ba]:text-[clamp(12px,1.15vw,14px)] [&_.ba]:mb-5.5 [&_.ba]:mt-1.5 [&_.ba]:mx-0 [&_.bt]:text-ink [&_.bt]:text-[clamp(18px,2vw,30px)] [&_.bt]:font-bold flex-1 min-w-0"
+              aria-hidden="true"
+              className="absolute inset-[-10%] bg-cover bg-center opacity-65 [filter:blur(56px)_saturate(1.35)]"
+              style={coverBgUrl ? { backgroundImage: `url("${coverBgUrl}")` } : undefined}
+            />
+            <div aria-hidden="true" className="bg-surface/55 absolute inset-0"></div>
+            <div
+              aria-hidden="true"
+              className="bg-[linear-gradient(180deg,rgba(255,255,255,.09),transparent_55%)] absolute inset-0"
+            ></div>
+            <div
+              className="big-swiper relative z-1 flex w-full items-center gap-[clamp(16px,3vw,48px)] px-9 py-7 @max-[560px]/big:px-5 @max-[560px]/big:py-5 min-w-0"
+              style={
+                {
+                  transform: `translateX(${dragX * 0.18}px)`,
+                  transition: dragging ? 'none' : 'transform .25s cubic-bezier(.33, 1, .4, 1)',
+                  '--dir': dir
+                } as CSSProperties
+              }
             >
-              <div className="bt items-center flex gap-2.5">
-                {track.title}
-                {playing ? (
-                  <span className="eq items-end flex gap-[2.5px] h-3.5" aria-hidden="true">
-                    <i className="animate-eq bg-accent h-full origin-bottom rounded-full w-[3px]"></i>
-                    <i className="animate-eq bg-accent h-full origin-bottom rounded-full w-[3px] [animation-delay:.15s]"></i>
-                    <i className="animate-eq bg-accent h-full origin-bottom rounded-full w-[3px] [animation-delay:.3s]"></i>
-                  </span>
-                ) : null}
-              </div>
-              <div className="ba">
-                {track.artist} · 专辑 · {track.album}
-              </div>
-              <div className="big-lyrics [&_.bl.cur]:text-accent [&_.bl.cur]:text-[clamp(14px,1.5vw,20px)] [&_.bl.cur]:font-semibold [&_.bl.cur_em]:text-accent-strong [&_.bl.cur_em]:not-italic [&_.bl]:text-ink-3 [&_.bl]:duration-[200ms] [&_.bl]:text-[clamp(12px,1.2vw,16px)] [&_.bl]:transition-all [&_.bl:not(.cur)]:opacity-75 flex flex-col gap-[clamp(8px,0.9vw,14px)]">
-                <div className="bl">夜色漫过了街角</div>
-                <div className="bl">风吹散喧嚣</div>
-                <div className="bl cur">
-                  照亮<em>孤独</em>的星光
+              {/* key 随曲目变化重挂 → 切歌时整块按 --dir 方向滑入（track-in） */}
+              <Tooltip content={playing ? '暂停' : '播放'}>
+                <div
+                  key={`cover:${track.title}`}
+                  className="big-cover-wrap animate-track-in flex-none relative cursor-pointer"
+                  onClick={() => {
+                    if (!swipedRef.current) onToggle()
+                  }}
+                >
+                  {/* 封面环境投影：accent 光晕垫底，让封面从 stage 上「浮」起来 */}
+                  <div className="bg-accent/25 blur-2xl h-full inset-2 rounded-full scale-95 absolute translate-y-4 w-full"></div>
+                  {/* 封面尺寸流式缩放（2026-11-28 用户定稿：随窗口变大变小、保持比例）：
+                    clamp(150px, 19vw, 320px) —— 窗口越宽封面越大，下限保小窗可读，上限防溢出 */}
+                  <div className="big-cover [&_svg]:h-full [&_svg]:w-full flex-none h-[clamp(150px,19vw,320px)] overflow-hidden rounded-[14px] shadow-[0_20px_50px_rgba(40,35,80,.25)] relative w-[clamp(150px,19vw,320px)]">
+                    <CoverArt />
+                    {/* 服务端封面（coverUrl 原始路径 → CoverImg 拼 access_token）；失败回退品牌占位 */}
+                    <CoverImg raw={track.coverUrl} width={256} />
+                  </div>
                 </div>
-                <div className="bl">我们在银河里远航</div>
-                <div className="bl">不问归途多长</div>
+              </Tooltip>
+              <div
+                key={`info:${track.title}`}
+                className="big-info animate-track-in [&_.ba]:text-ink-3 [&_.ba]:text-[clamp(12px,1.15vw,14px)] [&_.ba]:mb-5.5 [&_.ba]:mt-1.5 [&_.ba]:mx-0 [&_.bt]:text-ink [&_.bt]:text-[clamp(18px,2vw,30px)] [&_.bt]:font-bold flex-1 min-w-0"
+              >
+                <div className="bt items-center flex gap-2.5">
+                  {track.title}
+                  {playing ? (
+                    <span className="eq items-end flex gap-[2.5px] h-3.5" aria-hidden="true">
+                      <i className="animate-eq bg-accent h-full origin-bottom rounded-full w-[3px]"></i>
+                      <i className="animate-eq bg-accent h-full origin-bottom rounded-full w-[3px] [animation-delay:.15s]"></i>
+                      <i className="animate-eq bg-accent h-full origin-bottom rounded-full w-[3px] [animation-delay:.3s]"></i>
+                    </span>
+                  ) : null}
+                </div>
+                <div className="ba">
+                  {track.artist} · 专辑 · {track.album}
+                </div>
+                <div className="big-lyrics [&_.bl.cur]:text-accent [&_.bl.cur]:text-[clamp(14px,1.5vw,20px)] [&_.bl.cur]:font-semibold [&_.bl.cur_em]:text-accent-strong [&_.bl.cur_em]:not-italic [&_.bl]:text-ink-3 [&_.bl]:duration-[200ms] [&_.bl]:text-[clamp(12px,1.2vw,16px)] [&_.bl]:transition-all [&_.bl:not(.cur)]:opacity-75 flex flex-col gap-[clamp(8px,0.9vw,14px)]">
+                  <div className="bl">夜色漫过了街角</div>
+                  <div className="bl">风吹散喧嚣</div>
+                  <div className="bl cur">
+                    照亮<em>孤独</em>的星光
+                  </div>
+                  <div className="bl">我们在银河里远航</div>
+                  <div className="bl">不问归途多长</div>
+                </div>
               </div>
             </div>
           </div>
