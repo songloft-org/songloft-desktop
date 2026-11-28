@@ -303,7 +303,7 @@ export function BigScreen({
                     其余弱灰；带翻译行则小字随行。无词时一行占位（旧版是假数据） */}
                 <div
                   ref={lyricsRef}
-                  className="big-lyrics scroll flex min-h-0 flex-1 flex-col gap-[clamp(8px,0.9vw,14px)] overflow-y-auto py-1 pr-1"
+                  className="big-lyrics scroll flex min-h-0 flex-1 flex-col gap-[clamp(10px,1.1vw,16px)] overflow-y-auto py-1 pr-1"
                 >
                   {lyricLines.length > 0 ? (
                     lyricLines.map((line, i) => (
@@ -312,8 +312,8 @@ export function BigScreen({
                         data-lyr={i}
                         className={`bl leading-[1.5] transition-all duration-[200ms] ${
                           i === activeIdx
-                            ? 'text-accent text-[clamp(18px,2.4vw,32px)] font-semibold'
-                            : 'text-ink-3 text-[clamp(15px,1.9vw,26px)] opacity-75'
+                            ? 'text-accent text-[clamp(20px,2.8vw,36px)] font-semibold'
+                            : 'text-ink-3 text-[clamp(16px,2.2vw,28px)] opacity-75'
                         }`}
                       >
                         {line.text}
@@ -325,7 +325,7 @@ export function BigScreen({
                       </div>
                     ))
                   ) : (
-                    <div className="bl text-ink-3 text-[clamp(15px,1.9vw,26px)] opacity-75">
+                    <div className="bl text-ink-3 text-[clamp(16px,2.2vw,28px)] opacity-75">
                       暂无歌词
                     </div>
                   )}
