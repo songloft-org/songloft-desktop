@@ -539,6 +539,22 @@ html[data-form='mini'] body {
   -webkit-app-region: no-drag;
 }
 
+/*
+ * 顶栏空白段仍然要能拖窗（2026-11-28 用户报「大屏标题栏拖不动」）：
+ * 上面那条整面 no-drag 只是撤销下层 .win-topbar 的 drag 带、让窗控按钮能点，
+ * 不能连大屏自己唯一的拖窗把手一起废掉。Chromium 收集拖拽区按元素矩形算、
+ * 后代显式声明可盖过祖先，所以把 .big-top 单独提回 drag；退出 / 窗控按钮
+ * 及其 svg 再显式摘出，否则按下会被合成器当拖窗、点击到不了 DOM。
+ */
+.bigscreen .big-top {
+  -webkit-app-region: drag;
+}
+.bigscreen .big-top .win-ctrls,
+.bigscreen .big-top button,
+.bigscreen .big-top button * {
+  -webkit-app-region: no-drag;
+}
+
 /* ── 滚动条 ─────────────────────────────────────────────────────────────────
    默认近乎隐形，悬停才显现（设计稿口径）。.ext-scroll / .lib-outer 有各自一份
    更细的规则（见 theme.css），这里只兜住普通容器。 */
