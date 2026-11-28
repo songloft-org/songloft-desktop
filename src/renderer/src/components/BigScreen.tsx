@@ -265,27 +265,33 @@ export function BigScreen({
               <Tooltip content={playing ? '暂停' : '播放'}>
                 <div
                   key={`cover:${track.title}`}
-                  className="big-cover-wrap animate-track-in flex-none relative cursor-pointer"
+                  className="big-cover-wrap animate-track-in flex-none relative cursor-pointer h-[clamp(180px,38vh,420px)]"
                   onClick={() => {
                     if (!swipedRef.current) onToggle()
                   }}
                 >
                   {/* 封面环境投影：accent 光晕垫底，让封面从 stage 上「浮」起来 */}
                   <div className="bg-accent/25 blur-2xl h-full inset-2 rounded-full scale-95 absolute translate-y-4 w-full"></div>
-                  {/* 封面尺寸流式缩放（2026-11-28 用户定稿：随窗口变大变小、保持比例）：
-                    clamp(150px, 19vw, 320px) —— 窗口越宽封面越大，下限保小窗可读，上限防溢出 */}
-                  <div className="big-cover [&_svg]:h-full [&_svg]:w-full flex-none h-[clamp(150px,19vw,320px)] overflow-hidden rounded-[14px] shadow-[0_20px_50px_rgba(40,35,80,.25)] relative w-[clamp(150px,19vw,320px)]">
+                  {/* 封面由**高度**定大小、宽度 aspect-ratio 推出来（旧 renderer
+                      .fullplayer-art-box 的口径：min(52vh,100%)）—— 不能宽高都给定值，
+                      窗口一宽就长成柱子。clamp(180px,38vh,420px)：随窗口高度缩放、
+                      下限保小窗可读、上限防溢出 */}
+                  <div className="big-cover [&_svg]:h-full [&_svg]:w-full flex-none aspect-square h-full w-auto overflow-hidden rounded-[14px] shadow-[0_20px_50px_rgba(40,35,80,.25)] relative">
                     <CoverArt />
-                    {/* 服务端封面（coverUrl 原始路径 → CoverImg 拼 access_token）；失败回退品牌占位 */}
-                    <CoverImg raw={track.coverUrl} width={256} />
+                    {/* 服务端封面（coverUrl 原始路径 → CoverImg 拼 access_token）；失败回退品牌占位。
+                        封面现在能到 ~420px，原图宽度提到 512（旧版满窗口径：大封面要原图级） */}
+                    <CoverImg raw={track.coverUrl} width={512} />
                   </div>
                 </div>
               </Tooltip>
               <div
                 key={`info:${track.title}`}
-                className="big-info animate-track-in flex h-full min-h-0 flex-1 flex-col [&_.ba]:text-ink-3 [&_.ba]:text-[clamp(12px,1.15vw,14px)] [&_.ba]:mb-5.5 [&_.ba]:mt-1.5 [&_.ba]:mx-0 [&_.bt]:text-ink [&_.bt]:text-[clamp(18px,2vw,30px)] [&_.bt]:font-bold min-w-0"
+                className="big-info animate-track-in flex h-full min-h-0 flex-1 flex-col min-w-0"
               >
-                <div className="bt items-center flex gap-2.5">
+                {/* 歌名/歌手排版对齐旧 renderer（.fullplayer-title/.fullplayer-sub）：
+                    26px 级 / 字重 650 / 收字距 / 行高 1.25，歌手行 text-2 级 —— 只保留
+                    clamp 的下限与上限（旧版是定值，这里沿用流式缩放的定稿） */}
+                <div className="bt items-center flex gap-2.5 text-ink text-[clamp(20px,2vw,26px)] font-[650] leading-[1.25] tracking-[-0.02em]">
                   {track.title}
                   {playing ? (
                     <span className="eq items-end flex gap-[2.5px] h-3.5" aria-hidden="true">
@@ -295,7 +301,7 @@ export function BigScreen({
                     </span>
                   ) : null}
                 </div>
-                <div className="ba">
+                <div className="ba mt-1.5 mb-3 text-ink-2 text-[clamp(12px,1.15vw,14px)]">
                   {track.artist} · 专辑 · {track.album}
                 </div>
                 {/* 歌词区：参照旧 renderer FullPlayer —— 撑满剩余高度自己滚
