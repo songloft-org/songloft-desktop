@@ -173,7 +173,7 @@ export function BigScreen({
   const [lyricsOverflow, setLyricsOverflow] = useState(false)
   const [showBackToCurrent, setShowBackToCurrent] = useState(false)
   const manualScrollRef = useRef(false)
-  const autoScrollRafRef = useRef<number | null>(null)
+  const autoScrollTimerRef = useRef<number | null>(null)
   const edgeDirRef = useRef(0)
   const lastPointerYRef = useRef(0)
 
@@ -182,8 +182,8 @@ export function BigScreen({
     wheelTimerRef.current = null
   }
   const cancelAutoScroll = () => {
-    if (autoScrollRafRef.current !== null) window.cancelAnimationFrame(autoScrollRafRef.current)
-    autoScrollRafRef.current = null
+    if (autoScrollTimerRef.current !== null) window.clearInterval(autoScrollTimerRef.current)
+    autoScrollTimerRef.current = null
     edgeDirRef.current = 0
   }
   /** 当前行是否完整落在「去掉淡出带」的可读区里，决定要不要显示回中按钮 */
@@ -285,7 +285,7 @@ export function BigScreen({
   useEffect(
     () => () => {
       if (wheelTimerRef.current !== null) window.clearTimeout(wheelTimerRef.current)
-      if (autoScrollRafRef.current !== null) window.cancelAnimationFrame(autoScrollRafRef.current)
+      if (autoScrollTimerRef.current !== null) window.clearInterval(autoScrollTimerRef.current)
     },
     []
   )
@@ -343,17 +343,18 @@ export function BigScreen({
     })
   }
 
-  /** 指针停在边缘时逐帧滚动，并按指针下的新行持续预览目标时间 */
+  /** 指针停在边缘时定时滚动，并按指针下的新行持续预览目标时间。
+      用 setInterval 不用 requestAnimationFrame：无边框窗失焦 / xvfb 下 rAF 可能被节流，
+      拖动的手感不该跟着浏览器的帧调度走。 */
   const tickAutoScroll = () => {
     const el = lyricsRef.current
     if (!lyricDragRef.current || !el || edgeDirRef.current === 0) {
-      autoScrollRafRef.current = null
+      cancelAutoScroll()
       return
     }
     el.scrollTop += edgeDirRef.current * LYRIC_EDGE_STEP
     const index = lineIndexAtY(collectLineRects(), lastPointerYRef.current)
     if (index >= 0) previewLine(index, 'pointer')
-    autoScrollRafRef.current = window.requestAnimationFrame(tickAutoScroll)
   }
   const trackEdge = (clientY: number) => {
     lastPointerYRef.current = clientY
@@ -361,8 +362,8 @@ export function BigScreen({
     if (!box) return
     edgeDirRef.current =
       clientY < box.top + LYRIC_EDGE_PX ? -1 : clientY > box.bottom - LYRIC_EDGE_PX ? 1 : 0
-    if (edgeDirRef.current !== 0 && autoScrollRafRef.current === null) {
-      autoScrollRafRef.current = window.requestAnimationFrame(tickAutoScroll)
+    if (edgeDirRef.current !== 0 && autoScrollTimerRef.current === null) {
+      autoScrollTimerRef.current = window.setInterval(tickAutoScroll, 16)
     }
   }
 
@@ -410,7 +411,8 @@ export function BigScreen({
     setPreviewKind(null)
     setScrub(null)
     manualScrollRef.current = false
-    const index = findCurrentLine(lyricLines, currentTime)
+    // 用界面上正在高亮的那行，不用 currentTime 重算：回中的目标必须和用户看到的「当前行」一致
+    const index = activeIdxRef.current
     scrollRowToCenter(
       lyricsRef.current?.querySelector<HTMLElement>(`[data-lyr="${index}"]`) ?? null,
       'smooth'
