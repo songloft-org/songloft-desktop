@@ -80,6 +80,21 @@
   }
 }
 
+/* 大屏沉浸配色（参考稿：深橄榄棕底 + 米白当前行 + 暖灰其他行）：
+   音乐模式是亮色主界面，大屏却始终是暗色沉浸层，所以在 .bigscreen 上就地
+   覆盖 color token，只影响这一棵子树。accent 刻意不写死 —— 它仍由运行期
+   封面取色链改写，写在这里会切断联动。
+   ★ 这里必须放在 @theme 之后：它是普通选择器规则，不参与 token 声明。 */
+.bigscreen {
+  --color-surface: #302c21;
+  --color-surface-2: #3b372a;
+  --color-stage: #373326;
+  --color-ink: #f5f2e8;
+  --color-ink-2: #b9b3a3;
+  --color-ink-3: #8f8979;
+  --color-line: rgba(245, 242, 232, 0.14);
+}
+
 /* 品牌资产 / 阴影：不随主题翻 */
 :root {
   --shadow: 0 8px 30px rgba(40, 35, 80, 0.12);
