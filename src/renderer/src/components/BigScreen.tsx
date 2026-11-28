@@ -780,11 +780,11 @@ export function BigScreen({
               >
                 {/* 信息层级：细「正在播放」眉标 → 歌名 → 歌手 / 专辑，三级字号与
                     字重拉开；歌名沿用旧 renderer 的字重 650 / 收字距 / 行高 1.25，
-                    只把 clamp 上限抬到 30px 适配大窗，窄窗再用容器查询降档。
+                    clamp 上限 32px：要压过非当前行歌词（上限 25px）才立得住标题。
                     歌名/歌手单行截断，长元数据不再把歌词往下挤。
                     ★ big-info 整块 pl-3 + 歌词容器 -ml-3 抵消：眉标/歌名/歌手与歌词
                       文字落在同一条左缘线（歌词行的 12px 留给当前行标尺）。 */}
-                <div className="mb-2 flex items-center gap-2 text-[10px] font-medium tracking-[0.2em] text-ink-3/85 uppercase">
+                <div className="mb-2 flex items-center gap-2 text-[10px] font-medium tracking-[0.2em] text-ink-3 uppercase">
                   <span
                     aria-hidden="true"
                     className={`bg-accent h-1.5 w-1.5 rounded-full transition-opacity ${
@@ -837,7 +837,7 @@ export function BigScreen({
                     </span>
                   ) : null}
                 </div>
-                <div className="bt items-center flex min-w-0 gap-2.5 text-ink text-[clamp(22px,2.2vw,30px)] font-[650] leading-[1.25] tracking-[-0.02em] @max-[820px]/big:text-[clamp(18px,2.6vw,24px)]">
+                <div className="bt items-center flex min-w-0 gap-2.5 text-ink text-[clamp(22px,2.3vw,32px)] font-[650] leading-[1.25] tracking-[-0.02em] @max-[820px]/big:text-[clamp(18px,2.6vw,24px)]">
                   <span className="truncate">{track.title}</span>
                   {playing ? (
                     <span
@@ -857,6 +857,8 @@ export function BigScreen({
                     （flex-1 + overflow-y-auto，细滚动条）。当前行 accent / ink 放大 + 左侧
                     短标尺；其余行按距离分相邻 / 远两档（LYRIC_TONE），远近分明又都读得清。
                     限宽 720 防止超宽窗里一行拉太长，窄窗字号/行距再降一档。
+                    字号比例：当前行 38 / 非当前行 25（≈1.5 倍）把焦点压到正在唱的那句，
+                    译文 0.62em、音译 0.56em 依次退一级，不再和正文抢视线。
                     ★ 整块也是进度把手：pointer 拖动按落点选行，wheel 按行步进；
                       预览时只动 scrub（时间行/进度线/高亮同步），松手/停滚才 seek。
                     ★ 浏览增强：可滚时上下淡出、拖动时歌词跟手滚动、Shift+滚轮纯浏览；
@@ -914,8 +916,8 @@ export function BigScreen({
                             data-lyr={i}
                             className={`bl relative pl-3 leading-[1.5] transition-all duration-[200ms] ${
                               isActive
-                                ? `${worded ? tone.text : 'text-accent'} text-[clamp(20px,2.8vw,36px)] font-semibold @max-[820px]/big:text-[clamp(18px,3vw,28px)]`
-                                : `${tone.text} text-[clamp(16px,2.2vw,28px)] @max-[820px]/big:text-[clamp(14px,2.4vw,22px)]`
+                                ? `${worded ? tone.text : 'text-accent'} text-[clamp(21px,2.9vw,38px)] font-semibold @max-[820px]/big:text-[clamp(18px,3vw,28px)]`
+                                : `${tone.text} text-[clamp(15px,1.95vw,25px)] @max-[820px]/big:text-[clamp(13px,2.1vw,19px)]`
                             }`}
                           >
                             {isActive ? (
@@ -962,12 +964,12 @@ export function BigScreen({
                               line.text
                             )}
                             {showTranslation && line.translation ? (
-                              <div className={`text-ink-2 text-[0.78em] ${tone.sub}`}>
+                              <div className={`text-ink-2 text-[0.62em] ${tone.sub}`}>
                                 {line.translation}
                               </div>
                             ) : null}
                             {showRoman && line.roman ? (
-                              <div className={`text-ink-2 text-[0.72em] ${tone.sub}`}>
+                              <div className={`text-ink-2 text-[0.56em] ${tone.sub}`}>
                                 {line.roman}
                               </div>
                             ) : null}
@@ -976,7 +978,7 @@ export function BigScreen({
                       })
                     ) : (
                       <div className="flex flex-1 flex-col items-center justify-center gap-1.5 py-8 text-center">
-                        <span className="text-ink-2 text-[clamp(16px,2.2vw,28px)] opacity-80">
+                        <span className="text-ink-2 text-[clamp(15px,1.95vw,25px)] opacity-80">
                           暂无歌词
                         </span>
                         <span className="text-ink-3 text-[12px]">当前曲目暂未提供歌词</span>
