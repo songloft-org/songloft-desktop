@@ -9,7 +9,7 @@ import { Tooltip } from './ui/Tooltip'
 import { fetchCoverLuminance } from '@/lib/accent'
 import { formatDuration, sec } from '@/lib/format'
 import { clampLineIndex, lineIndexAtY, wheelToPixels, type LineRectLike } from '@/lib/lyric-scrub'
-import { scrollRowToCenterIfHidden } from '@/lib/scroll'
+import { scrollRowToCenter, scrollRowToCenterIfHidden } from '@/lib/scroll'
 import { findCurrentLine, findWordProgress } from '@shared/lyric'
 import { buildCoverUrl } from '@/lib/url'
 import { useAuth } from '@/state/useAuth'
@@ -42,6 +42,17 @@ const BG_TONE = {
     edge: 'bg-[radial-gradient(ellipse_at_50%_42%,transparent_42%,rgba(24,20,42,0.05)_100%)]'
   }
 } as const
+
+/** 歌词上下边缘淡出带：只有真的可滚时才挂，短歌词不淡 */
+const LYRIC_FADE_PX = 26
+const LYRIC_FADE_STYLE: CSSProperties = {
+  WebkitMaskImage: `linear-gradient(to bottom, transparent 0, #000 ${LYRIC_FADE_PX}px, #000 calc(100% - ${LYRIC_FADE_PX}px), transparent 100%)`,
+  maskImage: `linear-gradient(to bottom, transparent 0, #000 ${LYRIC_FADE_PX}px, #000 calc(100% - ${LYRIC_FADE_PX}px), transparent 100%)`
+}
+/** 指针靠近上下边这么多像素时开始自动滚动 */
+const LYRIC_EDGE_PX = 44
+/** 自动滚动每帧步长 */
+const LYRIC_EDGE_STEP = 10
 
 /**
  * 形态三：大屏播放（原稿 #s-big 的 .win.bigscreen）
@@ -157,9 +168,38 @@ export function BigScreen({
   activeIdxRef.current = activeIdx
   lyricLinesRef.current = lyricLines
 
+  /* 浏览增强：超长歌词可 Shift+滚轮纯滚动 / 拖到边缘自动滚，此时暂停自动跟随，
+     并提供「回到当前行」把播放中的那句重新居中。 */
+  const [lyricsOverflow, setLyricsOverflow] = useState(false)
+  const [showBackToCurrent, setShowBackToCurrent] = useState(false)
+  const manualScrollRef = useRef(false)
+  const autoScrollRafRef = useRef<number | null>(null)
+  const edgeDirRef = useRef(0)
+  const lastPointerYRef = useRef(0)
+
   const clearWheelTimer = () => {
     if (wheelTimerRef.current !== null) window.clearTimeout(wheelTimerRef.current)
     wheelTimerRef.current = null
+  }
+  const cancelAutoScroll = () => {
+    if (autoScrollRafRef.current !== null) window.cancelAnimationFrame(autoScrollRafRef.current)
+    autoScrollRafRef.current = null
+    edgeDirRef.current = 0
+  }
+  /** 当前行是否完整落在「去掉淡出带」的可读区里，决定要不要显示回中按钮 */
+  const updateBackButton = () => {
+    const el = lyricsRef.current
+    const idx = activeIdxRef.current
+    const row = idx >= 0 ? (el?.querySelector<HTMLElement>(`[data-lyr="${idx}"]`) ?? null) : null
+    if (!el || !row) {
+      setShowBackToCurrent(false)
+      return
+    }
+    const box = el.getBoundingClientRect()
+    const text = row.getBoundingClientRect()
+    setShowBackToCurrent(
+      text.top < box.top + LYRIC_FADE_PX - 2 || text.bottom > box.bottom - LYRIC_FADE_PX + 2
+    )
   }
 
   /** 预览某一行：只改 scrub，不写播放器；center 用于滚轮跨行时把目标带回视野 */
@@ -193,9 +233,9 @@ export function BigScreen({
     setScrub(null)
   }
 
-  // 自动跟随只服务正常播放；预览期间歌词由手势接管，别和 pointermove 抢 scrollTop。
+  // 自动跟随只服务正常播放；手势预览 / 手动浏览期间由用户接管 scrollTop。
   useEffect(() => {
-    if (previewRef.current) return
+    if (previewRef.current || manualScrollRef.current) return
     // 不用 scrollIntoView：它会连 document 一起滚，大屏浮层会被顶出视口。
     scrollRowToCenterIfHidden(
       lyricsRef.current?.querySelector<HTMLElement>(`[data-lyr="${activeIdx}"]`) ?? null,
@@ -203,13 +243,30 @@ export function BigScreen({
     )
   }, [activeIdx])
 
+  // 内容高度 / 窗口尺寸变了才重新判断是否需要边缘淡出；短歌词不戴 mask。
+  useEffect(() => {
+    const el = lyricsRef.current
+    if (!el) return
+    const measure = () => {
+      setLyricsOverflow(el.scrollHeight > el.clientHeight + 4)
+      updateBackButton()
+    }
+    measure()
+    const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(measure)
+    observer?.observe(el)
+    return () => observer?.disconnect()
+  }, [lyricLines.length, showTranslation, showRoman])
+
   // 切歌 / 卸载时丢弃未提交的预览，免得旧歌的时间被 seek 到新歌上。
   useEffect(() => {
     clearWheelTimer()
+    cancelAutoScroll()
     wheelAccRef.current = 0
     previewRef.current = null
     setPreviewKind(null)
     setScrub(null)
+    manualScrollRef.current = false
+    setShowBackToCurrent(false)
     // 切歌后队列面板里的「当前行」已经变了，收起免得留着旧高亮误导
     setQueueOpen(false)
   }, [track.title])
@@ -228,6 +285,7 @@ export function BigScreen({
   useEffect(
     () => () => {
       if (wheelTimerRef.current !== null) window.clearTimeout(wheelTimerRef.current)
+      if (autoScrollRafRef.current !== null) window.cancelAnimationFrame(autoScrollRafRef.current)
     },
     []
   )
@@ -240,7 +298,23 @@ export function BigScreen({
       event.preventDefault()
       event.stopPropagation()
       const row = el.querySelector<HTMLElement>('[data-lyr="0"]')
-      wheelAccRef.current += wheelToPixels(event.deltaY, event.deltaMode, row?.offsetHeight ?? 0)
+      const delta = wheelToPixels(event.deltaY, event.deltaMode, row?.offsetHeight ?? 0)
+      if (event.shiftKey) {
+        /* Shift+滚轮 = 纯浏览：只滚容器，不改播放位置也不提交旧预览。 */
+        clearWheelTimer()
+        wheelAccRef.current = 0
+        if (previewRef.current) {
+          previewRef.current = null
+          setPreviewKind(null)
+          setScrub(null)
+        }
+        manualScrollRef.current = true
+        el.scrollTop += delta
+        updateBackButton()
+        return
+      }
+      manualScrollRef.current = false
+      wheelAccRef.current += delta
       const step = Math.trunc(wheelAccRef.current / WHEEL_LINE_PX)
       if (step === 0) return
       wheelAccRef.current -= step * WHEEL_LINE_PX
@@ -269,12 +343,36 @@ export function BigScreen({
     })
   }
 
+  /** 指针停在边缘时逐帧滚动，并按指针下的新行持续预览目标时间 */
+  const tickAutoScroll = () => {
+    const el = lyricsRef.current
+    if (!lyricDragRef.current || !el || edgeDirRef.current === 0) {
+      autoScrollRafRef.current = null
+      return
+    }
+    el.scrollTop += edgeDirRef.current * LYRIC_EDGE_STEP
+    const index = lineIndexAtY(collectLineRects(), lastPointerYRef.current)
+    if (index >= 0) previewLine(index, 'pointer')
+    autoScrollRafRef.current = window.requestAnimationFrame(tickAutoScroll)
+  }
+  const trackEdge = (clientY: number) => {
+    lastPointerYRef.current = clientY
+    const box = lyricsRef.current?.getBoundingClientRect()
+    if (!box) return
+    edgeDirRef.current =
+      clientY < box.top + LYRIC_EDGE_PX ? -1 : clientY > box.bottom - LYRIC_EDGE_PX ? 1 : 0
+    if (edgeDirRef.current !== 0 && autoScrollRafRef.current === null) {
+      autoScrollRafRef.current = window.requestAnimationFrame(tickAutoScroll)
+    }
+  }
+
   const onLyricDown = (event: PointerEvent<HTMLDivElement>) => {
     if (!lyrics.synced || lyricLines.length === 0 || event.button !== 0) return
     // 拦住冒泡，否则 big-main 的横向切歌手势会被同一次按下启动。
     event.stopPropagation()
     event.preventDefault()
     clearWheelTimer()
+    manualScrollRef.current = false
     lyricDragRef.current = true
     lineRectsRef.current = collectLineRects()
     try {
@@ -284,11 +382,13 @@ export function BigScreen({
     }
     const index = lineIndexAtY(lineRectsRef.current, event.clientY)
     if (index >= 0) previewLine(index, 'pointer')
+    trackEdge(event.clientY)
   }
 
   const onLyricMove = (event: PointerEvent<HTMLDivElement>) => {
     if (!lyricDragRef.current) return
     event.stopPropagation()
+    trackEdge(event.clientY)
     const index = lineIndexAtY(lineRectsRef.current, event.clientY)
     if (index >= 0) previewLine(index, 'pointer')
   }
@@ -297,7 +397,25 @@ export function BigScreen({
     if (!lyricDragRef.current) return
     event.stopPropagation()
     lyricDragRef.current = false
+    cancelAutoScroll()
     commitPreview()
+  }
+
+  /** 回到播放中的那句：撤掉手动浏览状态，强制居中（哪怕只是贴着边缘半露着） */
+  const backToCurrent = (event: PointerEvent<HTMLButtonElement>) => {
+    event.stopPropagation()
+    clearWheelTimer()
+    wheelAccRef.current = 0
+    previewRef.current = null
+    setPreviewKind(null)
+    setScrub(null)
+    manualScrollRef.current = false
+    const index = findCurrentLine(lyricLines, currentTime)
+    scrollRowToCenter(
+      lyricsRef.current?.querySelector<HTMLElement>(`[data-lyr="${index}"]`) ?? null,
+      'smooth'
+    )
+    setShowBackToCurrent(false)
   }
 
   /* 投送（DLNA）：与播放条同一颗语义 —— 点它只开选择框，投送中高亮并提示当前设备 */
@@ -596,15 +714,10 @@ export function BigScreen({
                     短标尺；其余行从 ink-3 提到 ink-2，避免糊背景上读不清。
                     限宽 660 防止超宽窗里一行拉太长，窄窗字号/行距再降一档。
                     ★ 整块也是进度把手：pointer 拖动按落点选行，wheel 按行步进；
-                      预览时只动 scrub（时间行/进度线/高亮同步），松手/停滚才 seek。 */}
-                <div
-                  ref={lyricsRef}
-                  className="big-lyrics scroll relative flex min-h-0 flex-1 flex-col gap-[clamp(12px,1.2vw,18px)] overflow-y-auto py-1 pr-3 max-w-[660px] cursor-ns-resize touch-none @max-[820px]/big:gap-[clamp(9px,1vw,14px)]"
-                  onPointerDown={onLyricDown}
-                  onPointerMove={onLyricMove}
-                  onPointerUp={onLyricUp}
-                  onPointerCancel={onLyricUp}
-                >
+                      预览时只动 scrub（时间行/进度线/高亮同步），松手/停滚才 seek。
+                    ★ 浏览增强：可滚时上下淡出、拖到边缘自动滚、Shift+滚轮纯浏览；
+                      浮标与回中按钮挂在滚动容器外，免得被 mask 一起淡掉。 */}
+                <div className="relative flex min-h-0 max-w-[660px] flex-1 flex-col">
                   {previewKind && scrub !== null ? (
                     <div className="pointer-events-none absolute right-0 top-0 z-2 flex items-center gap-2 rounded-full bg-surface/90 px-2.5 py-1 text-[10.5px] shadow-[var(--tip-shadow)] backdrop-blur-[6px]">
                       <span className="text-accent font-semibold tabular-nums">
@@ -616,78 +729,101 @@ export function BigScreen({
                       </span>
                     </div>
                   ) : null}
-                  {lyricLines.length > 0 ? (
-                    lyricLines.map((line, i) => {
-                      const isActive = i === activeIdx
-                      const worded = isActive && line.words.length > 0 && activeWord !== null
-                      return (
-                        <div
-                          key={i}
-                          data-lyr={i}
-                          className={`bl relative pl-3 leading-[1.5] transition-all duration-[200ms] ${
-                            isActive
-                              ? `${worded ? '' : 'text-accent'} text-[clamp(20px,2.8vw,36px)] font-semibold @max-[820px]/big:text-[clamp(18px,3vw,28px)]`
-                              : 'text-ink-2 text-[clamp(16px,2.2vw,28px)] opacity-80 @max-[820px]/big:text-[clamp(14px,2.4vw,22px)]'
-                          }`}
-                        >
-                          {isActive ? (
-                            <span
-                              aria-hidden="true"
-                              className="bg-accent absolute left-0 top-1/2 h-[0.9em] w-[2px] -translate-y-1/2 rounded-full"
-                            ></span>
-                          ) : null}
-                          {worded && activeWord ? (
-                            <span aria-label={line.text}>
-                              {line.words.map((w, wi) => {
-                                if (wi < activeWord.index)
+                  <div
+                    ref={lyricsRef}
+                    className="big-lyrics scroll relative flex min-h-0 flex-1 flex-col gap-[clamp(12px,1.2vw,18px)] overflow-y-auto py-1 pr-3 cursor-ns-resize touch-none @max-[820px]/big:gap-[clamp(9px,1vw,14px)]"
+                    style={lyricsOverflow ? LYRIC_FADE_STYLE : undefined}
+                    onScroll={updateBackButton}
+                    onPointerDown={onLyricDown}
+                    onPointerMove={onLyricMove}
+                    onPointerUp={onLyricUp}
+                    onPointerCancel={onLyricUp}
+                  >
+                    {lyricLines.length > 0 ? (
+                      lyricLines.map((line, i) => {
+                        const isActive = i === activeIdx
+                        const worded = isActive && line.words.length > 0 && activeWord !== null
+                        return (
+                          <div
+                            key={i}
+                            data-lyr={i}
+                            className={`bl relative pl-3 leading-[1.5] transition-all duration-[200ms] ${
+                              isActive
+                                ? `${worded ? '' : 'text-accent'} text-[clamp(20px,2.8vw,36px)] font-semibold @max-[820px]/big:text-[clamp(18px,3vw,28px)]`
+                                : 'text-ink-2 text-[clamp(16px,2.2vw,28px)] opacity-80 @max-[820px]/big:text-[clamp(14px,2.4vw,22px)]'
+                            }`}
+                          >
+                            {isActive ? (
+                              <span
+                                aria-hidden="true"
+                                className="bg-accent absolute left-0 top-1/2 h-[0.9em] w-[2px] -translate-y-1/2 rounded-full"
+                              ></span>
+                            ) : null}
+                            {worded && activeWord ? (
+                              <span aria-label={line.text}>
+                                {line.words.map((w, wi) => {
+                                  if (wi < activeWord.index)
+                                    return (
+                                      <span key={wi} className="text-accent">
+                                        {w.text}
+                                      </span>
+                                    )
+                                  if (wi > activeWord.index)
+                                    return (
+                                      <span key={wi} className="text-ink-2">
+                                        {w.text}
+                                      </span>
+                                    )
+                                  // 当前字：渐变在字内部按播放进度推进，颜色只走 token
+                                  const pct = Math.round(activeWord.ratio * 100)
                                   return (
-                                    <span key={wi} className="text-accent">
+                                    <span
+                                      key={wi}
+                                      className="text-ink-2"
+                                      style={{
+                                        backgroundImage: `linear-gradient(90deg, var(--color-accent) ${pct}%, var(--color-ink-2) ${pct}%)`,
+                                        WebkitBackgroundClip: 'text',
+                                        backgroundClip: 'text',
+                                        color: 'transparent'
+                                      }}
+                                    >
                                       {w.text}
                                     </span>
                                   )
-                                if (wi > activeWord.index)
-                                  return (
-                                    <span key={wi} className="text-ink-2">
-                                      {w.text}
-                                    </span>
-                                  )
-                                // 当前字：渐变在字内部按播放进度推进，颜色只走 token
-                                const pct = Math.round(activeWord.ratio * 100)
-                                return (
-                                  <span
-                                    key={wi}
-                                    className="text-ink-2"
-                                    style={{
-                                      backgroundImage: `linear-gradient(90deg, var(--color-accent) ${pct}%, var(--color-ink-2) ${pct}%)`,
-                                      WebkitBackgroundClip: 'text',
-                                      backgroundClip: 'text',
-                                      color: 'transparent'
-                                    }}
-                                  >
-                                    {w.text}
-                                  </span>
-                                )
-                              })}
-                            </span>
-                          ) : (
-                            line.text
-                          )}
-                          {showTranslation && line.translation ? (
-                            <div className="text-ink-3 text-[0.78em] opacity-80">
-                              {line.translation}
-                            </div>
-                          ) : null}
-                          {showRoman && line.roman ? (
-                            <div className="text-ink-3 text-[0.72em] opacity-70">{line.roman}</div>
-                          ) : null}
-                        </div>
-                      )
-                    })
-                  ) : (
-                    <div className="bl text-ink-2 text-[clamp(16px,2.2vw,28px)] opacity-80">
-                      暂无歌词
-                    </div>
-                  )}
+                                })}
+                              </span>
+                            ) : (
+                              line.text
+                            )}
+                            {showTranslation && line.translation ? (
+                              <div className="text-ink-3 text-[0.78em] opacity-80">
+                                {line.translation}
+                              </div>
+                            ) : null}
+                            {showRoman && line.roman ? (
+                              <div className="text-ink-3 text-[0.72em] opacity-70">
+                                {line.roman}
+                              </div>
+                            ) : null}
+                          </div>
+                        )
+                      })
+                    ) : (
+                      <div className="bl text-ink-2 text-[clamp(16px,2.2vw,28px)] opacity-80">
+                        暂无歌词
+                      </div>
+                    )}
+                  </div>
+                  {showBackToCurrent ? (
+                    <button
+                      className="bg-surface/90 text-ink-2 hover:text-accent absolute bottom-1 right-1 z-2 flex items-center gap-1 rounded-full px-2.5 py-1 text-[10.5px] shadow-[var(--tip-shadow)] transition-colors backdrop-blur-[6px]"
+                      onPointerDown={(e) => e.stopPropagation()}
+                      onClick={backToCurrent}
+                    >
+                      <Icon name="i-chev-down" className="h-3 w-3 rotate-180" />
+                      回到当前行
+                    </button>
+                  ) : null}
                 </div>
               </div>
             </div>
