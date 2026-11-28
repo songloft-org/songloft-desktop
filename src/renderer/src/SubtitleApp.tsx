@@ -8,8 +8,6 @@ import {
   SUBTITLE_LINES_MAX,
   SUBTITLE_LINES_MIN,
   SUBTITLE_CONTENT_OPACITY_FLOOR,
-  SUBTITLE_HEIGHT_MAX,
-  SUBTITLE_HEIGHT_MIN,
   SUBTITLE_TITLEBAR_HIDE_DELAY,
   SUBTITLE_TITLEBAR_OPACITY_FLOOR,
   SUBTITLE_WIDTH_MAX,
@@ -59,18 +57,19 @@ function currentZoom(): number {
  *
  * ★ 布局是「舞台 = 字幕卡」：舞台（.subtitle-stage）是一片**完全透明的 grid 容器**，
  *   宽度 = 用户拖右缘手柄调出来并记住的 subtitleWidth（拖动期间由拖宽状态实时接管）、
- *   高度 = max(用户拖底缘手柄调出的下限 subtitleHeight, 内容实际高度) —— 字幕卡
- *   （整行标题栏 + 歌词）铺满舞台；设置菜单是**悬浮叠加层**，与字幕卡叠放在同一
- *   grid 格（见 base.css）：从标题栏里的齿轮正下方向下展开、盖在字幕之上，比卡片
- *   高出的部分把舞台（窗口）向下撑大、菜单完全可见 —— 全部纯 CSS，没有任何 JS
- *   测量或几何计算。ResizeObserver 只量舞台上报 subtitle.layout（窗口尺寸只有主
- *   进程改得动，这是绕不开的唯一一份 JS）。
+ *   高度由内容撑出（字号 × 行数）—— 字幕卡（整行标题栏 + 歌词）铺满舞台；设置菜单
+ *   是**悬浮叠加层**，与字幕卡叠放在同一 grid 格（见 base.css）：从标题栏里的齿轮
+ *   （操作区中段）正下方向下展开、盖在字幕之上，比卡片高出的部分把舞台（窗口）
+ *   向下撑大、菜单完全可见 —— 全部纯 CSS，没有任何 JS 测量或几何计算。ResizeObserver
+ *   只量舞台上报 subtitle.layout（窗口尺寸只有主进程改得动，这是绕不开的唯一一份 JS）。
  *
- * ★ 宽高都可拖（标题栏右缘手柄调宽、底缘手柄调高、右下角两手一起）：按下记起点，
- *   move 里把新宽 / 高写进 dragWidth / dragHeight → 舞台变 → RO 把新尺寸上报主进程
- *   摆窗口 —— 窗口跟着指针长 / 缩，松手落盘 subtitleWidth / subtitleHeight。
- *   宽度是精确值；高度是**下限**（卡片 min-height）：文字换行行数变多时内容撑开
- *   容器、高度自动增高，实际高度 = max(下限, 内容)，宽高调好都落盘记住。
+ * ★ 标题栏内容：左「歌名 - 歌手」（TitleMarquee，超长行内滚动、不省略号截断；没在播歌
+ *   显示占位）→ 右侧操作区（偏移量 ±/数值框 → 设置 → 置顶，偏移量与设置之间用空隙
+ *   分组）。歌名段在 drag 区里（纯展示），拖它也是拖窗。
+ *
+ * ★ 宽度可拖（右缘手柄，调好落盘记住，之后锁定）；高度**不可拖**（用户明令：不给
+ *   任何拖高的余地，也没有 ns/nwse 光标）—— 永远由字号与行数自动算出，文字换行
+ *   行数变多时容器高度随之自动撑开。
  *
  * ★ 歌词行**不省略号截断**：宽度装不下就在容器宽度内自动换行（行高 1.5、居中、
  *   break-words 兜长单词）；换行行数变多时容器高度随之自动撑开。
@@ -90,11 +89,12 @@ function currentZoom(): number {
  * ★ 标题栏显隐状态机（自动隐藏的**唯一触发条件 = 鼠标离开窗口**）：
  *   hovered（鼠标在窗口上，DOM mouseenter/mouseleave 电平，块体 no-drag 后任何
  *   状态下都可靠）/ 拖动中（主进程 move 信号兜底）/ 菜单 / 编辑偏移量任一成立
- *   即常显；鼠标离开窗口起 3 秒倒计时（SUBTITLE_TITLEBAR_HIDE_DELAY）淡出。
+ *   即常显；鼠标真实离开窗口（含经由标题栏上/左/右哨兵条出窗，见 TB_EDGE_PX）
+ *   **立即**淡出（用户拍板，不等 3 秒）；拖动结束等其它退出路径仍走 3 秒倒计时。
  *   ★ 失焦不再参与显隐：拖窗按下那一刻窗口就会失焦（Linux 上 #34967 类缺陷），
  *   焦点推断驱动隐藏正是「拖到一半标题栏消失」的根因；且块体 no-drag 后悬浮
  *   信号在激活态也可测，焦点不再是必需的判据 —— 鼠标在窗口上就常显，哪怕窗口
- *   未激活；鼠标离开（哪怕窗口还激活着）才倒计时。
+ *   未激活；鼠标离开（哪怕窗口还激活着）才隐藏。
  *
  * ★ 为什么悬浮不在主进程轮询光标求交：原生 Wayland 下窗口的**实际位置只有合成器
  *   知道**（客户端无法得知，getBounds 只是自己当初的请求值）—— 拿它算「光标在不
@@ -104,9 +104,28 @@ function currentZoom(): number {
  * ★ 颜色规则（需求原文）：已播放 + 当前句用**主题色**（--color-accent），未播放句用
  *   **默认字色**（--color-ink）；设置面板里两档各可切「跟随主题 / 自定义」。
  */
+
+/**
+ * 标题栏边缘哨兵条宽度（px，上/左/右三边共用）。
+ *
+ * drag 区内部出窗是事件黑洞：指针进入 drag 区那一刻舞台收到 mouseleave，此后
+ * 从 drag 区出窗不再有任何 DOM 事件，「经由标题栏出窗」与「悬停标题栏」无法
+ * 区分（Wayland 无窗口级悬浮 API）。哨兵条在整条 drag 区的边缘 punch 出三道
+ * no-drag 窄条（.subtitle-tb-edge，用户拍板方案），指针经由这三条边出窗时 DOM
+ * 能收到真实的 leave。★ 出窗判定必须**严格落在条内**（< TB_EDGE_PX，不带容差）：
+ * 从哨兵条进入 drag 区的那道 leave 坐标 ≥ TB_EDGE_PX（首采样必落在 drag 区本体），
+ * 从 drag 区出窗经哨兵条的 leave 坐标 < TB_EDGE_PX（末位置必落在条内）—— 6px
+ * 恰好卡在标题栏 7px 内边距之外，不碰任何按钮。
+ */
+const TB_EDGE_PX = 6
+
 export function SubtitleApp() {
   const stageRef = useRef<HTMLDivElement>(null)
   const gearRef = useRef<HTMLButtonElement>(null)
+  /** 标题栏：整行都是 drag 区，drag 区吞掉所有指针事件（enter/leave 在内）——
+      「移到标题栏上」在 DOM 眼里等于「离开了页面」，舞台的 mouseleave 会在这时
+      触发，但边界事件的坐标就落在标题栏矩形附近，拿它豁免（见 onMouseLeave）。 */
+  const titlebarRef = useRef<HTMLDivElement>(null)
 
   /** 主窗口推来的歌词快照（null = 还没收到第一份） */
   const [snap, setSnap] = useState<SubtitleLyricState | null>(null)
@@ -156,13 +175,13 @@ export function SubtitleApp() {
    */
   const [dragging, setDragging] = useState(false)
   /**
-   * 拖手柄时的实时尺寸（null = 不在拖）。舞台宽 = dragWidth ?? 设置值、卡片高下限 =
-   * dragHeight ?? 设置值：拖动期间覆盖设置值、RO 随之把新尺寸上报主进程摆窗口；
-   * 松手落盘 subtitleWidth / subtitleHeight 后要**等设置真正落回 store 再撤覆盖**
-   * （settings.patch 走 IPC 不是乐观更新，立即撤会让舞台闪回旧尺寸、窗口跟着抖两下）。
+   * 拖宽手柄时的实时宽度（null = 不在拖）。舞台宽 = dragWidth ?? 设置值：拖动期间
+   * 覆盖设置值、RO 随之把新宽度上报主进程摆窗口；松手落盘 subtitleWidth 后要**等
+   * 设置真正落回 store 再撤覆盖**（settings.patch 走 IPC 不是乐观更新，立即撤会让
+   * 舞台闪回旧宽、窗口跟着抖两下）。高度没有对应的手柄 / 状态：字幕高度永远由
+   * 字号与行数自动算出。
    */
   const [dragWidth, setDragWidth] = useState<number | null>(null)
-  const [dragHeight, setDragHeight] = useState<number | null>(null)
 
   /* 窗口失焦（点了别的应用 / 本应用其它窗口）时主动退出编辑态并收起菜单：输入框
      的 DOM focus 还挂着，:focus 底线不会自己灭，必须手动 blur（触发 onBlur 提交清理）。
@@ -230,12 +249,9 @@ export function SubtitleApp() {
   const settings = useSettings((s) => s.settings)
 
   /* 舞台宽度：拖宽手柄期间用实时值，其余时候用设置值（clamp 防旧数据越界）。
-     高度下限同口径：卡片 min-height = max(它, 内容自然高度) —— 内容更高就随
-     内容撑开（换行行数变多自动增高），下限更高就按拖出来的尺寸铺满。 */
+     高度不在其中 —— 由字号与行数撑出，主进程按上报值钉死 min=max，不可拖。 */
   const stageWidth =
     dragWidth ?? clamp(settings.subtitleWidth, SUBTITLE_WIDTH_MIN, SUBTITLE_WIDTH_MAX)
-  const minCardHeight =
-    dragHeight ?? clamp(settings.subtitleHeight, SUBTITLE_HEIGHT_MIN, SUBTITLE_HEIGHT_MAX)
 
   const userBg = clamp(settings.subtitleBgOpacity, 0, 100) / 100
   /* 显隐两态的透明度规则相互独立：
@@ -347,57 +363,34 @@ export function SubtitleApp() {
     })
   }
 
-  /* 三条缩放手柄（右缘调宽、底缘调高、右下角两手一起）：按下记起点与生效轴，
-     move 里换算新尺寸（clamp 到各自设置范围）写进 dragWidth / dragHeight ——
-     舞台变、RO 随之把新尺寸上报、窗口跟着指针长 / 缩。松手落盘 subtitleWidth /
-     subtitleHeight，等设置真正落回 store 再撤拖动覆盖（见 dragWidth 注，
-     settings.patch 走 IPC 不是乐观更新，立即撤会让舞台闪回旧尺寸、窗口抖两下）。
-     高度是下限不是精确值：拖到比内容矮时舞台停在内容自然高度上（手柄顶住），
-     文字换行变多时照样自动撑开。 */
-  const dragStartRef = useRef<{
-    x: number
-    y: number
-    w: number
-    h: number
-    /** 生效轴：w = 只调宽、h = 只调高、wh = 角柄两手一起 */
-    axes: 'w' | 'h' | 'wh'
-  } | null>(null)
-  const onResizeStart =
-    (axes: 'w' | 'h' | 'wh') =>
-    (e: React.PointerEvent<HTMLDivElement>): void => {
-      e.preventDefault()
-      dragStartRef.current = { x: e.clientX, y: e.clientY, w: stageWidth, h: minCardHeight, axes }
-      setDragWidth(stageWidth)
-      if (axes !== 'w') setDragHeight(minCardHeight)
-      e.currentTarget.setPointerCapture(e.pointerId)
-    }
+  /* 宽度手柄（卡片右缘竖条）：按下记起点，move 里换算新宽度（clamp 到设置范围）
+     写进 dragWidth —— 舞台宽度变、RO 随之把新宽度上报、窗口跟着指针长 / 缩。
+     松手落盘 subtitleWidth，等设置真正落回 store 再撤拖宽覆盖（见 dragWidth 注，
+     settings.patch 走 IPC 不是乐观更新，立即撤会让舞台闪回旧宽、窗口抖两下）。
+     高度没有对应的手柄：字幕高度永远由字号与行数自动算出，不给拖的余地。 */
+  const dragStartRef = useRef<{ x: number; w: number } | null>(null)
+  const onResizeStart = (e: React.PointerEvent<HTMLDivElement>): void => {
+    e.preventDefault()
+    dragStartRef.current = { x: e.clientX, w: stageWidth }
+    setDragWidth(stageWidth)
+    e.currentTarget.setPointerCapture(e.pointerId)
+  }
   const onResizeMove = (e: React.PointerEvent<HTMLDivElement>): void => {
     const s = dragStartRef.current
     if (!s) return
-    if (s.axes !== 'h') {
-      setDragWidth(clamp(s.w + (e.clientX - s.x), SUBTITLE_WIDTH_MIN, SUBTITLE_WIDTH_MAX))
-    }
-    if (s.axes !== 'w') {
-      setDragHeight(clamp(s.h + (e.clientY - s.y), SUBTITLE_HEIGHT_MIN, SUBTITLE_HEIGHT_MAX))
-    }
+    setDragWidth(clamp(s.w + (e.clientX - s.x), SUBTITLE_WIDTH_MIN, SUBTITLE_WIDTH_MAX))
   }
   const onResizeEnd = (): void => {
     const s = dragStartRef.current
     if (!s) return
     dragStartRef.current = null
     const w = dragWidth
-    const h = dragHeight
-    const p: Partial<AppSettings> = {}
-    if (s.axes !== 'h' && w != null) p.subtitleWidth = w
-    if (s.axes !== 'w' && h != null) p.subtitleHeight = h
-    if (p.subtitleWidth != null || p.subtitleHeight != null) {
-      void patch(p).finally(() => {
-        setDragWidth((cur) => (s.axes !== 'h' && cur === w ? null : cur))
-        setDragHeight((cur) => (s.axes !== 'w' && cur === h ? null : cur))
+    if (w != null) {
+      void patch({ subtitleWidth: w }).finally(() => {
+        setDragWidth((cur) => (cur === w ? null : cur))
       })
     } else {
       setDragWidth(null)
-      setDragHeight(null)
     }
   }
 
@@ -408,20 +401,61 @@ export function SubtitleApp() {
   /* position 已含用户偏移；words 是当前句的逐字时间轴（纯文本歌词为空数组） */
   const position = snap?.position ?? 0
   const words = snap?.words ?? []
+  /* 标题栏左侧的「歌名 - 歌手」：歌手缺失只显歌名，没在播歌显示占位（TitleMarquee
+     里超长滚动、短了原样左对齐） */
+  const songLabel = snap?.songTitle
+    ? snap.songArtist
+      ? `${snap.songTitle} - ${snap.songArtist}`
+      : snap.songTitle
+    : '未在播放'
 
   return (
     /* 舞台：完全透明的 grid 容器，宽度 = 字幕宽度、高度由内容撑出。
        relative 让齿轮按钮的 offsetParent 落在舞台上（菜单对齐用）。
-       舞台与字幕块**永久 no-drag**（块体曾是拖窗把手、激活时吞掉悬浮信号，
+       舞台与字幕卡**永久 no-drag**（块体曾是拖窗把手、激活时吞掉悬浮信号，
        显隐判定被焦点推断绑架 —— 见文件头与 base.css）：鼠标事件永远流动，
        onMouseEnter/Leave 就是标题栏显隐的地面真值。唯一的系统级拖窗把手是
-       标题栏（.subtitle-titlebar 的 drag 区）。 */
+       标题栏（.subtitle-titlebar 的 drag 区），它上面的悬浮靠 mouseleave
+       坐标豁免（见 onMouseLeave）。 */
     <div
       ref={stageRef}
       className={`subtitle-stage relative${titlebarHidden ? ' subtitle-tb-hidden' : ''}`}
       style={{ width: stageWidth }}
       onMouseEnter={() => setHovered(true)}
-      onMouseLeave={() => setHovered(false)}
+      onMouseLeave={(e) => {
+        /* 标题栏整行都是 drag 区：drag 区吞掉所有指针事件（官方文档明说
+           enter/exit 也在内），鼠标从歌词区挪上标题栏那一刻，DOM 视为「离开
+           了页面」—— 舞台收到 mouseleave，若照常置 hovered=false，标题栏连同
+           背景立刻淡出，悬停标题栏就等于悬停在窗外。
+           判定（用户拍板方案，见 TB_EDGE_PX 注）：
+           · leave 坐标在标题栏矩形附近（边界事件带 ±px 过冲，底边多放 8px）、且
+             **不在上/左/右哨兵条内**（严格 < TB_EDGE_PX，不带容差）→ 指针移到了
+             drag 区本体上：豁免，保持悬浮；
+           · 坐标落在哨兵条内（指针经由标题栏三条边出窗，末位置必在条内）或矩形
+             之外（左/右/下缘正常出窗）→ **真实出窗：立即隐藏**（不等 3 秒）。
+           残余限制：极快的甩出可能整帧跳过哨兵条（指针事件按帧采样），那一刻
+           与悬停同样静默 —— 已知物理边界，条越宽越容易捕获、但可拖区越小。
+           标题栏隐藏时它不占 drag 区（.is-hidden 整条 no-drag），出窗路径
+           全是普通 DOM，不豁免。 */
+        if (!titlebarHidden) {
+          const tb = titlebarRef.current?.getBoundingClientRect()
+          if (
+            tb &&
+            e.clientX >= tb.left - 2 &&
+            e.clientX <= tb.right + 2 &&
+            e.clientY >= tb.top - 2 &&
+            e.clientY <= tb.bottom + 8
+          ) {
+            const onEdge =
+              e.clientY < tb.top + TB_EDGE_PX ||
+              e.clientX < tb.left + TB_EDGE_PX ||
+              e.clientX > tb.right - TB_EDGE_PX
+            if (!onEdge) return // 悬停 drag 区本体：豁免
+          }
+        }
+        setHovered(false)
+        setTitlebarHidden(true) // 真实出窗：立即透明（用户拍板，不等 3 秒倒计时）
+      }}
     >
       {/* 字幕卡片：标题栏（整行）+ 歌词区，两个独立区域。卡片自己**不铺底** ——
           底色由两块区域各画各的（标题栏画标题栏的、歌词区画歌词区的），互不叠加；
@@ -434,65 +468,43 @@ export function SubtitleApp() {
       <div
         className="subtitle-card relative flex select-none flex-col overflow-hidden rounded-[10px] border"
         style={{
-          borderColor: titlebarHidden ? 'transparent' : 'rgba(var(--lyr-brd-rgb), 0.08)',
-          /* 高度下限：max(它, 内容自然高度) —— 拖高的成果（卡片铺满、内容区居中填充），
-             文字换行变多时内容自然高度反超它、容器跟着撑开（见 minCardHeight 注） */
-          minHeight: minCardHeight
+          borderColor: titlebarHidden ? 'transparent' : 'rgba(var(--lyr-brd-rgb), 0.08)'
         }}
       >
-        {/* 标题栏（整行）：系统级拖窗把手，最左 grip 是拖动图标的视觉锚点；
-            按钮各自摘出拖拽区（no-drag），click 不被吞。失焦 / 鼠标移出 3 秒
-            整条淡出（.is-hidden，见 base.css），拿回焦点 / 拖动 / 菜单 / 编辑
-            偏移量都会复位常显。 */}
+        {/* 标题栏（整行）：系统级拖窗把手。布局 = 上/左/右边缘哨兵条 + 「歌名 - 歌手」
+            跑马灯（TitleMarquee，超长滚动）+ 右侧操作区（偏移量 ±/数值框 → 设置 →
+            置顶，偏移量与设置之间用空隙分组）；按钮各自摘出拖拽区（no-drag），
+            click 不被吞。★ drag 区吞掉 enter/leave：悬停标题栏要靠舞台 mouseleave
+            的坐标豁免兜住、经由标题栏出窗要靠哨兵条漏出真实 leave（均见舞台
+            onMouseLeave 注）。真实出窗立即隐藏；拖动 / 菜单 / 编辑偏移量复位常显。 */}
         <div
-          className={`subtitle-titlebar flex h-9 flex-none items-center gap-1 border-b px-2.5 py-[7px]${titlebarHidden ? ' is-hidden' : ''}`}
+          ref={titlebarRef}
+          className={`subtitle-titlebar relative flex h-9 flex-none items-center gap-1 border-b px-2.5 py-[7px]${titlebarHidden ? ' is-hidden' : ''}`}
           style={{
             background: `rgba(var(--lyr-bg-rgb), ${titlebarBg})`,
             borderColor: 'rgba(var(--lyr-brd-rgb), 0.08)'
           }}
         >
-          {/* 拖动图标：窗口拖动把手的视觉锚点（拖动本身由标签 / 衬底的 drag 区完成） */}
-          <span className="grid place-items-center text-[var(--lyr-btn)]">
-            <Icon name="i-grip" />
-          </span>
-          <Tooltip content={pinned ? '取消置顶' : '置顶'}>
-            <button
-              className={pinned ? 'text-accent' : 'text-[var(--lyr-btn)]'}
-              onClick={() => void window.songloft.subtitle.pin()}
-            >
-              <Icon name="i-pin" />
-            </button>
-          </Tooltip>
-          <Tooltip content="设置">
-            <button
-              ref={gearRef}
-              className={settingsOpen ? 'text-accent' : 'text-[var(--lyr-btn)]'}
-              onClick={() => {
-                if (settingsOpen) {
-                  setSettingsOpen(false)
-                  return
-                }
-                // 先拿 room 再开菜单：钳高判定在菜单 mount 的 layout effect 里做，
-                // room 不到就开窗会先撑大窗口再收回、闪一下（本地 IPC，毫秒级）
-                void (async () => {
-                  try {
-                    menuRoomRef.current = await window.songloft.subtitle.menuRoom()
-                  } catch {
-                    menuRoomRef.current = Number.POSITIVE_INFINITY // 查不到就维持现行为
-                  }
-                  setSettingsOpen(true)
-                })()
-              }}
-            >
-              <Icon name="i-gear" />
-            </button>
-          </Tooltip>
-          {/* 分隔符：置顶 / 设置是窗体操作，± / 偏移量是歌词微调 —— 两组之间画一道竖线
-              （与 PlayerBar 的 divider 同一套：1px 竖线、行内高度；色用字幕自己的边框变量） */}
-          <span
-            className="mx-0.5 h-3.5 w-px flex-none"
-            style={{ background: 'rgba(var(--lyr-brd-rgb), 0.35)' }}
+          {/* 上/左/右边缘哨兵条（.subtitle-tb-edge，宽 TB_EDGE_PX）：在整条 drag 区
+              的三边 punch 出 no-drag 窄条 —— drag 区内部出窗是事件黑洞，经由这三条
+              边出窗时 DOM 才收得到真实的 leave（判定逻辑见舞台 onMouseLeave 注）。
+              6px 恰在标题栏 7px 内边距之外，不碰任何按钮；无视觉、只占事件，
+              代价是边缘 6px 抓不住拖拽（drag 区本体 24px 高不受影响）。 */}
+          <div
+            className="subtitle-tb-edge"
+            style={{ left: 0, top: 0, right: 0, height: TB_EDGE_PX }}
           />
+          <div
+            className="subtitle-tb-edge"
+            style={{ left: 0, top: 0, bottom: 0, width: TB_EDGE_PX }}
+          />
+          <div
+            className="subtitle-tb-edge"
+            style={{ right: 0, top: 0, bottom: 0, width: TB_EDGE_PX }}
+          />
+          {/* 歌名 - 歌手：超长行内滚动（TitleMarquee），没在播歌显示占位灰字。
+              纯展示、无交互，整段留在标题栏 drag 区里 —— 拖歌名也能拖窗。 */}
+          <TitleMarquee text={songLabel} dim={!snap?.songTitle} />
           {/* 进度微调 ±：settings 面板开都不用开，亮起跟不住/抢跑时直接在标题栏挪；
               中间的数值框直接显示当前偏移量、也可手动填写（Enter / 失焦生效） */}
           <Tooltip content={`歌词提前 0.5 秒`}>
@@ -533,6 +545,40 @@ export function SubtitleApp() {
           <Tooltip content={`歌词延后 0.5 秒`}>
             <button className="text-[var(--lyr-btn)]" onClick={() => nudgeOffset(1)}>
               <Icon name="i-plus" />
+            </button>
+          </Tooltip>
+          {/* 偏移量与设置之间不加分隔线 —— 靠空隙分组（用户拍板），ml-1.5 让间隙比
+              行内 gap-1 再宽一档，两组语义（歌词微调 vs 窗体操作）看得出来 */}
+          <Tooltip content="设置">
+            <button
+              ref={gearRef}
+              className={`ml-1.5 ${settingsOpen ? 'text-accent' : 'text-[var(--lyr-btn)]'}`}
+              onClick={() => {
+                if (settingsOpen) {
+                  setSettingsOpen(false)
+                  return
+                }
+                // 先拿 room 再开菜单：钳高判定在菜单 mount 的 layout effect 里做，
+                // room 不到就开窗会先撑大窗口再收回、闪一下（本地 IPC，毫秒级）
+                void (async () => {
+                  try {
+                    menuRoomRef.current = await window.songloft.subtitle.menuRoom()
+                  } catch {
+                    menuRoomRef.current = Number.POSITIVE_INFINITY // 查不到就维持现行为
+                  }
+                  setSettingsOpen(true)
+                })()
+              }}
+            >
+              <Icon name="i-gear" />
+            </button>
+          </Tooltip>
+          <Tooltip content={pinned ? '取消置顶' : '置顶'}>
+            <button
+              className={pinned ? 'text-accent' : 'text-[var(--lyr-btn)]'}
+              onClick={() => void window.songloft.subtitle.pin()}
+            >
+              <Icon name="i-pin" />
             </button>
           </Tooltip>
         </div>
@@ -600,31 +646,14 @@ export function SubtitleApp() {
           ) : null}
         </div>
 
-        {/* 三条缩放手柄：右缘竖条调宽、底缘横条调高、右下角块两手一起。各自
-            no-drag 摘出拖拽区才有指针事件（拖拽区吞一切，见 base.css），光标
-            ew-resize / ns-resize / nwse-resize、hover 亮主题色（见 base.css）。
-            高度是下限：拖到比内容矮时手柄顶在内容自然高度上，拖高则卡片铺满、
-            歌词居中填充。 */}
+        {/* 宽度手柄：贴卡片右缘的竖条，拖它调整字幕宽度（高度没有手柄 —— 高度由
+            字号与行数自动算出，不给拖的余地，也没有 ns/nwse 光标）。no-drag 摘出
+            拖拽区才有指针事件（拖拽区吞一切，见 base.css），ew-resize 双向箭头
+            光标、hover 亮主题色。宽到装不下时歌词自动换行，拖窄也不截断。 */}
         <div
           className="subtitle-resize subtitle-resize-w"
           title="拖动调整宽度"
-          onPointerDown={onResizeStart('w')}
-          onPointerMove={onResizeMove}
-          onPointerUp={onResizeEnd}
-          onPointerCancel={onResizeEnd}
-        />
-        <div
-          className="subtitle-resize subtitle-resize-h"
-          title="拖动调整高度"
-          onPointerDown={onResizeStart('h')}
-          onPointerMove={onResizeMove}
-          onPointerUp={onResizeEnd}
-          onPointerCancel={onResizeEnd}
-        />
-        <div
-          className="subtitle-resize subtitle-resize-c"
-          title="拖动调整宽高"
-          onPointerDown={onResizeStart('wh')}
+          onPointerDown={onResizeStart}
           onPointerMove={onResizeMove}
           onPointerUp={onResizeEnd}
           onPointerCancel={onResizeEnd}
@@ -655,6 +684,57 @@ export function SubtitleApp() {
 }
 
 /**
+ * 标题栏歌曲名跑马灯：宽度装不下就在行内往返滚动，**绝不省略号截断**（用户明令）。
+ *
+ * 溢出判定（JS 量一次）：内层 nowrap 宽度超出外层可视宽度即给外层挂 data-scroll ——
+ * 内层起 CSS 动画（见 base.css 的 subtitle-marquee），位移量与时长按溢出像素写进
+ * CSS 变量（35px/s 的滚动速度，时长钳 6–20s、两端有停顿便于阅读）。量测时机：
+ * 文本变化（切歌）与外层尺寸变化（拖宽手柄）—— 窗口实时变宽变窄，滚动随开随停。
+ * 短了（放得下）就是一段普通的左对齐文本，不动。
+ *
+ * ★ 整块在标题栏 drag 区里（纯展示、没有交互），量 offsetWidth / scrollWidth
+ *   不受 app-region 影响。
+ */
+function TitleMarquee(props: { text: string; dim?: boolean }) {
+  const outerRef = useRef<HTMLDivElement>(null)
+  const innerRef = useRef<HTMLDivElement>(null)
+
+  useLayoutEffect(() => {
+    const outer = outerRef.current
+    const inner = innerRef.current
+    if (!outer || !inner) return
+    const apply = (): void => {
+      const shift = Math.ceil(inner.scrollWidth - outer.clientWidth)
+      if (shift > 0) {
+        outer.dataset.scroll = 'true'
+        const dur = Math.min(20, Math.max(6, shift / 35))
+        inner.style.setProperty('--marquee-shift', `${-shift}px`)
+        inner.style.setProperty('--marquee-dur', `${dur.toFixed(1)}s`)
+      } else {
+        delete outer.dataset.scroll
+        inner.style.removeProperty('--marquee-shift')
+        inner.style.removeProperty('--marquee-dur')
+      }
+    }
+    apply()
+    const ro = new ResizeObserver(apply)
+    ro.observe(outer)
+    return () => ro.disconnect()
+  }, [props.text])
+
+  return (
+    <div
+      ref={outerRef}
+      className={`subtitle-marquee min-w-0 flex-1${props.dim ? ' subtitle-marquee-dim' : ''}`}
+    >
+      <div ref={innerRef} className="subtitle-marquee-inner">
+        {props.text}
+      </div>
+    </div>
+  )
+}
+
+/**
  * 歌词行：宽度装不下就在容器宽度内自动换行，**绝不省略号截断**。行高 1.5、
  * 居中、break-words 兜住比容器还长的单词（中文逐字断行天然可行，不用管）。
  * 高度自然撑出（可折多行）——容器高度随之自动增高，固定行高是跑马灯时代的遗留。
@@ -675,6 +755,15 @@ function LyricLine(props: {
   )
 }
 
+/* 分段开关（「显示行数」1/2/3 与两档颜色的「跟随主题 / 自定义」共用）：与设置页
+   「主题模式」分段开关同一套类串（SettingsPanel 的 MODE_SEG，源头是 WinTopBar /
+   ExtendedMode 的 .segment）—— 轨道 = bg-surface-2、圆角 7px、内衬 p-0.5；滑块 =
+   激活钮 bg-surface + 主题色字 + 600 字重 + 微阴影；钮 11px 字、px-2.5 / py-[3px]、
+   圆角 5px、hover 变主题色。字幕菜单里的控件逐像素对齐设置页，不再用菜单自己的
+   accent-soft 实心块旧样式。 */
+const SEGMENT =
+  '[&_button.active]:bg-surface [&_button.active]:text-accent [&_button.active]:font-semibold [&_button.active]:shadow-[0_1px_3px_rgba(0,0,0,.08)] [&_button:not(.active):hover]:text-accent [&_button]:text-ink-3 [&_button]:text-[11px] [&_button]:px-2.5 [&_button]:py-[3px] [&_button]:rounded-[5px] [&_button]:whitespace-nowrap [&_button]:cursor-pointer items-center bg-surface-2 border-line border-solid border flex gap-0.5 p-0.5 rounded-[7px]'
+
 /** 「跟随主题 / 自定义」一行：两档切换 + 自定义时的拾色器 */
 function FollowRow(props: {
   label: string
@@ -688,17 +777,11 @@ function FollowRow(props: {
     <div className="mb-3.5 flex items-center justify-between">
       <span className="text-[11px] text-ink-2">{label}</span>
       <div className="flex items-center gap-2">
-        <div className="flex overflow-hidden rounded-[5px] border border-line">
-          <button
-            className={follow ? 'bg-accent-soft text-accent' : 'bg-surface-2 text-ink-3'}
-            onClick={() => onFollow(true)}
-          >
+        <div className={SEGMENT} role="group">
+          <button className={follow ? 'active' : ''} onClick={() => onFollow(true)}>
             跟随主题
           </button>
-          <button
-            className={!follow ? 'bg-accent-soft text-accent' : 'bg-surface-2 text-ink-3'}
-            onClick={() => onFollow(false)}
-          >
+          <button className={!follow ? 'active' : ''} onClick={() => onFollow(false)}>
             自定义
           </button>
         </div>
@@ -725,6 +808,14 @@ function SubtitleSettings(props: {
   const bg = clamp(settings.subtitleBgOpacity, 0, 100)
   const lines = clamp(settings.subtitleLyricLines, SUBTITLE_LINES_MIN, SUBTITLE_LINES_MAX)
 
+  /*
+   * 进度微调数值框（用户定稿：可直接编辑输入）—— 与标题栏那颗同一套草稿模式：
+   * 聚焦全选、Enter / 失焦经 parseOffset 提交（clamp ±RANGE、容忍尾缀 s），
+   * Esc 丢弃草稿不提交。填 0 即归零。
+   */
+  const [offsetDraft, setOffsetDraft] = useState<string | null>(null)
+  const discardDraftRef = useRef(false)
+
   return (
     <div className="p-4">
       <h4 className="mb-3.5 text-[12px] text-ink">字幕设置</h4>
@@ -737,7 +828,7 @@ function SubtitleSettings(props: {
             min={SUBTITLE_FONT_SIZE_MIN}
             max={SUBTITLE_FONT_SIZE_MAX}
             value={fs}
-            className="h-[3px] w-[110px] cursor-pointer accent-accent"
+            className="h-[3px] w-[110px] cursor-pointer accent-accent [&::-webkit-slider-thumb]:cursor-pointer"
             onChange={(e) => onPatch({ subtitleFontSize: Number(e.target.value) })}
           />
           <span className="w-6.5 text-right text-[10px] font-semibold text-accent">{fs}</span>
@@ -745,17 +836,18 @@ function SubtitleSettings(props: {
       </div>
 
       {/* 显示行数：1 行 = 当前句；2 行 = 当前句 + 下一句；3 行 = 上一句 + 当前句 + 下一句。
-          分段按钮与下面两档颜色的「跟随主题 / 自定义」同一套样式。 */}
+          分段开关与下面两档颜色的「跟随主题 / 自定义」同一套（SEGMENT，即设置页
+          「主题模式」那套轨道 / 滑块样式）。 */}
       <div className="mb-3.5 flex items-center justify-between">
         <span className="text-[11px] text-ink-2">显示行数</span>
-        <div className="flex overflow-hidden rounded-[5px] border border-line">
+        <div className={SEGMENT} role="group" aria-label="显示行数">
           {[1, 2, 3].map((n) => (
             <button
               key={n}
               title={
                 n === 1 ? '仅显示当前句' : n === 2 ? '当前句 + 下一句' : '上一句 + 当前句 + 下一句'
               }
-              className={lines === n ? 'bg-accent-soft text-accent' : 'bg-surface-2 text-ink-3'}
+              className={lines === n ? 'active' : ''}
               onClick={() => onPatch({ subtitleLyricLines: n })}
             >
               {n} 行
@@ -772,7 +864,7 @@ function SubtitleSettings(props: {
             min={0}
             max={100}
             value={bg}
-            className="h-[3px] w-[110px] cursor-pointer accent-accent"
+            className="h-[3px] w-[110px] cursor-pointer accent-accent [&::-webkit-slider-thumb]:cursor-pointer"
             onChange={(e) => onPatch({ subtitleBgOpacity: Number(e.target.value) })}
           />
           <span className="w-6.5 text-right text-[10px] font-semibold text-accent">{bg}</span>
@@ -813,13 +905,35 @@ function SubtitleSettings(props: {
           >
             −
           </button>
-          <button
-            className="w-9 cursor-pointer text-center text-[10px] font-semibold text-accent"
-            title="点击归零"
-            onClick={() => onPatch({ subtitleLyricOffset: 0 })}
-          >
-            {fmtOffset(settings.subtitleLyricOffset)}
-          </button>
+          <input
+            type="text"
+            inputMode="decimal"
+            title="歌词偏移量（秒），可手动填写，回车或失焦生效，Esc 取消，填 0 归零"
+            className="h-5.5 w-9 bg-transparent text-center text-[10px] font-semibold text-accent outline-none shadow-[inset_0_-1px_0_transparent] transition-shadow focus:shadow-[inset_0_-1px_0_var(--color-accent)]"
+            value={offsetDraft ?? fmtOffset(settings.subtitleLyricOffset)}
+            onFocus={(e) => {
+              setOffsetDraft(fmtOffset(settings.subtitleLyricOffset))
+              e.target.select()
+            }}
+            onChange={(e) => setOffsetDraft(e.target.value)}
+            onBlur={() => {
+              if (discardDraftRef.current) {
+                discardDraftRef.current = false // Esc 取消：丢弃草稿不提交
+              } else if (offsetDraft !== null) {
+                onPatch({
+                  subtitleLyricOffset: parseOffset(offsetDraft, settings.subtitleLyricOffset)
+                })
+              }
+              setOffsetDraft(null)
+            }}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') e.currentTarget.blur()
+              if (e.key === 'Escape') {
+                discardDraftRef.current = true
+                e.currentTarget.blur()
+              }
+            }}
+          />
           <button
             className="grid h-5.5 w-5.5 cursor-pointer place-items-center rounded-[5px] border border-solid border-line bg-surface-2 text-ink-2 hover:border-accent hover:text-accent"
             title="歌词延后 0.5 秒"

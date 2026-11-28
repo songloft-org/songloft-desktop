@@ -23,8 +23,8 @@ import { WinTopBar } from './components/WinTopBar'
 import type { PaneId, Track } from './lib/data'
 import { gradOf } from './lib/grad-of'
 import { rowDuration } from './lib/song-row'
-import { sec } from '@/lib/format'
-import { currentZoom, useFreeDrag } from './lib/use-free-drag'
+import { displayArtist, sec } from '@/lib/format'
+import { currentZoom } from './lib/use-free-drag'
 import { subscribeCastState, useDlna } from './state/dlna'
 import { useAuth } from './state/useAuth'
 import { primeAudio, usePlayer } from './state/usePlayer'
@@ -56,25 +56,6 @@ function fmtMiniTime(seconds: number): string {
   return `${m}:${String(s).padStart(2, '0')}`
 }
 
-/** 迷你舞台四周的透明余量（同字幕窗的 STAGE_PAD）：条块外留的呼吸空间 */
-const MINI_STAGE_PAD = 14
-/** 迷你条块拖动位置的 clamp 下限（同字幕窗 DRAG_PAD：把墙放在指针出界之前） */
-const MINI_DRAG_PAD = 40
-/** 拖动激活时舞台朝右/下临时撑出的余量（Wayland 指针出 surface 会事件断流，见 use-free-drag） */
-const MINI_DRAG_HEADROOM = 200
-
-/**
- * 迷你条块的拖动准入：按钮 / 原生滑条 / 自绘滑条（role=slider）/ data-nodrag 区不让进。
- * useFreeDrag 的阈值机制只保得住「点一下」，拖滑条这种按住就动的操作必须从源头排除。
- */
-function miniDragAccept(e: React.PointerEvent<HTMLElement>): boolean {
-  const t = e.target
-  return !(
-    t instanceof HTMLElement &&
-    t.closest('button, input, select, textarea, [data-nodrag], [role="slider"]')
-  )
-}
-
 /**
  * 迷你形态的播放条。★ 时间读数（currentTime）只在**这一层**订阅 —— 迷你条每秒
  * 都要刷新读数，如果让 App 根订阅，整棵树（12 个页面槽 + 侧栏 + 播放条）都得跟着
@@ -98,7 +79,8 @@ function MiniForm({
   subtitleOn,
   onSubtitle,
   liked,
-  onLike
+  onLike,
+  onCast
 }: {
   track: Track
   playing: boolean
@@ -117,6 +99,11 @@ function MiniForm({
   /** 喜欢（当前曲目收没收藏 + 切换）：与主播放条同一份事实源（usePlaylists.favoriteIds） */
   liked: boolean
   onLike: () => void
+  /**
+   * 投送钮点击。缺省直接打开 DLNA 框（store）；迷你形态传入包装版做面板互斥
+   * （开框先收队列）—— 互斥知识在 App 根（队列 state 在那儿），MiniForm 不背。
+   */
+  onCast?: () => void
 }) {
   const currentTime = usePlayer((s) => s.currentTime)
   const playerDuration = usePlayer((s) => s.duration)
@@ -129,7 +116,6 @@ function MiniForm({
   const flushVolume = usePlayer((s) => s.flushVolume)
 
   const dlnaCasting = useDlna((s) => s.casting)
-  const dlnaDeviceName = useDlna((s) => s.activeDevice?.name ?? '音箱')
   const dlnaVolume = useDlna((s) => s.status?.volume ?? -1)
   const dlnaMuted = useDlna((s) => s.mutedOnDevice)
   const toggleDeviceMute = useDlna((s) => s.toggleDeviceMute)
@@ -186,16 +172,12 @@ function MiniForm({
       }}
       muteIcon={muteIcon}
       muteOn={muteOn}
-      muteTip={
-        volumeOnDevice ? (dlnaMuted ? '取消音箱静音' : '音箱静音') : muted ? '取消静音' : '静音'
-      }
       onToggleMute={() => {
         if (volumeOnDevice) toggleDeviceMute()
         else toggleMute()
       }}
       castOn={dlnaCasting}
-      castTip={dlnaCasting ? `正在投送到「${dlnaDeviceName}」，点击更换` : 'DLNA 投放'}
-      onCast={openDlnaDialog}
+      onCast={onCast ?? openDlnaDialog}
     />
   )
 }
@@ -322,27 +304,20 @@ export function App() {
   const showLogin = authStatus === 'unauthenticated' && !guest
   // 迷你形态的队列浮层（同一窗口内的展开态；窗口高度由主进程跟着改）
   const [miniQueueOpen, setMiniQueueOpen] = useState(false)
+  // DLNA 框开着没（全局 store；迷你形态开着时舞台要垫出框体高度，见下方垫片）
+  const dlnaDialogOpen = useDlna((s) => s.dialogOpen)
+  const openDlnaDialog = useDlna((s) => s.openDialog)
+  const closeDlnaDialog = useDlna((s) => s.closeDialog)
 
-  /* ── 迷你舞台：迷你条在透明舞台里自由拖动，包络（含拖动位置）上报主进程钉窗口 ── */
+  /* ── 迷你舞台：舞台 = 迷你条块本身（用户拍板：条块紧贴舞台边缘、无位移）——
+     舞台是一片透明 grid 容器，尺寸由条块内容直接撑出（无 margin、无余量 padding、
+     零包络计算）；RO 只量舞台上报主进程（窗口尺寸只有主进程改得动）。
+     移动窗口走条块自身的原生拖拽区（根 .m-body 的 .titlebar drag：封面、歌曲
+     信息 / 时间），控制层 .m-h 与进度条 .m-prog 显式 no-drag 保证按钮 / 滑条
+     可点 —— 原「条块在舞台里自由拖动」
+     （useFreeDrag + 拖动撑大舞台）机制随「无位移」要求整体退役。 */
 
-  /** 条块（迷你条 + 队列浮层）实测尺寸；form-mini 在主形态下 display:none，量出来的 0 不采纳 */
-  const [miniBlock, setMiniBlock] = useState({ w: 300, h: 48 })
-  const mqRef = useRef<HTMLDivElement>(null)
   const miniStageRef = useRef<HTMLDivElement>(null)
-  /** 迷你条块左上角在舞台内的位置（layout 像素）。运行期状态：还原主形态再进来，条块在原地 */
-  const [miniBoost, setMiniBoost] = useState({ w: 0, h: 0 })
-  const onMiniDragActive = (active: boolean): void => {
-    const el = miniStageRef.current
-    setMiniBoost(active && el ? { w: el.offsetWidth, h: el.offsetHeight } : { w: 0, h: 0 })
-  }
-  const { pos: miniPos, handlers: miniDragHandlers } = useFreeDrag(
-    { x: MINI_DRAG_PAD, y: MINI_DRAG_PAD },
-    {
-      pad: MINI_DRAG_PAD,
-      accept: miniDragAccept,
-      onActiveChange: onMiniDragActive
-    }
-  )
   // 桌面歌词窗（独立 BrowserWindow，见 main/subtitle-window.ts）：这里只管
   // 「开 / 关 + 把歌词快照推过去」—— 窗口自己不持有任何播放状态。
   const [subtitleWinOpen, setSubtitleWinOpen] = useState(false)
@@ -365,6 +340,8 @@ export function App() {
     let pushedPlaying: boolean | null = null
     let pushedLyrics: unknown = null
     let pushedPos = Number.NaN
+    /** 上次推的当前歌（引用比较）：切歌要立刻重推标题栏的歌名 / 歌手 */
+    let pushedSong: unknown = null
     let offset = useSettings.getState().settings.subtitleLyricOffset
 
     const push = (force = false): void => {
@@ -392,21 +369,26 @@ export function App() {
               : w.time + 5
       }))
       // 逐字行位置每 tick 都在变，必须推；纯文本行维持「行变了才推」
+      const song = s.currentSong()
       const changed =
         effIdx !== pushedLine ||
         s.playing !== pushedPlaying ||
         lyrics !== pushedLyrics ||
         pos !== pushedPos ||
+        song !== pushedSong ||
         words.length > 0
       if (!force && !changed) return
       pushedLine = effIdx
       pushedPlaying = s.playing
       pushedLyrics = lyrics
       pushedPos = pos
+      pushedSong = song
       const state: SubtitleLyricState = {
         prev: effIdx > 0 ? lines[effIdx - 1].text : '',
         cur: line?.text ?? '',
         next: effIdx >= 0 && effIdx + 1 < lines.length ? lines[effIdx + 1].text : '',
+        songTitle: song?.title ?? null,
+        songArtist: song ? displayArtist(song.artist) : null,
         hasLyric: lines.length > 0,
         playing: s.playing,
         position: pos,
@@ -546,27 +528,16 @@ export function App() {
   }))
 
   /*
-   * 迷你窗口尺寸的上报：舞台尺寸一变（拖动顶大 / 队列开合 / 条块实测变化）就经
+   * 迷你窗口尺寸的上报：舞台尺寸一变（拖动顶大 / 队列开合 / 条块内容变化）就经
    * stage RO 报给主进程。原来 toggleMiniQueue / restoreMainWindow 里的显式
    * miniLayout 调用（老公式粗调）退役了 —— 舞台化后包络只有渲染层算得准，
    * 单一上报点不再有「两次传参之间的中间尺寸」。
    * RO 的首轮回调顺带兜住 enterMini 那份老公式占位（第一次进迷你 / 主进程重启）。
    * expanded 等三个量在 stage 模式下主进程不看，从 ref 读只为如实填写。
+   * （舞台是 grid 内容撑尺寸的容器 —— 与字幕窗同款，自身无需 JS 量包络。）
    */
   const miniQueueOpenRef = useRef(miniQueueOpen)
   miniQueueOpenRef.current = miniQueueOpen
-
-  useLayoutEffect(() => {
-    const el = mqRef.current
-    if (!el) return
-    const ro = new ResizeObserver(() => {
-      // 主形态下 form-mini 是 display:none，量出来是 0 —— 不采纳，保住上一次的真实值
-      if (el.offsetWidth === 0 && el.offsetHeight === 0) return
-      setMiniBlock({ w: el.offsetWidth, h: el.offsetHeight })
-    })
-    ro.observe(el)
-    return () => ro.disconnect()
-  }, [])
 
   useLayoutEffect(() => {
     if (windowForm !== 'mini') return
@@ -588,9 +559,13 @@ export function App() {
     return () => ro.disconnect()
   }, [windowForm])
 
-  /* 队列浮层只是开 / 关一个 state —— 窗口尺寸由舞台 RO 链条接管（mq-stage 实测 →
-     舞台 style → stage RO 上报），不需要这里再插一手。 */
+  /* 队列浮层只是开 / 关一个 state —— 窗口尺寸由舞台 RO 链条接管（舞台被条块
+     内容撑大 → stage RO 上报），不需要这里再插一手。
+     ★ 迷你形态两个展开面板互斥：开队列先收 DLNA 框（反向在 form-mini 的
+       onCast 包装里）。DLNA 框不是队列的兄弟面板就是内联排在一列，同时开着
+       会叠出两截互不相干的面板。 */
   const toggleMiniQueue = () => {
+    if (dlnaDialogOpen) closeDlnaDialog()
     setMiniQueueOpen((v) => !v)
   }
 
@@ -603,18 +578,6 @@ export function App() {
     setMiniQueueOpen(false)
     setWindowForm('main')
   }
-
-  /* 舞台包络：条块顶到右/下边缘就被拖动顶大（左/上方向钳在 DRAG_PAD，同字幕窗口径）；
-     拖动激活时叠一份 headroom，指针到不了 OS 窗口边缘（Wayland 出 surface 即断流） */
-  const miniStageW = Math.max(
-    miniBlock.w,
-    miniPos.x + miniBlock.w + MINI_STAGE_PAD,
-    miniBoost.w + MINI_DRAG_HEADROOM
-  )
-  const miniStageH = Math.max(
-    miniPos.y + miniBlock.h + MINI_STAGE_PAD,
-    miniBoost.h + MINI_DRAG_HEADROOM
-  )
 
   return (
     <>
@@ -766,8 +729,13 @@ export function App() {
             </div>
           ) : null}
 
-          {/* 投送设备选择（控制栏 / 大屏那颗投送钮点出来；自己 portal 到 .win） */}
-          <DlnaDialog />
+          {/*
+            投送设备选择（控制栏 / 大屏那颗投送钮点出来；自己 portal 到 .win）。
+            ★ 只在主形态挂载：.win 是 form-main 与 form-mini 的共同父容器，portal
+              落在 form-main 的 display:none 作用范围**之外** —— 迷你形态下若不摘，
+              蒙版模态照常渲染，和 form-mini 里的内联面板叠出两个 DLNA。
+          */}
+          {windowForm === 'main' ? <DlnaDialog /> : null}
         </div>
 
         {/*
@@ -775,19 +743,14 @@ export function App() {
           所以播放状态（队列 / 当前曲 / 播放中）原地连续，不存在两份状态要对齐。
         */}
         <div className="form-mini" data-hidden={windowForm !== 'mini'}>
-          {/* 舞台：完全透明的容器，迷你条块在里面自由摆放（拖空白处 = 移动整窗，见 base.css；
-              尺寸 = 条块包络 + 余量，ResizeObserver 量它上报主进程钉窗口） */}
-          <div
-            ref={miniStageRef}
-            className="mini-stage absolute left-0 top-0"
-            style={{ width: miniStageW, height: miniStageH }}
-          >
-            <div
-              ref={mqRef}
-              className="mq-stage absolute flex w-[300px] flex-col gap-1.5"
-              style={{ left: miniPos.x, top: miniPos.y }}
-              {...miniDragHandlers}
-            >
+          {/*
+            舞台 = 迷你条块本身（用户拍板：紧贴边缘、无位移）：完全透明的 grid 容器，
+            尺寸由条块内容直接撑出 —— 无摆放 margin、无余量 padding、零包络计算；
+            RO 只量它上报主进程钉窗口。移动窗口走条块自身的原生拖拽区
+            （根 .m-body 的 .titlebar drag：封面、歌曲信息 / 时间）。
+          */}
+          <div ref={miniStageRef} className="mini-stage">
+            <div className="mq-stage flex w-[300px] flex-col gap-1.5">
               <MiniForm
                 track={curTrack}
                 playing={playing}
@@ -803,15 +766,37 @@ export function App() {
                 onSubtitle={() => void window.songloft.subtitle.setOpen(!subtitleWinOpen)}
                 liked={liked}
                 onLike={onLike}
+                onCast={() => {
+                  /*
+                   * 迷你形态投送钮 = 开关（用户定稿）：开着就关（第二次按取消）；
+                   * 关着先收队列再开（互斥，反向在 toggleMiniQueue）。
+                   * 主形态投送钮保持「永远打开框」的既定语义（框里切出口）。
+                   */
+                  if (dlnaDialogOpen) {
+                    closeDlnaDialog()
+                    return
+                  }
+                  setMiniQueueOpen(false)
+                  openDlnaDialog()
+                }}
               />
               {miniQueueOpen ? (
                 <QueuePanel
-                  nodrag
                   rows={miniRows}
                   onClose={toggleMiniQueue}
                   onRowClick={onPlayIdx}
                   onRemove={onRemoveIdx}
                 />
+              ) : null}
+              {dlnaDialogOpen ? (
+                /*
+                 * DLNA 框在迷你形态：内联面板（用户定稿）——像队列浮层一样排在迷你条
+                 * 正下方，无蒙版无投影。它自身就是舞台内容，RO 量到舞台变高后经
+                 * setMiniFormLayout 把窗口撑过来装下它，关框窗口自动缩回条块高度
+                 * （与队列开合同一条链）。主形态仍是蒙版居中模态（form-main 里的
+                 * <DlnaDialog />，两个实例共享同一份 dlna store）。
+                 */
+                <DlnaDialog inline />
               ) : null}
             </div>
           </div>

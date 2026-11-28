@@ -289,7 +289,7 @@ export function BigScreen({
             <div className="ctrl-left items-center flex gap-2.5 min-w-0">
               <Tooltip content="喜欢">
                 <button
-                  className={`${ICON_BTN} heart [&.on]:text-accent${liked ? ' on' : ''}`}
+                  className={`${ICON_BTN} heart [&.on]:text-accent [&.on_.icon]:fill-current${liked ? ' on' : ''}`}
                   onClick={onLike}
                 >
                   <Icon name="i-heart" />

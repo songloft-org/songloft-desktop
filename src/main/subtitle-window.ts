@@ -45,6 +45,21 @@ const LOAD_FALLBACK_MS = 8000
 /** move 停摆这么久就开始怀疑拖动结束（合成器的拖动没有明确的结束事件可听） */
 const DRAG_SETTLE_MS = 300
 
+/**
+ * applyBounds（编程改尺寸）之后的 move 抑制窗。
+ *
+ * ★ Wayland 上 setResizable 切换 / setBounds 会触发合成器重新 configure，带来
+ *   **程序性 move 回声**——它不是用户在拖窗！而拖动信号的设计是「move 停摆且未
+ *   聚焦就保持挂起」（真实拖动全程失焦，#34967）。字幕窗是挂件，播放时用户几乎
+ *   总在别的窗口里（它未聚焦），一次回声 move 就能把 dragging 永久点亮 → 标题栏
+ *   永远不隐藏（「背景超时自动透明失效」的根因）。歌词每换一行、菜单开合都会跑
+ *   applyBounds，回声是常态而非例外，必须掐掉。
+ *   真实拖动的 move 不受影响：拖标题栏期间窗口尺寸不变、applyBounds 不跑，不会
+ *   落进抑制窗；拖宽手柄期间 applyBounds 连续跑、move 被持续抑制，但那时指针
+ *   事件正常流动、渲染层 hovered 一票常显，轮不到 dragging 兜底。
+ */
+const PROGRAMMATIC_MOVE_QUIET_MS = 600
+
 export interface SubtitleWindowBridge {
   /** 歌词窗开 / 关了：告诉主窗口（按钮高亮、要不要继续推快照都看它） */
   onOpenChanged: (open: boolean) => void
@@ -86,6 +101,8 @@ let loadFallback: NodeJS.Timeout | null = null
  */
 let dragging = false
 let dragSettleTimer: NodeJS.Timeout | null = null
+/** 这一刻之前到来的 move 一律当作 applyBounds 的程序性回声，不点亮拖动信号 */
+let programmaticMovesUntil = 0
 
 /** 拖动状态变化时推给歌词窗（只在变化时推 —— move 事件本身每挪一像素都来） */
 function setDragging(next: boolean): void {
@@ -139,10 +156,20 @@ function applyBounds(layout: SubtitleLayout): void {
   const targetW = Math.min(width, workArea.width)
   const targetH = Math.min(height, workArea.height)
 
+  /* 平时 resizable:false（xdg_toplevel min=max 写死，合成器不提供边缘缩放 ——
+     见构造注），编程改尺寸在这份「写死」下会被 WM 挡回去（mini-window.ts 踩过的
+     老坑），所以摆窗的瞬间临时放开、摆完立刻收回。三步顺序（松下限 → 摆上限 →
+     摆尺寸再收下限）不变。
+     ★ 开头先立 move 抑制窗：setResizable 切换 / setBounds 引来的合成器 configure
+     回声（程序性 move）在 PROGRAMMATIC_MOVE_QUIET_MS 内不点亮拖动信号 ——
+     见 PROGRAMMATIC_MOVE_QUIET_MS 注。 */
+  programmaticMovesUntil = Date.now() + PROGRAMMATIC_MOVE_QUIET_MS
+  win.setResizable(true)
   win.setMinimumSize(1, 1)
   win.setMaximumSize(targetW, targetH)
   win.setBounds({ x, y, width: targetW, height: targetH })
   win.setMinimumSize(targetW, targetH)
+  win.setResizable(false)
 }
 
 /**
@@ -192,8 +219,9 @@ export function openSubtitleWindow(): void {
 
   const { workArea } = screen.getPrimaryDisplay()
   /*
-   * 窗口矩形 = 可见面（阴影已交系统，见 base.css 的 .win 注释；迷你窗那圈透明边距是
-   * 它自己版式的遗留，歌词窗不走那套）：宽度就是 SUBTITLE_WIDTH，没有额外余量。
+   * 窗口矩形 = 可见面（迷你窗那圈透明边距是它自己版式的遗留，歌词窗不走那套）：
+   * 宽度就是 SUBTITLE_WIDTH，没有额外余量。★ 阴影不是交给系统的 —— 见下面
+   * hasShadow: false，Wayland 的 GTK 装饰阴影与扩展缩放边界是一个包，要关一起关。
    */
   const width = SUBTITLE_WIDTH
   const win = new BrowserWindow({
@@ -210,6 +238,17 @@ export function openSubtitleWindow(): void {
     backgroundColor: '#00000000',
     show: false,
     /*
+     * hasShadow: false —— 必须关。官方文档（Custom Window Styles → Frameless
+     * windows）原文：Wayland(Linux) 上无边框窗口默认带 **GTK 阴影 + 扩展缩放
+     * 边界（extended resize boundaries）**，要完全无边框就得 hasShadow: false。
+     * 装饰层的缩放边界套在整圈窗口上：①顶 / 底 / 左 / 右缘出现**原生缩放光标**
+     * （用户看到「悬停上 / 下边缘变成可缩放光标」）；②边缘按下被装饰层抢先当
+     * 缩放手势、到不了网页 —— 右缘自绘宽度手柄就死在这一层上（宽度拖不动）。
+     * 代价：Wayland 下窗口不再有系统投影（挂件贴桌更「平」）；CSS 阴影会被
+     * 窗口边缘裁掉（窗口 = 可见面），要补偿就得走迷你窗那圈透明边距的路。
+     */
+    hasShadow: false,
+    /*
      * skipTaskbar: 挂件不该在任务栏里再占一格。★ 但这只在 Windows / macOS 上生效 ——
      * Electron 20 起把 skipTaskbar 在整个 Linux 上移除了（X11 实现删除，Wayland 协议
      * 根本没有对应概念，GNOME 的绕法需要开 unsafe mode，见 electron PR #33226）。
@@ -220,8 +259,14 @@ export function openSubtitleWindow(): void {
      */
     skipTaskbar: true,
     /*
-     * resizable: true + 每次 applyBounds 把 min=max 钉回去 —— 与 mini-window.ts 完全同一套
-     * 理由（Linux 上 resizable:false 会把尺寸提示一次性写死，之后主进程改尺寸会被 WM 挡回去）。
+     * resizable: true 起步（构造期的 setBounds 要它），**窗口一建好立刻
+     * setResizable(false)**（见下面创建完的第一条语句与 applyBounds 注）：
+     * ★ 为什么平时必须 false —— Wayland 的合成器（mutter / libdecor）对
+     *   resizable 窗口在整圈窗口边缘提供**原生缩放命中区**：上下缘出现系统
+     *   缩放光标、边缘按下被合成器抢当缩放手势、到不了网页 —— 右缘自绘的
+     *   宽度手柄就死在这一层上（hasShadow:false 挡不住它，实测无效）。
+     *   false 之后 xdg_toplevel 的 min=max 写死、合成器不再提供缩放交互，
+     *   边缘事件全部归网页。编程改尺寸走 applyBounds 的临时放开，见下。
      * maximizable / fullscreenable 关死：桌面歌词没有这两个语义。
      */
     resizable: true,
@@ -238,6 +283,14 @@ export function openSubtitleWindow(): void {
   })
 
   subtitleWindow = win
+
+  /*
+   * 建好立刻收回缩放能力（平时 resizable:false，理由见上面构造注）：构造期那句
+   * resizable:true 只服务构造参数自带的初始摆位。false 之后合成器不再提供整圈
+   * 边缘的缩放命中区 —— 上下缘不再出现系统缩放光标、边缘事件全部归网页（右缘
+   * 自绘宽度手柄才收得到事件）；此后每次改尺寸都走 applyBounds 的临时放开。
+   */
+  win.setResizable(false)
 
   // 与主窗口同一条导航围栏
   win.webContents.setWindowOpenHandler(({ url }) => {
@@ -265,10 +318,13 @@ export function openSubtitleWindow(): void {
    * 类缺陷），合成器接管拖动期间指针事件完全断流 —— 渲染层无法靠鼠标事件把标题
    * 栏按住。move 连续到来即拖动中；停摆 DRAG_SETTLE_MS 只是「怀疑结束」，真正
    * 收尾要等焦点回来（scheduleDragSettle / dragging 注）—— 长拖中途停手瞄准时
-   * 标题栏不消失。applyBounds 的尺寸钉制也会带来零星 move，多显一会儿无害。
+   * 标题栏不消失。applyBounds 的程序性 move 回声在抑制窗内直接丢弃（见
+   * PROGRAMMATIC_MOVE_QUIET_MS 注）—— 字幕窗未聚焦是常态，回声不掐就会把
+   * dragging 永久点亮、标题栏再也不会自动隐藏。
    */
   win.on('move', () => {
     if (!rendererReady) return
+    if (Date.now() < programmaticMovesUntil) return
     setDragging(true)
     scheduleDragSettle(win)
   })

@@ -199,17 +199,15 @@ html[data-fullscreen='true'] .win {
   display: flex;
   flex: 1;
   flex-direction: column;
-  /* 迷你窗口宽度就是条宽 + 阴影边距，居中即可 */
+  /* 迷你窗口宽度就是条块宽（阴影边距已撤） */
   align-items: center;
   min-height: 0;
-  /* 舞台（.mini-stage）是 absolute 浮层，以这个盒子为定位基准 */
   position: relative;
 }
 
-/* 迷你形态：外壳不再是一张卡片（条自己画描边与阴影），
-   四周留出 10px 透明边距给阴影，与主进程的 FORM_EDGE 同值。 */
+/* 迷你形态：外壳不再是一张卡片（条自己画描边），窗口矩形 = 可见面 ——
+   投影交给系统（窗口 hasShadow，与主播放器同一套），不再留透明边距圈。 */
 .win[data-form='mini'] {
-  padding: 10px;
   background: transparent;
   border: 0;
   border-radius: 0;
@@ -220,21 +218,41 @@ html[data-form='mini'] body {
   opacity: var(--mini-window-opacity, 1);
 }
 
-/* 迷你舞台（形态窗迷你形态）：透明容器整片是系统级拖拽区 —— 拖空白处移动整个窗口；
-   迷你条块显式摘出（它自己用 pointer 事件在舞台里自由拖动，见 lib/use-free-drag）。
-   Chromium 收集拖拽区不看遮挡与 z-index，no-drag 必须落在浮块上
-   （.subtitle-stage 那条的同一课）。 */
+/* 迷你舞台：舞台 = 迷你条块本身（用户拍板：条块紧贴舞台边缘、无位移）——
+   透明 grid 容器、常规流，尺寸由条块内容直接撑出（无摆放 margin、无余量
+   padding、零包络计算）；RO 量它上报主进程钉窗口（窗口尺寸只有主进程改得动，
+   这是唯一的 JS）。
+   不再自设拖拽区：移动窗口走条块自身的 .titlebar drag（封面、歌曲信息 / 时间，
+   见 MiniPlayer 的 MINI_BODY 注），控制层 .m-h 与进度条 .m-prog 各自 no-drag；原
+   「舞台整片 drag + 条块在舞台里自由拖动」（useFreeDrag）机制随「无位移」
+   要求整体退役。 */
 .mini-stage {
-  -webkit-app-region: drag;
+  display: grid;
+  /* form-mini 的 align-items: center 会水平居中舞台 —— 窗口 resize 有
+     RO→主进程的延迟，期间舞台与窗口宽度短暂不一致，居中会让条块跳动；
+     钉在 start 上（垂直方向 column 本来就从顶开始） */
+  align-self: flex-start;
 }
 .mini-stage .mq-stage {
-  -webkit-app-region: no-drag;
+  /* 条块落进舞台唯一的一格（grid-area 1/1）—— 舞台尺寸即条块尺寸 */
+  grid-area: 1 / 1;
+  align-self: start;
 }
 
 /* 歌词窗标题栏：系统级拖窗把手 —— 拖它移动整个窗口（合成器执行，Wayland 合法）。
    app-region 后代显式 drag 不受祖先 no-drag 约束（收集不看遮挡与继承）；按钮
    显式摘出 —— Chromium 收集拖拽区不看遮挡与 z-index，no-drag 必须落在每个
-   交互件上（.bigscreen 那条的同一课）。 */
+   交互件上（.bigscreen 那条的同一课）。
+   ★ 整行都是 drag 区的代价：drag 区吞掉所有指针事件（官方文档明说 enter/exit
+   也在内），鼠标从歌词区挪上标题栏那一刻，DOM 视为「离开了页面」—— 舞台的
+   mouseleave 在这时触发、整条淡出，「悬浮标题栏 = 移出窗口」。豁免在渲染层做：
+   mouseleave 带坐标，落在标题栏矩形附近且不在哨兵条内就当作移到了标题栏上
+   （见 SubtitleApp 的 onMouseLeave）—— Wayland 下没有窗口级悬浮 API。
+   从标题栏边缘出窗原本与悬停同样静默（drag 区内部出窗是事件黑洞，标题栏会
+   永远不隐藏），用户拍板：上/左/右三边各 punch 一道 6px 的 no-drag 哨兵条
+   （.subtitle-tb-edge），让经由这三条边出窗的 leave 能被舞台捕获、立即隐藏。
+   代价：标题栏边缘 6px 抓不住拖拽；极快的甩出可能整帧跳过哨兵条（指针事件
+   按帧采样），仍会多显到下次回窗。 */
 .subtitle-titlebar {
   -webkit-app-region: drag;
 }
@@ -242,12 +260,21 @@ html[data-form='mini'] body {
 .subtitle-titlebar input {
   -webkit-app-region: no-drag;
 }
-/* 标题栏自动隐藏：歌词窗失焦 / 鼠标移出 3 秒后平滑淡出到全透明（延迟在
-   shared/ipc.ts 的 SUBTITLE_TITLEBAR_HIDE_DELAY，SubtitleApp 按倒计时切
-   .is-hidden）。隐藏时同时转 no-drag + pointer-events:none —— 看不见的把手
-   不该抓得住、看不见的按钮不该点得着；点一下窗口（焦点回来）就恢复。淡出只动
-   opacity、标题栏照常占位（整行高度不变），布局不跳动；背景色同理渐变 ——
-   70% 地板随显隐切换时不会猛跳。 */
+/* 边缘哨兵条：绝对定位铺在标题栏三条边上（几何由 JSX 内联给定，见 SubtitleApp），
+   只做一件事 —— 在 drag 区上挖出三道 no-drag 缺口，让边缘出窗的 leave 能到达
+   DOM。无背景无视觉；Chromium 收集拖拽区看的是元素盒子，no-drag 生效不依赖
+   可见性。 */
+.subtitle-tb-edge {
+  position: absolute;
+  -webkit-app-region: no-drag;
+}
+/* 标题栏自动隐藏：鼠标真实移出窗口**立即**平滑淡出到全透明（用户拍板，不等
+   3 秒；SubtitleApp 的 onMouseLeave 检出真实出窗直接切 .is-hidden）；拖动结束
+   等其它退出路径仍走 3 秒倒计时（延迟在 shared/ipc.ts 的
+   SUBTITLE_TITLEBAR_HIDE_DELAY）。隐藏时同时转 no-drag + pointer-events:none ——
+   看不见的把手不该抓得住、看不见的按钮不该点得着；点一下窗口（焦点回来）就恢复。
+   淡出只动 opacity、标题栏照常占位（整行高度不变），布局不跳动；背景色同理
+   渐变 —— 70% 地板随显隐切换时不会猛跳。 */
 .subtitle-titlebar {
   transition:
     opacity 250ms ease,
@@ -257,6 +284,47 @@ html[data-form='mini'] body {
   opacity: 0;
   -webkit-app-region: no-drag;
   pointer-events: none;
+}
+
+/* ── 标题栏歌曲名跑马灯（SubtitleApp 的 TitleMarquee）────────────────────────
+   「歌名 - 歌手」宽度装不下就在行内往返滚动，绝不省略号截断。溢出判定在 JS
+   （内层 scrollWidth > 外层 clientWidth），外层挂 data-scroll：内层起动画 ——
+   位移量 / 时长按溢出像素由 JS 写进 CSS 变量，速度 35px/s、时长钳 6–20s、
+   两端停顿便于阅读；放得下就是一段普通左对齐文本，不动。整块在标题栏 drag
+   区里（纯展示、无交互），量测不受 app-region 影响。 */
+.subtitle-marquee {
+  overflow: hidden;
+  text-align: left;
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 1;
+  color: var(--lyr-btn-hover-ink);
+}
+.subtitle-marquee-inner {
+  display: inline-block;
+  white-space: nowrap;
+  padding: 2px 0; /* 行高 1 的文字贴边会裁掉下伸部（g/j），上下各垫一点 */
+}
+.subtitle-marquee[data-scroll='true'] .subtitle-marquee-inner {
+  animation: subtitle-marquee var(--marquee-dur, 10s) linear infinite;
+}
+/* 没在播歌的占位（「未在播放」）：用按钮灰 —— 不与真实歌名抢视觉 */
+.subtitle-marquee-dim {
+  color: var(--lyr-btn);
+}
+@keyframes subtitle-marquee {
+  0%,
+  10% {
+    transform: translateX(0);
+  }
+  45%,
+  55% {
+    transform: translateX(var(--marquee-shift, 0px));
+  }
+  90%,
+  100% {
+    transform: translateX(0);
+  }
 }
 
 /* 标题栏以下是「侧栏 + 内容面」 */
@@ -395,23 +463,30 @@ html[data-form='mini'] body {
 }
 
 /*
- * 迷你条信息区的悬停换面：**纯 CSS**，写法与旧版 renderer-ui2 的
- * `.mini-stage:hover .mini-info-hover` 一致 —— 判据挂在**交互带**（.m-body，
- * 中栏 + 播放控件整行）的框上，控制层以 opacity 淡入、文本层随之淡出，
- * 两层都常驻布局（无 display 切换、无元素增删，hover 链不会被换面动作重算）。
- * ★ 判据范围 = 整带：鼠标落在中栏、播放控件、「播放顺序 / DLNA」上都必须换面 ——
- *   这几样是一组（收藏 / 音量 / 播放顺序 / DLNA 一起显形），只认中栏的话
- *   指到右侧控件上时中栏不换，组就散了。
- * ★ 历史教训（旧版样式表记了五轮）沿用到这里：drag 区内 :hover 不生效，
- *   所以整带标 no-drag（见 MiniPlayer.tsx 的 .m-body）；带上下的空带、封面
- *   都不算 —— 它们在带的框外，也仍是拖拽区（按住拖窗口、右键归系统）。
+ * 迷你条悬停换面（2026-11-27 结构定稿 + 用户「隐藏改 100% 透明、可触发 hover」）：
+ * 根 .m-body 是 .titlebar drag 基线；信息层（.m-info）绝对定位垫底作「背景」，
+ * 控制层（.m-h）绝对定位右锚、整幅盖在其上。判据只认 .m-h 自己的框：
+ * · 隐藏组（收藏 / 音量 / 播放顺序 / DLNA）**透明占位**：opacity:0 但常驻布局、
+ *   常驻命中（opacity 不参与命中剔除，display:none / visibility:hidden 才会）——
+ *   悬浮透明按钮或背景信息区都能触发 .m-h:hover，整组原地淡入，无布局跳变；
+ * · 同时信息层以 opacity 淡出（元素常驻，交叉换面；用 :has() 反查 —— .m-info 在
+ *   .m-h 之前，兄弟选择器够不着）。
+ * ★ 判据挂在 .mini-player（根）自己的框上：旧写法 `.mini-player .m-body:has(...)`
+ *   是死选择器 —— 重构后 mini-player 与 m-body 是**同一个元素**，自己不能当自己的
+ *   后代（探针实锤：规则在 CSSOM 里但永不命中，信息层从不淡出）。
+ * ★ 显形瞬间布局不变，旧版 display 切换的「按钮出现把信息挤走 → 鼠标掉出 .m-h →
+ *   收回 → 再显形」边界抖动随之根除。
  */
-.mini-player .m-body:hover .m-h {
-  opacity: 1;
-  pointer-events: auto;
+.mini-player .m-transient {
+  opacity: 0;
+  transition: opacity 0.15s ease;
 }
 
-.mini-player .m-body:hover .m-d {
+.mini-player .m-h:hover .m-transient {
+  opacity: 1;
+}
+
+.mini-player:has(.m-h:hover) .m-info {
   opacity: 0;
 }
 
@@ -476,15 +551,16 @@ html[data-mini='true'] #root {
 }
 
 /* ── 桌面歌词窗 ──────────────────────────────────────────────────────────────
-   舞台（.subtitle-stage，完全透明的 grid 容器）：宽度 = 字幕宽度、高度 =
-   max(拖出来的下限, 内容实际高度) —— 文字换行行数变多时容器自动撑开（卡片
-   min-height 见 SubtitleApp 的 minCardHeight 注）。
+   舞台（.subtitle-stage，完全透明的 grid 容器）：宽度 = 字幕宽度（右缘手柄可拖，
+   调好记住）、高度由内容撑出（字号 × 行数）—— 文字换行行数变多时容器自动撑开，
+   高度不给拖的余地。
    ★ 舞台与字幕卡**永久 no-drag**（默认值，不写 app-region）：drag 区吞掉所有
    指针事件（mouseenter/mouseleave 在内）—— 块体曾是激活态的拖窗把手，激活时
    悬浮信号到不了 DOM，标题栏显隐只能靠焦点间接推断，拖动一失焦（Linux 按下
    drag 区即 blur 的 #34967 类缺陷）就误启动隐藏倒计时。块体摘出 drag 后鼠标
    事件永远流动，「鼠标在不在这个窗口上」成为可靠电平信号，自动隐藏只看它。
-   代价：拖窗只剩标题栏这一条把手（.subtitle-titlebar 的 drag 不受影响）。
+   代价：拖窗只剩标题栏这一条把手（.subtitle-titlebar 的 drag 不受影响），
+   标题栏上的悬浮靠 mouseleave 坐标豁免（见 .subtitle-titlebar 那条注）。
    设置菜单是**悬浮叠加层**：与字幕卡叠放在同一 grid 格（grid-area: 1/1）——
    菜单比卡片高出的部分把舞台（窗口）向下撑大，菜单完全可见不被裁剪 —— 纯
    CSS 自适应、零 JS 测量。菜单不随舞台拉满宽度：固定 260px（与 SubtitleApp
@@ -529,10 +605,12 @@ html[data-mini='true'] #root {
   position: relative;
   -webkit-app-region: no-drag;
 }
-/* 三条缩放手柄：拖它们调整字幕容器的宽 / 高（调好落盘记住）。no-drag 摘出
-   拖拽区才有指针事件（拖拽区吞一切，见 base.css 各处同款教训）；各自的双向
-   箭头光标，hover 时亮主题色提示可抓。::before 是手柄的可见细条。
-   角柄在 DOM 里最后、盖住右缘 / 底缘柄的交叉区，右下角两手一起调。 */
+/* 宽度手柄（卡片右缘竖条）：拖它调整字幕宽度 —— 字幕窗唯一可拖的几何维度。
+   no-drag 摘出拖拽区才有指针事件（拖拽区吞一切，见 base.css 各处同款教训）；
+   ew-resize 双向箭头光标，hover 时亮主题色提示可抓。::before 是手柄的可见细条。
+   ★ 高度没有手柄 / 光标：字幕高度永远由字号与行数自动算出，不给拖的余地
+   （用户明令：悬停上下边缘也不得出现缩放光标 —— 原生边界的部分见
+   main/subtitle-window.ts 的 hasShadow 注）。 */
 .subtitle-resize {
   position: absolute;
   display: flex;
@@ -540,7 +618,6 @@ html[data-mini='true'] #root {
   justify-content: center;
   -webkit-app-region: no-drag;
 }
-/* 右缘：整高竖条，ew-resize */
 .subtitle-resize-w {
   top: 0;
   right: 0;
@@ -553,37 +630,6 @@ html[data-mini='true'] #root {
   width: 3px;
   border-radius: 2px;
   background: rgba(var(--lyr-brd-rgb), 0.45);
-  transition: background 150ms;
-}
-/* 底缘：整宽横条，ns-resize */
-.subtitle-resize-h {
-  left: 0;
-  right: 0;
-  bottom: 0;
-  height: 10px;
-  cursor: ns-resize;
-}
-.subtitle-resize-h::before {
-  height: 3px;
-  width: 40%;
-  border-radius: 2px;
-  background: rgba(var(--lyr-brd-rgb), 0.45);
-  transition: background 150ms;
-}
-/* 右下角：小方块，nwse-resize（两手一起） */
-.subtitle-resize-c {
-  right: 0;
-  bottom: 0;
-  width: 16px;
-  height: 16px;
-  cursor: nwse-resize;
-}
-.subtitle-resize-c::before {
-  height: 3px;
-  width: 10px;
-  border-radius: 2px;
-  background: rgba(var(--lyr-brd-rgb), 0.45);
-  transform: rotate(-45deg);
   transition: background 150ms;
 }
 .subtitle-resize:hover::before {

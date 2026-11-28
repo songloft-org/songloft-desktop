@@ -259,10 +259,10 @@ export interface WindowState {
 export type WindowForm = 'main' | 'mini'
 
 export const MINI_BAR_HEIGHT = 64
-/** 播放条（与面板）自己的宽度 —— **窗口**比它宽，两侧多出来的那圈留给阴影，见 MINI_SHADOW_EDGE */
+/** 播放条（与面板）自己的宽度 = **窗口**宽度（窗口矩形 = 可见面，阴影交系统，见 hasShadow） */
 export const MINI_WIDTH = 380
 /**
- * 菜单开着（且面板没展开）时的**窗口总高**：上下那两圈阴影边距 + 播放条 + 一份完整菜单。
+ * 菜单开着（且面板没展开）时的**窗口总高**：播放条 + 一份完整菜单。
  * 加高的是**窗口**，不是播放器：条永远 64px、面板永远是自己那个高度，多出来的全落在
  * .mini-slack 那块透明容器里（见 MiniWindowLayout.menu）。
  *
@@ -271,7 +271,7 @@ export const MINI_WIDTH = 380
  *   1. **菜单要有地方画**：一行 51px（标题 + 一条 range，见 components.css 的 .menu-slider），
  *      四行加菜单自身的内边距与描边是 215px；菜单顶端在**那颗钮的下缘再往下 6px** 处
  *      （见 MiniPlayer 的 toggleMenu），而那颗钮落在条顶部那条空隙里、下缘在窗口顶部
- *      往下 29px —— 于是菜单下缘落在 250px，再留出下边那圈阴影边距（MINI_SHADOW_EDGE）→ 260。
+ *      往下 29px —— 于是菜单下缘落在 250px。
  *      窗口比它矮，菜单就被窗口下边缘**裁掉**（HTML 画不出窗口之外）。
  *   2. **.context-menu 自己的 `max-height: 60vh`**：要放得下 215px 就得 359px 以上（215 / 0.6）
  *      —— 这一条才是真正卡住下限的（低于它菜单会变成一条带滚动条的缝）。
@@ -280,19 +280,8 @@ export const MINI_WIDTH = 380
  *   核法就是把那份菜单放进一个这一档高的页面里量一次 offsetHeight，与 `60vh` 比谁大。
  */
 export const MINI_MENU_HEIGHT = 380
-/**
- * 窗口四周留给**窗口阴影**的透明边距（每边这么多）。
- *
- * ★ 为什么需要它：窗口是透明的（frame: false + transparent），阴影只能画在窗口**内部** ——
- *   `box-shadow` 画在元素框**外面**，可见面若贴着窗口边缘，那圈阴影就被窗口边界裁掉了。
- *   于是可见面（.mini-player / .shell）从窗口边缘缩进这一圈，缩出来的地方只画阴影
- *   （见 styles/base.css 的 #root 与 --win-shadow）。
- * ★ 与样式表里的 `--win-edge` 是同一个数（那边给渲染层用，这边给主进程算窗口尺寸用）——
- *   与 MINI_WIDTH / --mini-w 是同一个道理：两处差一档，条就会比窗口窄出一块或反过来被裁。
- */
-export const MINI_SHADOW_EDGE = 10
-/** 迷你窗**窗口**的尺寸 = 播放器本体 + 两侧留给阴影的那一圈 */
-export const MINI_WINDOW_WIDTH = MINI_WIDTH + MINI_SHADOW_EDGE * 2
+/** 迷你窗**窗口**的尺寸 = 播放器本体（窗口矩形 = 可见面，投影交给系统） */
+export const MINI_WINDOW_WIDTH = MINI_WIDTH
 /** 面板能拖到的最小高度：再矮就只剩一行歌词的位置，那个高度没有意义（两块共用同一个下限） */
 export const MINI_PANEL_MIN_HEIGHT = 180
 /** 两块面板的默认高度（首次打开 / 这块还没拖过时用；两块可以各自拖成不一样高） */
@@ -333,7 +322,7 @@ export interface MiniWindowLayout {
    * **舞台化（形态窗迷你形态）专属**：渲染层量好的舞台尺寸（透明容器，迷你条在里面
    * 自由拖动，见 App.tsx 的 mini-stage 与 lib/use-free-drag）。
    *
-   * 有值时主进程直接按「stage + 窗口阴影边距（FORM_EDGE×2）」钉窗口尺寸 —— 拖动顶到
+   * 有值时主进程直接按 stage 尺寸钉窗口（窗口矩形 = 可见面，阴影交系统）—— 拖动顶到
    * 右/下边缘把舞台顶大、窗口跟着长，与歌词窗的 subtitle.layout 同一条思路；
    * expanded / panelHeight / menu 三个量就此**退役为兜底**（stage 缺省时才走老公式，
    * 独立迷你窗 mini-window.ts 不传 stage，仍走老公式）。
@@ -436,22 +425,13 @@ export type MiniPanel = 'lyrics' | 'queue'
  *   长句折行也要折得体面 —— 太窄每行两三个字，太宽浮在屏幕上像条横幅。
  * ★ 真实宽度由用户拖右缘的手柄调整（subtitleWidth 设置，范围见 SUBTITLE_WIDTH_MIN /
  *   MAX），这个值只是出厂默认与开窗瞬间的兜底；调好落盘记住，之后宽度锁定不变。
+ * ★ 高度**不在**几何设置里：歌词窗高度永远由字号与行数（内容）自动撑出，
+ *   不提供任何拖高的手段。
  */
 export const SUBTITLE_WIDTH = 520
 /** 歌词窗宽度可拖拽调整的范围（px） */
 export const SUBTITLE_WIDTH_MIN = 240
 export const SUBTITLE_WIDTH_MAX = 960
-/**
- * 歌词窗可见面的**默认**高度（按「标题栏 + 默认字号三行歌词」估的一档）。
- *
- * ★ 高度模型：用户拖底缘手柄调出一个**高度下限**（subtitleHeight，调好落盘记住），
- *   实际高度永远 max(下限, 内容实际高度) —— 文字在宽度内自动换行，换行行数变多时
- *   容器高度自动撑开；宽度锁定不变，高度只随文字增高、不随文字缩到下限以下。
- */
-export const SUBTITLE_HEIGHT = 168
-/** 歌词窗高度可拖拽调整的范围（px） */
-export const SUBTITLE_HEIGHT_MIN = 96
-export const SUBTITLE_HEIGHT_MAX = 600
 /** 歌词窗背景不透明度的下限（%）：透到没字可看就没有意义了 */
 export const SUBTITLE_BG_OPACITY_MIN = 30
 /** 歌词字号范围（px）。下限是「桌面上隔着一步还能读」的下限，上限受窗口宽度约束（同 miniLyricFontSize 的思路） */
@@ -494,6 +474,13 @@ export interface SubtitleLyricState {
   prev: string
   cur: string
   next: string
+  /** 当前歌曲标题（null = 没在播歌，标题栏显示占位） */
+  songTitle: string | null
+  /**
+   * 歌手（多歌手已由 displayArtist 格式化成展示串；null = 未知）。
+   * 标题栏拼「歌名 - 歌手」，歌手缺失就只显示歌名。
+   */
+  songArtist: string | null
   /** 有没有可用歌词（false = 显示「暂无歌词」的占位，三行内容不看） */
   hasLyric: boolean
   /** 是否正在播放（暂停时歌词窗不跟着走，当前句也不再呼吸） */
@@ -964,14 +951,10 @@ export interface AppSettings {
   subtitleFontSize: number
   /**
    * 歌词窗宽度 px（SUBTITLE_WIDTH_MIN–MAX）。右缘的手柄拖拽调整，落盘持久；
-   * 调好之后宽度锁定，文字只在宽度内自动换行。
+   * 调好之后宽度锁定，文字只在宽度内自动换行。高度不在设置里 —— 由字号与
+   * 行数自动算出，不给拖的余地。
    */
   subtitleWidth: number
-  /**
-   * 歌词窗高度下限 px（SUBTITLE_HEIGHT_MIN–MAX）。底缘的手柄拖拽调整，落盘持久；
-   * 实际高度 = max(它, 内容实际高度) —— 文字换行行数变多时自动增高。
-   */
-  subtitleHeight: number
   /**
    * 歌词窗显示的歌词行数（SUBTITLE_LINES_MIN–MAX）：
    * 1 = 仅当前句；2 = 当前句 + 下一句；3 = 上一句 + 当前句 + 下一句。
@@ -1132,10 +1115,8 @@ export const DEFAULT_SETTINGS: AppSettings = {
   // 两档颜色默认都「跟随」——自定义色只在用户主动选过之后才写进来
   subtitleBgOpacity: 85,
   subtitleFontSize: 28,
-  // 字幕宽度默认 SUBTITLE_WIDTH（520）、高度默认 SUBTITLE_HEIGHT（168）：右缘手柄调宽、
-  // 底缘手柄调高，见 AppSettings.subtitleWidth / subtitleHeight
+  // 字幕宽度默认 SUBTITLE_WIDTH（520）：右缘手柄拖拽调整，见 AppSettings.subtitleWidth
   subtitleWidth: SUBTITLE_WIDTH,
-  subtitleHeight: SUBTITLE_HEIGHT,
   // 显示行数默认 3（上一句 + 当前句 + 下一句）= 行数可调之前写死的行为
   subtitleLyricLines: 3,
   subtitlePlayedFollow: true,
