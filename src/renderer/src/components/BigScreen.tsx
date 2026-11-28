@@ -221,13 +221,14 @@ export function BigScreen({
      并提供「回到当前行」把播放中的那句重新居中。 */
   const [lyricsOverflow, setLyricsOverflow] = useState(false)
   const [showBackToCurrent, setShowBackToCurrent] = useState(false)
-  /* 首尾行也要能居中：歌词列表上下各垫半个可视高度的占位块，
-     否则 centerTarget 会被 scrollHeight 夹住，第一行/最后一行永远贴边。
+  /* 末行也要能居中：列表底部垫半个可视高度的占位块，否则最后一行永远贴边。
      用占位块而不是容器 padding —— padding 不能压缩，窗口缩小时会把容器顶住。
+     ★ 顶部**不垫**（2026-11-28 用户要求）：信息块下面就接第一句，中间不留空行。
+       代价是前几句没法再往上滚、居中不了 —— 靠「滚到顶就停住、当前行走到中线
+       才开始跟随」的时机控制来收敛，视觉上就是歌词自顶部顺次流出。
      ★ 高度不走 state：measure() 里直接写 DOM 样式，与紧接着的回中在同一个
        同步块里生效。走 state 时「回中先跑、占位高度后提交」会让居中读到旧高度，
        缩放窗口后当前行被夹住、偏出中央（实测 1600×1000 偏差 -119px）。 */
-  const lyricPadTopRef = useRef<HTMLDivElement>(null)
   const lyricPadBottomRef = useRef<HTMLDivElement>(null)
   const centerTimerRef = useRef<number | null>(null)
   const manualScrollRef = useRef(false)
@@ -327,12 +328,10 @@ export function BigScreen({
     const el = lyricsRef.current
     if (!el) return
     const measure = () => {
-      const pad = Math.round(el.clientHeight / 2)
-      for (const node of [lyricPadTopRef.current, lyricPadBottomRef.current]) {
-        const next = `${pad}px`
-        if (node && node.style.height !== next) node.style.height = next
-      }
-      // 首尾占位块让 scrollHeight 恒大于可视高度，判断「是否可滚」只能看歌词自身：
+      const pad = `${Math.round(el.clientHeight / 2)}px`
+      const bottom = lyricPadBottomRef.current
+      if (bottom && bottom.style.height !== pad) bottom.style.height = pad
+      // 底部占位块让 scrollHeight 恒大于可视高度，判断「是否可滚」只能看歌词自身：
       // 首行顶到末行底的高度真的超出可视区，才挂淡出遮罩。
       const rows = el.querySelectorAll<HTMLElement>('[data-lyr]')
       const content =
@@ -481,7 +480,11 @@ export function BigScreen({
     } catch {
       /* 合成事件没有真实 pointerId，无碍 */
     }
-    previewAtCenter()
+    /* 目标就是按下的那一行，不取「居中后压在中线上的那行」：
+       顶部没有占位块，靠前的几句滚不上去、居中会被 scrollTop=0 夹住，
+       这时中线压的是后面几行 —— 取中线会让按第 2 句却跳到第 8 句。
+       没被夹住时两者本来就重合（刚居中的就是按下的那行）。 */
+    if (index >= 0) previewLine(index, 'pointer')
   }
 
   const onLyricMove = (event: PointerEvent<HTMLDivElement>) => {
@@ -491,7 +494,11 @@ export function BigScreen({
     const el = lyricsRef.current
     if (!drag || !el) return
     // 内容跟手：指针向下 ⇒ scrollTop 减小，歌词往下走，中央落点逐行换目标
+    const before = el.scrollTop
     el.scrollTop = drag.startTop - (event.clientY - drag.startY)
+    /* 夹在顶部（没垫占位块，靠前的句子滚不上去）或底部时列表其实没动，
+       目标也不该跟着换 —— 否则在顶边往下拖会把目标跳到后面几行。 */
+    if (el.scrollTop === before) return
     previewAtCenter()
   }
 
@@ -974,13 +981,13 @@ export function BigScreen({
                         </div>
                       </div>
                     ) : null}
-                    {/* 首尾留白用占位块而不是容器 padding：padding 不可压缩，
-                        窗口一旦缩小，容器高度会被 2×padding 顶住再也回不去，
-                        歌词就会溢出到控制栏下面、虚线也和中心对不上。
-                        占位块只是可滚动内容，不参与盒子高度，随窗口自由收放。 */}
-                    {lyricLines.length > 0 ? (
-                      <div aria-hidden="true" ref={lyricPadTopRef} className="flex-none"></div>
-                    ) : null}
+                    {/* 顶部**不垫占位块**：信息块下面直接接第一句，读者不会看到一条
+                        凭空多出来的空行。歌词因此从顶部顺次往下流，当前行走到中线以前
+                        列表不动（scrollTop 夹在 0），过了中线才开始跟随居中 —— 首句居中
+                        让位给「不留空行」，这是 2026-11-28 用户定下的取舍。
+                        底部仍需占位块：末句要能滚到正中，否则永远贴边。
+                        （占位块而不是容器 padding：padding 不可压缩，窗口一缩容器
+                        会被顶住，歌词就溢出到控制栏下面。） */}
                     {lyricLines.length > 0 ? (
                       lyricLines.map((line, i) => {
                         const isActive = i === activeIdx
