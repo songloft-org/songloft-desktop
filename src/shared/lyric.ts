@@ -320,3 +320,30 @@ export function findCurrentWord(words: LyricWord[], position: number): number {
   }
   return found
 }
+
+export interface LyricWordProgress {
+  /** 当前字/词下标；-1 = 还没到本行第一个字 */
+  index: number
+  /** 当前字内部的填充比例 0~1；上一个字已经唱完时为 1 */
+  ratio: number
+}
+
+/**
+ * 逐字平滑填充：返回当前字下标与它已经唱了多少。
+ *
+ * LyricWord 只有起点、没有终点，所以「当前字的结束」取下一个字的起点；
+ * 行末最后一个字用调用方给的 fallbackEnd（通常是下一行时间或曲长）兜底。
+ * 纯函数、不碰 DOM，渲染层拿它算 CSS 渐变断点即可。
+ */
+export function findWordProgress(
+  words: LyricWord[],
+  position: number,
+  fallbackEnd = Number.POSITIVE_INFINITY
+): LyricWordProgress {
+  const index = findCurrentWord(words, position)
+  if (index < 0) return { index: -1, ratio: 0 }
+  const start = words[index]!.time
+  const end = words[index + 1]?.time ?? fallbackEnd
+  if (!Number.isFinite(end) || end <= start) return { index, ratio: 1 }
+  return { index, ratio: Math.max(0, Math.min(1, (position - start) / (end - start))) }
+}

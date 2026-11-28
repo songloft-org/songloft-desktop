@@ -135,6 +135,19 @@ export function scrollRowToCenterIfHidden(
   return true
 }
 
+/** 无条件把 el 摆到容器正中：歌词「回到当前行」用，哪怕它只是贴着边缘半露着 */
+export function scrollRowToCenter(
+  el: HTMLElement | null,
+  behavior: ScrollBehavior = 'smooth'
+): boolean {
+  const m = el ? measure(el) : null
+  if (!m || m.geometry.containerHeight <= 0) return false
+  const top = centerTarget(m.geometry)
+  if (Math.abs(top - m.container.scrollTop) < 1) return false
+  m.container.scrollTo({ top, behavior })
+  return true
+}
+
 /** 把 el 摆到从上往下第 slot+1 格（见 slotTarget） */
 export function scrollRowToSlot(
   el: HTMLElement | null,

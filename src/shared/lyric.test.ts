@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { parseLrc, parseLyrics } from './lyric'
+import { findWordProgress, parseLrc, parseLyrics } from './lyric'
 
 /**
  * 这批用例锁住一个**静默丢行**缺陷。
@@ -118,6 +118,34 @@ describe('parseLyrics：翻译 / 罗马音对齐', () => {
   it('翻译时间戳有 ±ms 写法差异时仍能对上', () => {
     const parsed = parseLyrics({ lyric: '[00:12.00]原句', tlyric: '[00:12.010]译文' })
     expect(parsed.lines[0]?.translation).toBe('译文')
+  })
+})
+
+describe('findWordProgress：逐字平滑填充', () => {
+  const words = parseLyrics({ lyric: MAIN_10, lxlyric: LX_PARTIAL }).lines.find(
+    (l) => l.text === '把车窗摇下来一点'
+  )!.words
+
+  it('前奏阶段还没到第一个字：index=-1、不填充', () => {
+    expect(findWordProgress(words, 11.9, 17.5)).toEqual({ index: -1, ratio: 0 })
+  })
+
+  it('两个字之间按比例填充当前字', () => {
+    // 第一个字 12.00、第二个字 12.42；12.21 → 约 50%
+    const p = findWordProgress(words, 12.21, 17.5)
+    expect(p.index).toBe(0)
+    expect(p.ratio).toBeCloseTo(0.5, 2)
+  })
+
+  it('行末最后一个字用下一行时间兜底并钳在 1', () => {
+    const last = words.length - 1
+    const p = findWordProgress(words, 18.0, 17.5)
+    expect(p.index).toBe(last)
+    expect(p.ratio).toBe(1)
+  })
+
+  it('没有逐字时间轴时不填充', () => {
+    expect(findWordProgress([], 12.5)).toEqual({ index: -1, ratio: 0 })
   })
 })
 

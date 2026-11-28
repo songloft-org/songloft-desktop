@@ -148,6 +148,21 @@ export function relativeLuminance({ r, g, b }: Rgb): number {
   return 0.2126 * channel(r) + 0.7152 * channel(g) + 0.0722 * channel(b)
 }
 
+/**
+ * 一张图的平均相对亮度（0..1），给整窗背景决定洗色强弱。
+ * 只吃像素数组，不依赖 ImageData，方便单测；透明像素不计入。
+ */
+export function averageRelativeLuminance(pixels: Uint8ClampedArray | Uint8Array): number | null {
+  let sum = 0
+  let count = 0
+  for (let i = 0; i + 3 < pixels.length; i += 4) {
+    if (pixels[i + 3] < 128) continue
+    sum += relativeLuminance({ r: pixels[i], g: pixels[i + 1], b: pixels[i + 2] })
+    count += 1
+  }
+  return count === 0 ? null : sum / count
+}
+
 export function parseHex(hex: string): Rgb | null {
   const match = /^#?([0-9a-f]{6})$/i.exec(hex.trim())
   if (!match) return null
