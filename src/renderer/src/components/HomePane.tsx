@@ -22,7 +22,7 @@ import { Icon } from './ui/Icon'
 import { CoverImg } from './ui/CoverImg'
 
 const SECTION_HEAD =
-  'sec-head [&_.link:hover]:text-accent [&_.link]:text-ink-3 [&_.link]:text-[10px] [&_b]:text-ink [&_b]:text-[11.5px] [&_b]:font-semibold items-baseline flex justify-between mb-2'
+  'sec-head flex-none [&_.link:hover]:text-accent [&_.link]:text-ink-3 [&_.link]:text-[10px] [&_b]:text-ink [&_b]:text-[11.5px] [&_b]:font-semibold items-baseline flex justify-between mb-2'
 const MINIROW =
   'minirow [&.cur_.mt]:text-accent [&.cur_.mt]:font-semibold [&_.ma]:text-ink-3 [&_.ma]:min-w-0 [&_.ma]:flex-1 [&_.ma]:text-[9.5px] [&_.ma]:truncate [&_.md]:flex-none [&_.md]:text-[9.5px] [&_.md]:text-ink-3 [&_.md]:tabular-nums [&_.mt]:text-ink-2 [&_.mt]:max-w-[62%] [&_.mt]:min-w-0 [&_.mt]:flex-none [&_.mt]:truncate [&_.mt]:text-[10.5px] [&_.mart]:flex-none [&_.mart]:h-5 [&_.mart]:rounded [&_.mart]:w-5 items-center flex gap-2 h-[27px] cursor-pointer rounded-[5px] px-1.5 hover:bg-surface-2'
 const SEG_BTN =
@@ -468,7 +468,7 @@ export function HomePane({
     withDuration: boolean,
     play: (id: string) => void
   ) => (
-    <div className="flex flex-col gap-px overflow-hidden">
+    <div className="flex flex-none flex-col gap-px overflow-hidden">
       {songs.slice(0, limit).map((s) => {
         const cur = queueSong ? String(queueSong.id) === String(s.id) : false
         return (
@@ -494,7 +494,7 @@ export function HomePane({
 
   /** 随便听听：小卡横带（封面 + 歌名 + 歌手），点击即播这一批；窄处自动换行 */
   const randBand = (limit: number) => (
-    <div className="randband flex flex-wrap items-start gap-3">
+    <div className="randband flex flex-none flex-wrap items-start gap-3">
       {randSongs.slice(0, limit).map((s) => (
         <div
           key={s.id}
@@ -543,7 +543,7 @@ export function HomePane({
   )
 
   const albMinis = (limit: number) => (
-    <div className="flex flex-col overflow-hidden">
+    <div className="flex flex-none flex-col overflow-hidden">
       {recentAdded.slice(0, limit).map((s) => (
         <div
           key={s.id}
@@ -605,7 +605,7 @@ export function HomePane({
 
   return (
     <div
-      className="content home on [&.home]:flex-col gap-3.5 [&[data-gview='grid']_.lt]:hidden [&[data-gview='grid']_.sgv]:flex [&_.sgv]:hidden flex-1 overflow-hidden relative"
+      className="content home on [&.home]:flex-col gap-3.5 [&[data-gview='grid']_.lt]:hidden [&[data-gview='grid']_.sgv]:flex [&_.sgv]:hidden flex-1 min-h-0 overflow-hidden relative"
       data-pane="home"
     >
       <div className="home-head items-baseline flex flex-none gap-2.5 justify-between">
@@ -701,14 +701,15 @@ export function HomePane({
         </div>
       ) : (
         /* ── 紧凑档：左（歌单网格 → 收藏 → 随便听听）+ 右纵队（歌手 → 最近播放 → 最近加入）
-           两列各自独立滚动（stretch 撑满行高，内容超出出滚动条） */
+           两列各自独立滚动：直接子块全部 flex-none 保持自然高度，内容超出出滚动条
+           （不用 [&>*] 变体——Tailwind 扫描器不提取裸 >* 候选） */
         <div className="home-cols grid flex-1 grid-cols-[1fr_300px] gap-5.5 min-h-0 overflow-hidden">
           <section
             data-home-left
             className="hsec flex min-h-0 min-w-0 flex-col overflow-y-auto overflow-x-hidden"
           >
             {playlistHead}
-            <div className="pl-grid grid grid-cols-[repeat(auto-fill,160px)] gap-x-3 gap-y-3.5 min-w-0">
+            <div className="pl-grid grid flex-none grid-cols-[repeat(auto-fill,160px)] gap-x-3 gap-y-3.5 min-w-0">
               {plCards(plLimit)}
             </div>
 
@@ -720,7 +721,7 @@ export function HomePane({
             </div>
             {miniRows(favSongs, 4, false, playFav)}
 
-            <div data-rand-band className="mt-4 flex flex-col">
+            <div data-rand-band className="mt-4 flex flex-none flex-col">
               {headWith('随便听听', { label: '换一批', onClick: () => loadHomeRandom() })}
               {randBand(6)}
             </div>
@@ -733,7 +734,7 @@ export function HomePane({
                 全部歌手
               </button>
             </div>
-            <div className="ar-grid grid grid-cols-3 gap-x-2 gap-y-3">
+            <div className="ar-grid grid flex-none grid-cols-3 gap-x-2 gap-y-3">
               {artists.slice(0, 5).map((f) => artistCell(f, 58))}
               {artistAllCell(58)}
               {artists.length === 0 ? (
