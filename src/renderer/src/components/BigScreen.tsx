@@ -8,7 +8,7 @@ import { Tooltip } from './ui/Tooltip'
 import { formatDuration, sec } from '@/lib/format'
 import { clampLineIndex, lineIndexAtY, wheelToPixels, type LineRectLike } from '@/lib/lyric-scrub'
 import { scrollRowToCenterIfHidden } from '@/lib/scroll'
-import { findCurrentLine } from '@shared/lyric'
+import { findCurrentLine, findWordProgress } from '@shared/lyric'
 import { buildCoverUrl } from '@/lib/url'
 import { useAuth } from '@/state/useAuth'
 import { useDlna } from '@/state/dlna'
@@ -90,6 +90,22 @@ export function BigScreen({
   const activeIdx =
     lyrics.synced && lyricLines.length > 0 ? findCurrentLine(lyricLines, position) : -1
   const lyricsRef = useRef<HTMLDivElement | null>(null)
+
+  /* 逐字歌词：shared/lyric 已经把 lxlyric 并进 LyricLine.words，这里只负责渲染。
+     译 / 音按行里有没有数据显隐，开关状态跨歌保留（用户偏好，不随切歌重置）。 */
+  const hasTranslation = lyricLines.some((l) => l.translation)
+  const hasRoman = lyricLines.some((l) => l.roman)
+  const [showTranslation, setShowTranslation] = useState(true)
+  const [showRoman, setShowRoman] = useState(false)
+  const activeLine = activeIdx >= 0 ? lyricLines[activeIdx] : undefined
+  const activeWord =
+    activeLine && activeLine.words.length > 0
+      ? findWordProgress(
+          activeLine.words,
+          position,
+          lyricLines[activeIdx + 1]?.time ?? Math.max(duration, activeLine.time + 3)
+        )
+      : null
 
   type LyricPreviewKind = 'pointer' | 'wheel'
   interface LyricPreview {
@@ -451,6 +467,44 @@ export function BigScreen({
                 <div className="mb-2 flex items-center gap-2 text-[10.5px] font-medium tracking-[0.18em] text-ink-3 uppercase">
                   <span className="bg-accent h-1.5 w-1.5 rounded-full"></span>
                   正在播放
+                  {/* 译 / 音固定在眉标右端；按钮在 swipe 区内，pointerdown 必须摘出来，
+                      否则点开关会同时启动 big-main 的横向切歌手势 */}
+                  {hasTranslation || hasRoman ? (
+                    <span className="ml-auto flex items-center gap-1 normal-case tracking-normal">
+                      {hasTranslation ? (
+                        <button
+                          className={`rounded px-1.5 py-0.5 text-[10px] transition-colors ${
+                            showTranslation
+                              ? 'bg-accent/12 text-accent'
+                              : 'text-ink-3 hover:bg-surface-2 hover:text-ink'
+                          }`}
+                          onPointerDown={(e) => e.stopPropagation()}
+                          onClick={(e) => {
+                            e.stopPropagation()
+                            setShowTranslation((v) => !v)
+                          }}
+                        >
+                          译
+                        </button>
+                      ) : null}
+                      {hasRoman ? (
+                        <button
+                          className={`rounded px-1.5 py-0.5 text-[10px] transition-colors ${
+                            showRoman
+                              ? 'bg-accent/12 text-accent'
+                              : 'text-ink-3 hover:bg-surface-2 hover:text-ink'
+                          }`}
+                          onPointerDown={(e) => e.stopPropagation()}
+                          onClick={(e) => {
+                            e.stopPropagation()
+                            setShowRoman((v) => !v)
+                          }}
+                        >
+                          音
+                        </button>
+                      ) : null}
+                    </span>
+                  ) : null}
                 </div>
                 <div className="bt items-center flex gap-2.5 text-ink text-[clamp(22px,2.2vw,30px)] font-[650] leading-[1.25] tracking-[-0.02em] @max-[820px]/big:text-[clamp(18px,2.6vw,24px)]">
                   {track.title}
@@ -491,30 +545,72 @@ export function BigScreen({
                     </div>
                   ) : null}
                   {lyricLines.length > 0 ? (
-                    lyricLines.map((line, i) => (
-                      <div
-                        key={i}
-                        data-lyr={i}
-                        className={`bl relative pl-3 leading-[1.5] transition-all duration-[200ms] ${
-                          i === activeIdx
-                            ? 'text-accent text-[clamp(20px,2.8vw,36px)] font-semibold @max-[820px]/big:text-[clamp(18px,3vw,28px)]'
-                            : 'text-ink-2 text-[clamp(16px,2.2vw,28px)] opacity-80 @max-[820px]/big:text-[clamp(14px,2.4vw,22px)]'
-                        }`}
-                      >
-                        {i === activeIdx ? (
-                          <span
-                            aria-hidden="true"
-                            className="bg-accent absolute left-0 top-1/2 h-[0.9em] w-[2px] -translate-y-1/2 rounded-full"
-                          ></span>
-                        ) : null}
-                        {line.text}
-                        {line.translation ? (
-                          <div className="text-ink-3 text-[0.78em] opacity-80">
-                            {line.translation}
-                          </div>
-                        ) : null}
-                      </div>
-                    ))
+                    lyricLines.map((line, i) => {
+                      const isActive = i === activeIdx
+                      const worded = isActive && line.words.length > 0 && activeWord !== null
+                      return (
+                        <div
+                          key={i}
+                          data-lyr={i}
+                          className={`bl relative pl-3 leading-[1.5] transition-all duration-[200ms] ${
+                            isActive
+                              ? `${worded ? '' : 'text-accent'} text-[clamp(20px,2.8vw,36px)] font-semibold @max-[820px]/big:text-[clamp(18px,3vw,28px)]`
+                              : 'text-ink-2 text-[clamp(16px,2.2vw,28px)] opacity-80 @max-[820px]/big:text-[clamp(14px,2.4vw,22px)]'
+                          }`}
+                        >
+                          {isActive ? (
+                            <span
+                              aria-hidden="true"
+                              className="bg-accent absolute left-0 top-1/2 h-[0.9em] w-[2px] -translate-y-1/2 rounded-full"
+                            ></span>
+                          ) : null}
+                          {worded && activeWord ? (
+                            <span aria-label={line.text}>
+                              {line.words.map((w, wi) => {
+                                if (wi < activeWord.index)
+                                  return (
+                                    <span key={wi} className="text-accent">
+                                      {w.text}
+                                    </span>
+                                  )
+                                if (wi > activeWord.index)
+                                  return (
+                                    <span key={wi} className="text-ink-2">
+                                      {w.text}
+                                    </span>
+                                  )
+                                // 当前字：渐变在字内部按播放进度推进，颜色只走 token
+                                const pct = Math.round(activeWord.ratio * 100)
+                                return (
+                                  <span
+                                    key={wi}
+                                    className="text-ink-2"
+                                    style={{
+                                      backgroundImage: `linear-gradient(90deg, var(--color-accent) ${pct}%, var(--color-ink-2) ${pct}%)`,
+                                      WebkitBackgroundClip: 'text',
+                                      backgroundClip: 'text',
+                                      color: 'transparent'
+                                    }}
+                                  >
+                                    {w.text}
+                                  </span>
+                                )
+                              })}
+                            </span>
+                          ) : (
+                            line.text
+                          )}
+                          {showTranslation && line.translation ? (
+                            <div className="text-ink-3 text-[0.78em] opacity-80">
+                              {line.translation}
+                            </div>
+                          ) : null}
+                          {showRoman && line.roman ? (
+                            <div className="text-ink-3 text-[0.72em] opacity-70">{line.roman}</div>
+                          ) : null}
+                        </div>
+                      )
+                    })
                   ) : (
                     <div className="bl text-ink-2 text-[clamp(16px,2.2vw,28px)] opacity-80">
                       暂无歌词
