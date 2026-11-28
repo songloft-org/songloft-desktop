@@ -622,7 +622,7 @@ export function BigScreen({
 
   return (
     // 容器声明必须放在 win 外层：容器查询查不到容器自身。
-    // ★ 主窗最小 810×495（main/windows.ts），所以这里只有 @max-[820px]/big 可达；
+    // ★ 主窗最小 810×495（main/windows.ts），所以 1000 / 820 两档断点都可达；
     //   560/640 宽度变体在生产中永不触发，已移除。高度自适应交给 clamp(...vh)。
     // h-full：App 里的 overlay 是 absolute inset-0（高度定值），这一层若不给高度
     // 就是 auto，内层 .bigscreen 的 h-full 解析不出来 —— 大屏塌成内容高，底下主界面露出
@@ -697,8 +697,9 @@ export function BigScreen({
               .fullplayer-lyrics 的同款前提 —— 外面得先是 flex 列，那句 flex:1 才有处生效），
               h-full 提供确定的高度；max-h 防大窗拉得过长，超限时内容居中。 */}
           <div className="flex h-full max-h-[660px] w-full max-w-[1240px] flex-col relative">
+            {/* 双栏网格对齐参考项目：封面列略窄、歌词列略宽；间距与内边距按容器宽度收放 */}
             <div
-              className="big-swiper relative z-1 grid w-full min-w-0 min-h-0 flex-1 grid-cols-[minmax(0,0.96fr)_minmax(0,1.04fr)] items-center gap-[clamp(36px,6vw,96px)] px-9 py-7"
+              className="big-swiper relative z-1 grid w-full min-w-0 min-h-0 flex-1 grid-cols-[minmax(0,0.96fr)_minmax(0,1.04fr)] items-center gap-[clamp(36px,6vw,96px)] px-9 py-7 @max-[1000px]/big:gap-[clamp(28px,4vw,56px)] @max-[1000px]/big:px-7 @max-[820px]/big:grid-cols-[minmax(0,1fr)_minmax(0,1.1fr)] @max-[820px]/big:gap-5 @max-[820px]/big:px-5 @max-[820px]/big:py-4"
               style={
                 {
                   transform: `translateX(${dragX * 0.18}px)`,
