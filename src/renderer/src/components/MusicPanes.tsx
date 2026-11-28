@@ -31,6 +31,7 @@ import { toast as pushToast } from '@/state/useToasts'
 import { CoverImg } from './ui/CoverImg'
 import { Icon } from './ui/Icon'
 import { Tooltip } from './ui/Tooltip'
+import { PlaylistMetaModal } from './ui/PlaylistMetaModal'
 import { LibraryList } from './LibraryCore'
 import { PlaylistDetail } from './PlaylistDetail'
 import { DimBrowseView, FolderTreeView, RadioList, dimCount, sortSongs } from './LibraryViews'
@@ -1311,8 +1312,7 @@ export function PlaylistsPane({
     rect: DOMRect
   } | null>(null)
   const [delReq, setDelReq] = useState<number[] | null>(null) // 待删除的歌单 id 列表，二次确认后才真删
-  const [creating, setCreating] = useState(false)
-  const [newName, setNewName] = useState('')
+  const [creating, setCreating] = useState(false) // 新建歌单弹窗：与编辑信息共用 PlaylistMetaModal
   const [renaming, setRenaming] = useState<{ id: number; name: string; desc: string } | null>(null)
   const [renameDraft, setRenameDraft] = useState('')
   const [renameDesc, setRenameDesc] = useState('')
@@ -1321,13 +1321,9 @@ export function PlaylistsPane({
   const paneRef = useRef<HTMLDivElement>(null)
   const plMenuRef = useRef<HTMLDivElement>(null)
   const plDelCancelRef = useRef<HTMLButtonElement>(null)
-  const createInputRef = useRef<HTMLInputElement>(null)
   useEffect(() => {
     if (delReq) plDelCancelRef.current?.focus() // 默认焦点落在「取消」上，回车不会误删
   }, [delReq])
-  useEffect(() => {
-    if (creating) createInputRef.current?.focus()
-  }, [creating])
   useEffect(() => {
     if (renaming) renamingInputRef.current?.focus()
   }, [renaming])
@@ -1392,19 +1388,14 @@ export function PlaylistsPane({
     void load({ includeHidden: showHidden, force: true }).then(() => notify('歌单已刷新'))
   }
 
-  const handleCreate = () => {
-    const name = newName.trim()
-    if (!name) return
+  const handleCreate = ({ name, desc }: { name: string; desc: string }) => {
     void usePlaylists
       .getState()
-      .create({ type: 'normal', name })
+      .create({ type: 'normal', name, description: desc || undefined })
       .then((pl) => {
+        if (!pl) return // 创建失败：store 已出错误 toast，弹窗留着可重试
         setCreating(false)
-        setNewName('')
-        if (pl) {
-          notify('已创建「' + pl.name + '」')
-          setDetailKey(String(pl.id))
-        }
+        setDetailKey(String(pl.id))
       })
   }
 
@@ -1751,57 +1742,16 @@ export function PlaylistsPane({
           </button>
         </div>
       ) : null}
+      {/* 新建歌单：与详情页「编辑歌单信息」共用 PlaylistMetaModal（歌单名+描述、
+          空名/重名校验、蒙版 fixed 盖整个窗口）；重名范围取 store 全量歌单名（含隐藏） */}
       {creating ? (
-        <div
-          className="rc-mask cf-mask items-center bg-[rgba(30,27,48,.26)] flex inset-0 justify-center p-3.5 fixed z-32"
-          onClick={(e) => {
-            if (e.target === e.currentTarget) setCreating(false)
-          }}
-        >
-          <div
-            className="rc-dialog cf-dialog bg-surface border-line border-solid border flex flex-col gap-2.5 max-w-full pb-[13px] pt-[15px] px-[17px] rounded-xl shadow-[0_20px_48px_rgba(20,18,40,.26)] w-[344px]"
-            role="dialog"
-            aria-modal="true"
-          >
-            <div className="rc-h [&_b]:text-ink [&_b]:text-[13px] [&_b]:font-bold [&_b]:tracking-[.2px] items-center flex justify-between mb-[1px]">
-              <b>新建歌单</b>
-              <Tooltip content="关闭">
-                <button
-                  className="rc-x [&_.icon]:h-[13px] [&_.icon]:w-[13px] text-ink-3 grid duration-[120ms] h-5.5 hover:bg-surface-2 hover:text-ink place-items-center rounded-[5px] transition-all w-5.5"
-                  onClick={() => setCreating(false)}
-                >
-                  <Icon name="i-close" />
-                </button>
-              </Tooltip>
-            </div>
-            <input
-              ref={createInputRef}
-              className="bg-surface-2 border-line border-solid border text-ink h-8 placeholder:text-ink-3 px-2.5 rounded-[8px] text-[11px] w-full"
-              placeholder="歌单名称"
-              value={newName}
-              onChange={(e) => setNewName(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter') handleCreate()
-                if (e.key === 'Escape') setCreating(false)
-              }}
-            />
-            <div className="rc-f [&_.btn-soft]:px-[13px] [&_.btn-soft]:py-[5px] [&_.btn-solid]:px-[13px] [&_.btn-solid]:py-[5px] items-center flex gap-1.5 justify-end mt-[3px]">
-              <button
-                className="btn-soft [&_.icon]:h-3 [&_.icon]:w-3 items-center bg-surface border-line border-solid border text-ink-2 flex duration-[150ms] flex-none text-[10.5px] gap-1.5 hover:bg-accent-soft hover:border-accent hover:text-accent px-3 py-[5px] rounded-[14px] transition-all"
-                onClick={() => setCreating(false)}
-              >
-                取消
-              </button>
-              <button
-                className="btn-solid [&_.icon]:h-3 [&_.icon]:w-3 items-center bg-accent text-white flex duration-[150ms] flex-none text-[10.5px] gap-1.5 px-3 py-[5px] rounded-[14px] transition-all disabled:opacity-40"
-                disabled={!newName.trim()}
-                onClick={handleCreate}
-              >
-                创建
-              </button>
-            </div>
-          </div>
-        </div>
+        <PlaylistMetaModal
+          mode="create"
+          initial={{ name: '', desc: '' }}
+          allNames={playlists.map((p) => p.name)}
+          onSave={handleCreate}
+          onClose={() => setCreating(false)}
+        />
       ) : null}
       {renaming ? (
         <div
