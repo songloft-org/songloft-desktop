@@ -343,7 +343,9 @@ export function BigScreen({
               </Tooltip>
               <Tooltip content={dlnaCasting ? `正在投送到「${dlnaDeviceName}」，点击更换` : 'DLNA'}>
                 <button
-                  className={`${ICON_BTN} @max-[640px]/big:hidden${dlnaCasting ? ' on text-accent' : ''}`}
+                  /* 激活色挂 .on 变体（同迷你条口径）：裸 text-accent 会被 ICON_BTN 的
+                     text-ink-2 按编译顺序压掉 —— 投送中颜色不动就是这个原因 */
+                  className={`${ICON_BTN} [&.on]:text-accent @max-[640px]/big:hidden${dlnaCasting ? ' on' : ''}`}
                   onClick={openDlnaDialog}
                 >
                   <Icon name="i-cast" />

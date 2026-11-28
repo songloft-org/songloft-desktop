@@ -193,7 +193,9 @@ export function PlayerBar({
             content={dlnaCasting ? `正在投送到「${dlnaDeviceName}」，点击更换` : 'DLNA 投放'}
           >
             <button
-              className={`icon-btn dlna ${ICON_BTN}${dlnaCasting ? ' on text-accent' : ''}`}
+              /* 激活色挂 .on 变体（同迷你条 MBTN_CORE 口径）：裸 text-accent 与
+                 ICON_BTN 的 text-ink-2 同特异性，谁生效看编译顺序 —— 不可靠 */
+              className={`icon-btn dlna ${ICON_BTN} [&.on]:text-accent${dlnaCasting ? ' on' : ''}`}
               onClick={openDlnaDialog}
             >
               <Icon name="i-cast" />
