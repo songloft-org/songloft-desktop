@@ -298,16 +298,20 @@ export function BigScreen({
       seek(duration > 0 ? Math.min(line.time, duration) : Math.max(0, line.time))
     }
     setScrub(null)
-    // 松手 / 停滚后即使 seek 仍落在同一行，也把列表收回「当前行居中」。
-    centerLyricRow(preview.index, motionScroll('smooth'), true)
+    // 松手 / 停滚后把目标行钉回正中。此时它本来就贴在落点虚线上（差几像素），
+    // 用即时对齐而不是平滑动画 —— 否则这段动画会和随后的自动跟随在同一帧打架。
+    centerLyricRow(preview.index, 'instant')
   }
 
   // 自动跟随只服务正常播放；手势预览 / 手动浏览期间由用户接管 scrollTop。
-  // ★ 无条件居中，不再「只在看不见时才滚」：当前行换一行，整份歌词列表就跟着挪一行，
-  //   高亮始终停在可视区中央；首尾行靠容器上下 padding 获得居中余量。
+  // ★ 无条件居中：当前行换一行，整份歌词列表就跟着挪一行，高亮始终停在可视区中央。
+  // ★ **必须即时落位**，不能用平滑滚动：一段 smooth 要跑 300ms 以上，而下一句高亮
+  //   是当场就换的 —— 动画期间「高亮已经在第 N 句、列表还停在第 N-1 句」，
+  //   看起来就是高亮跑得比歌词快、两句都歪在一边。改成 instant 后，位置与高亮
+  //   在同一个 commit 里一起变（layout effect 内、paint 之前），不可能错位。
   useLayoutEffect(() => {
     if (previewRef.current || manualScrollRef.current) return
-    centerLyricRow(activeIdx, motionScroll('smooth'), true)
+    centerLyricRow(activeIdx, 'instant')
   }, [activeIdx, lyricPadY, showTranslation, showRoman])
 
   // 容器可视高度决定首尾占位块：在 layout 阶段量、同步重渲染，避免先按无留白滚一次再跳。
@@ -328,6 +332,16 @@ export function BigScreen({
           : 0
       setLyricsOverflow(lyricLines.length > 0 && content > el.clientHeight + 4)
       updateBackButton()
+      /* 尺寸变化后每一行都可能换行、行高整片变过，当前行就不再是居中的了。
+         ResizeObserver 在容器尺寸真的变了时（窗口缩放、译/音开关、切歌）都会走到，
+         这里补一次即时回中；手势接管期间不动，免得把用户正在拖的位置抢回来。 */
+      if (!previewRef.current && !manualScrollRef.current) {
+        const idx = activeIdxRef.current
+        scrollRowToCenter(
+          idx >= 0 ? el.querySelector<HTMLElement>(`[data-lyr="${idx}"]`) : null,
+          'instant'
+        )
+      }
     }
     measure()
     const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(measure)
@@ -912,7 +926,7 @@ export function BigScreen({
                     aria-valuemax={Math.round(duration)}
                     aria-valuenow={Math.round(position)}
                     aria-valuetext={`${formatDuration(position)}，${activeLine?.text ?? '暂无歌词'}`}
-                    className={`big-lyrics scroll relative flex min-h-0 flex-1 flex-col gap-[clamp(12px,1.2vw,18px)] overflow-y-auto pr-3 outline-none focus-visible:ring-1 focus-visible:ring-accent/60 touch-none @max-[820px]/big:gap-[clamp(9px,1vw,14px)] ${
+                    className={`big-lyrics scroll relative flex min-h-0 flex-1 flex-col gap-[clamp(12px,1.2vw,18px)] overflow-y-auto pr-3 outline-none focus-visible:ring-1 focus-visible:ring-accent/60 touch-none [overflow-anchor:none] @max-[820px]/big:gap-[clamp(9px,1vw,14px)] ${
                       lyricDragging ? 'cursor-pointer' : 'cursor-ns-resize'
                     }`}
                     style={(lyricsOverflow ? LYRIC_FADE_STYLE : {}) as CSSProperties}
