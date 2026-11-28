@@ -303,7 +303,7 @@ export function BigScreen({
                     其余弱灰；带翻译行则小字随行。无词时一行占位（旧版是假数据） */}
                 <div
                   ref={lyricsRef}
-                  className="big-lyrics flex min-h-0 flex-1 flex-col gap-[clamp(8px,0.9vw,14px)] overflow-y-auto py-1 pr-1 [scrollbar-width:thin]"
+                  className="big-lyrics scroll flex min-h-0 flex-1 flex-col gap-[clamp(8px,0.9vw,14px)] overflow-y-auto py-1 pr-1"
                 >
                   {lyricLines.length > 0 ? (
                     lyricLines.map((line, i) => (
