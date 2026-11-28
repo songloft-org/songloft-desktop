@@ -950,6 +950,35 @@ export function BigScreen({
                     onPointerUp={onLyricUp}
                     onPointerCancel={onLyricUp}
                   >
+                    {/* 曲目信息（歌名 / 歌手 · 专辑）挂在滚动内容的最上方：它跟歌词一起
+                        滚走，不是 fixed / sticky、也不盖在列表上，只有往上滚到最前面才看得见。
+                        pt-[26px] 恰好等于上下淡出带的宽度 —— 滚到顶时被 mask 淡掉的是这段
+                        留白，标题不会被切掉一截。字号刻意压在歌名之下、非当前歌词之上。
+                        pointerdown 不外抛：点这块信息不该被当成「按停某句歌词」而跳转。 */}
+                    {lyricLines.length > 0 ? (
+                      <div
+                        data-lyric-head="true"
+                        className="flex-none pt-[26px] pb-[clamp(16px,2.6vh,26px)] text-left"
+                        onPointerDown={(e) => e.stopPropagation()}
+                      >
+                        <div className="text-ink truncate text-[clamp(15px,2vw,24px)] font-[650] leading-[1.3] tracking-[-0.02em] @max-[820px]/big:text-[clamp(13px,2vw,19px)]">
+                          {track.title}
+                        </div>
+                        <div className="mt-1 flex min-w-0 items-baseline gap-1.5 text-[clamp(12px,1.05vw,14px)]">
+                          <span className="text-ink-2 min-w-0 truncate font-medium">
+                            {track.artist}
+                          </span>
+                          {track.album ? (
+                            <>
+                              <span aria-hidden="true" className="text-ink-3 flex-none">
+                                ·
+                              </span>
+                              <span className="text-ink-3 min-w-0 truncate">{track.album}</span>
+                            </>
+                          ) : null}
+                        </div>
+                      </div>
+                    ) : null}
                     {/* 首尾留白用占位块而不是容器 padding：padding 不可压缩，
                         窗口一旦缩小，容器高度会被 2×padding 顶住再也回不去，
                         歌词就会溢出到控制栏下面、虚线也和中心对不上。
