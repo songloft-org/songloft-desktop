@@ -1609,7 +1609,7 @@ export function PlaylistsPane({
           <span>点右上角「新建歌单」，或在曲库里把歌收进收藏</span>
         </div>
       ) : (
-        <div className="pl-grid grid gap-x-2.5 gap-y-2 grid-cols-7 min-h-0 overflow-hidden">
+        <div className="pl-grid grid grid-cols-[repeat(auto-fill,160px)] gap-x-2.5 gap-y-2 min-h-0 overflow-hidden">
           {cards.map((p) => (
             <div
               key={p.key}
