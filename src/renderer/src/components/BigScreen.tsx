@@ -6,6 +6,7 @@ import { PlayerProgress } from './PlayerProgress'
 import { Slider } from './ui/Slider'
 import { Tooltip } from './ui/Tooltip'
 import { formatDuration, sec } from '@/lib/format'
+import { scrollRowToCenterIfHidden } from '@/lib/scroll'
 import { findCurrentLine } from '@shared/lyric'
 import { buildCoverUrl } from '@/lib/url'
 import { useAuth } from '@/state/useAuth'
@@ -82,9 +83,15 @@ export function BigScreen({
     lyrics.synced && lyricLines.length > 0 ? findCurrentLine(lyricLines, position) : -1
   const lyricsRef = useRef<HTMLDivElement | null>(null)
   useEffect(() => {
-    // 当前行变化时滚进视野中央；切歌 / 无词（-1）查不到节点自然跳过
-    const el = lyricsRef.current?.querySelector<HTMLElement>(`[data-lyr="${activeIdx}"]`)
-    el?.scrollIntoView({ block: 'center', behavior: 'smooth' })
+    // 当前行变化时滚进视野中央；切歌 / 无词（-1）查不到节点自然跳过。
+    // ★ 不用 scrollIntoView：它会把 document 也当可滚祖先一起滚，大屏是
+    //   absolute inset-0 浮层，那一下会把整窗内容顶上去（用户报「一播放界面
+    //   整体上移」）。项目里这个工具只滚第一个真能滚的容器（.big-lyrics），
+    //   且当前行已完整可见时不动，顺带省掉播放过程中的来回抽动。
+    scrollRowToCenterIfHidden(
+      lyricsRef.current?.querySelector<HTMLElement>(`[data-lyr="${activeIdx}"]`) ?? null,
+      'smooth'
+    )
   }, [activeIdx])
 
   /* 投送（DLNA）：与播放条同一颗语义 —— 点它只开选择框，投送中高亮并提示当前设备 */
