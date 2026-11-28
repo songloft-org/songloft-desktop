@@ -83,8 +83,16 @@ const LYRIC_TONE = {
   near: { text: 'text-ink-2', sub: 'opacity-70' },
   far: { text: 'text-ink-2 opacity-65', sub: 'opacity-70' }
 } as const
+/** 取第 i 行的明暗档。没有当前行时（纯文本歌词、activeIdx 为 -1）整片都是正文，
+    统一按相邻档全亮，不去按距离分远近。 */
 const lyricToneOf = (i: number, active: number) =>
-  i === active ? LYRIC_TONE.active : Math.abs(i - active) === 1 ? LYRIC_TONE.near : LYRIC_TONE.far
+  active < 0
+    ? LYRIC_TONE.near
+    : i === active
+      ? LYRIC_TONE.active
+      : Math.abs(i - active) === 1
+        ? LYRIC_TONE.near
+        : LYRIC_TONE.far
 /**
  * 形态三：大屏播放（原稿 #s-big 的 .win.bigscreen）
  * 原稿 script 行为：播放模式轮换（随机→列表循环→单曲循环）、
