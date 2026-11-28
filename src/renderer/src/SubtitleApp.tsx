@@ -820,7 +820,7 @@ function SubtitleSettings(props: {
             min={SUBTITLE_FONT_SIZE_MIN}
             max={SUBTITLE_FONT_SIZE_MAX}
             value={fs}
-            className="h-[3px] w-[110px] cursor-pointer accent-accent"
+            className="h-[3px] w-[110px] cursor-pointer accent-accent [&::-webkit-slider-thumb]:cursor-pointer"
             onChange={(e) => onPatch({ subtitleFontSize: Number(e.target.value) })}
           />
           <span className="w-6.5 text-right text-[10px] font-semibold text-accent">{fs}</span>
@@ -856,7 +856,7 @@ function SubtitleSettings(props: {
             min={0}
             max={100}
             value={bg}
-            className="h-[3px] w-[110px] cursor-pointer accent-accent"
+            className="h-[3px] w-[110px] cursor-pointer accent-accent [&::-webkit-slider-thumb]:cursor-pointer"
             onChange={(e) => onPatch({ subtitleBgOpacity: Number(e.target.value) })}
           />
           <span className="w-6.5 text-right text-[10px] font-semibold text-accent">{bg}</span>
