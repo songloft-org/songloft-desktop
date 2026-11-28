@@ -505,6 +505,7 @@ export function HomePane({
             {playlistHead}
             <div
               ref={plGridRef}
+              data-wide-grid
               className="grid gap-x-3.5 gap-y-3 min-w-0"
               style={{ gridTemplateColumns: `repeat(${wideCols}, minmax(0, 1fr))` }}
             >
@@ -520,7 +521,7 @@ export function HomePane({
                 全部歌手
               </button>
             </div>
-            <div className="flex items-start gap-6 overflow-hidden">
+            <div data-artist-band className="flex items-start gap-6 overflow-hidden">
               {artists.slice(0, 10).map((f) => artistCell(f, 64))}
               {artistAllCell(64)}
               {artists.length === 0 ? (
