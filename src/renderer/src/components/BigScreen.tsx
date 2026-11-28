@@ -72,6 +72,19 @@ const LYRIC_FADE_STYLE: CSSProperties = {
   WebkitMaskImage: `linear-gradient(to bottom, transparent 0, #000 ${LYRIC_FADE_PX}px, #000 calc(100% - ${LYRIC_FADE_PX}px), transparent 100%)`,
   maskImage: `linear-gradient(to bottom, transparent 0, #000 ${LYRIC_FADE_PX}px, #000 calc(100% - ${LYRIC_FADE_PX}px), transparent 100%)`
 }
+
+/** 歌词行明暗三档（按与当前行的距离）。
+    text：本行主文字取色 —— 当前行用 ink（逐字模式已唱部分另扫 accent），相邻行 ink-2
+    全亮保证读得清，远行 ink-2 压到 65% 把视线让给当前行；
+    sub：译文 / 音译（统一 ink-2）相对主文字再退一档的不透明度，远行由父级 65% 叠加压暗。
+    颜色只走主题 token，深浅色与各皮肤都跟着翻；静态字面量保证 Tailwind JIT 能生成。 */
+const LYRIC_TONE = {
+  active: { text: 'text-ink', sub: 'opacity-90' },
+  near: { text: 'text-ink-2', sub: 'opacity-70' },
+  far: { text: 'text-ink-2 opacity-65', sub: 'opacity-70' }
+} as const
+const lyricToneOf = (i: number, active: number) =>
+  i === active ? LYRIC_TONE.active : Math.abs(i - active) === 1 ? LYRIC_TONE.near : LYRIC_TONE.far
 /**
  * 形态三：大屏播放（原稿 #s-big 的 .win.bigscreen）
  * 原稿 script 行为：播放模式轮换（随机→列表循环→单曲循环）、
@@ -841,8 +854,8 @@ export function BigScreen({
                   {track.artist} · 专辑 · {track.album}
                 </div>
                 {/* 歌词区：参照旧 renderer FullPlayer —— 撑满剩余高度自己滚
-                    （flex-1 + overflow-y-auto，细滚动条）。当前行 accent 放大 + 左侧
-                    短标尺；其余行从 ink-3 提到 ink-2，避免糊背景上读不清。
+                    （flex-1 + overflow-y-auto，细滚动条）。当前行 accent / ink 放大 + 左侧
+                    短标尺；其余行按距离分相邻 / 远两档（LYRIC_TONE），远近分明又都读得清。
                     限宽 720 防止超宽窗里一行拉太长，窄窗字号/行距再降一档。
                     ★ 整块也是进度把手：pointer 拖动按落点选行，wheel 按行步进；
                       预览时只动 scrub（时间行/进度线/高亮同步），松手/停滚才 seek。
@@ -893,14 +906,16 @@ export function BigScreen({
                       lyricLines.map((line, i) => {
                         const isActive = i === activeIdx
                         const worded = isActive && line.words.length > 0 && activeWord !== null
+                        // 明暗跟随 activeIdx：预览（拖动 / 滚轮）时 scrub 改变 → 三档随之重排
+                        const tone = lyricToneOf(i, activeIdx)
                         return (
                           <div
                             key={i}
                             data-lyr={i}
                             className={`bl relative pl-3 leading-[1.5] transition-all duration-[200ms] ${
                               isActive
-                                ? `${worded ? '' : 'text-accent'} text-[clamp(20px,2.8vw,36px)] font-semibold @max-[820px]/big:text-[clamp(18px,3vw,28px)]`
-                                : 'text-ink-2 text-[clamp(16px,2.2vw,28px)] opacity-80 @max-[820px]/big:text-[clamp(14px,2.4vw,22px)]'
+                                ? `${worded ? tone.text : 'text-accent'} text-[clamp(20px,2.8vw,36px)] font-semibold @max-[820px]/big:text-[clamp(18px,3vw,28px)]`
+                                : `${tone.text} text-[clamp(16px,2.2vw,28px)] @max-[820px]/big:text-[clamp(14px,2.4vw,22px)]`
                             }`}
                           >
                             {isActive ? (
@@ -918,9 +933,10 @@ export function BigScreen({
                                         {w.text}
                                       </span>
                                     )
+                                  // 当前行未唱部分与已唱部分拉开：已唱 accent，未唱 ink（同主文字档）
                                   if (wi > activeWord.index)
                                     return (
-                                      <span key={wi} className="text-ink-2">
+                                      <span key={wi} className="text-ink">
                                         {w.text}
                                       </span>
                                     )
@@ -929,9 +945,9 @@ export function BigScreen({
                                   return (
                                     <span
                                       key={wi}
-                                      className="text-ink-2"
+                                      className="text-ink"
                                       style={{
-                                        backgroundImage: `linear-gradient(90deg, var(--color-accent) ${pct}%, var(--color-ink-2) ${pct}%)`,
+                                        backgroundImage: `linear-gradient(90deg, var(--color-accent) ${pct}%, var(--color-ink) ${pct}%)`,
                                         WebkitBackgroundClip: 'text',
                                         backgroundClip: 'text',
                                         color: 'transparent'
@@ -946,12 +962,12 @@ export function BigScreen({
                               line.text
                             )}
                             {showTranslation && line.translation ? (
-                              <div className="text-ink-3 text-[0.78em] opacity-80">
+                              <div className={`text-ink-2 text-[0.78em] ${tone.sub}`}>
                                 {line.translation}
                               </div>
                             ) : null}
                             {showRoman && line.roman ? (
-                              <div className="text-ink-3 text-[0.72em] opacity-70">
+                              <div className={`text-ink-2 text-[0.72em] ${tone.sub}`}>
                                 {line.roman}
                               </div>
                             ) : null}
