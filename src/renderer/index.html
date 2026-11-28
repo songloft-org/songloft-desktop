@@ -12,21 +12,23 @@
     <svg id="icon-sprite" width="0" height="0" style="position: absolute" aria-hidden="true">
       <defs>
         <!--
-        无封面时的样品占位图（CoverArt / #coverArt，2026-11-28 用户定稿）：
-        统一「纯色底 + 左上亮光点」，与 mock 封面（fixtures/covers，ImageMagick
-        三层白点：外晕 blur 34 / 中光 14 / 亮核 5）同一构图口径。品牌紫打底，
-        高光用 radialGradient 从白到透明 —— SVG 里画不出多段模糊，radial 单点
-        衰减即最接近样品图柔光的做法。
-        旧版（8 瓣椭圆菊花 + 橙心 + coverGrad 渐变）已退役。
+        无封面时的样品占位图（CoverArt / #coverArt，2026-11-28 二次修正）：
+        对齐原型稿 music-player-designs.html 的缩略图语言——135° 双色渐变底
+        （g1 同款橙黄对）+ 右上 68%/18% 柔和白光（.30 淡出到 62%），与 mock
+        封面 jpg（6c1736a）、theme.css 的 g1..g4 同一构图口径。
+        旧版（8 瓣椭圆菊花 + 橙心）已退役。
       -->
-        <radialGradient id="coverHi" cx="0.30" cy="0.22" r="0.42">
-          <stop offset="0" stop-color="#FFFFFF" stop-opacity="0.95" />
-          <stop offset="0.18" stop-color="#FFFFFF" stop-opacity="0.5" />
+        <linearGradient id="coverGrad" x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0" stop-color="#F6D365" />
+          <stop offset="1" stop-color="#F9A03F" />
+        </linearGradient>
+        <radialGradient id="coverHi" cx="0.68" cy="0.18" r="0.62">
+          <stop offset="0" stop-color="#FFFFFF" stop-opacity="0.3" />
           <stop offset="1" stop-color="#FFFFFF" stop-opacity="0" />
         </radialGradient>
       </defs>
       <symbol id="coverArt" viewBox="0 0 40 40">
-        <rect width="40" height="40" fill="#7B77DF" />
+        <rect width="40" height="40" fill="url(#coverGrad)" />
         <rect width="40" height="40" fill="url(#coverHi)" />
       </symbol>
       <symbol id="i-logo" viewBox="0 0 24 24">

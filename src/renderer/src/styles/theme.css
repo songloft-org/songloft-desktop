@@ -316,22 +316,22 @@
     @apply [&.is-off]:opacity-42 [&.is-off]:pointer-events-none [&.is-off]:shadow-[none] [&_.icon]:h-3 [&_.icon]:w-3 items-center bg-accent border-transparent border-solid border text-white flex duration-[150ms] flex-none text-[10.5px] gap-1.5 hover:brightness-[1.07] px-3 py-[5px] rounded-[14px] shadow-[0_2px_6px_rgba(127,119,221,.3)] transition-all;
   }
 
-  /* 缺省封面样品色（2026-11-28 用户定稿）：纯色底 + 左上亮光点，统一与
-     mock 封面 / CoverArt 同一构图口径（光点中心 30%/22%，白光衰减到 45%）。
-     双层 background 一元素搞定（radial 高光叠在纯色上），不依赖伪元素与定位 ——
-     挂载点五花八门（swatch / 行缩略 / 专辑卡），父容器未必 relative。
-     旧版（135° 双色渐变）已退役；色相取自旧渐变主色，哈希分色语义不变。 */
+  /* 缺省封面样品色（2026-11-28 二次修正：对齐原型稿 music-player-designs.html 的
+     g1..g4 原版视觉——135° 双色渐变底 + 右上 68%/18% 柔和白光 (.30 淡出到 62%)，
+     上一版「纯色+左上白球」不是用户要的口径）。双层 background 一元素搞定，
+     不依赖伪元素与定位——挂载点五花八门（swatch / 行缩略 / 专辑卡），父容器未必
+     relative；mock 封面 jpg（6c1736a）与 CoverArt symbol 同一构图口径。 */
   .g1 {
-    @apply bg-[radial-gradient(circle_at_30%_22%,rgba(255,255,255,.92),rgba(255,255,255,.5)_18%,rgba(255,255,255,0)_45%)] bg-[#F7B65A];
+    @apply bg-[radial-gradient(circle_at_68%_18%,rgba(255,255,255,.3),transparent_62%),linear-gradient(135deg,#F6D365,#F9A03F)];
   }
   .g2 {
-    @apply bg-[radial-gradient(circle_at_30%_22%,rgba(255,255,255,.92),rgba(255,255,255,.5)_18%,rgba(255,255,255,0)_45%)] bg-[#7B77DF];
+    @apply bg-[radial-gradient(circle_at_68%_18%,rgba(255,255,255,.3),transparent_62%),linear-gradient(135deg,#8E8BE8,#6C63D6)];
   }
   .g3 {
-    @apply bg-[radial-gradient(circle_at_30%_22%,rgba(255,255,255,.92),rgba(255,255,255,.5)_18%,rgba(255,255,255,0)_45%)] bg-[#5FB394];
+    @apply bg-[radial-gradient(circle_at_68%_18%,rgba(255,255,255,.3),transparent_62%),linear-gradient(135deg,#7FC8A9,#3F9E80)];
   }
   .g4 {
-    @apply bg-[radial-gradient(circle_at_30%_22%,rgba(255,255,255,.92),rgba(255,255,255,.5)_18%,rgba(255,255,255,0)_45%)] bg-[#E5837D];
+    @apply bg-[radial-gradient(circle_at_68%_18%,rgba(255,255,255,.3),transparent_62%),linear-gradient(135deg,#F2958E,#D9706B)];
   }
   .rmenu {
     @apply fixed left-0 top-0 z-[200] w-[214px] p-[5px] flex flex-col gap-[1px] bg-surface border border-solid border-line rounded-[10px] shadow-[var(--shadow)];
