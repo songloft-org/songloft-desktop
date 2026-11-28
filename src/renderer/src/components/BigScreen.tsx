@@ -64,11 +64,6 @@ const LYRIC_FADE_STYLE: CSSProperties = {
   WebkitMaskImage: `linear-gradient(to bottom, transparent 0, #000 ${LYRIC_FADE_PX}px, #000 calc(100% - ${LYRIC_FADE_PX}px), transparent 100%)`,
   maskImage: `linear-gradient(to bottom, transparent 0, #000 ${LYRIC_FADE_PX}px, #000 calc(100% - ${LYRIC_FADE_PX}px), transparent 100%)`
 }
-/** 指针靠近上下边这么多像素时开始自动滚动 */
-const LYRIC_EDGE_PX = 44
-/** 自动滚动每帧步长 */
-const LYRIC_EDGE_STEP = 10
-
 /**
  * 形态三：大屏播放（原稿 #s-big 的 .win.bigscreen）
  * 原稿 script 行为：播放模式轮换（随机→列表循环→单曲循环）、
@@ -177,7 +172,8 @@ export function BigScreen({
   // 拖动期间改用 pointer 手势：State 而非只改 ref，容器 class 要跟着重绘；
   // body 上再兜一层，指针移出歌词区（或掠过浮标）时也保持手掌。
   const [lyricDragging, setLyricDragging] = useState(false)
-  const lineRectsRef = useRef<LineRectLike[]>([])
+  /** 拖动起点：按下时的指针 Y 与 scrollTop，之后按位移滚列表 */
+  const dragScrollRef = useRef<{ startY: number; startTop: number } | null>(null)
   const wheelAccRef = useRef(0)
   const wheelTimerRef = useRef<number | null>(null)
   const [previewKind, setPreviewKind] = useState<LyricPreviewKind | null>(null)
@@ -186,52 +182,17 @@ export function BigScreen({
   activeIdxRef.current = activeIdx
   lyricLinesRef.current = lyricLines
 
-  /* 浏览增强：超长歌词可 Shift+滚轮纯滚动 / 拖到边缘自动滚，此时暂停自动跟随，
+  /* 浏览增强：超长歌词可 Shift+滚轮纯滚动；拖动时歌词列表跟手滚动，
      并提供「回到当前行」把播放中的那句重新居中。 */
   const [lyricsOverflow, setLyricsOverflow] = useState(false)
   const [showBackToCurrent, setShowBackToCurrent] = useState(false)
   const manualScrollRef = useRef(false)
-  const autoScrollTimerRef = useRef<number | null>(null)
-  const edgeDirRef = useRef(0)
-  const lastPointerYRef = useRef(0)
-  /* 拖动落点提示：一条水平虚线，压在目标行的上边界。
-     上边界正好是 lineIndexAtY 的切换点，所以「虚线指到哪」与「松手会跳到哪」一致。 */
-  const [dragLineTop, setDragLineTop] = useState<number | null>(null)
-  const dragLineTimerRef = useRef<number | null>(null)
-  const clearDragLineTimer = () => {
-    if (dragLineTimerRef.current !== null) window.clearTimeout(dragLineTimerRef.current)
-    dragLineTimerRef.current = null
-  }
-  const updateDragLine = (index: number, settle = true) => {
-    const el = lyricsRef.current
-    const row = el?.querySelector<HTMLElement>(`[data-lyr="${index}"]`)
-    if (!el || !row) {
-      setDragLineTop(null)
-      return
-    }
-    // row.offsetTop 是相对 .big-lyrics 的内容坐标；虚线是它的绝对定位子元素，
-    // 会跟着容器一起滚，边缘自动滚动时不需要额外重算。
-    const gap = Number.parseFloat(window.getComputedStyle(el).rowGap)
-    const half = Number.isFinite(gap) && gap > 0 ? gap / 2 : 4
-    setDragLineTop(Math.max(0, row.offsetTop - half))
-    if (!settle) return
-    // 高亮行字号带 200ms 过渡，过渡完行位置会挪一点；等它落定再量一次，
-    // 虚线才不会压在文字上。拖动结束/切歌会取消这个补量。
-    clearDragLineTimer()
-    dragLineTimerRef.current = window.setTimeout(() => {
-      dragLineTimerRef.current = null
-      if (lyricDragRef.current && previewRef.current?.index === index) updateDragLine(index, false)
-    }, 240)
-  }
+  /* 落点虚线固定在歌词区垂直中央：拖动滚的是歌词，虚线本身不随内容位移。
+     这样屏幕上「虚线压住哪句」与松手会跳到哪句始终一致。 */
 
   const clearWheelTimer = () => {
     if (wheelTimerRef.current !== null) window.clearTimeout(wheelTimerRef.current)
     wheelTimerRef.current = null
-  }
-  const cancelAutoScroll = () => {
-    if (autoScrollTimerRef.current !== null) window.clearInterval(autoScrollTimerRef.current)
-    autoScrollTimerRef.current = null
-    edgeDirRef.current = 0
   }
   /** 当前行是否完整落在「去掉淡出带」的可读区里，决定要不要显示回中按钮 */
   const updateBackButton = () => {
@@ -261,8 +222,6 @@ export function BigScreen({
     previewRef.current = { index, time, kind }
     setPreviewKind(kind)
     setScrub(time)
-    // 只有拖动才画落点虚线；滚轮预览沿用原有高亮/浮标反馈，不多画一条线。
-    if (kind === 'pointer') updateDragLine(index)
     if (center) {
       scrollRowToCenterIfHidden(
         lyricsRef.current?.querySelector<HTMLElement>(`[data-lyr="${index}"]`) ?? null,
@@ -276,11 +235,9 @@ export function BigScreen({
     const preview = previewRef.current
     if (!preview) return
     clearWheelTimer()
-    clearDragLineTimer()
     wheelAccRef.current = 0
     previewRef.current = null
     setPreviewKind(null)
-    setDragLineTop(null)
     const line = lyricLinesRef.current[preview.index]
     if (line && Number.isFinite(line.time)) {
       seek(duration > 0 ? Math.min(line.time, duration) : Math.max(0, line.time))
@@ -315,8 +272,6 @@ export function BigScreen({
   // 切歌 / 卸载时丢弃未提交的预览，免得旧歌的时间被 seek 到新歌上。
   useEffect(() => {
     clearWheelTimer()
-    clearDragLineTimer()
-    cancelAutoScroll()
     wheelAccRef.current = 0
     previewRef.current = null
     setPreviewKind(null)
@@ -325,9 +280,9 @@ export function BigScreen({
     setShowBackToCurrent(false)
     // 切歌可能在拖动中发生（队列点歌），别把 pointer 手势留在 body 上
     lyricDragRef.current = false
+    dragScrollRef.current = null
     setLyricDragging(false)
     document.body.style.cursor = ''
-    setDragLineTop(null)
     // 切歌后队列面板里的「当前行」已经变了，收起免得留着旧高亮误导
     setQueueOpen(false)
   }, [track.title])
@@ -346,8 +301,6 @@ export function BigScreen({
   useEffect(
     () => () => {
       if (wheelTimerRef.current !== null) window.clearTimeout(wheelTimerRef.current)
-      if (dragLineTimerRef.current !== null) window.clearTimeout(dragLineTimerRef.current)
-      if (autoScrollTimerRef.current !== null) window.clearInterval(autoScrollTimerRef.current)
       document.body.style.cursor = ''
     },
     []
@@ -406,28 +359,14 @@ export function BigScreen({
     })
   }
 
-  /** 指针停在边缘时定时滚动，并按指针下的新行持续预览目标时间。
-      用 setInterval 不用 requestAnimationFrame：无边框窗失焦 / xvfb 下 rAF 可能被节流，
-      拖动的手感不该跟着浏览器的帧调度走。 */
-  const tickAutoScroll = () => {
+  /** 固定落点 = 歌词区垂直中央。拖动时滚的是列表，虚线留在原地，
+      以此刻压在虚线上的那行作为预览目标 —— 所见与松手后的跳点始终一致。 */
+  const previewAtCenter = () => {
     const el = lyricsRef.current
-    if (!lyricDragRef.current || !el || edgeDirRef.current === 0) {
-      cancelAutoScroll()
-      return
-    }
-    el.scrollTop += edgeDirRef.current * LYRIC_EDGE_STEP
-    const index = lineIndexAtY(collectLineRects(), lastPointerYRef.current)
+    if (!el) return
+    const box = el.getBoundingClientRect()
+    const index = lineIndexAtY(collectLineRects(), box.top + box.height / 2)
     if (index >= 0) previewLine(index, 'pointer')
-  }
-  const trackEdge = (clientY: number) => {
-    lastPointerYRef.current = clientY
-    const box = lyricsRef.current?.getBoundingClientRect()
-    if (!box) return
-    edgeDirRef.current =
-      clientY < box.top + LYRIC_EDGE_PX ? -1 : clientY > box.bottom - LYRIC_EDGE_PX ? 1 : 0
-    if (edgeDirRef.current !== 0 && autoScrollTimerRef.current === null) {
-      autoScrollTimerRef.current = window.setInterval(tickAutoScroll, 16)
-    }
   }
 
   const onLyricDown = (event: PointerEvent<HTMLDivElement>) => {
@@ -437,35 +376,42 @@ export function BigScreen({
     event.preventDefault()
     clearWheelTimer()
     manualScrollRef.current = false
+    const el = event.currentTarget
+    // 按下哪句就把哪句摆到虚线处（固定落点），再以这一刻为拖动起点
+    const index = lineIndexAtY(collectLineRects(), event.clientY)
+    if (index >= 0) {
+      scrollRowToCenter(el.querySelector<HTMLElement>(`[data-lyr="${index}"]`), 'instant')
+    }
+    dragScrollRef.current = { startY: event.clientY, startTop: el.scrollTop }
     lyricDragRef.current = true
     setLyricDragging(true)
     document.body.style.cursor = 'pointer'
-    lineRectsRef.current = collectLineRects()
     try {
-      event.currentTarget.setPointerCapture(event.pointerId)
+      el.setPointerCapture(event.pointerId)
     } catch {
       /* 合成事件没有真实 pointerId，无碍 */
     }
-    const index = lineIndexAtY(lineRectsRef.current, event.clientY)
-    if (index >= 0) previewLine(index, 'pointer')
-    trackEdge(event.clientY)
+    previewAtCenter()
   }
 
   const onLyricMove = (event: PointerEvent<HTMLDivElement>) => {
     if (!lyricDragRef.current) return
     event.stopPropagation()
-    trackEdge(event.clientY)
-    const index = lineIndexAtY(lineRectsRef.current, event.clientY)
-    if (index >= 0) previewLine(index, 'pointer')
+    const drag = dragScrollRef.current
+    const el = lyricsRef.current
+    if (!drag || !el) return
+    // 内容跟手：指针向下 ⇒ scrollTop 减小，歌词往下走，中央虚线逐行换目标
+    el.scrollTop = drag.startTop - (event.clientY - drag.startY)
+    previewAtCenter()
   }
 
   const onLyricUp = (event: PointerEvent<HTMLDivElement>) => {
     if (!lyricDragRef.current) return
     event.stopPropagation()
     lyricDragRef.current = false
+    dragScrollRef.current = null
     setLyricDragging(false)
     document.body.style.cursor = ''
-    cancelAutoScroll()
     commitPreview()
   }
 
@@ -474,8 +420,8 @@ export function BigScreen({
     const line = lyricLines[index]
     if (!line || !Number.isFinite(line.time)) return
     clearWheelTimer()
-    cancelAutoScroll()
     lyricDragRef.current = false
+    dragScrollRef.current = null
     previewRef.current = null
     setPreviewKind(null)
     setScrub(null)
@@ -866,9 +812,16 @@ export function BigScreen({
                     限宽 660 防止超宽窗里一行拉太长，窄窗字号/行距再降一档。
                     ★ 整块也是进度把手：pointer 拖动按落点选行，wheel 按行步进；
                       预览时只动 scrub（时间行/进度线/高亮同步），松手/停滚才 seek。
-                    ★ 浏览增强：可滚时上下淡出、拖到边缘自动滚、Shift+滚轮纯浏览；
-                      浮标与回中按钮挂在滚动容器外，免得被 mask 一起淡掉。 */}
+                    ★ 浏览增强：可滚时上下淡出、拖动时歌词跟手滚动、Shift+滚轮纯浏览；
+                      落点虚线 / 浮标 / 回中按钮都挂在滚动容器外，不随内容滚也不被 mask 淡掉。 */}
                 <div className="relative flex min-h-0 max-w-[660px] flex-1 flex-col">
+                  {lyricDragging ? (
+                    <div
+                      aria-hidden="true"
+                      data-lyric-drop-line="true"
+                      className="border-accent/70 pointer-events-none absolute left-3 right-3 top-1/2 z-2 -translate-y-1/2 border-t-2 border-dashed"
+                    ></div>
+                  ) : null}
                   {previewKind && scrub !== null ? (
                     <div className="pointer-events-none absolute right-0 top-0 z-2 flex items-center gap-2 rounded-full bg-surface/90 px-2.5 py-1 text-[10.5px] shadow-[var(--tip-shadow)] backdrop-blur-[6px]">
                       <span className="text-accent font-semibold tabular-nums">
@@ -900,14 +853,6 @@ export function BigScreen({
                     onPointerUp={onLyricUp}
                     onPointerCancel={onLyricUp}
                   >
-                    {lyricDragging && dragLineTop !== null ? (
-                      <div
-                        aria-hidden="true"
-                        data-lyric-drop-line="true"
-                        className="border-accent/70 pointer-events-none absolute left-3 right-3 z-1 border-t-2 border-dashed"
-                        style={{ top: dragLineTop }}
-                      ></div>
-                    ) : null}
                     {lyricLines.length > 0 ? (
                       lyricLines.map((line, i) => {
                         const isActive = i === activeIdx
