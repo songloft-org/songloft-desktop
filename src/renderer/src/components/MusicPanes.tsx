@@ -1504,9 +1504,13 @@ export function PlaylistsPane({
         pinned={detail.pinned}
         allNames={cards.map((c) => c.name)}
         onBack={() => setDetailKey(null)}
-        onRename={(name) => {
-          void usePlaylists.getState().rename(detail.pl.id, { name })
-          notify('已重命名为「' + name + '」')
+        onRename={(name, desc) => {
+          // 描述随 rename 一起落库（updatePlaylist 支持 description）；提示由 store 的
+          // toast（已保存）与详情 edSave 的结果提示承担，这里不再重复发
+          void usePlaylists.getState().rename(detail.pl.id, {
+            name,
+            description: desc || undefined
+          })
         }}
         onToggleHide={() => void usePlaylists.getState().setHidden(detail.pl.id, !detail.hid)}
         onTogglePin={() => void usePlaylists.getState().setPinned(detail.pl.id, !detail.pinned)}
