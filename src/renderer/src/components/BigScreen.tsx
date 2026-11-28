@@ -340,7 +340,9 @@ export function BigScreen({
             </div>
           </div>
         </div>
-        <div className="playbar bg-surface border-line border-t relative z-1">
+        {/* 不画 border-t：栏顶的分割线在未播放时（进度 accent 线宽度为 0）会裸露成
+            一条突兀的横线；去掉后控制区与大屏背景一体化，播放时只留 accent 进度线 */}
+        <div className="playbar bg-surface relative z-1">
           <PlayerProgress
             duration={duration}
             position={currentTime}
