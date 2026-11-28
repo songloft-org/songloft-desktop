@@ -380,8 +380,9 @@ export function BigScreen({
   }
 
   return (
-    // 容器声明必须放在 win 外层：容器查询查不到容器自身，挂在 win 上的
-    // 高度降档（@max-[640px]/big:h-...）会永远失效。
+    // 容器声明必须放在 win 外层：容器查询查不到容器自身。
+    // ★ 主窗最小 810×495（main/windows.ts），所以这里只有 @max-[820px]/big 可达；
+    //   560/640 宽度变体在生产中永不触发，已移除。高度自适应交给 clamp(...vh)。
     // h-full：App 里的 overlay 是 absolute inset-0（高度定值），这一层若不给高度
     // 就是 auto，内层 .bigscreen 的 h-full 解析不出来 —— 大屏塌成内容高，底下主界面露出
     <div className="@container/big h-full">
@@ -448,7 +449,7 @@ export function BigScreen({
         </div>
         {/* 滑动手势区：仅封面+信息+歌词；select-none 防拖拽选字，pan-y 保留纵向页面滚动 */}
         <div
-          className="big-main items-center flex flex-1 justify-center min-h-0 px-15 @max-[820px]/big:px-8 @max-[560px]/big:px-5 py-4 @max-[560px]/big:py-3 relative z-1 cursor-grab select-none active:cursor-grabbing [touch-action:pan-y]"
+          className="big-main items-center flex flex-1 justify-center min-h-0 px-15 @max-[820px]/big:px-8 py-4 relative z-1 cursor-grab select-none active:cursor-grabbing [touch-action:pan-y]"
           onPointerDown={onDown}
           onPointerMove={onMove}
           onPointerUp={onUp}
@@ -461,7 +462,7 @@ export function BigScreen({
               h-full 提供确定的高度；max-h 防大窗拉得过长，超限时内容居中。 */}
           <div className="flex h-full max-h-[660px] w-full max-w-[960px] flex-col relative">
             <div
-              className="big-swiper relative z-1 flex w-full flex-1 min-h-0 items-center gap-[clamp(24px,3.6vw,56px)] px-9 py-7 @max-[560px]/big:px-5 @max-[560px]/big:py-5 min-w-0"
+              className="big-swiper relative z-1 flex w-full flex-1 min-h-0 items-center gap-[clamp(24px,3.6vw,56px)] px-9 py-7 min-w-0"
               style={
                 {
                   transform: `translateX(${dragX * 0.18}px)`,
@@ -474,7 +475,7 @@ export function BigScreen({
               <Tooltip content={playing ? '暂停' : '播放'}>
                 <div
                   key={`cover:${track.title}`}
-                  className="big-cover-wrap animate-track-in flex-none relative cursor-pointer h-[clamp(200px,44vh,460px)] @max-[820px]/big:h-[clamp(170px,36vh,320px)] @max-[560px]/big:h-[clamp(150px,30vh,240px)]"
+                  className="big-cover-wrap animate-track-in flex-none relative cursor-pointer h-[clamp(200px,44vh,460px)] @max-[820px]/big:h-[clamp(170px,36vh,320px)]"
                   onClick={() => {
                     if (!swipedRef.current) onToggle()
                   }}
@@ -733,20 +734,20 @@ export function BigScreen({
                 <button
                   /* 激活色挂 .on 变体（同迷你条口径）：裸 text-accent 会被 ICON_BTN 的
                      text-ink-2 按编译顺序压掉 —— 投送中颜色不动就是这个原因 */
-                  className={`${ICON_BTN} [&.on]:text-accent @max-[640px]/big:hidden${dlnaCasting ? ' on' : ''}`}
+                  className={`${ICON_BTN} [&.on]:text-accent${dlnaCasting ? ' on' : ''}`}
                   onClick={openDlnaDialog}
                 >
                   <Icon name="i-cast" />
                 </button>
               </Tooltip>
             </div>
-            <div className="ctrl-right items-end flex flex-col gap-[3px] @max-[640px]/big:items-center">
+            <div className="ctrl-right items-end flex flex-col gap-[3px]">
               {/* 时间行：已播 b 加粗 ink-2；总时长 2026-11-28 用户定稿从 ink-3 提到 ink-2 ——
                   弱灰在深色背景（封面/环境）上几乎看不清 */}
               <div className="time [&_b]:text-ink-2 [&_b]:font-semibold text-ink-2 text-[12px] tabular-nums whitespace-nowrap">
                 <b>{formatDuration(position)}</b> / {formatDuration(duration)}
               </div>
-              <div className="ctrl-right-actions items-center flex gap-1 @max-[640px]/big:hidden">
+              <div className="ctrl-right-actions items-center flex gap-1">
                 <Tooltip content={subtitleOn ? '关闭桌面歌词' : '打开桌面歌词'}>
                   <button
                     className={`${ICON_BTN} cc-on [&.on]:text-accent${subtitleOn ? ' on' : ''}`}
