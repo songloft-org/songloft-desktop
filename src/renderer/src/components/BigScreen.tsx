@@ -264,9 +264,9 @@ export function BigScreen({
               ★ flex 列 + h-full：歌词区要 flex-1 撑满剩余高度自己滚（旧 renderer
               .fullplayer-lyrics 的同款前提 —— 外面得先是 flex 列，那句 flex:1 才有处生效），
               h-full 提供确定的高度；max-h 防大窗拉得过长，超限时内容居中。 */}
-          <div className="flex h-full max-h-[620px] w-full max-w-[880px] flex-col relative">
+          <div className="flex h-full max-h-[660px] w-full max-w-[960px] flex-col relative">
             <div
-              className="big-swiper relative z-1 flex w-full flex-1 min-h-0 items-center gap-[clamp(16px,3vw,48px)] px-9 py-7 @max-[560px]/big:px-5 @max-[560px]/big:py-5 min-w-0"
+              className="big-swiper relative z-1 flex w-full flex-1 min-h-0 items-center gap-[clamp(24px,3.6vw,56px)] px-9 py-7 @max-[560px]/big:px-5 @max-[560px]/big:py-5 min-w-0"
               style={
                 {
                   transform: `translateX(${dragX * 0.18}px)`,
@@ -279,18 +279,18 @@ export function BigScreen({
               <Tooltip content={playing ? '暂停' : '播放'}>
                 <div
                   key={`cover:${track.title}`}
-                  className="big-cover-wrap animate-track-in flex-none relative cursor-pointer h-[clamp(180px,38vh,420px)]"
+                  className="big-cover-wrap animate-track-in flex-none relative cursor-pointer h-[clamp(200px,44vh,460px)] @max-[820px]/big:h-[clamp(170px,36vh,320px)] @max-[560px]/big:h-[clamp(150px,30vh,240px)]"
                   onClick={() => {
                     if (!swipedRef.current) onToggle()
                   }}
                 >
-                  {/* 封面环境投影：accent 光晕垫底，让封面从 stage 上「浮」起来 */}
-                  <div className="bg-accent/25 blur-2xl h-full inset-2 rounded-full scale-95 absolute translate-y-4 w-full"></div>
+                  {/* 封面环境投影：accent 光晕垫底，让封面从背景层上「浮」起来 */}
+                  <div className="bg-accent/30 blur-[38px] h-full inset-2 rounded-full scale-95 absolute translate-y-5 w-full"></div>
                   {/* 封面由**高度**定大小、宽度 aspect-ratio 推出来（旧 renderer
                       .fullplayer-art-box 的口径：min(52vh,100%)）—— 不能宽高都给定值，
-                      窗口一宽就长成柱子。clamp(180px,38vh,420px)：随窗口高度缩放、
-                      下限保小窗可读、上限防溢出 */}
-                  <div className="big-cover [&_svg]:h-full [&_svg]:w-full flex-none aspect-square h-full w-auto overflow-hidden rounded-[14px] shadow-[0_20px_50px_rgba(40,35,80,.25)] relative">
+                      窗口一宽就长成柱子。clamp(200px,44vh,460px)：大窗更聚焦、
+                      小窗用容器查询降档；非方封面由 CoverImg 的 object-cover 居中裁切。 */}
+                  <div className="big-cover [&_svg]:h-full [&_svg]:w-full flex-none aspect-square h-full w-auto overflow-hidden rounded-[16px] ring-1 ring-white/20 shadow-[0_24px_60px_rgba(40,35,80,.28)] relative">
                     <CoverArt />
                     {/* 服务端封面（coverUrl 原始路径 → CoverImg 拼 access_token）；失败回退品牌占位。
                         封面现在能到 ~420px，原图宽度提到 512（旧版满窗口径：大封面要原图级） */}
@@ -302,10 +302,14 @@ export function BigScreen({
                 key={`info:${track.title}`}
                 className="big-info animate-track-in flex h-full min-h-0 flex-1 flex-col min-w-0"
               >
-                {/* 歌名/歌手排版对齐旧 renderer（.fullplayer-title/.fullplayer-sub）：
-                    26px 级 / 字重 650 / 收字距 / 行高 1.25，歌手行 text-2 级 —— 只保留
-                    clamp 的下限与上限（旧版是定值，这里沿用流式缩放的定稿） */}
-                <div className="bt items-center flex gap-2.5 text-ink text-[clamp(20px,2vw,26px)] font-[650] leading-[1.25] tracking-[-0.02em]">
+                {/* 信息层级：细「正在播放」眉标 → 歌名 → 歌手 / 专辑，三级字号与
+                    字重拉开；歌名沿用旧 renderer 的字重 650 / 收字距 / 行高 1.25，
+                    只把 clamp 上限抬到 30px 适配大窗，窄窗再用容器查询降档。 */}
+                <div className="mb-2 flex items-center gap-2 text-[10.5px] font-medium tracking-[0.18em] text-ink-3 uppercase">
+                  <span className="bg-accent h-1.5 w-1.5 rounded-full"></span>
+                  正在播放
+                </div>
+                <div className="bt items-center flex gap-2.5 text-ink text-[clamp(22px,2.2vw,30px)] font-[650] leading-[1.25] tracking-[-0.02em] @max-[820px]/big:text-[clamp(18px,2.6vw,24px)]">
                   {track.title}
                   {playing ? (
                     <span className="eq items-end flex gap-[2.5px] h-3.5" aria-hidden="true">
@@ -315,27 +319,34 @@ export function BigScreen({
                     </span>
                   ) : null}
                 </div>
-                <div className="ba mt-1.5 mb-3 text-ink-2 text-[clamp(12px,1.15vw,14px)]">
+                <div className="ba mt-2 mb-4 text-ink-2 text-[clamp(12px,1.15vw,14px)]">
                   {track.artist} · 专辑 · {track.album}
                 </div>
                 {/* 歌词区：参照旧 renderer FullPlayer —— 撑满剩余高度自己滚
-                    （flex-1 + overflow-y-auto，细滚动条），当前行 accent 放大、
-                    其余弱灰；带翻译行则小字随行。无词时一行占位（旧版是假数据） */}
+                    （flex-1 + overflow-y-auto，细滚动条）。当前行 accent 放大 + 左侧
+                    短标尺；其余行从 ink-3 提到 ink-2，避免糊背景上读不清。
+                    限宽 660 防止超宽窗里一行拉太长，窄窗字号/行距再降一档。 */}
                 <div
                   ref={lyricsRef}
-                  className="big-lyrics scroll flex min-h-0 flex-1 flex-col gap-[clamp(10px,1.1vw,16px)] overflow-y-auto py-1 pr-1"
+                  className="big-lyrics scroll relative flex min-h-0 flex-1 flex-col gap-[clamp(12px,1.2vw,18px)] overflow-y-auto py-1 pr-3 max-w-[660px] @max-[820px]/big:gap-[clamp(9px,1vw,14px)]"
                 >
                   {lyricLines.length > 0 ? (
                     lyricLines.map((line, i) => (
                       <div
                         key={i}
                         data-lyr={i}
-                        className={`bl leading-[1.5] transition-all duration-[200ms] ${
+                        className={`bl relative pl-3 leading-[1.5] transition-all duration-[200ms] ${
                           i === activeIdx
-                            ? 'text-accent text-[clamp(20px,2.8vw,36px)] font-semibold'
-                            : 'text-ink-3 text-[clamp(16px,2.2vw,28px)] opacity-75'
+                            ? 'text-accent text-[clamp(20px,2.8vw,36px)] font-semibold @max-[820px]/big:text-[clamp(18px,3vw,28px)]'
+                            : 'text-ink-2 text-[clamp(16px,2.2vw,28px)] opacity-80 @max-[820px]/big:text-[clamp(14px,2.4vw,22px)]'
                         }`}
                       >
+                        {i === activeIdx ? (
+                          <span
+                            aria-hidden="true"
+                            className="bg-accent absolute left-0 top-1/2 h-[0.9em] w-[2px] -translate-y-1/2 rounded-full"
+                          ></span>
+                        ) : null}
                         {line.text}
                         {line.translation ? (
                           <div className="text-ink-3 text-[0.78em] opacity-80">
@@ -345,7 +356,7 @@ export function BigScreen({
                       </div>
                     ))
                   ) : (
-                    <div className="bl text-ink-3 text-[clamp(16px,2.2vw,28px)] opacity-75">
+                    <div className="bl text-ink-2 text-[clamp(16px,2.2vw,28px)] opacity-80">
                       暂无歌词
                     </div>
                   )}
@@ -392,7 +403,7 @@ export function BigScreen({
               </Tooltip>
               <Tooltip content="播放/暂停">
                 <button
-                  className="play-main [&_.icon]:fill-white [&_.icon]:h-4 [&_.icon]:stroke-none [&_.icon]:w-4 bg-accent text-white grid flex-none h-7.5 hover:bg-accent-strong place-items-center rounded-full w-7.5"
+                  className="play-main [&_.icon]:fill-white [&_.icon]:h-4.5 [&_.icon]:stroke-none [&_.icon]:w-4.5 bg-accent text-white grid flex-none h-8.5 hover:bg-accent-strong place-items-center rounded-full w-8.5 shadow-[0_8px_24px_rgba(124,92,255,.35)]"
                   onClick={onToggle}
                 >
                   <Icon name={playing ? 'i-pause' : 'i-play'} />
@@ -417,7 +428,7 @@ export function BigScreen({
             <div className="ctrl-right items-end flex flex-col gap-[3px] @max-[640px]/big:items-center">
               {/* 时间行：已播 b 加粗 ink-2；总时长 2026-11-28 用户定稿从 ink-3 提到 ink-2 ——
                   弱灰在深色背景（封面/环境）上几乎看不清 */}
-              <div className="time [&_b]:text-ink-2 [&_b]:font-semibold text-ink-2 text-[11px] whitespace-nowrap">
+              <div className="time [&_b]:text-ink-2 [&_b]:font-semibold text-ink-2 text-[12px] tabular-nums whitespace-nowrap">
                 <b>{formatDuration(position)}</b> / {formatDuration(duration)}
               </div>
               <div className="ctrl-right-actions items-center flex gap-1 @max-[640px]/big:hidden">
