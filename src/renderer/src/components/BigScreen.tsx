@@ -692,13 +692,13 @@ export function BigScreen({
           onPointerCancel={onUp}
         >
           {/* 内容直接坐在整窗一体化背景上（2026-11-28 用户定稿：不挂独立蒙版/面板）——
-              这层只是排版容器：限宽限高 + 居中，无任何视觉样式。
+              这层只是排版容器：限宽限高 + 双栏居中，无任何视觉样式。
               ★ flex 列 + h-full：歌词区要 flex-1 撑满剩余高度自己滚（旧 renderer
               .fullplayer-lyrics 的同款前提 —— 外面得先是 flex 列，那句 flex:1 才有处生效），
               h-full 提供确定的高度；max-h 防大窗拉得过长，超限时内容居中。 */}
-          <div className="flex h-full max-h-[660px] w-full max-w-[960px] flex-col relative">
+          <div className="flex h-full max-h-[660px] w-full max-w-[1240px] flex-col relative">
             <div
-              className="big-swiper relative z-1 flex w-full flex-1 min-h-0 items-center gap-[clamp(24px,3.6vw,56px)] px-9 py-7 min-w-0"
+              className="big-swiper relative z-1 grid w-full min-w-0 min-h-0 flex-1 grid-cols-[minmax(0,0.96fr)_minmax(0,1.04fr)] items-center gap-[clamp(36px,6vw,96px)] px-9 py-7"
               style={
                 {
                   transform: `translateX(${dragX * 0.18}px)`,
@@ -713,7 +713,7 @@ export function BigScreen({
                   key={`cover:${track.title}`}
                   role="button"
                   tabIndex={0}
-                  className="big-cover-wrap animate-track-in flex-none relative cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-accent/70 h-[clamp(200px,44vh,460px)] @max-[820px]/big:h-[clamp(170px,36vh,320px)]"
+                  className="big-cover-wrap animate-track-in relative cursor-pointer justify-self-center outline-none focus-visible:ring-2 focus-visible:ring-accent/70 h-[clamp(220px,min(38vh,31vw),410px)] @max-[820px]/big:h-[clamp(180px,min(34vh,30vw),300px)]"
                   onClick={() => {
                     if (!swipedRef.current) onToggle()
                   }}
@@ -728,7 +728,8 @@ export function BigScreen({
                   <div className="bg-accent/30 blur-[38px] h-full inset-2 rounded-full scale-95 absolute translate-y-5 w-full"></div>
                   {/* 封面由**高度**定大小、宽度 aspect-ratio 推出来（旧 renderer
                       .fullplayer-art-box 的口径：min(52vh,100%)）—— 不能宽高都给定值，
-                      窗口一宽就长成柱子。clamp(200px,44vh,460px)：大窗更聚焦、
+                      窗口一宽就长成柱子。clamp(220px,min(38vh,31vw),410px)：
+                      同时受高/宽约束（参考稿 45vh 口径，大窗封顶 410），
                       小窗用容器查询降档；非方封面由 CoverImg 的 object-cover 居中裁切。 */}
                   <div className="big-cover [&_svg]:h-full [&_svg]:w-full flex-none aspect-square h-full w-auto overflow-hidden rounded-[16px] ring-1 ring-white/20 shadow-[0_24px_60px_rgba(40,35,80,.28)] relative">
                     <CoverArt />
