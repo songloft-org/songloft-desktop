@@ -1459,6 +1459,16 @@ export function SettingsPane({
   const scanning = isScanRunning(scan?.status)
   const refreshing = isMetadataRefreshRunning(meta?.status)
   const fpRunning = fpProg?.status === 'running'
+  /**
+   * 后端这台机器能不能算指纹（ffmpeg 带 chromaprint）。缺了它「重试识别」「全量重算」
+   * 点了也是白点 —— 原 renderer 就按这个字段禁用，别只看失败数。
+   * fpStatus 还没读到时按不可用处理：宁可先灰一下，也不要让用户点进一个注定失败的动作。
+   */
+  const fpReady = fpStatus?.chromaprint_available === true
+  /** 分母优先用任务自己的 total（「本次要算几首」），没有再退曲库总数 */
+  const fpTotal = fpProg?.total || fpStatus?.total || 0
+  const fpPercent =
+    fpProg && fpTotal > 0 ? Math.min(100, Math.floor((fpProg.computed * 100) / fpTotal)) : 0
 
   // 进页先各读一次：面板可能比任务晚到，不读就会把「明明在扫」画成空闲
   useEffect(() => {
@@ -2807,7 +2817,15 @@ export function SettingsPane({
               <Row
                 title="重复歌曲检测"
                 tag
-                sub="同一段音频的不同副本指纹相同，靠它才能认出改过名的重复。指纹没算完时检测结果不完整。"
+                sub={
+                  fpRunning
+                    ? `指纹计算中 ${fpPercent}% · 已算 ${fpProg?.computed ?? 0}/${fpTotal}${
+                        fpProg && fpProg.failed > 0 ? ` · 失败 ${fpProg.failed}` : ''
+                      }`
+                    : fpStatus && !fpStatus.chromaprint_available
+                      ? '后端未安装带 chromaprint 的 ffmpeg，算不出指纹 —— 检测重复与重建指纹都不可用'
+                      : '同一段音频的不同副本指纹相同，靠它才能认出改过名的重复。指纹没算完时检测结果不完整。'
+                }
                 extra={
                   <>
                     {/* 全宽变体：四项统计一行排开，与下方全宽按钮组对齐（数字来自指纹状态接口） */}
@@ -3610,7 +3628,8 @@ export function SettingsPane({
               >
                 <button
                   role="menuitem"
-                  disabled={act !== null || (fpStatus?.failed ?? 0) === 0}
+                  disabled={act !== null || !fpReady || (fpStatus?.failed ?? 0) === 0}
+                  title={!fpReady ? '后端缺少 chromaprint，算不出指纹' : undefined}
                   onClick={() => {
                     setDupMenu(null)
                     startFingerprint({ retryFailed: true })
@@ -3633,7 +3652,8 @@ export function SettingsPane({
                 <i className="dup-sep" />
                 <button
                   role="menuitem"
-                  disabled={act !== null}
+                  disabled={act !== null || !fpReady}
+                  title={!fpReady ? '后端缺少 chromaprint，算不出指纹' : undefined}
                   onClick={() => {
                     setDupMenu(null)
                     recomputeAll()
