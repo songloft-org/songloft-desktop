@@ -701,7 +701,12 @@ function songsResponse(url) {
   const q = url.searchParams
   let list = [...SONGS]
   const type = q.get('type')
-  if (type && type !== 'all') list = list.filter((s) => s.type === type)
+  if (type && type !== 'all') {
+    // 多值逗号组合（type=local,remote），与真实后端「按逗号分隔解析」同口径；
+    // 只按单值过滤的话「全部」页签会被滤成 0 首
+    const types = type.split(',')
+    list = list.filter((s) => types.includes(s.type))
+  }
   const keyword = q.get('keyword')
   if (keyword) {
     const k = keyword.toLowerCase()
