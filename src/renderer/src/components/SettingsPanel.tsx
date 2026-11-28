@@ -1637,11 +1637,21 @@ export function SettingsPane({
       .finally(() => setCheckingDup(false))
   }
 
+  /**
+   * 进度 + 统计一起读：任务已经不在跑（刚起跑就收工 / 刚中断）时顺手刷新统计 ——
+   * 否则「已算 N / 失败 N」会停在动手之前的旧数字，而轮询此刻已经停了。
+   */
+  const syncFingerprint = async (client: ApiClient): Promise<void> => {
+    const next = await getFingerprintProgress(client)
+    setFpProg(next)
+    if (next.status !== 'running') setFpStatus(await getFingerprintStatus(client))
+  }
+
   /** 触发一轮指纹计算并立刻把进度接上（重试 / 全量共用） */
   const startFingerprint = (options: { retryFailed?: boolean; recomputeAll?: boolean }) => {
     void runServer('fp', async (client) => {
       await computeFingerprints(client, options)
-      setFpProg(await getFingerprintProgress(client))
+      await syncFingerprint(client)
       return options.recomputeAll
         ? '已开始全量重算 · 重建全部指纹，耗时长'
         : '已开始重试识别 · 只处理上次识别失败的曲目'
@@ -1692,7 +1702,7 @@ export function SettingsPane({
   const cancelFp = () => {
     void runServer('fp-cancel', async (client) => {
       await cancelFingerprintCompute(client)
-      setFpProg(await getFingerprintProgress(client))
+      await syncFingerprint(client)
       return '已请求中断指纹计算'
     })
   }
