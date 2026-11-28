@@ -29,6 +29,12 @@ import type { Track } from '@/lib/data'
 const ICON_BTN =
   'icon-btn [&_.icon]:h-[15px] [&_.icon]:w-[15px] text-ink-2 grid duration-[150ms] h-6.5 hover:bg-surface-2 hover:text-ink place-items-center rounded-md transition-all w-6.5'
 
+/** 「收起大屏」：左上角与左下角（收藏左侧）两处共用同一份外观 ——
+    尺寸 / 悬停底 / 命中区（base.css 里 .exit-big::after 纵向扩到 40px）完全一致，
+    位置不同、动作相同（退场动画 → onBack）。 */
+const EXIT_BTN =
+  'exit-big [&_.icon]:h-3.5 [&_.icon]:w-3.5 text-ink-3 grid duration-[150ms] h-6.5 hover:bg-[rgba(127,119,221,.1)] hover:text-accent place-items-center rounded-md transition-all w-6.5'
+
 /** 无障碍：系统开了「减少动态效果」时，退场与歌词滚动同步退化为即时完成 */
 const reducedMotion = (): boolean =>
   typeof window !== 'undefined' &&
@@ -738,11 +744,8 @@ export function BigScreen({
         <div className="big-top items-center flex justify-between px-5 py-3.5 relative z-1">
           {/* 退出大屏（2026-11-28 用户定稿：只留图标）—— 文字收进 Tooltip，
               尺寸/悬停对齐 ICON_BTN 口径，交互（退场动画 → onBack）原样 */}
-          <Tooltip content="退出大屏">
-            <button
-              className="exit-big [&_.icon]:h-3.5 [&_.icon]:w-3.5 text-ink-3 grid duration-[150ms] h-6.5 hover:bg-[rgba(127,119,221,.1)] hover:text-accent place-items-center rounded-md transition-all w-6.5"
-              onClick={exit}
-            >
+          <Tooltip content="收起大屏">
+            <button className={EXIT_BTN} onClick={exit}>
               <Icon name="i-chev-down" />
             </button>
           </Tooltip>
@@ -1122,6 +1125,14 @@ export function BigScreen({
           />
           <div className="ctrl-row [&_.icon-btn]:h-6.5 [&_.icon-btn]:w-6.5 items-center grid gap-3 grid-cols-[1fr_auto_1fr] h-14 pb-0 pt-1.5 px-4">
             <div className="ctrl-left items-center flex gap-2.5 min-w-0">
+              {/* 左下角「收起」：与左上角那颗同一份外观与动作（EXIT_BTN），
+                  摆在收藏左边 —— 收起是「离开这个页面」的动作，跟收藏一起放左边，
+                  右侧留给音量 / 桌面歌词这些「页面内」的开关 */}
+              <Tooltip content="收起大屏">
+                <button className={EXIT_BTN} onClick={exit}>
+                  <Icon name="i-chev-down" />
+                </button>
+              </Tooltip>
               <Tooltip content="喜欢">
                 <button
                   className={`${ICON_BTN} heart [&.on]:text-accent [&.on_.icon]:fill-current${liked ? ' on' : ''}`}
