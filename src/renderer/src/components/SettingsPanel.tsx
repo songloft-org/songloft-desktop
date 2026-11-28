@@ -571,18 +571,22 @@ function FailedFingerprintsModal({
             </p>
             <div className="mt-0 max-h-[46vh] overflow-y-auto pr-1">
               {items.map((item) => (
-                <div key={item.id} className="mb-2 last:mb-0">
-                  <div className="truncate text-[12.5px] text-ink">
+                /* 三行一组的行距：标题自带 1.5 行高，元数据两行各自加 3px 上距 ——
+                   原来全走 body 的 1.4 且零间隔，三行糊成一团（2026-11-28 反馈） */
+                <div key={item.id} className="mb-3 last:mb-0">
+                  <div className="truncate text-[12.5px] leading-[1.5] text-ink">
                     {item.title}
                     {item.artist ? <span className="text-ink-3"> — {item.artist}</span> : null}
                   </div>
-                  <div className="truncate text-[11px] text-ink-3">
+                  <div className="mt-[3px] truncate text-[11px] leading-[1.5] text-ink-3">
                     {item.file_path}
                     {item.attempted_at > 0
                       ? ` · ${formatRelative(unixSecondsToIso(item.attempted_at))}`
                       : ''}
                   </div>
-                  <div className="text-danger truncate text-[11px]">{item.error || '未知原因'}</div>
+                  <div className="mt-[3px] text-danger truncate text-[11px] leading-[1.5]">
+                    {item.error || '未知原因'}
+                  </div>
                 </div>
               ))}
             </div>
