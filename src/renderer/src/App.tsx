@@ -619,6 +619,7 @@ export function App() {
                         active={pane === 'home'}
                         onRandom={playRandom}
                         onNavigate={(next) => setPane(next)}
+                        onOpenPlaylist={openPlaylist}
                       />
                     </div>
                   ) : null}
