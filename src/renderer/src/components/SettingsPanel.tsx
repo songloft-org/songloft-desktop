@@ -2,6 +2,7 @@ import { Fragment, useCallback, useEffect, useRef, useState, type ReactNode } fr
 import { createPortal } from 'react-dom'
 import { Switch } from '@headlessui/react'
 import {
+  cancelFingerprintCompute,
   checkServerUpgrade,
   cleanCache,
   cleanMissingSongs,
@@ -1680,6 +1681,18 @@ export function SettingsPane({
     startFingerprint({ retryFailed: true })
   }
 
+  /**
+   * 中断指纹计算：后端把运行态置 cancelled，不保证立刻停 —— 下一帧轮询读到非 running
+   * 才会把按钮区换回来，所以这里只负责发请求 + 把进度读回来（同 startFingerprint）。
+   */
+  const cancelFp = () => {
+    void runServer('fp-cancel', async (client) => {
+      await cancelFingerprintCompute(client)
+      setFpProg(await getFingerprintProgress(client))
+      return '已请求中断指纹计算'
+    })
+  }
+
   const exportPlaylistsToFile = () => {
     void runServer('export', async (client) => {
       const data = await exportPlaylists(client)
@@ -2827,60 +2840,85 @@ export function SettingsPane({
                       : '同一段音频的不同副本指纹相同，靠它才能认出改过名的重复。指纹没算完时检测结果不完整。'
                 }
                 extra={
-                  <>
-                    {/* 全宽变体：四项统计一行排开，与下方全宽按钮组对齐（数字来自指纹状态接口） */}
-                    <div className="lib-stat wide">
-                      <div>
-                        <span>本地歌曲</span>
-                        <b>{fpStatus ? fpStatus.total : '—'}</b>
-                      </div>
-                      <div>
-                        <span>已算指纹</span>
-                        <b>{fpStatus ? fpStatus.computed : '—'}</b>
-                      </div>
-                      <div>
-                        <span>待计算</span>
-                        <b>{fpStatus ? fpStatus.missing : '—'}</b>
-                      </div>
-                      <div>
-                        <span>失败</span>
-                        <b className={fpStatus && fpStatus.failed > 0 ? 'bad' : ''}>
-                          {fpStatus ? fpStatus.failed : '—'}
-                        </b>
-                      </div>
-                    </div>
-                    <div className="lib-btns split">
-                      <button
-                        className="lib-primary join"
-                        disabled={checkingDup || act !== null}
-                        onClick={checkDup}
+                  fpRunning ? (
+                    /* 跑起来就换成进度条 + 中断：「检测重复」此刻结果不可信，菜单里的
+                       重试/重算也没意义 —— 整组收起来（口径同「扫描进度」那一行） */
+                    <>
+                      <div
+                        className="lib-prog"
+                        role="progressbar"
+                        aria-valuenow={fpPercent}
+                        aria-valuemin={0}
+                        aria-valuemax={100}
                       >
-                        <Icon
-                          name="i-fingerprint"
-                          className={`h-3 w-3${checkingDup ? ' animate-spin' : ''}`}
-                        />
-                        检测重复
-                      </button>
-                      <Tooltip content="更多检测选项">
+                        <i style={{ width: `${fpPercent}%` }}></i>
+                      </div>
+                      <div className="lib-btns">
                         <button
-                          ref={dupCaretRef}
-                          className={`lib-caret${dupMenu ? ' open' : ''}`}
-                          aria-label="更多检测选项"
-                          aria-expanded={!!dupMenu}
-                          onClick={() => {
-                            if (dupMenu) {
-                              setDupMenu(null)
-                              return
-                            }
-                            const r = dupCaretRef.current!.getBoundingClientRect()
-                            setDupMenu({ x: r.right, y: r.bottom + 4 })
-                          }}
+                          className="btn-soft w-full"
+                          disabled={act !== null}
+                          onClick={cancelFp}
                         >
-                          <Icon name="i-chev-down" className="h-3 w-3" />
+                          {act === 'fp-cancel' ? '正在中断…' : '中断计算'}
                         </button>
-                      </Tooltip>
-                    </div>
-                  </>
+                      </div>
+                    </>
+                  ) : (
+                    <>
+                      {/* 全宽变体：四项统计一行排开，与下方全宽按钮组对齐（数字来自指纹状态接口） */}
+                      <div className="lib-stat wide">
+                        <div>
+                          <span>本地歌曲</span>
+                          <b>{fpStatus ? fpStatus.total : '—'}</b>
+                        </div>
+                        <div>
+                          <span>已算指纹</span>
+                          <b>{fpStatus ? fpStatus.computed : '—'}</b>
+                        </div>
+                        <div>
+                          <span>待计算</span>
+                          <b>{fpStatus ? fpStatus.missing : '—'}</b>
+                        </div>
+                        <div>
+                          <span>失败</span>
+                          <b className={fpStatus && fpStatus.failed > 0 ? 'bad' : ''}>
+                            {fpStatus ? fpStatus.failed : '—'}
+                          </b>
+                        </div>
+                      </div>
+                      <div className="lib-btns split">
+                        <button
+                          className="lib-primary join"
+                          disabled={checkingDup || act !== null}
+                          onClick={checkDup}
+                        >
+                          <Icon
+                            name="i-fingerprint"
+                            className={`h-3 w-3${checkingDup ? ' animate-spin' : ''}`}
+                          />
+                          检测重复
+                        </button>
+                        <Tooltip content="更多检测选项">
+                          <button
+                            ref={dupCaretRef}
+                            className={`lib-caret${dupMenu ? ' open' : ''}`}
+                            aria-label="更多检测选项"
+                            aria-expanded={!!dupMenu}
+                            onClick={() => {
+                              if (dupMenu) {
+                                setDupMenu(null)
+                                return
+                              }
+                              const r = dupCaretRef.current!.getBoundingClientRect()
+                              setDupMenu({ x: r.right, y: r.bottom + 4 })
+                            }}
+                          >
+                            <Icon name="i-chev-down" className="h-3 w-3" />
+                          </button>
+                        </Tooltip>
+                      </div>
+                    </>
+                  )
                 }
               />
             </div>
