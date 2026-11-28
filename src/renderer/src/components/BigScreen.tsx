@@ -197,7 +197,12 @@ export function BigScreen({
   /* 拖动落点提示：一条水平虚线，压在目标行的上边界。
      上边界正好是 lineIndexAtY 的切换点，所以「虚线指到哪」与「松手会跳到哪」一致。 */
   const [dragLineTop, setDragLineTop] = useState<number | null>(null)
-  const updateDragLine = (index: number) => {
+  const dragLineTimerRef = useRef<number | null>(null)
+  const clearDragLineTimer = () => {
+    if (dragLineTimerRef.current !== null) window.clearTimeout(dragLineTimerRef.current)
+    dragLineTimerRef.current = null
+  }
+  const updateDragLine = (index: number, settle = true) => {
     const el = lyricsRef.current
     const row = el?.querySelector<HTMLElement>(`[data-lyr="${index}"]`)
     if (!el || !row) {
@@ -209,6 +214,14 @@ export function BigScreen({
     const gap = Number.parseFloat(window.getComputedStyle(el).rowGap)
     const half = Number.isFinite(gap) && gap > 0 ? gap / 2 : 4
     setDragLineTop(Math.max(0, row.offsetTop - half))
+    if (!settle) return
+    // 高亮行字号带 200ms 过渡，过渡完行位置会挪一点；等它落定再量一次，
+    // 虚线才不会压在文字上。拖动结束/切歌会取消这个补量。
+    clearDragLineTimer()
+    dragLineTimerRef.current = window.setTimeout(() => {
+      dragLineTimerRef.current = null
+      if (lyricDragRef.current && previewRef.current?.index === index) updateDragLine(index, false)
+    }, 240)
   }
 
   const clearWheelTimer = () => {
@@ -263,6 +276,7 @@ export function BigScreen({
     const preview = previewRef.current
     if (!preview) return
     clearWheelTimer()
+    clearDragLineTimer()
     wheelAccRef.current = 0
     previewRef.current = null
     setPreviewKind(null)
@@ -301,6 +315,7 @@ export function BigScreen({
   // 切歌 / 卸载时丢弃未提交的预览，免得旧歌的时间被 seek 到新歌上。
   useEffect(() => {
     clearWheelTimer()
+    clearDragLineTimer()
     cancelAutoScroll()
     wheelAccRef.current = 0
     previewRef.current = null
@@ -331,6 +346,7 @@ export function BigScreen({
   useEffect(
     () => () => {
       if (wheelTimerRef.current !== null) window.clearTimeout(wheelTimerRef.current)
+      if (dragLineTimerRef.current !== null) window.clearTimeout(dragLineTimerRef.current)
       if (autoScrollTimerRef.current !== null) window.clearInterval(autoScrollTimerRef.current)
       document.body.style.cursor = ''
     },
