@@ -36,7 +36,7 @@ const reducedMotion = (): boolean =>
 const motionScroll = (behavior: ScrollBehavior): ScrollBehavior =>
   reducedMotion() ? 'instant' : behavior
 
-/** 歌词区悬浮胶囊（预览时间浮标 / 回到当前行）共用外观：磨砂底 + 细描边 + 入场动画 */
+/** 歌词区悬浮胶囊（回到当前行）外观：磨砂底 + 细描边 + 入场动画 */
 const LYRIC_PILL =
   'bg-surface/90 border border-line text-ink-2 rounded-full shadow-[var(--tip-shadow)] backdrop-blur-[6px] animate-tip'
 
@@ -206,13 +206,12 @@ export function BigScreen({
   const previewRef = useRef<LyricPreview | null>(null)
   const lyricDragRef = useRef(false)
   // 拖动期间改用 pointer 手势：State 而非只改 ref，容器 class 要跟着重绘；
-  // body 上再兜一层，指针移出歌词区（或掠过浮标）时也保持手掌。
+  // body 上再兜一层，指针移出歌词区（或掠过回中按钮）时也保持手掌。
   const [lyricDragging, setLyricDragging] = useState(false)
   /** 拖动起点：按下时的指针 Y 与 scrollTop，之后按位移滚列表 */
   const dragScrollRef = useRef<{ startY: number; startTop: number } | null>(null)
   const wheelAccRef = useRef(0)
   const wheelTimerRef = useRef<number | null>(null)
-  const [previewKind, setPreviewKind] = useState<LyricPreviewKind | null>(null)
   const activeIdxRef = useRef(activeIdx)
   const lyricLinesRef = useRef(lyricLines)
   activeIdxRef.current = activeIdx
@@ -280,7 +279,6 @@ export function BigScreen({
     if (!line || !Number.isFinite(line.time)) return
     const time = duration > 0 ? Math.min(line.time, duration) : Math.max(0, line.time)
     previewRef.current = { index, time, kind }
-    setPreviewKind(kind)
     setScrub(time)
     if (center) {
       clearCenterTimer()
@@ -295,7 +293,6 @@ export function BigScreen({
     clearWheelTimer()
     wheelAccRef.current = 0
     previewRef.current = null
-    setPreviewKind(null)
     const line = lyricLinesRef.current[preview.index]
     if (line && Number.isFinite(line.time)) {
       seek(duration > 0 ? Math.min(line.time, duration) : Math.max(0, line.time))
@@ -344,7 +341,6 @@ export function BigScreen({
     clearCenterTimer()
     wheelAccRef.current = 0
     previewRef.current = null
-    setPreviewKind(null)
     setScrub(null)
     manualScrollRef.current = false
     setShowBackToCurrent(false)
@@ -393,7 +389,6 @@ export function BigScreen({
         wheelAccRef.current = 0
         if (previewRef.current) {
           previewRef.current = null
-          setPreviewKind(null)
           setScrub(null)
         }
         manualScrollRef.current = true
@@ -495,7 +490,6 @@ export function BigScreen({
     lyricDragRef.current = false
     dragScrollRef.current = null
     previewRef.current = null
-    setPreviewKind(null)
     setScrub(null)
     manualScrollRef.current = false
     seek(duration > 0 ? Math.min(line.time, duration) : Math.max(0, line.time))
@@ -544,7 +538,6 @@ export function BigScreen({
     clearCenterTimer()
     wheelAccRef.current = 0
     previewRef.current = null
-    setPreviewKind(null)
     setScrub(null)
     manualScrollRef.current = false
     // 用界面上正在高亮的那行，不用 currentTime 重算：回中的目标必须和用户看到的「当前行」一致
@@ -889,9 +882,9 @@ export function BigScreen({
                     字号比例：当前行 38 / 非当前行 25（≈1.5 倍）把焦点压到正在唱的那句，
                     译文 0.62em、音译 0.56em 依次退一级，不再和正文抢视线。
                     ★ 整块也是进度把手：pointer 拖动按落点选行，wheel 按行步进；
-                      预览时只动 scrub（时间行/进度线/高亮同步），松手/停滚才 seek。
+                      预览时只动 scrub（进度线/高亮同步，不弹时间浮标），松手/停滚才 seek。
                     ★ 浏览增强：可滚时上下淡出、拖动时歌词跟手滚动、Shift+滚轮纯浏览；
-                      落点虚线 / 浮标 / 回中按钮都挂在滚动容器外，不随内容滚也不被 mask 淡掉。 */}
+                      落点虚线 / 回中按钮都挂在滚动容器外，不随内容滚也不被 mask 淡掉。 */}
                 <div className="relative flex min-h-0 max-w-[720px] flex-1 flex-col">
                   {lyricDragging ? (
                     <div
@@ -899,19 +892,6 @@ export function BigScreen({
                       data-lyric-drop-line="true"
                       className="border-accent/70 pointer-events-none absolute left-0 right-3 top-1/2 z-2 -translate-y-1/2 border-t-2 border-dashed"
                     ></div>
-                  ) : null}
-                  {previewKind && scrub !== null ? (
-                    <div
-                      className={`${LYRIC_PILL} pointer-events-none absolute right-0 top-0 z-2 flex items-center gap-2 px-2.5 py-1 text-[10.5px]`}
-                    >
-                      <span className="text-accent font-semibold tabular-nums">
-                        {formatDuration(scrub)}
-                      </span>{' '}
-                      <span className="text-ink-3 tabular-nums">/ {formatDuration(duration)}</span>
-                      <span className="text-ink-3">
-                        {previewKind === 'pointer' ? '松手跳转' : '停滚跳转'}
-                      </span>
-                    </div>
                   ) : null}
                   <div
                     ref={lyricsRef}
