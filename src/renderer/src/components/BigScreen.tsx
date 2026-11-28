@@ -3,6 +3,7 @@ import { CoverArt, Icon } from './ui/Icon'
 import { CoverImg } from './ui/CoverImg'
 import { MODES } from './PlayerBar'
 import { PlayerProgress } from './PlayerProgress'
+import { QueuePanel, type QueueRow } from './QueuePanel'
 import { Slider } from './ui/Slider'
 import { Tooltip } from './ui/Tooltip'
 import { formatDuration, sec } from '@/lib/format'
@@ -43,7 +44,13 @@ export function BigScreen({
   onLike,
   mode,
   onMode,
-  onBack
+  onBack,
+  queue,
+  curIdx,
+  onPlayIdx,
+  onRemoveIdx,
+  subtitleOn,
+  onSubtitle
 }: {
   track: Track
   playing: boolean
@@ -55,10 +62,18 @@ export function BigScreen({
   mode: number
   onMode: () => void
   onBack?: () => void
+  queue?: Track[]
+  curIdx?: number
+  onPlayIdx?: (i: number) => void
+  onRemoveIdx?: (i: number) => void
+  subtitleOn?: boolean
+  onSubtitle?: () => void
 }) {
   // —— 进出场：closing 态挂退场动画类，播完再回落；closingRef 防 Esc 连按重入
   const [closing, setClosing] = useState(false)
   const closingRef = useRef(false)
+  // 队列浮层：与主播放条同款 QueuePanel，打开期间 Esc / 点外 / 切歌都要收起
+  const [queueOpen, setQueueOpen] = useState(false)
 
   /*
    * 进度 / 时间 / 音量（接真播放状态）：与播放条同一套口径 —— scrub 本地持有、
@@ -177,7 +192,21 @@ export function BigScreen({
     previewRef.current = null
     setPreviewKind(null)
     setScrub(null)
+    // 切歌后队列面板里的「当前行」已经变了，收起免得留着旧高亮误导
+    setQueueOpen(false)
   }, [track.title])
+
+  // 队列浮层点外收起；按钮自身带 .queue-btn，别在打开那一下把自己关掉
+  useEffect(() => {
+    if (!queueOpen) return
+    const onDocDown = (event: globalThis.PointerEvent) => {
+      const target = event.target as HTMLElement | null
+      if (target?.closest('.bs-queue-pop, .queue-btn')) return
+      setQueueOpen(false)
+    }
+    document.addEventListener('pointerdown', onDocDown)
+    return () => document.removeEventListener('pointerdown', onDocDown)
+  }, [queueOpen])
   useEffect(
     () => () => {
       if (wheelTimerRef.current !== null) window.clearTimeout(wheelTimerRef.current)
@@ -295,13 +324,20 @@ export function BigScreen({
   }
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      // DLNA 框开着时 Esc 归它（DlnaDialog 自己监听 document 关框），别把大屏一起退了
-      if (e.key === 'Escape' && !dlnaDialogOpen) exit()
+      if (e.key !== 'Escape') return
+      // Esc 优先级：队列浮层 → DLNA 对话框 → 退出大屏。
+      // DLNA 框自己监听 document 关框，别把大屏一起退了。
+      if (queueOpen) {
+        setQueueOpen(false)
+        return
+      }
+      if (dlnaDialogOpen) return
+      exit()
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [dlnaDialogOpen])
+  }, [dlnaDialogOpen, queueOpen])
 
   // —— 滑动切歌：pointerdown 起点记 ref，move 更新 dragX 让封面+信息跟手；
   //    up 时过阈值则按方向切歌（dx<0 左滑=下一首），swipedRef 短暂置位挡掉同一次操作的 click
@@ -621,6 +657,29 @@ export function BigScreen({
             </div>
           </div>
         </div>
+        {/* 队列浮层：右侧贴控制栏展开，复用主播放条同款 QueuePanel。
+            Esc / 点外 / 切歌都会收起；行点击直接切歌并关闭，避免继续遮歌词。 */}
+        {queueOpen && queue ? (
+          <div className="bs-queue-pop absolute bottom-[68px] right-5 z-3">
+            <QueuePanel
+              headTop
+              rows={queue.map((t, i): QueueRow => ({
+                idx: String(i + 1).padStart(2, '0'),
+                tt: t.title,
+                dur: t.duration,
+                cur: i === curIdx,
+                cv: t.coverUrl ?? null,
+                artist: t.artist
+              }))}
+              onRowClick={(i) => {
+                onPlayIdx?.(i)
+                setQueueOpen(false)
+              }}
+              onRemove={onRemoveIdx}
+              onClose={() => setQueueOpen(false)}
+            />
+          </div>
+        ) : null}
         {/* 不画 border-t：栏顶的分割线在未播放时（进度 accent 线宽度为 0）会裸露成
             一条突兀的横线；去掉后控制区与大屏背景一体化，播放时只留 accent 进度线 */}
         <div className="playbar bg-surface relative z-1">
@@ -688,13 +747,21 @@ export function BigScreen({
                 <b>{formatDuration(position)}</b> / {formatDuration(duration)}
               </div>
               <div className="ctrl-right-actions items-center flex gap-1 @max-[640px]/big:hidden">
-                <Tooltip content="桌面歌词">
-                  <button className={`${ICON_BTN} cc-on text-accent`}>
+                <Tooltip content={subtitleOn ? '关闭桌面歌词' : '打开桌面歌词'}>
+                  <button
+                    className={`${ICON_BTN} cc-on [&.on]:text-accent${subtitleOn ? ' on' : ''}`}
+                    aria-pressed={subtitleOn ?? false}
+                    onClick={onSubtitle}
+                  >
                     <Icon name="i-cc" />
                   </button>
                 </Tooltip>
-                <Tooltip content="队列">
-                  <button className={ICON_BTN}>
+                <Tooltip content={`播放队列（${queue?.length ?? 0} 首）`}>
+                  <button
+                    className={`${ICON_BTN} queue-btn [&.on]:text-accent${queueOpen ? ' on' : ''}`}
+                    aria-pressed={queueOpen}
+                    onClick={() => setQueueOpen((v) => !v)}
+                  >
                     <Icon name="i-queue" />
                   </button>
                 </Tooltip>

@@ -725,6 +725,12 @@ export function App() {
                 mode={mode}
                 onMode={onMode}
                 onBack={() => setFullPlayer(false)}
+                queue={queue}
+                curIdx={curIdx}
+                onPlayIdx={onPlayIdx}
+                onRemoveIdx={onRemoveIdx}
+                subtitleOn={subtitleWinOpen}
+                onSubtitle={() => void window.songloft.subtitle.setOpen(!subtitleWinOpen)}
               />
             </div>
           ) : null}
