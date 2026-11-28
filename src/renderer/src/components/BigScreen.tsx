@@ -696,10 +696,11 @@ export function BigScreen({
               ★ flex 列 + h-full：歌词区要 flex-1 撑满剩余高度自己滚（旧 renderer
               .fullplayer-lyrics 的同款前提 —— 外面得先是 flex 列，那句 flex:1 才有处生效），
               h-full 提供确定的高度；max-h 防大窗拉得过长，超限时内容居中。 */}
-          <div className="flex h-full max-h-[660px] w-full max-w-[1240px] flex-col relative">
-            {/* 双栏网格对齐参考项目：封面列略窄、歌词列略宽；间距与内边距按容器宽度收放 */}
+          <div className="flex h-full max-h-[760px] w-full max-w-[1240px] flex-col relative">
+            {/* 双栏网格对齐参考项目：封面列略窄、歌词列略宽；间距与内边距按容器宽度收放。
+                上下留白随窗口高度 clamp(12px,3vh,28px)：495px 矮窗收到 15px，把高度让给歌词 */}
             <div
-              className="big-swiper relative z-1 grid w-full min-w-0 min-h-0 flex-1 grid-cols-[minmax(0,0.96fr)_minmax(0,1.04fr)] items-center gap-[clamp(36px,6vw,96px)] px-9 py-7 @max-[1000px]/big:gap-[clamp(28px,4vw,56px)] @max-[1000px]/big:px-7 @max-[820px]/big:grid-cols-[minmax(0,1fr)_minmax(0,1.1fr)] @max-[820px]/big:gap-5 @max-[820px]/big:px-5 @max-[820px]/big:py-4"
+              className="big-swiper relative z-1 grid w-full min-w-0 min-h-0 flex-1 grid-cols-[minmax(0,0.96fr)_minmax(0,1.04fr)] items-center gap-[clamp(36px,6vw,96px)] px-9 py-[clamp(12px,3vh,28px)] @max-[1000px]/big:gap-[clamp(28px,4vw,56px)] @max-[1000px]/big:px-7 @max-[820px]/big:grid-cols-[minmax(0,1fr)_minmax(0,1.1fr)] @max-[820px]/big:gap-5 @max-[820px]/big:px-5 @max-[820px]/big:py-4"
               style={
                 {
                   transform: `translateX(${dragX * 0.18}px)`,
@@ -714,7 +715,7 @@ export function BigScreen({
                   key={`cover:${track.title}`}
                   role="button"
                   tabIndex={0}
-                  className="big-cover-wrap animate-track-in relative cursor-pointer justify-self-center outline-none focus-visible:ring-2 focus-visible:ring-accent/70 h-[clamp(220px,min(38vh,31vw),410px)] @max-[820px]/big:h-[clamp(180px,min(34vh,30vw),300px)]"
+                  className="big-cover-wrap animate-track-in relative cursor-pointer justify-self-center outline-none focus-visible:ring-2 focus-visible:ring-accent/70 h-[clamp(170px,min(38vh,31vw),410px)] @max-[820px]/big:h-[clamp(160px,min(34vh,30vw),300px)]"
                   onClick={() => {
                     if (!swipedRef.current) onToggle()
                   }}
@@ -729,8 +730,9 @@ export function BigScreen({
                   <div className="bg-accent/30 blur-[38px] h-full inset-2 rounded-full scale-95 absolute translate-y-5 w-full"></div>
                   {/* 封面由**高度**定大小、宽度 aspect-ratio 推出来（旧 renderer
                       .fullplayer-art-box 的口径：min(52vh,100%)）—— 不能宽高都给定值，
-                      窗口一宽就长成柱子。clamp(220px,min(38vh,31vw),410px)：
+                      窗口一宽就长成柱子。clamp(170px,min(38vh,31vw),410px)：
                       同时受高/宽约束（参考稿 45vh 口径，大窗封顶 410），
+                      下限压到 170 让 495px 矮窗也放得下信息块 + 歌词，
                       小窗用容器查询降档；非方封面由 CoverImg 的 object-cover 居中裁切。 */}
                   <div className="big-cover [&_svg]:h-full [&_svg]:w-full flex-none aspect-square h-full w-auto overflow-hidden rounded-[16px] ring-1 ring-white/20 shadow-[0_24px_60px_rgba(40,35,80,.28)] relative">
                     <CoverArt />
@@ -742,12 +744,14 @@ export function BigScreen({
               </Tooltip>
               <div
                 key={`info:${track.title}`}
-                className="big-info animate-track-in flex h-full min-h-0 flex-1 flex-col min-w-0"
+                className="big-info animate-track-in flex h-full min-h-0 flex-1 flex-col min-w-0 pl-3"
               >
                 {/* 信息层级：细「正在播放」眉标 → 歌名 → 歌手 / 专辑，三级字号与
                     字重拉开；歌名沿用旧 renderer 的字重 650 / 收字距 / 行高 1.25，
                     只把 clamp 上限抬到 30px 适配大窗，窄窗再用容器查询降档。
-                    歌名/歌手单行截断，长元数据不再把歌词往下挤。 */}
+                    歌名/歌手单行截断，长元数据不再把歌词往下挤。
+                    ★ big-info 整块 pl-3 + 歌词容器 -ml-3 抵消：眉标/歌名/歌手与歌词
+                      文字落在同一条左缘线（歌词行的 12px 留给当前行标尺）。 */}
                 <div className="mb-2 flex items-center gap-2 text-[10px] font-medium tracking-[0.2em] text-ink-3/85 uppercase">
                   <span className="bg-accent h-1.5 w-1.5 rounded-full"></span>
                   正在播放
@@ -820,7 +824,7 @@ export function BigScreen({
                       预览时只动 scrub（时间行/进度线/高亮同步），松手/停滚才 seek。
                     ★ 浏览增强：可滚时上下淡出、拖动时歌词跟手滚动、Shift+滚轮纯浏览；
                       落点虚线 / 浮标 / 回中按钮都挂在滚动容器外，不随内容滚也不被 mask 淡掉。 */}
-                <div className="relative flex min-h-0 max-w-[720px] flex-1 flex-col">
+                <div className="relative -ml-3 flex min-h-0 max-w-[720px] flex-1 flex-col">
                   {lyricDragging ? (
                     <div
                       aria-hidden="true"
