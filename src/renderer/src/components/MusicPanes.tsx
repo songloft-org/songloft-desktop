@@ -27,6 +27,7 @@ import {
 } from '@/state/usePlaylists'
 import { useSettings } from '@/state/useSettings'
 import { usePlayer } from '@/state/usePlayer'
+import { toast as pushToast } from '@/state/useToasts'
 import { CoverImg } from './ui/CoverImg'
 import { Icon } from './ui/Icon'
 import { Tooltip } from './ui/Tooltip'
@@ -335,7 +336,6 @@ export function LibraryPane({ active = true }: { active?: boolean }) {
   // 行内红心读真实收藏集合（usePlaylists.favoriteIds；loadFavorites 在会话就绪后同步）
   const favoriteIds = usePlaylists((s) => s.favoriteIds)
   const favs = useMemo(() => new Set(Array.from(favoriteIds, String)), [favoriteIds])
-  const [toast, setToast] = useState('')
   const [menu, setMenu] = useState<{ id: string; rect: DOMRect } | null>(null)
   const [delCtx, setDelCtx] = useState<{ id: string } | null>(null)
   const [wipe, setWipe] = useState(false)
@@ -392,11 +392,9 @@ export function LibraryPane({ active = true }: { active?: boolean }) {
     setRadNew('')
   }, [radNew])
 
-  const notify = (msg: string) => {
-    setToast(msg)
-    window.clearTimeout((notify as unknown as { t?: number }).t)
-    ;(notify as unknown as { t?: number }).t = window.setTimeout(() => setToast(''), 1500)
-  }
+  // 提示统一走全局 ToastHost（右上角、随主题明暗、3 秒自动关）：原来各 pane 自己
+  // 存一份 state + 1.5s 定时器 + 底部居中的黑色 .toast，四处重复。文案与调用时机不变。
+  const notify = (msg: string) => pushToast(msg)
 
   // ── 服务器曲库：真数据源（getSongs 远端分页） ──────────────────────────────
   // 子标签 → type 组合：「全部」= 本地+网络（多值逗号排掉电台），本地/网络单值
@@ -1280,9 +1278,6 @@ export function LibraryPane({ active = true }: { active?: boolean }) {
       {radOpen ? (
         <AddRadioModal stations={stations} onAdd={addRadio} onClose={() => setRadOpen(false)} />
       ) : null}
-      <div className={`toast${toast ? ' on' : ''}`} role="status">
-        {toast}
-      </div>
     </div>
   )
 }
@@ -1309,7 +1304,6 @@ export function PlaylistsPane({
     if (openReq) setDetailKey(String(openReq.id))
   }, [openReq])
   const [selected, setSelected] = useState<Set<number>>(new Set())
-  const [toast, setToast] = useState('')
   const [plMenu, setPlMenu] = useState<{
     key: string
     name: string
@@ -1339,11 +1333,7 @@ export function PlaylistsPane({
   }, [renaming])
   const renamingInputRef = useRef<HTMLInputElement>(null)
 
-  const notify = (msg: string) => {
-    setToast(msg)
-    window.clearTimeout((notify as unknown as { t?: number }).t)
-    ;(notify as unknown as { t?: number }).t = window.setTimeout(() => setToast(''), 1500)
-  }
+  const notify = (msg: string) => pushToast(msg)
 
   // ⋯ 菜单开合与定位统一走 rmenu.ts：⋯ 右对齐 anchor / 右键鼠标点锚，夹在面板内而不是只夹视口（原稿 pmOpen 规则）
   // 注意：必须在 if (detail) 提前返回之前调用，否则进详情后 hooks 数量变化会卸载整树
@@ -1941,9 +1931,6 @@ export function PlaylistsPane({
             )
           })()
         : null}
-      <div className={`toast${toast ? ' on' : ''}`} role="status">
-        {toast}
-      </div>
     </div>
   )
 }
@@ -1962,7 +1949,6 @@ export function LikedPane({ active = true }: { active?: boolean }) {
   const [dimLast, setDimLast] = useState('artist')
   const [entry, setEntry] = useState('')
   const { current, select } = useSelection()
-  const [toast, setToast] = useState('')
   // ── 会话与收藏真数据源（内置歌单 1 = 歌曲，内置歌单 2 = 电台） ─────────────
   const auth = useAuth()
   const libraryRevision = useLibrary((s) => s.revision)
@@ -1971,11 +1957,7 @@ export function LikedPane({ active = true }: { active?: boolean }) {
   const [radNew, setRadNew] = useState('')
   const [likedLoading, setLikedLoading] = useState(false)
 
-  const notify = (msg: string) => {
-    setToast(msg)
-    window.clearTimeout((notify as unknown as { t?: number }).t)
-    ;(notify as unknown as { t?: number }).t = window.setTimeout(() => setToast(''), 1500)
-  }
+  const notify = (msg: string) => pushToast(msg)
   // 添加成功后滚到刚加的那条（原稿 radSubmit）
   useEffect(() => {
     if (!radNew) return
@@ -2670,9 +2652,6 @@ export function LikedPane({ active = true }: { active?: boolean }) {
       {radOpen ? (
         <AddRadioModal stations={favRadios} onAdd={addRadio} onClose={() => setRadOpen(false)} />
       ) : null}
-      <div className={`toast${toast ? ' on' : ''}`} role="status">
-        {toast}
-      </div>
     </div>
   )
 }
@@ -2689,16 +2668,11 @@ export function RecentPane({ active = true }: { active?: boolean }) {
   // 存**原始 Song**（播放/入队要歌本身），显示行在下面派生
   const [recRaw, setRecRaw] = useState<ServerSong[]>([])
   const [loadingRec, setLoadingRec] = useState(false)
-  const [toast, setToast] = useState('')
   const [menu, setMenu] = useState<{ id: string; rect: DOMRect } | null>(null)
   const menuRef = useRef<HTMLDivElement>(null)
   useRmenu(menu, setMenu, menuRef)
 
-  const notify = (msg: string) => {
-    setToast(msg)
-    window.clearTimeout((notify as unknown as { t?: number }).t)
-    ;(notify as unknown as { t?: number }).t = window.setTimeout(() => setToast(''), 1500)
-  }
+  const notify = (msg: string) => pushToast(msg)
 
   // idsKey（逗号串）而不是 recentIds 数组：后者每次渲染都是新的，当依赖会无限重取
   const idsKey = recentIds.join(',')
@@ -2984,9 +2958,6 @@ export function RecentPane({ active = true }: { active?: boolean }) {
           </button>
         </div>
       ) : null}
-      <div className={`toast${toast ? ' on' : ''}`} role="status">
-        {toast}
-      </div>
     </div>
   )
 }
