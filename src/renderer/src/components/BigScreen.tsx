@@ -312,6 +312,9 @@ export function BigScreen({
   useLayoutEffect(() => {
     if (previewRef.current || manualScrollRef.current) return
     centerLyricRow(activeIdx, 'instant')
+    // centerLyricRow 每次渲染都是新函数，收进依赖会让这个 effect 每帧重跑；
+    // 它读的只有 ref 与 DOM，真正的触发条件就是下面这四个。
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeIdx, lyricPadY, showTranslation, showRoman])
 
   // 容器可视高度决定首尾占位块：在 layout 阶段量、同步重渲染，避免先按无留白滚一次再跳。
