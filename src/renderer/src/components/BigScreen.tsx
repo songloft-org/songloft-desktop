@@ -6,6 +6,7 @@ import { PlayerProgress } from './PlayerProgress'
 import { QueuePanel, type QueueRow } from './QueuePanel'
 import { Slider } from './ui/Slider'
 import { Tooltip } from './ui/Tooltip'
+import { fetchCoverLuminance } from '@/lib/accent'
 import { formatDuration, sec } from '@/lib/format'
 import { clampLineIndex, lineIndexAtY, wheelToPixels, type LineRectLike } from '@/lib/lyric-scrub'
 import { scrollRowToCenterIfHidden } from '@/lib/scroll'
@@ -24,6 +25,23 @@ const SWIPE_MIN = 60
 
 /** 歌词滚轮：每积累这么多像素前进一行（一格 120px ≈ 一行，触控板小 delta 累加） */
 const WHEEL_LINE_PX = 100
+
+/* 整窗洗色按封面平均亮度分三档：亮封面多洗一点保字，暗封面少洗一点留氛围。
+   都是 Tailwind 静态字面量，保证 JIT 能生成；三档共用同一层渐变，没有内容区蒙版。 */
+const BG_TONE = {
+  light: {
+    scrim: 'bg-linear-to-b from-surface/38 via-surface/62 to-surface/85',
+    edge: 'bg-[radial-gradient(ellipse_at_50%_42%,transparent_42%,rgba(24,20,42,0.16)_100%)]'
+  },
+  balanced: {
+    scrim: 'bg-linear-to-b from-surface/20 via-surface/40 to-surface/65',
+    edge: 'bg-[radial-gradient(ellipse_at_50%_42%,transparent_42%,rgba(24,20,42,0.10)_100%)]'
+  },
+  dark: {
+    scrim: 'bg-linear-to-b from-surface/10 via-surface/24 to-surface/48',
+    edge: 'bg-[radial-gradient(ellipse_at_50%_42%,transparent_42%,rgba(24,20,42,0.05)_100%)]'
+  }
+} as const
 
 /**
  * 形态三：大屏播放（原稿 #s-big 的 .win.bigscreen）
@@ -310,6 +328,28 @@ export function BigScreen({
         : '',
     [track.coverUrl, bgBaseUrl, bgAccessToken]
   )
+  /* 洗色强度跟着封面亮度走：同一张 96px 图已经由主题取色链取过字节，这里拿缓存结果，
+     不额外发请求。取不到（本地曲 / 解码失败）退回 balanced，观感和改动前一致。 */
+  const [coverLuminance, setCoverLuminance] = useState<number | null>(null)
+  useEffect(() => {
+    let alive = true
+    setCoverLuminance(null)
+    if (!coverBgUrl) return
+    void fetchCoverLuminance(coverBgUrl).then((value) => {
+      if (alive) setCoverLuminance(value)
+    })
+    return () => {
+      alive = false
+    }
+  }, [coverBgUrl])
+  const bgTone =
+    coverLuminance === null
+      ? 'balanced'
+      : coverLuminance >= 0.45
+        ? 'light'
+        : coverLuminance <= 0.12
+          ? 'dark'
+          : 'balanced'
 
   // 退场动画播完才卸载：延时 = --animate-big-out 的 0.22s（见 theme.css）
   const exit = () => {
@@ -392,8 +432,9 @@ export function BigScreen({
         {/* 沉浸背景层（2026-11-28 定稿：整窗一体化，内容区不挂独立蒙版）：
             ① 远场色晕 + 近场纹理两层同一张封面，低频色彩打底、高频色块留形，
                比单层 blur 64 更有「毛玻璃厚度」；② 全窗纵向洗色上浅下深，
-               底部稍重给控制栏/时间行留对比，仍是一整片、不是内容区面板；
-               ③ 极轻边缘压暗收束视线；④ accent 光晕降为点缀，不抢歌词。 */}
+               底部稍重给控制栏/时间行留对比，强度按封面平均亮度三档自适应，
+               仍是一整片、不是内容区面板；③ 极轻边缘压暗收束视线；
+               ④ accent 光晕降为点缀，不抢歌词。 */}
         <div className="pointer-events-none absolute inset-0 z-0 overflow-hidden">
           <div
             aria-hidden="true"
@@ -405,14 +446,8 @@ export function BigScreen({
             className="absolute inset-[-8%] bg-cover bg-center opacity-30 [filter:blur(52px)_saturate(1.25)]"
             style={coverBgUrl ? { backgroundImage: `url("${coverBgUrl}")` } : undefined}
           />
-          <div
-            aria-hidden="true"
-            className="bg-linear-to-b absolute inset-0 from-surface/20 via-surface/40 to-surface/65"
-          ></div>
-          <div
-            aria-hidden="true"
-            className="absolute inset-0 bg-[radial-gradient(ellipse_at_50%_42%,transparent_42%,rgba(24,20,42,0.10)_100%)]"
-          ></div>
+          <div aria-hidden="true" className={`absolute inset-0 ${BG_TONE[bgTone].scrim}`}></div>
+          <div aria-hidden="true" className={`absolute inset-0 ${BG_TONE[bgTone].edge}`}></div>
           <div className="bg-accent/10 blur-3xl h-[230px] rounded-full w-[230px] absolute -left-20 top-[24%]"></div>
           <div className="bg-accent/8 blur-3xl h-[200px] rounded-full w-[200px] absolute -right-16 top-[58%]"></div>
         </div>

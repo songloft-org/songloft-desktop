@@ -8,12 +8,18 @@
  * 结果按封面 URL 缓存（含失败），避免同一首歌切来切去反复解码。
  */
 
-import { extractDominantColor } from './color'
+import { averageRelativeLuminance, extractDominantColor } from './color'
 
-const cache = new Map<string, string | null>()
-const inflight = new Map<string, Promise<string | null>>()
+/** 同一张封面一次解码：主色给主题色，平均亮度给大屏整窗洗色 */
+interface CoverAnalysis {
+  accent: string | null
+  luminance: number | null
+}
 
-async function decodeAndExtract(base64: string, mime: string): Promise<string | null> {
+const cache = new Map<string, CoverAnalysis | null>()
+const inflight = new Map<string, Promise<CoverAnalysis | null>>()
+
+async function decodeAndAnalyze(base64: string, mime: string): Promise<CoverAnalysis | null> {
   const binary = atob(base64)
   const bytes = new Uint8Array(binary.length)
   for (let i = 0; i < binary.length; i += 1) bytes[i] = binary.charCodeAt(i)
@@ -22,22 +28,26 @@ async function decodeAndExtract(base64: string, mime: string): Promise<string | 
   const bitmap = await createImageBitmap(blob)
   try {
     const canvas = document.createElement('canvas')
-    // 采样到 64×64 足够选出主色，且解码后立刻可回收
+    // 采样到 64×64 足够选出主色和估算亮度，且解码后立刻可回收
     canvas.width = 64
     canvas.height = 64
     const ctx = canvas.getContext('2d', { willReadFrequently: true })
     if (!ctx) return null
     ctx.drawImage(bitmap, 0, 0, 64, 64)
-    return extractDominantColor(ctx.getImageData(0, 0, 64, 64))
+    const pixels = ctx.getImageData(0, 0, 64, 64)
+    return {
+      accent: extractDominantColor(pixels),
+      luminance: averageRelativeLuminance(pixels.data)
+    }
   } finally {
     bitmap.close()
   }
 }
 
-/** 传入**已拼好的绝对**封面地址（含 access_token）；返回 `#rrggbb` 或 null */
-export async function fetchCoverAccent(absoluteUrl: string): Promise<string | null> {
-  if (!absoluteUrl) return null
-  if (cache.has(absoluteUrl)) return cache.get(absoluteUrl) ?? null
+/** 传入**已拼好的绝对**封面地址（含 access_token），取一次解码结果并按 URL 缓存（含失败） */
+function fetchCoverAnalysis(absoluteUrl: string): Promise<CoverAnalysis | null> {
+  if (!absoluteUrl) return Promise.resolve(null)
+  if (cache.has(absoluteUrl)) return Promise.resolve(cache.get(absoluteUrl) ?? null)
 
   const existing = inflight.get(absoluteUrl)
   if (existing) return existing
@@ -46,9 +56,9 @@ export async function fetchCoverAccent(absoluteUrl: string): Promise<string | nu
     try {
       const bytes = await window.songloft.cover.bytes(absoluteUrl)
       if (!bytes) return null
-      const color = await decodeAndExtract(bytes.base64, bytes.mime)
-      cache.set(absoluteUrl, color)
-      return color
+      const analysis = await decodeAndAnalyze(bytes.base64, bytes.mime)
+      cache.set(absoluteUrl, analysis)
+      return analysis
     } catch (error) {
       console.warn('[accent] 取色失败', error)
       cache.set(absoluteUrl, null)
@@ -60,6 +70,18 @@ export async function fetchCoverAccent(absoluteUrl: string): Promise<string | nu
 
   inflight.set(absoluteUrl, task)
   return task
+}
+
+/** 传入**已拼好的绝对**封面地址（含 access_token）；返回 `#rrggbb` 或 null */
+export async function fetchCoverAccent(absoluteUrl: string): Promise<string | null> {
+  const analysis = await fetchCoverAnalysis(absoluteUrl)
+  return analysis?.accent ?? null
+}
+
+/** 封面平均相对亮度（0..1），取不到时返回 null，调用方退回中性洗色 */
+export async function fetchCoverLuminance(absoluteUrl: string): Promise<number | null> {
+  const analysis = await fetchCoverAnalysis(absoluteUrl)
+  return analysis?.luminance ?? null
 }
 
 /**
