@@ -460,10 +460,11 @@ export function BigScreen({
       alive = false
     }
   }, [coverBgUrl])
+  // WCAG 平均亮度 0.22 就已是常见浅色封面（sRGB 灰度约 0.5），别按纯白的 0.5 去卡
   const bgTone =
     coverLuminance === null
       ? 'balanced'
-      : coverLuminance >= 0.45
+      : coverLuminance >= 0.22
         ? 'light'
         : coverLuminance <= 0.12
           ? 'dark'
