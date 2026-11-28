@@ -26,6 +26,8 @@ export interface PlayerProgressProps {
   onScrub: (seconds: number | null) => void
   onSeek: (seconds: number) => void
   onSeekBy: (delta: number) => void
+  /** 不画未填充段的轨道底色（bg-line）：大屏用（2026-11-28 用户定稿），主播放条不动 */
+  noTrack?: boolean
 }
 
 export function PlayerProgress({
@@ -34,7 +36,8 @@ export function PlayerProgress({
   scrub,
   onScrub,
   onSeek,
-  onSeekBy
+  onSeekBy,
+  noTrack = false
 }: PlayerProgressProps): React.JSX.Element {
   // ★ 用 ref 而不是用 scrub 判「是否在拖」：pointermove 的闭包拿到的可能还是上一帧的 state
   const scrubbing = useRef(false)
@@ -107,8 +110,11 @@ export function PlayerProgress({
         }
       }}
     >
-      {/* 视觉线：贴播放条顶（wrapper 内 top-5.5px = 播放条坐标 -1px），hover / 拖动 3px→5px */}
-      <div className="absolute inset-x-0 top-[5.5px] h-[3px] bg-line transition-[height] duration-150 group-hover/pt:h-[5px] group-data-[dragging=true]/pt:h-[5px]" />
+      {/* 视觉线：贴播放条顶（wrapper 内 top-5.5px = 播放条坐标 -1px），hover / 拖动 3px→5px。
+          noTrack 时不画轨道底色，只剩 accent 填充段（大屏 2026-11-28 用户定稿） */}
+      {!noTrack ? (
+        <div className="absolute inset-x-0 top-[5.5px] h-[3px] bg-line transition-[height] duration-150 group-hover/pt:h-[5px] group-data-[dragging=true]/pt:h-[5px]" />
+      ) : null}
       <i
         className="absolute left-0 top-[5.5px] block h-[3px] bg-accent transition-[height] duration-150 group-hover/pt:h-[5px] group-data-[dragging=true]/pt:h-[5px]"
         style={{ width: `${pct}%` }}

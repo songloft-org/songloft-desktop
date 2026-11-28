@@ -264,7 +264,10 @@ export function DlnaDialog({ inline = false }: { inline?: boolean }): React.JSX.
   // host 尚未解析时（首帧）就地渲染——useLayoutEffect 已在绘制前补上 portal
   const dialog = (
     <div
-      className="rc-mask items-center bg-[rgba(30,27,48,.26)] flex inset-0 justify-center p-3.5 absolute z-40"
+      /* z-[55]：大屏是 .win 上的 z-50 全窗覆盖层（App 的 fullPlayer 分支），蒙版若
+         还挂 z-40 就整个画在大屏底下 —— 表现即大屏里点投送钮「无法唤出」。
+         55 > 大屏 50 与 Tooltip 50，又不撞下拉菜单的 z-[60]。 */
+      className="rc-mask items-center bg-[rgba(30,27,48,.26)] flex inset-0 justify-center p-3.5 absolute z-[55]"
       onClick={(ev) => {
         if (ev.target === ev.currentTarget) close()
       }}

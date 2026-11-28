@@ -118,7 +118,7 @@ export function PlayerBar({
     }
   }, [queueOpen])
   /*
-   * 大屏入口（封面缩略图）：hover 浮现半透明蒙版 + 三层向上的静态 ^（.thumb-veil，
+   * 大屏入口（封面缩略图）：hover 浮现半透明蒙版 + 单个向上的静态 ^（.thumb-veil，
    * 样式在 theme.css）。只有真封面（coverUrl 有值）才算「有歌可展开」—— 占位封面
    * （无歌 / 封面缺失）不给蒙版、不响应点击、也不挂 tooltip。
    */
@@ -133,8 +133,6 @@ export function PlayerBar({
       <CoverImg raw={track.coverUrl} width={96} />
       {expandable ? (
         <span className="thumb-veil" aria-hidden="true">
-          <i />
-          <i />
           <i />
         </span>
       ) : null}
@@ -195,7 +193,9 @@ export function PlayerBar({
             content={dlnaCasting ? `正在投送到「${dlnaDeviceName}」，点击更换` : 'DLNA 投放'}
           >
             <button
-              className={`icon-btn dlna ${ICON_BTN}${dlnaCasting ? ' on text-accent' : ''}`}
+              /* 激活色挂 .on 变体（同迷你条 MBTN_CORE 口径）：裸 text-accent 与
+                 ICON_BTN 的 text-ink-2 同特异性，谁生效看编译顺序 —— 不可靠 */
+              className={`icon-btn dlna ${ICON_BTN} [&.on]:text-accent${dlnaCasting ? ' on' : ''}`}
               onClick={openDlnaDialog}
             >
               <Icon name="i-cast" />

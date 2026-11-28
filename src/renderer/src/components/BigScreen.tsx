@@ -6,6 +6,7 @@ import { PlayerProgress } from './PlayerProgress'
 import { Slider } from './ui/Slider'
 import { Tooltip } from './ui/Tooltip'
 import { formatDuration, sec } from '@/lib/format'
+import { findCurrentLine } from '@shared/lyric'
 import { buildCoverUrl } from '@/lib/url'
 import { useAuth } from '@/state/useAuth'
 import { useDlna } from '@/state/dlna'
@@ -73,8 +74,22 @@ export function BigScreen({
   const flushVolume = usePlayer((s) => s.flushVolume)
   const muteIcon = muted || volume === 0 ? 'i-volume-x' : 'i-volume'
 
+  /* 真歌词（player-core 已按当前曲目加载）：歌词区参照旧 renderer FullPlayer ——
+     列表撑满剩余高度自己滚、当前行 accent 放大；无词时一行弱灰占位（旧版是假数据） */
+  const lyrics = usePlayer((s) => s.lyrics)
+  const lyricLines = lyrics.lines
+  const activeIdx =
+    lyrics.synced && lyricLines.length > 0 ? findCurrentLine(lyricLines, position) : -1
+  const lyricsRef = useRef<HTMLDivElement | null>(null)
+  useEffect(() => {
+    // 当前行变化时滚进视野中央；切歌 / 无词（-1）查不到节点自然跳过
+    const el = lyricsRef.current?.querySelector<HTMLElement>(`[data-lyr="${activeIdx}"]`)
+    el?.scrollIntoView({ block: 'center', behavior: 'smooth' })
+  }, [activeIdx])
+
   /* 投送（DLNA）：与播放条同一颗语义 —— 点它只开选择框，投送中高亮并提示当前设备 */
   const dlnaCasting = useDlna((s) => s.casting)
+  const dlnaDialogOpen = useDlna((s) => s.dialogOpen)
   const dlnaDeviceName = useDlna((s) => s.activeDevice?.name ?? '音箱')
   const openDlnaDialog = useDlna((s) => s.openDialog)
 
@@ -114,12 +129,13 @@ export function BigScreen({
   }
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') exit()
+      // DLNA 框开着时 Esc 归它（DlnaDialog 自己监听 document 关框），别把大屏一起退了
+      if (e.key === 'Escape' && !dlnaDialogOpen) exit()
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [])
+  }, [dlnaDialogOpen])
 
   // —— 滑动切歌：pointerdown 起点记 ref，move 更新 dragX 让封面+信息跟手；
   //    up 时过阈值则按方向切歌（dx<0 左滑=下一首），swipedRef 短暂置位挡掉同一次操作的 click
@@ -170,27 +186,24 @@ export function BigScreen({
       <div
         className={`bigscreen [&.rel]:relative overflow-hidden bg-surface shadow-[inset_0_1px_0_0_rgba(255,255,255,.16)] [&_.ctrl-row]:pl-15 [&_.ctrl-row]:pr-15 [&_.playbar]:bg-transparent flex h-full flex-col relative ${closing ? 'animate-big-out' : 'animate-big-in'}`}
       >
-        {/* 沉浸氛围层：糊封面大色块（旧 renderer 同款：inset 负值糊掉自己的四边、
-            opacity 0.5 只当氛围不抢内容；无封面时露 surface 纯底）+ accent 光晕两团
-            + 顶部 accent-soft 渐弱洗色，全部读主题 token，明暗/换肤自适应 */}
+        {/* 氛围光斑（2026-11-28 用户定稿：背景不再整窗铺底）：只留两团局部 accent
+            光晕垫在内容面板后面；糊封面与半透明洗色收进下方 .big-glass 面板，
+            只贴合封面+信息+歌词的必要内容区 */}
         <div className="pointer-events-none absolute inset-0 z-0">
-          <div
-            aria-hidden="true"
-            className="absolute inset-[-10%] bg-cover bg-center opacity-50 [filter:blur(64px)_saturate(1.3)]"
-            style={coverBgUrl ? { backgroundImage: `url("${coverBgUrl}")` } : undefined}
-          />
-          <div className="bg-accent/14 blur-3xl h-[320px] rounded-full w-[320px] absolute -left-20 -top-10"></div>
-          <div className="bg-accent/10 blur-3xl h-[280px] rounded-full w-[280px] absolute bottom-0 -right-14"></div>
-          <div className="bg-[linear-gradient(180deg,var(--color-accent-soft)_0%,transparent_45%)] h-full opacity-60 absolute inset-0 w-full"></div>
+          <div className="bg-accent/14 blur-3xl h-[260px] rounded-full w-[260px] absolute -left-16 top-[22%]"></div>
+          <div className="bg-accent/10 blur-3xl h-[220px] rounded-full w-[220px] absolute -right-12 top-[55%]"></div>
         </div>
         <div className="big-top items-center flex justify-between px-5 py-3.5 relative z-1">
-          <button
-            className="exit-big [&_.icon]:h-3.5 [&_.icon]:w-3.5 items-center text-ink-3 flex duration-[150ms] text-[11px] gap-1.5 hover:bg-[rgba(127,119,221,.1)] hover:text-accent px-[9px] py-[5px] rounded-md transition-all"
-            onClick={exit}
-          >
-            <Icon name="i-chev-down" />
-            退出大屏
-          </button>
+          {/* 退出大屏（2026-11-28 用户定稿：只留图标）—— 文字收进 Tooltip，
+              尺寸/悬停对齐 ICON_BTN 口径，交互（退场动画 → onBack）原样 */}
+          <Tooltip content="退出大屏">
+            <button
+              className="exit-big [&_.icon]:h-3.5 [&_.icon]:w-3.5 text-ink-3 grid duration-[150ms] h-6.5 hover:bg-[rgba(127,119,221,.1)] hover:text-accent place-items-center rounded-md transition-all w-6.5"
+              onClick={exit}
+            >
+              <Icon name="i-chev-down" />
+            </button>
+          </Tooltip>
           {/* 窗口控制：与 WinTopBar 同一颗 class 串、同三个动作 —— 大屏盖住了顶栏，
               这三颗是全窗唯一能最小化 / 最大化 / 关闭的入口，缺了点击就没人响应 */}
           <div className="win-ctrls [&_.icon]:h-[13px] [&_.icon]:w-[13px] [&_button.close:hover]:bg-[#E5534B] [&_button.close:hover]:text-white [&_button:hover]:bg-surface-2 [&_button]:text-ink-2 [&_button]:grid [&_button]:h-6 [&_button]:place-items-center [&_button]:rounded-[5px] [&_button]:w-6 items-center flex gap-0.5 ml-0.5">
@@ -213,70 +226,123 @@ export function BigScreen({
         </div>
         {/* 滑动手势区：仅封面+信息+歌词；select-none 防拖拽选字，pan-y 保留纵向页面滚动 */}
         <div
-          className="big-main items-center flex flex-1 min-h-0 px-15 @max-[820px]/big:px-8 @max-[560px]/big:px-5 py-0 relative z-1 cursor-grab select-none active:cursor-grabbing [touch-action:pan-y]"
+          className="big-main items-center flex flex-1 justify-center min-h-0 px-15 @max-[820px]/big:px-8 @max-[560px]/big:px-5 py-4 @max-[560px]/big:py-3 relative z-1 cursor-grab select-none active:cursor-grabbing [touch-action:pan-y]"
           onPointerDown={onDown}
           onPointerMove={onMove}
           onPointerUp={onUp}
           onPointerCancel={onUp}
         >
-          <div
-            className="big-swiper flex flex-1 items-center gap-12 @max-[820px]/big:gap-7 @max-[560px]/big:gap-4 min-w-0"
-            style={
-              {
-                transform: `translateX(${dragX * 0.18}px)`,
-                transition: dragging ? 'none' : 'transform .25s cubic-bezier(.33, 1, .4, 1)',
-                '--dir': dir
-              } as CSSProperties
-            }
-          >
-            {/* key 随曲目变化重挂 → 切歌时整块按 --dir 方向滑入（track-in） */}
-            <Tooltip content={playing ? '暂停' : '播放'}>
-              <div
-                key={`cover:${track.title}`}
-                className="big-cover-wrap animate-track-in flex-none relative cursor-pointer"
-                onClick={() => {
-                  if (!swipedRef.current) onToggle()
-                }}
-              >
-                {/* 封面环境投影：accent 光晕垫底，让封面从 stage 上「浮」起来 */}
-                <div className="bg-accent/25 blur-2xl h-full inset-2 rounded-full scale-95 absolute translate-y-4 w-full"></div>
-                <div className="big-cover [&_svg]:h-full [&_svg]:w-full flex-none h-[230px] @max-[820px]/big:h-[180px] @max-[560px]/big:h-[150px] overflow-hidden rounded-[14px] shadow-[0_20px_50px_rgba(40,35,80,.25)] relative w-[230px] @max-[820px]/big:w-[180px] @max-[560px]/big:w-[150px]">
-                  <CoverArt />
-                  {/* 服务端封面（coverUrl 原始路径 → CoverImg 拼 access_token）；失败回退品牌占位 */}
-                  <CoverImg raw={track.coverUrl} width={256} />
-                </div>
-              </div>
-            </Tooltip>
+          {/* 毛玻璃内容面板（2026-11-28 用户定稿：模糊/半透明更明显、只贴合必要内容区）。
+              三层质感：① 糊封面底（blur 64px + saturate 1.3，旧 renderer 实测参数，
+              opacity .65，inset 负值糊掉自己四边）；② surface 半透明洗色保文字可读；
+              ③ 顶部内描边高光给玻璃反光感。依旧不用 backdrop-filter —— 整窗采样主界面
+              那条链在 Wayland/iGPU 上不可靠（见文件上方注释），模糊只发生在小图上。
+              ★ flex 列 + h-full：歌词区要 flex-1 撑满剩余高度自己滚（旧 renderer
+              .fullplayer-lyrics 的同款前提 —— 外面得先是 flex 列，那句 flex:1 才有处生效），
+              h-full 提供确定的高度；max-h 防大窗拉得过长，超限时面板居中。 */}
+          <div className="big-glass flex h-full max-h-[620px] w-full max-w-[880px] flex-col overflow-hidden rounded-[20px] shadow-[inset_0_1px_0_0_rgba(255,255,255,.18),0_18px_50px_rgba(30,26,60,.16)] relative">
             <div
-              key={`info:${track.title}`}
-              className="big-info animate-track-in [&_.ba]:text-ink-3 [&_.ba]:text-[13px] [&_.ba]:mb-5.5 [&_.ba]:mt-1.5 [&_.ba]:mx-0 [&_.bt]:text-ink [&_.bt]:text-[24px] [&_.bt]:font-bold @max-[820px]/big:[&_.bt]:text-[20px] @max-[560px]/big:[&_.bt]:text-[18px] @max-[560px]/big:[&_.ba]:text-[12px] flex-1 min-w-0"
+              aria-hidden="true"
+              className="absolute inset-[-10%] bg-cover bg-center opacity-65 [filter:blur(64px)_saturate(1.3)]"
+              style={coverBgUrl ? { backgroundImage: `url("${coverBgUrl}")` } : undefined}
+            />
+            <div aria-hidden="true" className="bg-surface/55 absolute inset-0"></div>
+            <div
+              aria-hidden="true"
+              className="bg-[linear-gradient(180deg,rgba(255,255,255,.09),transparent_55%)] absolute inset-0"
+            ></div>
+            <div
+              className="big-swiper relative z-1 flex w-full flex-1 min-h-0 items-center gap-[clamp(16px,3vw,48px)] px-9 py-7 @max-[560px]/big:px-5 @max-[560px]/big:py-5 min-w-0"
+              style={
+                {
+                  transform: `translateX(${dragX * 0.18}px)`,
+                  transition: dragging ? 'none' : 'transform .25s cubic-bezier(.33, 1, .4, 1)',
+                  '--dir': dir
+                } as CSSProperties
+              }
             >
-              <div className="bt items-center flex gap-2.5">
-                {track.title}
-                {playing ? (
-                  <span className="eq items-end flex gap-[2.5px] h-3.5" aria-hidden="true">
-                    <i className="animate-eq bg-accent h-full origin-bottom rounded-full w-[3px]"></i>
-                    <i className="animate-eq bg-accent h-full origin-bottom rounded-full w-[3px] [animation-delay:.15s]"></i>
-                    <i className="animate-eq bg-accent h-full origin-bottom rounded-full w-[3px] [animation-delay:.3s]"></i>
-                  </span>
-                ) : null}
-              </div>
-              <div className="ba">
-                {track.artist} · 专辑 · {track.album}
-              </div>
-              <div className="big-lyrics [&_.bl.cur]:text-accent [&_.bl.cur]:text-[17px] [&_.bl.cur]:font-semibold [&_.bl.cur_em]:text-accent-strong [&_.bl.cur_em]:not-italic [&_.bl]:text-ink-3 [&_.bl]:duration-[200ms] [&_.bl]:text-[13px] [&_.bl]:transition-all [&_.bl:not(.cur)]:opacity-75 @max-[560px]/big:[&_.bl]:text-[12px] flex flex-col gap-3">
-                <div className="bl">夜色漫过了街角</div>
-                <div className="bl">风吹散喧嚣</div>
-                <div className="bl cur">
-                  照亮<em>孤独</em>的星光
+              {/* key 随曲目变化重挂 → 切歌时整块按 --dir 方向滑入（track-in） */}
+              <Tooltip content={playing ? '暂停' : '播放'}>
+                <div
+                  key={`cover:${track.title}`}
+                  className="big-cover-wrap animate-track-in flex-none relative cursor-pointer h-[clamp(180px,38vh,420px)]"
+                  onClick={() => {
+                    if (!swipedRef.current) onToggle()
+                  }}
+                >
+                  {/* 封面环境投影：accent 光晕垫底，让封面从 stage 上「浮」起来 */}
+                  <div className="bg-accent/25 blur-2xl h-full inset-2 rounded-full scale-95 absolute translate-y-4 w-full"></div>
+                  {/* 封面由**高度**定大小、宽度 aspect-ratio 推出来（旧 renderer
+                      .fullplayer-art-box 的口径：min(52vh,100%)）—— 不能宽高都给定值，
+                      窗口一宽就长成柱子。clamp(180px,38vh,420px)：随窗口高度缩放、
+                      下限保小窗可读、上限防溢出 */}
+                  <div className="big-cover [&_svg]:h-full [&_svg]:w-full flex-none aspect-square h-full w-auto overflow-hidden rounded-[14px] shadow-[0_20px_50px_rgba(40,35,80,.25)] relative">
+                    <CoverArt />
+                    {/* 服务端封面（coverUrl 原始路径 → CoverImg 拼 access_token）；失败回退品牌占位。
+                        封面现在能到 ~420px，原图宽度提到 512（旧版满窗口径：大封面要原图级） */}
+                    <CoverImg raw={track.coverUrl} width={512} />
+                  </div>
                 </div>
-                <div className="bl">我们在银河里远航</div>
-                <div className="bl">不问归途多长</div>
+              </Tooltip>
+              <div
+                key={`info:${track.title}`}
+                className="big-info animate-track-in flex h-full min-h-0 flex-1 flex-col min-w-0"
+              >
+                {/* 歌名/歌手排版对齐旧 renderer（.fullplayer-title/.fullplayer-sub）：
+                    26px 级 / 字重 650 / 收字距 / 行高 1.25，歌手行 text-2 级 —— 只保留
+                    clamp 的下限与上限（旧版是定值，这里沿用流式缩放的定稿） */}
+                <div className="bt items-center flex gap-2.5 text-ink text-[clamp(20px,2vw,26px)] font-[650] leading-[1.25] tracking-[-0.02em]">
+                  {track.title}
+                  {playing ? (
+                    <span className="eq items-end flex gap-[2.5px] h-3.5" aria-hidden="true">
+                      <i className="animate-eq bg-accent h-full origin-bottom rounded-full w-[3px]"></i>
+                      <i className="animate-eq bg-accent h-full origin-bottom rounded-full w-[3px] [animation-delay:.15s]"></i>
+                      <i className="animate-eq bg-accent h-full origin-bottom rounded-full w-[3px] [animation-delay:.3s]"></i>
+                    </span>
+                  ) : null}
+                </div>
+                <div className="ba mt-1.5 mb-3 text-ink-2 text-[clamp(12px,1.15vw,14px)]">
+                  {track.artist} · 专辑 · {track.album}
+                </div>
+                {/* 歌词区：参照旧 renderer FullPlayer —— 撑满剩余高度自己滚
+                    （flex-1 + overflow-y-auto，细滚动条），当前行 accent 放大、
+                    其余弱灰；带翻译行则小字随行。无词时一行占位（旧版是假数据） */}
+                <div
+                  ref={lyricsRef}
+                  className="big-lyrics flex min-h-0 flex-1 flex-col gap-[clamp(8px,0.9vw,14px)] overflow-y-auto py-1 pr-1 [scrollbar-width:thin]"
+                >
+                  {lyricLines.length > 0 ? (
+                    lyricLines.map((line, i) => (
+                      <div
+                        key={i}
+                        data-lyr={i}
+                        className={`bl leading-[1.5] transition-all duration-[200ms] ${
+                          i === activeIdx
+                            ? 'text-accent text-[clamp(15px,1.7vw,22px)] font-semibold'
+                            : 'text-ink-3 text-[clamp(13px,1.3vw,17px)] opacity-75'
+                        }`}
+                      >
+                        {line.text}
+                        {line.translation ? (
+                          <div className="text-ink-3 text-[0.78em] opacity-80">
+                            {line.translation}
+                          </div>
+                        ) : null}
+                      </div>
+                    ))
+                  ) : (
+                    <div className="bl text-ink-3 text-[clamp(13px,1.3vw,17px)] opacity-75">
+                      暂无歌词
+                    </div>
+                  )}
+                </div>
               </div>
             </div>
           </div>
         </div>
-        <div className="playbar bg-surface border-line border-t relative z-1">
+        {/* 不画 border-t：栏顶的分割线在未播放时（进度 accent 线宽度为 0）会裸露成
+            一条突兀的横线；去掉后控制区与大屏背景一体化，播放时只留 accent 进度线 */}
+        <div className="playbar bg-surface relative z-1">
           <PlayerProgress
             duration={duration}
             position={currentTime}
@@ -284,6 +350,8 @@ export function BigScreen({
             onScrub={setScrub}
             onSeek={seek}
             onSeekBy={seekBy}
+            /* 大屏不定稿轨道底色：未填充段透明，只留 accent 填充线（2026-11-28 用户定稿） */
+            noTrack
           />
           <div className="ctrl-row [&_.icon-btn]:h-6.5 [&_.icon-btn]:w-6.5 items-center grid gap-3 grid-cols-[1fr_auto_1fr] h-14 pb-0 pt-1.5 px-4">
             <div className="ctrl-left items-center flex gap-2.5 min-w-0">
@@ -323,7 +391,9 @@ export function BigScreen({
               </Tooltip>
               <Tooltip content={dlnaCasting ? `正在投送到「${dlnaDeviceName}」，点击更换` : 'DLNA'}>
                 <button
-                  className={`${ICON_BTN} @max-[640px]/big:hidden${dlnaCasting ? ' on text-accent' : ''}`}
+                  /* 激活色挂 .on 变体（同迷你条口径）：裸 text-accent 会被 ICON_BTN 的
+                     text-ink-2 按编译顺序压掉 —— 投送中颜色不动就是这个原因 */
+                  className={`${ICON_BTN} [&.on]:text-accent @max-[640px]/big:hidden${dlnaCasting ? ' on' : ''}`}
                   onClick={openDlnaDialog}
                 >
                   <Icon name="i-cast" />
@@ -331,7 +401,9 @@ export function BigScreen({
               </Tooltip>
             </div>
             <div className="ctrl-right items-end flex flex-col gap-[3px] @max-[640px]/big:items-center">
-              <div className="time [&_b]:text-ink-2 [&_b]:font-semibold text-ink-3 text-[11px] whitespace-nowrap">
+              {/* 时间行：已播 b 加粗 ink-2；总时长 2026-11-28 用户定稿从 ink-3 提到 ink-2 ——
+                  弱灰在深色背景（封面/环境）上几乎看不清 */}
+              <div className="time [&_b]:text-ink-2 [&_b]:font-semibold text-ink-2 text-[11px] whitespace-nowrap">
                 <b>{formatDuration(position)}</b> / {formatDuration(duration)}
               </div>
               <div className="ctrl-right-actions items-center flex gap-1 @max-[640px]/big:hidden">
