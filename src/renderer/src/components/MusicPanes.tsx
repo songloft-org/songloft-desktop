@@ -1505,7 +1505,17 @@ export function PlaylistsPane({
         }}
         onToggleHide={() => void usePlaylists.getState().setHidden(detail.pl.id, !detail.hid)}
         onTogglePin={() => void usePlaylists.getState().setPinned(detail.pl.id, !detail.pinned)}
-        onDelete={() => setDelReq([detail.pl.id])} // 详情组件即将卸载，toast 由父级出（原稿 4685）
+        /* 详情页有自己的确认弹窗，onDelete 直接执行删除（原走 setDelReq 会让确认框
+           落到列表分支的 JSX 里 —— 详情态提前 return，框永远不渲染，删除假死）。
+           成功才回列表；失败 store 已 toast，留在详情可重试。 */
+        onDelete={() => {
+          void usePlaylists
+            .getState()
+            .removeMany([detail.pl.id], false)
+            .then((ok) => {
+              if (ok) setDetailKey(null)
+            })
+        }}
         onCover={() => pickCover(detail.pl.id)}
         active={active}
       />
