@@ -223,7 +223,7 @@ export function BigScreen({
           onPointerCancel={onUp}
         >
           <div
-            className="big-swiper flex flex-1 items-center gap-12 @max-[820px]/big:gap-7 @max-[560px]/big:gap-4 min-w-0"
+            className="big-swiper flex flex-1 items-center gap-[clamp(16px,3vw,48px)] min-w-0"
             style={
               {
                 transform: `translateX(${dragX * 0.18}px)`,
@@ -243,7 +243,9 @@ export function BigScreen({
               >
                 {/* 封面环境投影：accent 光晕垫底，让封面从 stage 上「浮」起来 */}
                 <div className="bg-accent/25 blur-2xl h-full inset-2 rounded-full scale-95 absolute translate-y-4 w-full"></div>
-                <div className="big-cover [&_svg]:h-full [&_svg]:w-full flex-none h-[230px] @max-[820px]/big:h-[180px] @max-[560px]/big:h-[150px] overflow-hidden rounded-[14px] shadow-[0_20px_50px_rgba(40,35,80,.25)] relative w-[230px] @max-[820px]/big:w-[180px] @max-[560px]/big:w-[150px]">
+                {/* 封面尺寸流式缩放（2026-11-28 用户定稿：随窗口变大变小、保持比例）：
+                    clamp(150px, 19vw, 320px) —— 窗口越宽封面越大，下限保小窗可读，上限防溢出 */}
+                <div className="big-cover [&_svg]:h-full [&_svg]:w-full flex-none h-[clamp(150px,19vw,320px)] overflow-hidden rounded-[14px] shadow-[0_20px_50px_rgba(40,35,80,.25)] relative w-[clamp(150px,19vw,320px)]">
                   <CoverArt />
                   {/* 服务端封面（coverUrl 原始路径 → CoverImg 拼 access_token）；失败回退品牌占位 */}
                   <CoverImg raw={track.coverUrl} width={256} />
@@ -252,7 +254,7 @@ export function BigScreen({
             </Tooltip>
             <div
               key={`info:${track.title}`}
-              className="big-info animate-track-in [&_.ba]:text-ink-3 [&_.ba]:text-[13px] [&_.ba]:mb-5.5 [&_.ba]:mt-1.5 [&_.ba]:mx-0 [&_.bt]:text-ink [&_.bt]:text-[24px] [&_.bt]:font-bold @max-[820px]/big:[&_.bt]:text-[20px] @max-[560px]/big:[&_.bt]:text-[18px] @max-[560px]/big:[&_.ba]:text-[12px] flex-1 min-w-0"
+              className="big-info animate-track-in [&_.ba]:text-ink-3 [&_.ba]:text-[clamp(12px,1.15vw,14px)] [&_.ba]:mb-5.5 [&_.ba]:mt-1.5 [&_.ba]:mx-0 [&_.bt]:text-ink [&_.bt]:text-[clamp(18px,2vw,30px)] [&_.bt]:font-bold flex-1 min-w-0"
             >
               <div className="bt items-center flex gap-2.5">
                 {track.title}
@@ -267,7 +269,7 @@ export function BigScreen({
               <div className="ba">
                 {track.artist} · 专辑 · {track.album}
               </div>
-              <div className="big-lyrics [&_.bl.cur]:text-accent [&_.bl.cur]:text-[17px] [&_.bl.cur]:font-semibold [&_.bl.cur_em]:text-accent-strong [&_.bl.cur_em]:not-italic [&_.bl]:text-ink-3 [&_.bl]:duration-[200ms] [&_.bl]:text-[13px] [&_.bl]:transition-all [&_.bl:not(.cur)]:opacity-75 @max-[560px]/big:[&_.bl]:text-[12px] flex flex-col gap-3">
+              <div className="big-lyrics [&_.bl.cur]:text-accent [&_.bl.cur]:text-[clamp(14px,1.5vw,20px)] [&_.bl.cur]:font-semibold [&_.bl.cur_em]:text-accent-strong [&_.bl.cur_em]:not-italic [&_.bl]:text-ink-3 [&_.bl]:duration-[200ms] [&_.bl]:text-[clamp(12px,1.2vw,16px)] [&_.bl]:transition-all [&_.bl:not(.cur)]:opacity-75 flex flex-col gap-[clamp(8px,0.9vw,14px)]">
                 <div className="bl">夜色漫过了街角</div>
                 <div className="bl">风吹散喧嚣</div>
                 <div className="bl cur">
