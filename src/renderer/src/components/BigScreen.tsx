@@ -194,6 +194,22 @@ export function BigScreen({
   const autoScrollTimerRef = useRef<number | null>(null)
   const edgeDirRef = useRef(0)
   const lastPointerYRef = useRef(0)
+  /* 拖动落点提示：一条水平虚线，压在目标行的上边界。
+     上边界正好是 lineIndexAtY 的切换点，所以「虚线指到哪」与「松手会跳到哪」一致。 */
+  const [dragLineTop, setDragLineTop] = useState<number | null>(null)
+  const updateDragLine = (index: number) => {
+    const el = lyricsRef.current
+    const row = el?.querySelector<HTMLElement>(`[data-lyr="${index}"]`)
+    if (!el || !row) {
+      setDragLineTop(null)
+      return
+    }
+    // row.offsetTop 是相对 .big-lyrics 的内容坐标；虚线是它的绝对定位子元素，
+    // 会跟着容器一起滚，边缘自动滚动时不需要额外重算。
+    const gap = Number.parseFloat(window.getComputedStyle(el).rowGap)
+    const half = Number.isFinite(gap) && gap > 0 ? gap / 2 : 4
+    setDragLineTop(Math.max(0, row.offsetTop - half))
+  }
 
   const clearWheelTimer = () => {
     if (wheelTimerRef.current !== null) window.clearTimeout(wheelTimerRef.current)
@@ -232,6 +248,8 @@ export function BigScreen({
     previewRef.current = { index, time, kind }
     setPreviewKind(kind)
     setScrub(time)
+    // 只有拖动才画落点虚线；滚轮预览沿用原有高亮/浮标反馈，不多画一条线。
+    if (kind === 'pointer') updateDragLine(index)
     if (center) {
       scrollRowToCenterIfHidden(
         lyricsRef.current?.querySelector<HTMLElement>(`[data-lyr="${index}"]`) ?? null,
@@ -248,6 +266,7 @@ export function BigScreen({
     wheelAccRef.current = 0
     previewRef.current = null
     setPreviewKind(null)
+    setDragLineTop(null)
     const line = lyricLinesRef.current[preview.index]
     if (line && Number.isFinite(line.time)) {
       seek(duration > 0 ? Math.min(line.time, duration) : Math.max(0, line.time))
@@ -293,6 +312,7 @@ export function BigScreen({
     lyricDragRef.current = false
     setLyricDragging(false)
     document.body.style.cursor = ''
+    setDragLineTop(null)
     // 切歌后队列面板里的「当前行」已经变了，收起免得留着旧高亮误导
     setQueueOpen(false)
   }, [track.title])
@@ -864,6 +884,14 @@ export function BigScreen({
                     onPointerUp={onLyricUp}
                     onPointerCancel={onLyricUp}
                   >
+                    {lyricDragging && dragLineTop !== null ? (
+                      <div
+                        aria-hidden="true"
+                        data-lyric-drop-line="true"
+                        className="border-accent/70 pointer-events-none absolute left-3 right-3 z-1 border-t-2 border-dashed"
+                        style={{ top: dragLineTop }}
+                      ></div>
+                    ) : null}
                     {lyricLines.length > 0 ? (
                       lyricLines.map((line, i) => {
                         const isActive = i === activeIdx
