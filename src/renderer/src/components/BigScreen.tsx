@@ -739,7 +739,7 @@ export function BigScreen({
         </div>
         {/* 滑动手势区：仅封面+信息+歌词；select-none 防拖拽选字，pan-y 保留纵向页面滚动 */}
         <div
-          className="big-main items-center flex flex-1 justify-center min-h-0 px-15 @max-[820px]/big:px-8 py-4 relative z-1 cursor-grab select-none active:cursor-grabbing [touch-action:pan-y]"
+          className="big-main items-center flex flex-1 justify-center min-h-0 px-15 @max-[820px]/big:px-8 py-3 relative z-1 cursor-grab select-none active:cursor-grabbing [touch-action:pan-y]"
           onPointerDown={onDown}
           onPointerMove={onMove}
           onPointerUp={onUp}
@@ -752,7 +752,7 @@ export function BigScreen({
               h-full 提供确定的高度；max-h 防大窗拉得过长，超限时内容居中。 */}
           <div className="flex h-full max-h-[660px] w-full max-w-[960px] flex-col relative">
             <div
-              className="big-swiper relative z-1 flex w-full flex-1 min-h-0 items-center gap-[clamp(24px,3.6vw,56px)] px-9 py-7 min-w-0"
+              className="big-swiper relative z-1 flex w-full flex-1 min-h-0 items-center gap-[clamp(32px,5vw,80px)] px-9 py-4 min-w-0"
               style={
                 {
                   transform: `translateX(${dragX * 0.18}px)`,
@@ -767,7 +767,7 @@ export function BigScreen({
                   key={`cover:${track.title}`}
                   role="button"
                   tabIndex={0}
-                  className="big-cover-wrap animate-track-in flex-none relative cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-accent/70 h-[clamp(200px,44vh,460px)] @max-[820px]/big:h-[clamp(170px,36vh,320px)]"
+                  className="big-cover-wrap animate-track-in flex-none relative cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-accent/70 h-[clamp(220px,50vh,520px)] @max-[820px]/big:h-[clamp(180px,40vh,360px)]"
                   onClick={() => {
                     if (!swipedRef.current) onToggle()
                   }}
@@ -782,8 +782,8 @@ export function BigScreen({
                   <div className="bg-accent/30 blur-[38px] h-full inset-2 rounded-full scale-95 absolute translate-y-5 w-full"></div>
                   {/* 封面由**高度**定大小、宽度 aspect-ratio 推出来（旧 renderer
                       .fullplayer-art-box 的口径：min(52vh,100%)）—— 不能宽高都给定值，
-                      窗口一宽就长成柱子。clamp(200px,44vh,460px)：大窗更聚焦、
-                      小窗用容器查询降档；非方封面由 CoverImg 的 object-cover 居中裁切。 */}
+                     窗口一宽就长成柱子。clamp(220px,50vh,520px)：按参考图把封面
+                     拉到近半屏高，小窗用容器查询降档；非方封面由 CoverImg 居中裁切。 */}
                   <div className="big-cover [&_svg]:h-full [&_svg]:w-full flex-none aspect-square h-full w-auto overflow-hidden rounded-[16px] ring-1 ring-white/20 shadow-[0_24px_60px_rgba(40,35,80,.28)] relative">
                     <CoverArt />
                     {/* 服务端封面（coverUrl 原始路径 → CoverImg 拼 access_token）；失败回退品牌占位。
@@ -799,7 +799,7 @@ export function BigScreen({
                 {/* 信息层级：细「正在播放」眉标 → 歌名 → 歌手 / 专辑，三级字号与
                     字重拉开；歌名沿用旧 renderer 的字重 650 / 收字距 / 行高 1.25，
                     只把 clamp 上限抬到 30px 适配大窗，窄窗再用容器查询降档。 */}
-                <div className="mb-2 flex items-center gap-2 text-[10.5px] font-medium tracking-[0.18em] text-ink-3 uppercase">
+                <div className="mb-1.5 flex items-center gap-2 text-[10.5px] font-medium tracking-[0.18em] text-ink-3 uppercase">
                   <span className="bg-accent h-1.5 w-1.5 rounded-full"></span>
                   正在播放
                   {/* 译 / 音固定在眉标右端；按钮在 swipe 区内，pointerdown 必须摘出来，
@@ -847,7 +847,7 @@ export function BigScreen({
                     </span>
                   ) : null}
                 </div>
-                <div className="bt items-center flex gap-2.5 text-ink text-[clamp(22px,2.2vw,30px)] font-[650] leading-[1.25] tracking-[-0.02em] @max-[820px]/big:text-[clamp(18px,2.6vw,24px)]">
+                <div className="bt items-center flex gap-2.5 text-ink text-[clamp(18px,1.8vw,26px)] font-[650] leading-[1.25] tracking-[-0.02em] @max-[820px]/big:text-[clamp(16px,2.2vw,22px)]">
                   {track.title}
                   {playing ? (
                     <span className="eq items-end flex gap-[2.5px] h-3.5" aria-hidden="true">
@@ -857,7 +857,7 @@ export function BigScreen({
                     </span>
                   ) : null}
                 </div>
-                <div className="ba mt-2 mb-4 text-ink-2 text-[clamp(12px,1.15vw,14px)]">
+                <div className="ba mt-1.5 mb-2.5 text-ink-2 text-[clamp(11px,1vw,13px)]">
                   {track.artist} · 专辑 · {track.album}
                 </div>
                 {/* 歌词区：参照旧 renderer FullPlayer —— 撑满剩余高度自己滚
@@ -889,7 +889,7 @@ export function BigScreen({
                     aria-valuemax={Math.round(duration)}
                     aria-valuenow={Math.round(position)}
                     aria-valuetext={`${formatDuration(position)}，${activeLine?.text ?? '暂无歌词'}`}
-                    className={`big-lyrics scroll relative flex min-h-0 flex-1 flex-col gap-[clamp(12px,1.2vw,18px)] overflow-y-auto py-1 pr-3 outline-none focus-visible:ring-1 focus-visible:ring-accent/60 touch-none @max-[820px]/big:gap-[clamp(9px,1vw,14px)] ${
+                    className={`big-lyrics scroll relative flex min-h-0 flex-1 flex-col gap-[clamp(8px,1vw,14px)] overflow-y-auto py-1 pr-3 outline-none focus-visible:ring-1 focus-visible:ring-accent/60 touch-none @max-[820px]/big:gap-[clamp(7px,.9vw,12px)] ${
                       lyricDragging ? 'cursor-pointer' : 'cursor-ns-resize'
                     }`}
                     style={lyricsOverflow ? LYRIC_FADE_STYLE : undefined}
@@ -918,8 +918,8 @@ export function BigScreen({
                             data-lyr={i}
                             className={`bl relative pl-3 leading-[1.5] transition-all duration-[200ms] ${
                               isActive
-                                ? `text-ink text-[clamp(20px,2.8vw,36px)] font-semibold @max-[820px]/big:text-[clamp(18px,3vw,28px)]`
-                                : 'text-ink-2 text-[clamp(16px,2.2vw,28px)] opacity-80 @max-[820px]/big:text-[clamp(14px,2.4vw,22px)]'
+                                ? `text-ink text-[clamp(17px,2.1vw,27px)] font-semibold @max-[820px]/big:text-[clamp(15px,2.4vw,22px)]`
+                                : 'text-ink-2 text-[clamp(14px,1.75vw,22px)] opacity-80 @max-[820px]/big:text-[clamp(12px,2vw,18px)]'
                             }`}
                           >
                             {isActive ? (
