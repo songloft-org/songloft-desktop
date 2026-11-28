@@ -18,6 +18,7 @@ import { useSelectAllShortcut } from '@/lib/use-select-all-shortcut'
 import { toast as pushToast } from '@/state/useToasts'
 import { useDismissOnOutside } from '@/lib/use-dismiss-on-outside'
 import { SelectionBar } from './SelectionBar'
+import { PlaylistMetaModal } from './ui/PlaylistMetaModal'
 
 export type Playlist = {
   key: string
@@ -27,6 +28,8 @@ export type Playlist = {
   hid?: boolean
   /** 服务端封面原始路径（cover_url）：有值时大图叠真图，渐变只作兜底 */
   coverUrl?: string
+  /** 服务端描述（description）：编辑弹窗的初始值与落库都以它为准 */
+  desc?: string
 }
 
 const SORTS: [string, string][] = [
@@ -54,8 +57,6 @@ const CHIP =
   'chip [&.on]:bg-accent-soft [&.on]:border-transparent [&.on]:font-semibold [&.on]:text-accent [&:hover:not(.on)]:border-accent [&:hover:not(.on)]:text-accent bg-surface border-line border-solid border duration-[120ms] px-2.5 py-1 rounded-xl text-[10px] text-ink-2 transition-all'
 const DD_MENU =
   'dd-menu bg-surface border-line border-solid border invisible min-w-[170px] opacity-0 origin-top-right p-1 pointer-events-none absolute right-0 rounded-[9px] scale-.98 shadow-[var(--shadow)] top-[calc(100%_+_6px)] transition-[opacity_.12s,transform_.12s,visibility_.12s] z-[60]'
-// 歌单描述与名字一一对应，存在模块级（原稿 PDESC 同款做法，进详情/重开弹窗都还在）
-const PDESC: Record<string, string> = {}
 
 export function PlaylistDetail({
   playlist,
@@ -75,7 +76,8 @@ export function PlaylistDetail({
   /** 全部歌单名（重名校验用，原稿 byName 口径）；不传则跳过重名检查 */
   allNames?: string[]
   onBack: () => void
-  onRename: (name: string) => void
+  /** 编辑弹窗保存：名字 / 描述只要有一项变化就回调，描述随 rename 落库 */
+  onRename: (name: string, desc: string) => void
   onToggleHide: () => void
   onTogglePin: () => void
   onDelete: () => void
@@ -83,7 +85,6 @@ export function PlaylistDetail({
   onCover?: () => void
   active?: boolean
 }) {
-  const [name, setName] = useState(playlist.name)
   const [q, setQ] = useState('')
   const [view, setView] = useState<'list' | 'grid'>('list')
   const [sortIdx, setSortIdx] = useState(0)
@@ -99,11 +100,6 @@ export function PlaylistDetail({
   const [editing, setEditing] = useState(false)
   const [delOpen, setDelOpen] = useState(false)
   const delCancelRef = useRef<HTMLButtonElement>(null)
-  const [desc, setDesc] = useState('')
-  const [edErrOn, setEdErrOn] = useState(false)
-  const [edHint, setEdHint] = useState('列表和详情标题都用这个名字，最多 24 个字')
-  const edNameRef = useRef<HTMLInputElement>(null)
-  const edFromRef = useRef('')
   const paneRef = useRef<HTMLDivElement>(null)
   const bodyRef = useRef<HTMLDivElement>(null)
   const menuRef = useRef<HTMLDivElement>(null)
@@ -431,33 +427,16 @@ export function PlaylistDetail({
   }
   // 大图换封面走父级的文件上传（POST /playlists/{id}/cover），上传成功后
   // store 更新 playlists → coverUrl 变化 → 封面自动换新，这里不落本地态
-  // ---- 编辑信息：改名 / 改描述（原稿 edOpen/edSave 口径）----
-  useEffect(() => {
-    if (!editing) return
-    edFromRef.current = playlist.name
-    setName(playlist.name)
-    setDesc(PDESC[playlist.name] || '')
-    setEdErrOn(false)
-    setEdHint('列表和详情标题都用这个名字，最多 24 个字')
-    edNameRef.current?.focus()
-    edNameRef.current?.select()
-  }, [editing, playlist.name])
-  const edErr = (msg: string) => {
-    setEdErrOn(true)
-    setEdHint(msg)
-    edNameRef.current?.focus()
-  }
-  const edSave = () => {
-    const now = name.trim()
-    const d = desc.trim()
-    const old = edFromRef.current
-    if (!now) return edErr('歌单名不能为空')
-    if (now !== old && (allNames || []).includes(now)) return edErr('已经有同名歌单了，换一个')
-    if (now !== old) onRename(now)
-    if (d) PDESC[now] = d
-    else delete PDESC[now]
+  // ---- 编辑信息：改名 / 改描述（弹窗本体在 ui/PlaylistMetaModal，字段校验在组件内）----
+  // 描述以服务端 description 为准（playlist.desc），保存时随 rename 一起落库；
+  // 原实现把描述存在模块级 PDESC 里（不进服务端，重载即丢），这里一并修正
+  const edSave = ({ name, desc }: { name: string; desc: string }) => {
+    const nameChanged = name !== playlist.name
+    const descChanged = desc !== (playlist.desc ?? '')
     setEditing(false)
-    notify(now === old ? '已更新「' + now + '」的信息' : '已改名为「' + now + '」')
+    if (!nameChanged && !descChanged) return
+    onRename(name, desc)
+    notify(nameChanged ? '已改名为「' + name + '」' : '已更新「' + name + '」的信息')
   }
 
   return (
@@ -496,7 +475,7 @@ export function PlaylistDetail({
             </button>
           </Tooltip>
           <div className="pd-title font-bold leading-[1.25] mt-[1px] text-[17px] text-ink tracking-[.2px] truncate">
-            {name}
+            {playlist.name}
           </div>
           <div className="pd-sub mt-[3px] text-[10.5px] text-ink-3">{sub}</div>
           <div className="items-center flex flex-none gap-1.5 mt-[9px]">
@@ -699,98 +678,15 @@ export function PlaylistDetail({
         />
       ) : null}
 
+      {/* 编辑歌单信息：与「新建歌单」共用 PlaylistMetaModal（蒙版 fixed 盖整个窗口） */}
       {editing ? (
-        <div
-          className="rc-mask open [&.open]:flex items-center bg-[rgba(30,27,48,.26)] hidden inset-0 justify-center p-3.5 absolute z-30"
-          onClick={(e) => {
-            if (e.target === e.currentTarget) setEditing(false)
-          }}
-          onKeyDown={(e) => {
-            if (e.key === 'Enter') {
-              e.preventDefault()
-              edSave()
-            } else if (e.key === 'Escape') {
-              e.preventDefault()
-              setEditing(false)
-            }
-          }}
-        >
-          <div
-            className="rc-dialog bg-surface border-line border-solid border flex flex-col gap-[9px] max-w-full pb-[13px] pt-[15px] px-[17px] rounded-xl shadow-[0_20px_48px_rgba(20,18,40,.26)] w-[358px]"
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="ed-title"
-          >
-            <div className="rc-h [&_b]:text-ink [&_b]:text-[13px] [&_b]:font-bold [&_b]:tracking-[.2px] items-center flex justify-between mb-[1px]">
-              <b id="ed-title">编辑歌单信息</b>
-              <Tooltip content="关闭">
-                <button
-                  className="rc-x [&_.icon]:h-[13px] [&_.icon]:w-[13px] text-ink-3 grid duration-[120ms] h-5.5 hover:bg-surface-2 hover:text-ink place-items-center rounded-[5px] transition-all w-5.5"
-                  aria-label="关闭"
-                  onClick={() => setEditing(false)}
-                >
-                  <Icon name="i-close" />
-                </button>
-              </Tooltip>
-            </div>
-
-            <div className="rc-field flex flex-col gap-1">
-              <label className="rc-l text-ink-2 text-[10.5px] font-semibold" htmlFor="ed-name">
-                歌单名
-              </label>
-              <input
-                ref={edNameRef}
-                className={`rc-in [&.err]:border-[#D9706B] [&.err]:shadow-[0_0_0_2px_rgba(217,112,107,.13)] bg-surface-2 border-line border-solid border text-ink duration-[120ms] focus:bg-surface focus:border-accent focus:outline-none focus:shadow-[0_0_0_2px_rgba(127,119,221,.13)] text-[10.5px] h-7 placeholder:text-ink-3 px-[9px] py-0 rounded-[7px] transition-all${edErrOn ? ' err' : ''}`}
-                id="ed-name"
-                type="text"
-                maxLength={24}
-                autoComplete="off"
-                spellCheck={false}
-                placeholder="给这个歌单起个名字"
-                value={name}
-                onChange={(e) => setName(e.target.value)}
-              />
-              <div
-                className={`rc-hint [&.err]:text-[#C8625C] text-ink-3 text-[9.5px] leading-[1.45]${edErrOn ? ' err' : ''}`}
-                id="ed-name-hint"
-              >
-                {edHint}
-              </div>
-            </div>
-
-            <div className="rc-field flex flex-col gap-1">
-              <label className="rc-l text-ink-2 text-[10.5px] font-semibold" htmlFor="ed-desc">
-                描述
-              </label>
-              <input
-                className="rc-in [&.err]:border-[#D9706B] [&.err]:shadow-[0_0_0_2px_rgba(217,112,107,.13)] bg-surface-2 border-line border-solid border text-ink duration-[120ms] focus:bg-surface focus:border-accent focus:outline-none focus:shadow-[0_0_0_2px_rgba(127,119,221,.13)] text-[10.5px] h-7 placeholder:text-ink-3 px-[9px] py-0 rounded-[7px] transition-all"
-                id="ed-desc"
-                type="text"
-                maxLength={40}
-                autoComplete="off"
-                spellCheck={false}
-                placeholder="一句话说说这个歌单（可以留空）"
-                value={desc}
-                onChange={(e) => setDesc(e.target.value)}
-              />
-            </div>
-
-            <div className="rc-f [&_.btn-soft]:px-[13px] [&_.btn-soft]:py-[5px] [&_.btn-solid]:px-[13px] [&_.btn-solid]:py-[5px] items-center flex gap-1.5 justify-end mt-[3px]">
-              <button
-                className="btn-soft [&_.icon]:h-3 [&_.icon]:w-3 items-center bg-surface border-line border-solid border text-ink-2 flex duration-[150ms] flex-none text-[10.5px] gap-1.5 hover:bg-accent-soft hover:border-accent hover:text-accent px-3 py-[5px] rounded-[14px] transition-all"
-                onClick={() => setEditing(false)}
-              >
-                取消
-              </button>
-              <button
-                className="btn-solid [&.is-off]:opacity-42 [&.is-off]:pointer-events-none [&.is-off]:shadow-[none] [&_.icon]:h-3 [&_.icon]:w-3 items-center bg-accent border-transparent border-solid border text-white flex duration-[150ms] flex-none text-[10.5px] gap-1.5 hover:brightness-[1.07] px-3 py-[5px] rounded-[14px] shadow-[0_2px_6px_rgba(127,119,221,.3)] transition-all"
-                onClick={edSave}
-              >
-                保存
-              </button>
-            </div>
-          </div>
-        </div>
+        <PlaylistMetaModal
+          mode="edit"
+          initial={{ name: playlist.name, desc: playlist.desc ?? '' }}
+          allNames={allNames}
+          onSave={edSave}
+          onClose={() => setEditing(false)}
+        />
       ) : null}
 
       {menu && songById(menu.id) ? (

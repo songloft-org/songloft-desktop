@@ -18,6 +18,7 @@ import { LibraryPane, LikedPane, PlaylistsPane, RecentPane } from './components/
 import { PlayerBar } from './components/PlayerBar'
 import { SettingsPane } from './components/SettingsPanel'
 import { Sidebar } from './components/Sidebar'
+import { PlaylistMetaModal } from './components/ui/PlaylistMetaModal'
 import { ToastHost } from './components/ui/ToastHost'
 import { WinTopBar } from './components/WinTopBar'
 import type { PaneId, Track } from './lib/data'
@@ -27,10 +28,12 @@ import { displayArtist, sec } from '@/lib/format'
 import { currentZoom } from './lib/use-free-drag'
 import { subscribeCastState, useDlna } from './state/dlna'
 import { useAuth } from './state/useAuth'
+import { usePlaylistCreate } from './state/usePlaylistCreate'
 import { primeAudio, usePlayer } from './state/usePlayer'
 import { usePlaylists } from './state/usePlaylists'
 import { useSettings } from './state/useSettings'
 import { useSettingsPane } from './state/useSettingsPane'
+import { toast as pushToast } from './state/useToasts'
 import { useUi } from './state/useUi'
 
 /** 后端 Song → 播放条/迷你窗/大屏吃的展示行（原型组件的 props 契约不变） */
@@ -44,6 +47,45 @@ function trackOf(song: ServerSong): Track {
     // 封面存原始值：媒体端点要 ?access_token=，由消费端的 CoverImg 统一解析（曲库同口径）
     coverUrl: song.cover_url || song.source_cover_url || undefined
   }
+}
+
+/*
+ * 全局「新建歌单」弹窗宿主：侧栏加号 / 首页新建入口经 usePlaylistCreate 触发，
+ * 弹窗本体挂 App 根部（蒙版 fixed 天然盖整个窗口）。创建成功后借 openPlaylist
+ * 切到歌单页并直接打开新歌单详情 —— 与侧栏点歌单同一套导航机制。
+ * 模块级组件：App 每帧重渲不会换元素类型，弹窗内的输入不会被重置。
+ */
+function PlaylistCreateHost({ onOpenPlaylist }: { onOpenPlaylist: (id: number) => void }) {
+  const open = usePlaylistCreate((s) => s.open)
+  const closeCreate = usePlaylistCreate((s) => s.closeCreate)
+  const authStatus = useAuth((s) => s.status)
+  // ★ 订阅数组本体、map 交给 useMemo：zustand v5 的 selector 每次返回新引用
+  //   会触发 useSyncExternalStore 无限重渲（React #185，整树挂掉）
+  const playlists = usePlaylists((s) => s.playlists)
+  const allNames = useMemo(() => playlists.map((p) => p.name), [playlists])
+  if (!open) return null
+  return (
+    <PlaylistMetaModal
+      mode="create"
+      initial={{ name: '', desc: '' }}
+      allNames={authStatus === 'authenticated' ? allNames : undefined}
+      onSave={({ name, desc }) => {
+        if (authStatus !== 'authenticated') {
+          pushToast('先在侧栏「连接服务器」登录，再创建歌单', 'warning')
+          return
+        }
+        void usePlaylists
+          .getState()
+          .create({ type: 'normal', name, description: desc || undefined })
+          .then((pl) => {
+            if (!pl) return // 失败：store 已出错误 toast，弹窗留着可重试
+            closeCreate()
+            onOpenPlaylist(pl.id)
+          })
+      }}
+      onClose={closeCreate}
+    />
+  )
 }
 
 const EMPTY_TRACK: Track = { title: '', artist: '', album: '', duration: '--:--', cover: 'g1' }
@@ -806,6 +848,8 @@ export function App() {
 
       {/* Toast 宿主（右上角）：迷你形态不挂 —— 迷你条整窗 320px 宽，toast 会盖满它 */}
       {windowForm !== 'mini' ? <ToastHost /> : null}
+      {/* 全局「新建歌单」弹窗（侧栏加号 / 首页入口触发） */}
+      {windowForm !== 'mini' ? <PlaylistCreateHost onOpenPlaylist={openPlaylist} /> : null}
     </>
   )
 }
