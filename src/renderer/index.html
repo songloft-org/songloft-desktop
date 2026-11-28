@@ -11,24 +11,22 @@
   <body>
     <svg id="icon-sprite" width="0" height="0" style="position: absolute" aria-hidden="true">
       <defs>
-        <linearGradient id="coverGrad" x1="0" y1="0" x2="1" y2="1">
-          <stop offset="0" stop-color="#F6D365" />
-          <stop offset="1" stop-color="#F9A03F" />
-        </linearGradient>
-      </defs>
+      <!--
+        无封面时的样品占位图（CoverArt / #coverArt，2026-11-28 用户定稿）：
+        统一「纯色底 + 左上亮光点」，与 mock 封面（fixtures/covers，ImageMagick
+        三层白点：外晕 blur 34 / 中光 14 / 亮核 5）同一构图口径。品牌紫打底，
+        高光用 radialGradient 从白到透明 —— SVG 里画不出多段模糊，radial 单点
+        衰减即最接近样品图柔光的做法。
+        旧版（8 瓣椭圆菊花 + 橙心 + coverGrad 渐变）已退役。
+      -->
+      <radialGradient id="coverHi" cx="0.30" cy="0.22" r="0.42">
+        <stop offset="0" stop-color="#FFFFFF" stop-opacity="0.95" />
+        <stop offset="0.18" stop-color="#FFFFFF" stop-opacity="0.5" />
+        <stop offset="1" stop-color="#FFFFFF" stop-opacity="0" />
+      </radialGradient>
       <symbol id="coverArt" viewBox="0 0 40 40">
-        <rect width="40" height="40" fill="url(#coverGrad)" />
-        <g fill="#FFF9EC" transform="translate(20 19)">
-          <ellipse cx="0" cy="-9" rx="3.4" ry="7" />
-          <ellipse cx="0" cy="-9" rx="3.4" ry="7" transform="rotate(45)" />
-          <ellipse cx="0" cy="-9" rx="3.4" ry="7" transform="rotate(90)" />
-          <ellipse cx="0" cy="-9" rx="3.4" ry="7" transform="rotate(135)" />
-          <ellipse cx="0" cy="-9" rx="3.4" ry="7" transform="rotate(180)" />
-          <ellipse cx="0" cy="-9" rx="3.4" ry="7" transform="rotate(225)" />
-          <ellipse cx="0" cy="-9" rx="3.4" ry="7" transform="rotate(270)" />
-          <ellipse cx="0" cy="-9" rx="3.4" ry="7" transform="rotate(315)" />
-        </g>
-        <circle cx="20" cy="19" r="4.6" fill="#E8892B" />
+        <rect width="40" height="40" fill="#7B77DF" />
+        <rect width="40" height="40" fill="url(#coverHi)" />
       </symbol>
       <symbol id="i-logo" viewBox="0 0 24 24">
         <path d="M9 18V5l12-2v13" />
