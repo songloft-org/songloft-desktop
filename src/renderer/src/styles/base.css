@@ -555,6 +555,23 @@ html[data-form='mini'] body {
   -webkit-app-region: no-drag;
 }
 
+/*
+ * 歌词列表的滚动内容要把自己从区域收集里摘出去（2026-11-28 用户报「标题栏
+ * 部分区域拖不动」的根因）：
+ * 上面那条 `.bigscreen *` 给**每个后代**都挂了 no-drag，包括歌词列表的
+ * 首尾占位块和已经滚出容器上沿的歌词行。Chromium 收集拖拽区用的是**未裁剪的
+ * 盒子**（同 `.surface[data-hidden]` 那条教训：不看遮挡、不看 overflow），
+ * 这些盒子滚上去之后矩形会伸进标题栏（实测占位块 y 22..286、header 到 -83），
+ * 于是把 `.big-top` 的 drag 带在歌词列那段（x 517..961、y 22..55）挖成了洞 ——
+ * 而 `.big-top` 在 DOM 里排在 `.big-main` 前面，后声明的 no-drag 会盖掉它。
+ * 滚动内容本来就不需要各自的 no-drag（`.bigscreen` / `.big-main` / `.big-lyrics`
+ * 三层已经挡住下层 .win-topbar），退回初始值 none 即可：不参与区域收集，
+ * 也就不再往标题栏里凿洞。`none` 不是合法关键字，只能用 `initial`。
+ */
+.bigscreen .big-lyrics * {
+  -webkit-app-region: initial;
+}
+
 /* P3 命中区：图标视觉尺寸不变（26px / 窗控 24px），只用透明伪元素把**纵向**
    命中扩到 40px。左右刻意不扩 —— 控制栏按钮只隔 6px，横向扩会互相盖住邻钮；
    纵向扩不影响布局、不碰 app-region，也不改变悬停底色的可见范围。 */
