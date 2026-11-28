@@ -716,8 +716,11 @@ export function BigScreen({
     // h-full：App 里的 overlay 是 absolute inset-0（高度定值），这一层若不给高度
     // 就是 auto，内层 .bigscreen 的 h-full 解析不出来 —— 大屏塌成内容高，底下主界面露出
     <div className="@container/big h-full">
+      {/* 控制栏左右留白不再单独覆盖：与主播放条同一个 px-4（2026-11-28 用户定稿
+          「大屏控制栏要和主播放器控制栏一样的左右 padding」）。曾用 px-15 对齐
+          .big-main 的边距，但主播放条是 16px，两边不一致反而更显突兀。 */}
       <div
-        className={`bigscreen [&.rel]:relative overflow-hidden bg-surface shadow-[inset_0_1px_0_0_rgba(255,255,255,.16)] [&_.ctrl-row]:pl-15 [&_.ctrl-row]:pr-15 [&_.playbar]:bg-transparent flex h-full flex-col relative ${closing ? 'animate-big-out' : 'animate-big-in'}`}
+        className={`bigscreen [&.rel]:relative overflow-hidden bg-surface shadow-[inset_0_1px_0_0_rgba(255,255,255,.16)] [&_.playbar]:bg-transparent flex h-full flex-col relative ${closing ? 'animate-big-out' : 'animate-big-in'}`}
       >
         {/* 沉浸背景层（2026-11-28 定稿：整窗一体化，内容区不挂独立蒙版）：
             ① 远场色晕 + 近场纹理两层同一张封面，低频色彩打底、高频色块留形，
