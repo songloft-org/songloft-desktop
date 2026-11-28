@@ -222,8 +222,9 @@ export function BigScreen({
      并提供「回到当前行」把播放中的那句重新居中。 */
   const [lyricsOverflow, setLyricsOverflow] = useState(false)
   const [showBackToCurrent, setShowBackToCurrent] = useState(false)
-  /* 首尾行也要能居中：歌词容器上下各垫半个可视高度，
-     否则 centerTarget 会被 scrollHeight 夹住，第一行/最后一行永远贴边。 */
+  /* 首尾行也要能居中：歌词列表上下各垫半个可视高度的占位块，
+     否则 centerTarget 会被 scrollHeight 夹住，第一行/最后一行永远贴边。
+     用占位块而不是容器 padding —— padding 不能压缩，窗口缩小时会把容器顶住。 */
   const [lyricPadY, setLyricPadY] = useState(0)
   const centerTimerRef = useRef<number | null>(null)
   const manualScrollRef = useRef(false)
@@ -312,7 +313,7 @@ export function BigScreen({
     centerLyricRow(activeIdx, motionScroll('smooth'), true)
   }, [activeIdx, lyricPadY, showTranslation, showRoman])
 
-  // 容器可视高度决定首尾留白：在 layout 阶段量、同步重渲染，避免先按无 padding 滚一次再跳。
+  // 容器可视高度决定首尾占位块：在 layout 阶段量、同步重渲染，避免先按无留白滚一次再跳。
   // 短歌词没有内容可滚时仍不戴 mask。
   useLayoutEffect(() => {
     const el = lyricsRef.current
@@ -320,7 +321,15 @@ export function BigScreen({
     const measure = () => {
       const pad = Math.round(el.clientHeight / 2)
       setLyricPadY((prev) => (prev === pad ? prev : pad))
-      setLyricsOverflow(lyricLines.length > 0 && el.scrollHeight > el.clientHeight + 4)
+      // 首尾占位块让 scrollHeight 恒大于可视高度，判断「是否可滚」只能看歌词自身：
+      // 首行顶到末行底的高度真的超出可视区，才挂淡出遮罩。
+      const rows = el.querySelectorAll<HTMLElement>('[data-lyr]')
+      const content =
+        rows.length > 0
+          ? rows[rows.length - 1].getBoundingClientRect().bottom -
+            rows[0].getBoundingClientRect().top
+          : 0
+      setLyricsOverflow(lyricLines.length > 0 && content > el.clientHeight + 4)
       updateBackButton()
     }
     measure()
@@ -916,12 +925,7 @@ export function BigScreen({
                     className={`big-lyrics scroll relative flex min-h-0 flex-1 flex-col gap-[clamp(12px,1.2vw,18px)] overflow-y-auto pr-3 outline-none focus-visible:ring-1 focus-visible:ring-accent/60 touch-none @max-[820px]/big:gap-[clamp(9px,1vw,14px)] ${
                       lyricDragging ? 'cursor-pointer' : 'cursor-ns-resize'
                     }`}
-                    style={
-                      {
-                        ...(lyricsOverflow ? LYRIC_FADE_STYLE : {}),
-                        paddingBlock: `${lyricPadY}px`
-                      } as CSSProperties
-                    }
+                    style={(lyricsOverflow ? LYRIC_FADE_STYLE : {}) as CSSProperties}
                     onScroll={updateBackButton}
                     onKeyDown={onLyricKeyDown}
                     onPointerDown={onLyricDown}
@@ -929,6 +933,17 @@ export function BigScreen({
                     onPointerUp={onLyricUp}
                     onPointerCancel={onLyricUp}
                   >
+                    {/* 首尾留白用占位块而不是容器 padding：padding 不可压缩，
+                        窗口一旦缩小，容器高度会被 2×padding 顶住再也回不去，
+                        歌词就会溢出到控制栏下面、虚线也和中心对不上。
+                        占位块只是可滚动内容，不参与盒子高度，随窗口自由收放。 */}
+                    {lyricLines.length > 0 ? (
+                      <div
+                        aria-hidden="true"
+                        className="flex-none"
+                        style={{ height: lyricPadY }}
+                      ></div>
+                    ) : null}
                     {lyricLines.length > 0 ? (
                       lyricLines.map((line, i) => {
                         const isActive = i === activeIdx
@@ -1005,6 +1020,13 @@ export function BigScreen({
                         <span className="text-ink-3 text-[12px]">当前曲目暂未提供歌词</span>
                       </div>
                     )}
+                    {lyricLines.length > 0 ? (
+                      <div
+                        aria-hidden="true"
+                        className="flex-none"
+                        style={{ height: lyricPadY }}
+                      ></div>
+                    ) : null}
                   </div>
                   {showBackToCurrent ? (
                     <button
