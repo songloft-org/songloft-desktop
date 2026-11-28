@@ -499,15 +499,9 @@ export function App() {
     return off
   }, [])
 
-  // Esc 收起满窗播放
-  useEffect(() => {
-    if (!fullPlayer) return
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') setFullPlayer(false)
-    }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  }, [fullPlayer, setFullPlayer])
+  /* Esc 收起满窗播放只由 BigScreen 自己的 window 监听处理：
+     它要按「队列浮层 → DLNA 对话框 → 退出大屏」的优先级拦截。这里若再挂一份，
+     App 的监听先注册会先跑，队列开着按 Esc 会直接退出大屏，浮层优先级形同虚设。 */
 
   // 投送（DLNA）：接住主进程推来的设备状态（2 秒一轮，含「这一首播完了」的一次性事件），
   // 并接回可能还开着的投送会话 —— 会话在主进程常驻，渲染层刷新 / 重开窗口后
