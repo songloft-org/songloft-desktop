@@ -96,7 +96,6 @@ export function PlaylistDetail({
   const [playId, setPlayId] = useState('')
   const [menu, setMenu] = useState<{ id: string; rect: DOMRect } | null>(null)
   const [refreshing, setRefreshing] = useState(false)
-  const [toast, setToast] = useState('')
   const [editing, setEditing] = useState(false)
   const [delOpen, setDelOpen] = useState(false)
   const delCancelRef = useRef<HTMLButtonElement>(null)
@@ -108,7 +107,6 @@ export function PlaylistDetail({
   const paneRef = useRef<HTMLDivElement>(null)
   const bodyRef = useRef<HTMLDivElement>(null)
   const menuRef = useRef<HTMLDivElement>(null)
-  const timer = useRef<number | undefined>(undefined)
   /*
    * 真数据：GET /playlists/{id}/songs（歌单 id 就在 playlist.key —— 父级用 String(id) 当 key）。
    * 行走 songToRow（曲库同口径：真封面 / 加入时间 / 隐藏语义都在），raw 按行序对回播放队列。
@@ -139,17 +137,14 @@ export function PlaylistDetail({
   const favoriteIds = usePlaylists((s) => s.favoriteIds)
   const favs = useMemo(() => new Set(Array.from(favoriteIds, String)), [favoriteIds])
 
-  useEffect(() => () => window.clearTimeout(timer.current), [])
   // 删除确认框打开时焦点默认落「取消」，回车不会误删
   useEffect(() => {
     if (delOpen) delCancelRef.current?.focus()
   }, [delOpen])
 
-  const notify = (msg: string) => {
-    setToast(msg)
-    window.clearTimeout(timer.current)
-    timer.current = window.setTimeout(() => setToast(''), 1800)
-  }
+  // 提示统一走全局 ToastHost（右上角、随主题）：原来是自己一份 state + 1.8s 定时器
+  // + 底部居中的黑色 .toast。文案与调用时机不变。
+  const notify = (msg: string) => pushToast(msg)
 
   // 「刷新」= 数据按歌单名重算 + 临时状态归零 + 滚回顶部；720ms 防连点（原稿 pdReload + #pd-refresh）
   const reload = () => {
@@ -931,10 +926,6 @@ export function PlaylistDetail({
           </div>
         </div>
       ) : null}
-
-      <div className={`toast${toast ? ' on' : ''}`} role="status">
-        {toast}
-      </div>
     </div>
   )
 }

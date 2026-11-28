@@ -336,9 +336,6 @@
   .rmenu {
     @apply fixed left-0 top-0 z-[200] w-[214px] p-[5px] flex flex-col gap-[1px] bg-surface border border-solid border-line rounded-[10px] shadow-[var(--shadow)];
   }
-  .toast {
-    @apply fixed left-[50%] bottom-6.5 z-[300] py-[7px] px-3.5 rounded-full bg-[rgba(44,43,51,.93)] text-white text-[10.5px] tracking-[.2px] opacity-0 [transform:translate(-50%,6px)] transition-all duration-[160ms] pointer-events-none [&.on]:opacity-100 [&.on]:[transform:translate(-50%,0)];
-  }
 
   /* 播放条封面缩略图的「展开大屏」提示（PlayerBar .thumb）：hover 浮现半透明蒙版，
      单个向上的静态 ^（2026-11-28 用户定稿：三层并为一个）。无真封面（coverUrl 空）

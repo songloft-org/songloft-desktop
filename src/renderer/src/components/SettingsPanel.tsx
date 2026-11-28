@@ -1215,7 +1215,6 @@ export function SettingsPane({
   const [active, setActive] = useState<string>('sec-general')
   const [activeSub, setActiveSub] = useState<string>('')
   const [resetOpen, setResetOpen] = useState(false)
-  const [toast, setToast] = useState('')
   // 三个页签各自的排除列表（EX_TAGS_INIT），增删都只动当前页签那份
   const [exTags, setExTags] = useState<string[][]>(() =>
     settings.excludedDirs.map((list) => [...list])
@@ -1267,7 +1266,6 @@ export function SettingsPane({
   const mainRef = useRef<HTMLDivElement | null>(null)
   // 吸顶面包屑：分区顶越过内容区顶时记录该分区 id（null = 没有分区被吸住）
   const [stuckId, setStuckId] = useState<string | null>(null)
-  const timer = useRef<number | undefined>(undefined)
   // 点击锚点后的平滑滚动途中不跑 spy，否则高亮会跟着滚动位置闪一路
   const spyLock = useRef(false)
   const lockTimer = useRef<number | undefined>(undefined)
@@ -1282,7 +1280,6 @@ export function SettingsPane({
   }, [settings.excludedDirs])
   useEffect(
     () => () => {
-      window.clearTimeout(timer.current)
       window.clearTimeout(lockTimer.current)
     },
     []
@@ -1434,11 +1431,10 @@ export function SettingsPane({
     }
   }, [dupMenu])
 
-  const notify = (msg: string) => {
-    setToast(msg)
-    window.clearTimeout(timer.current)
-    timer.current = window.setTimeout(() => setToast(''), 1800)
-  }
+  // 统一走全局 ToastHost（右上角、随主题明暗、3 秒自动关 + 可手动关）。
+  // 原先这里是自己一份 state + 1.8 秒定时器的底部黑色气泡（.toast），
+  // 大屏/曲库那些页面早就在用 toast()，设置页是最后一块没换的。
+  const notify = (msg: string) => toast(msg)
 
   /*
    * —— 服务端任务的实时状态：进页各读一次，在跑才轮询（口径照旧版设置页）。
@@ -3687,8 +3683,6 @@ export function SettingsPane({
             )
           : null}
       </div>
-
-      <div className={`toast${toast ? ' on' : ''}`}>{toast}</div>
     </div>
   )
 }
