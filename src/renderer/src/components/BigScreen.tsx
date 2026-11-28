@@ -184,13 +184,16 @@ export function BigScreen({
           <div className="bg-[linear-gradient(180deg,var(--color-accent-soft)_0%,transparent_45%)] h-full opacity-60 absolute inset-0 w-full"></div>
         </div>
         <div className="big-top items-center flex justify-between px-5 py-3.5 relative z-1">
-          <button
-            className="exit-big [&_.icon]:h-3.5 [&_.icon]:w-3.5 items-center text-ink-3 flex duration-[150ms] text-[11px] gap-1.5 hover:bg-[rgba(127,119,221,.1)] hover:text-accent px-[9px] py-[5px] rounded-md transition-all"
-            onClick={exit}
-          >
-            <Icon name="i-chev-down" />
-            退出大屏
-          </button>
+          {/* 退出大屏（2026-11-28 用户定稿：只留图标）—— 文字收进 Tooltip，
+              尺寸/悬停对齐 ICON_BTN 口径，交互（退场动画 → onBack）原样 */}
+          <Tooltip content="退出大屏">
+            <button
+              className="exit-big [&_.icon]:h-3.5 [&_.icon]:w-3.5 text-ink-3 grid duration-[150ms] h-6.5 hover:bg-[rgba(127,119,221,.1)] hover:text-accent place-items-center rounded-md transition-all w-6.5"
+              onClick={exit}
+            >
+              <Icon name="i-chev-down" />
+            </button>
+          </Tooltip>
           {/* 窗口控制：与 WinTopBar 同一颗 class 串、同三个动作 —— 大屏盖住了顶栏，
               这三颗是全窗唯一能最小化 / 最大化 / 关闭的入口，缺了点击就没人响应 */}
           <div className="win-ctrls [&_.icon]:h-[13px] [&_.icon]:w-[13px] [&_button.close:hover]:bg-[#E5534B] [&_button.close:hover]:text-white [&_button:hover]:bg-surface-2 [&_button]:text-ink-2 [&_button]:grid [&_button]:h-6 [&_button]:place-items-center [&_button]:rounded-[5px] [&_button]:w-6 items-center flex gap-0.5 ml-0.5">
