@@ -59,7 +59,10 @@ function PlaylistCreateHost({ onOpenPlaylist }: { onOpenPlaylist: (id: number) =
   const open = usePlaylistCreate((s) => s.open)
   const closeCreate = usePlaylistCreate((s) => s.closeCreate)
   const authStatus = useAuth((s) => s.status)
-  const allNames = usePlaylists((s) => s.playlists.map((p) => p.name))
+  // ★ 订阅数组本体、map 交给 useMemo：zustand v5 的 selector 每次返回新引用
+  //   会触发 useSyncExternalStore 无限重渲（React #185，整树挂掉）
+  const playlists = usePlaylists((s) => s.playlists)
+  const allNames = useMemo(() => playlists.map((p) => p.name), [playlists])
   if (!open) return null
   return (
     <PlaylistMetaModal
