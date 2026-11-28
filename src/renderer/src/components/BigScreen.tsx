@@ -1,5 +1,6 @@
 import {
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -17,7 +18,7 @@ import { Tooltip } from './ui/Tooltip'
 import { fetchCoverLuminance } from '@/lib/accent'
 import { formatDuration, sec } from '@/lib/format'
 import { clampLineIndex, lineIndexAtY, wheelToPixels, type LineRectLike } from '@/lib/lyric-scrub'
-import { scrollRowToCenter, scrollRowToCenterIfHidden } from '@/lib/scroll'
+import { scrollRowToCenter } from '@/lib/scroll'
 import { findCurrentLine, findWordProgress } from '@shared/lyric'
 import { buildCoverUrl } from '@/lib/url'
 import { useAuth } from '@/state/useAuth'
@@ -171,7 +172,13 @@ export function BigScreen({
   const lyrics = usePlayer((s) => s.lyrics)
   const lyricLines = lyrics.lines
   const activeIdx =
-    lyrics.synced && lyricLines.length > 0 ? findCurrentLine(lyricLines, position) : -1
+    lyrics.synced && lyricLines.length > 0
+      ? // 曲末（含音频时长比最后一句时间戳短的情况）直接认末句，
+        // 否则最后一句会因为找不到当前行而永远停在屏幕外、无法居中。
+        duration > 0 && position >= duration - 0.25
+        ? lyricLines.length - 1
+        : findCurrentLine(lyricLines, position)
+      : -1
   const lyricsRef = useRef<HTMLDivElement | null>(null)
 
   /* 逐字歌词：shared/lyric 已经把 lxlyric 并进 LyricLine.words，这里只负责渲染。
@@ -215,6 +222,10 @@ export function BigScreen({
      并提供「回到当前行」把播放中的那句重新居中。 */
   const [lyricsOverflow, setLyricsOverflow] = useState(false)
   const [showBackToCurrent, setShowBackToCurrent] = useState(false)
+  /* 首尾行也要能居中：歌词容器上下各垫半个可视高度，
+     否则 centerTarget 会被 scrollHeight 夹住，第一行/最后一行永远贴边。 */
+  const [lyricPadY, setLyricPadY] = useState(0)
+  const centerTimerRef = useRef<number | null>(null)
   const manualScrollRef = useRef(false)
   /* 落点虚线固定在歌词区垂直中央：拖动滚的是歌词，虚线本身不随内容位移。
      这样屏幕上「虚线压住哪句」与松手会跳到哪句始终一致。 */
@@ -222,6 +233,10 @@ export function BigScreen({
   const clearWheelTimer = () => {
     if (wheelTimerRef.current !== null) window.clearTimeout(wheelTimerRef.current)
     wheelTimerRef.current = null
+  }
+  const clearCenterTimer = () => {
+    if (centerTimerRef.current !== null) window.clearTimeout(centerTimerRef.current)
+    centerTimerRef.current = null
   }
   /** 当前行是否完整落在「去掉淡出带」的可读区里，决定要不要显示回中按钮 */
   const updateBackButton = () => {
@@ -243,6 +258,21 @@ export function BigScreen({
     )
   }
 
+  /** 把指定行摆到歌词区正中（不判断「是否看得见」）。
+      settle 用于平滑滚动被窗口失焦 / 无头环境打断时补一次即时落位，
+     保证高亮行最终一定停在正中，而不是停在半路。 */
+  const centerLyricRow = (index: number, behavior: ScrollBehavior, settle = false) => {
+    const row = () => lyricsRef.current?.querySelector<HTMLElement>(`[data-lyr="${index}"]`) ?? null
+    if (!scrollRowToCenter(row(), behavior)) return
+    if (!settle || reducedMotion()) return
+    clearCenterTimer()
+    centerTimerRef.current = window.setTimeout(() => {
+      centerTimerRef.current = null
+      scrollRowToCenter(row(), 'instant')
+      updateBackButton()
+    }, 320)
+  }
+
   /** 预览某一行：只改 scrub，不写播放器；center 用于滚轮跨行时把目标带回视野 */
   const previewLine = (index: number, kind: LyricPreviewKind, center = false) => {
     const line = lyricLinesRef.current[index]
@@ -252,10 +282,8 @@ export function BigScreen({
     setPreviewKind(kind)
     setScrub(time)
     if (center) {
-      scrollRowToCenterIfHidden(
-        lyricsRef.current?.querySelector<HTMLElement>(`[data-lyr="${index}"]`) ?? null,
-        motionScroll('smooth')
-      )
+      clearCenterTimer()
+      centerLyricRow(index, motionScroll('smooth'))
     }
   }
 
@@ -272,24 +300,27 @@ export function BigScreen({
       seek(duration > 0 ? Math.min(line.time, duration) : Math.max(0, line.time))
     }
     setScrub(null)
+    // 松手 / 停滚后即使 seek 仍落在同一行，也把列表收回「当前行居中」。
+    centerLyricRow(preview.index, motionScroll('smooth'), true)
   }
 
   // 自动跟随只服务正常播放；手势预览 / 手动浏览期间由用户接管 scrollTop。
-  useEffect(() => {
+  // ★ 无条件居中，不再「只在看不见时才滚」：当前行换一行，整份歌词列表就跟着挪一行，
+  //   高亮始终停在可视区中央；首尾行靠容器上下 padding 获得居中余量。
+  useLayoutEffect(() => {
     if (previewRef.current || manualScrollRef.current) return
-    // 不用 scrollIntoView：它会连 document 一起滚，大屏浮层会被顶出视口。
-    scrollRowToCenterIfHidden(
-      lyricsRef.current?.querySelector<HTMLElement>(`[data-lyr="${activeIdx}"]`) ?? null,
-      motionScroll('smooth')
-    )
-  }, [activeIdx])
+    centerLyricRow(activeIdx, motionScroll('smooth'), true)
+  }, [activeIdx, lyricPadY, showTranslation, showRoman])
 
-  // 内容高度 / 窗口尺寸变了才重新判断是否需要边缘淡出；短歌词不戴 mask。
-  useEffect(() => {
+  // 容器可视高度决定首尾留白：在 layout 阶段量、同步重渲染，避免先按无 padding 滚一次再跳。
+  // 短歌词没有内容可滚时仍不戴 mask。
+  useLayoutEffect(() => {
     const el = lyricsRef.current
     if (!el) return
     const measure = () => {
-      setLyricsOverflow(el.scrollHeight > el.clientHeight + 4)
+      const pad = Math.round(el.clientHeight / 2)
+      setLyricPadY((prev) => (prev === pad ? prev : pad))
+      setLyricsOverflow(lyricLines.length > 0 && el.scrollHeight > el.clientHeight + 4)
       updateBackButton()
     }
     measure()
@@ -301,6 +332,7 @@ export function BigScreen({
   // 切歌 / 卸载时丢弃未提交的预览，免得旧歌的时间被 seek 到新歌上。
   useEffect(() => {
     clearWheelTimer()
+    clearCenterTimer()
     wheelAccRef.current = 0
     previewRef.current = null
     setPreviewKind(null)
@@ -330,6 +362,7 @@ export function BigScreen({
   useEffect(
     () => () => {
       if (wheelTimerRef.current !== null) window.clearTimeout(wheelTimerRef.current)
+      if (centerTimerRef.current !== null) window.clearTimeout(centerTimerRef.current)
       document.body.style.cursor = ''
     },
     []
@@ -347,6 +380,7 @@ export function BigScreen({
       if (event.shiftKey) {
         /* Shift+滚轮 = 纯浏览：只滚容器，不改播放位置也不提交旧预览。 */
         clearWheelTimer()
+        clearCenterTimer()
         wheelAccRef.current = 0
         if (previewRef.current) {
           previewRef.current = null
@@ -404,13 +438,12 @@ export function BigScreen({
     event.stopPropagation()
     event.preventDefault()
     clearWheelTimer()
+    clearCenterTimer()
     manualScrollRef.current = false
     const el = event.currentTarget
     // 按下哪句就把哪句摆到虚线处（固定落点），再以这一刻为拖动起点
     const index = lineIndexAtY(collectLineRects(), event.clientY)
-    if (index >= 0) {
-      scrollRowToCenter(el.querySelector<HTMLElement>(`[data-lyr="${index}"]`), 'instant')
-    }
+    if (index >= 0) centerLyricRow(index, 'instant')
     dragScrollRef.current = { startY: event.clientY, startTop: el.scrollTop }
     lyricDragRef.current = true
     setLyricDragging(true)
@@ -449,6 +482,7 @@ export function BigScreen({
     const line = lyricLines[index]
     if (!line || !Number.isFinite(line.time)) return
     clearWheelTimer()
+    clearCenterTimer()
     lyricDragRef.current = false
     dragScrollRef.current = null
     previewRef.current = null
@@ -456,10 +490,7 @@ export function BigScreen({
     setScrub(null)
     manualScrollRef.current = false
     seek(duration > 0 ? Math.min(line.time, duration) : Math.max(0, line.time))
-    scrollRowToCenterIfHidden(
-      lyricsRef.current?.querySelector<HTMLElement>(`[data-lyr="${index}"]`) ?? null,
-      'instant'
-    )
+    centerLyricRow(index, 'instant')
     setShowBackToCurrent(false)
   }
 
@@ -501,24 +532,14 @@ export function BigScreen({
   const backToCurrent = (event: PointerEvent<HTMLButtonElement>) => {
     event.stopPropagation()
     clearWheelTimer()
+    clearCenterTimer()
     wheelAccRef.current = 0
     previewRef.current = null
     setPreviewKind(null)
     setScrub(null)
     manualScrollRef.current = false
     // 用界面上正在高亮的那行，不用 currentTime 重算：回中的目标必须和用户看到的「当前行」一致
-    const index = activeIdxRef.current
-    const row = lyricsRef.current?.querySelector<HTMLElement>(`[data-lyr="${index}"]`) ?? null
-    if (scrollRowToCenter(row, motionScroll('smooth'))) {
-      /* 无边框窗失焦 / 自动化环境里 smooth scroll 可能只走一小段就停；兜一次即时落位。
-         reduced-motion 下已经是 instant，不必再挂定时器。 */
-      if (!reducedMotion()) {
-        window.setTimeout(() => {
-          scrollRowToCenter(row, 'instant')
-          updateBackButton()
-        }, 420)
-      }
-    }
+    centerLyricRow(activeIdxRef.current, motionScroll('smooth'), true)
     updateBackButton()
     setShowBackToCurrent(false)
   }
@@ -892,10 +913,15 @@ export function BigScreen({
                     aria-valuemax={Math.round(duration)}
                     aria-valuenow={Math.round(position)}
                     aria-valuetext={`${formatDuration(position)}，${activeLine?.text ?? '暂无歌词'}`}
-                    className={`big-lyrics scroll relative flex min-h-0 flex-1 flex-col gap-[clamp(12px,1.2vw,18px)] overflow-y-auto py-1 pr-3 outline-none focus-visible:ring-1 focus-visible:ring-accent/60 touch-none @max-[820px]/big:gap-[clamp(9px,1vw,14px)] ${
+                    className={`big-lyrics scroll relative flex min-h-0 flex-1 flex-col gap-[clamp(12px,1.2vw,18px)] overflow-y-auto pr-3 outline-none focus-visible:ring-1 focus-visible:ring-accent/60 touch-none @max-[820px]/big:gap-[clamp(9px,1vw,14px)] ${
                       lyricDragging ? 'cursor-pointer' : 'cursor-ns-resize'
                     }`}
-                    style={lyricsOverflow ? LYRIC_FADE_STYLE : undefined}
+                    style={
+                      {
+                        ...(lyricsOverflow ? LYRIC_FADE_STYLE : {}),
+                        paddingBlock: `${lyricPadY}px`
+                      } as CSSProperties
+                    }
                     onScroll={updateBackButton}
                     onKeyDown={onLyricKeyDown}
                     onPointerDown={onLyricDown}
@@ -913,7 +939,9 @@ export function BigScreen({
                           <div
                             key={i}
                             data-lyr={i}
-                            className={`bl relative leading-[1.5] transition-all duration-[200ms] ${
+                            // 只过渡颜色/透明度：字号若带过渡，居中测量会在动画后失效，
+                            // 高亮行就会从正中慢慢漂走。
+                            className={`bl relative leading-[1.5] transition-[color,opacity] duration-[200ms] ${
                               isActive
                                 ? `${worded ? tone.text : 'text-accent'} text-[clamp(21px,2.9vw,38px)] font-semibold @max-[820px]/big:text-[clamp(18px,3vw,28px)]`
                                 : `${tone.text} text-[clamp(15px,1.95vw,25px)] @max-[820px]/big:text-[clamp(13px,2.1vw,19px)]`
