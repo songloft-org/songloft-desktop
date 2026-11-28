@@ -193,19 +193,32 @@ export function BigScreen({
       <div
         className={`bigscreen [&.rel]:relative overflow-hidden bg-surface shadow-[inset_0_1px_0_0_rgba(255,255,255,.16)] [&_.ctrl-row]:pl-15 [&_.ctrl-row]:pr-15 [&_.playbar]:bg-transparent flex h-full flex-col relative ${closing ? 'animate-big-out' : 'animate-big-in'}`}
       >
-        {/* 沉浸背景层（2026-11-28 用户定稿：整窗一体化背景，内容区不挂独立蒙版）：
-            ① 糊封面铺满整窗（inset 负值糊掉自己四边、blur 64 + saturate 1.3 旧 renderer
-            实测参数）；② surface 统一洗色同样整窗铺 —— 全窗每一处亮度一致，文字可读性
-            不靠局部面板。两团 accent 光晕垫在最上。 */}
-        <div className="pointer-events-none absolute inset-0 z-0">
+        {/* 沉浸背景层（2026-11-28 定稿：整窗一体化，内容区不挂独立蒙版）：
+            ① 远场色晕 + 近场纹理两层同一张封面，低频色彩打底、高频色块留形，
+               比单层 blur 64 更有「毛玻璃厚度」；② 全窗纵向洗色上浅下深，
+               底部稍重给控制栏/时间行留对比，仍是一整片、不是内容区面板；
+               ③ 极轻边缘压暗收束视线；④ accent 光晕降为点缀，不抢歌词。 */}
+        <div className="pointer-events-none absolute inset-0 z-0 overflow-hidden">
           <div
             aria-hidden="true"
-            className="absolute inset-[-10%] bg-cover bg-center opacity-55 [filter:blur(64px)_saturate(1.3)]"
+            className="absolute inset-[-16%] bg-cover bg-center opacity-45 [filter:blur(112px)_saturate(1.5)]"
             style={coverBgUrl ? { backgroundImage: `url("${coverBgUrl}")` } : undefined}
           />
-          <div aria-hidden="true" className="bg-surface/40 absolute inset-0"></div>
-          <div className="bg-accent/14 blur-3xl h-[260px] rounded-full w-[260px] absolute -left-16 top-[22%]"></div>
-          <div className="bg-accent/10 blur-3xl h-[220px] rounded-full w-[220px] absolute -right-12 top-[55%]"></div>
+          <div
+            aria-hidden="true"
+            className="absolute inset-[-8%] bg-cover bg-center opacity-30 [filter:blur(52px)_saturate(1.25)]"
+            style={coverBgUrl ? { backgroundImage: `url("${coverBgUrl}")` } : undefined}
+          />
+          <div
+            aria-hidden="true"
+            className="bg-linear-to-b absolute inset-0 from-surface/20 via-surface/40 to-surface/65"
+          ></div>
+          <div
+            aria-hidden="true"
+            className="absolute inset-0 bg-[radial-gradient(ellipse_at_50%_42%,transparent_42%,rgba(24,20,42,0.10)_100%)]"
+          ></div>
+          <div className="bg-accent/10 blur-3xl h-[230px] rounded-full w-[230px] absolute -left-20 top-[24%]"></div>
+          <div className="bg-accent/8 blur-3xl h-[200px] rounded-full w-[200px] absolute -right-16 top-[58%]"></div>
         </div>
         <div className="big-top items-center flex justify-between px-5 py-3.5 relative z-1">
           {/* 退出大屏（2026-11-28 用户定稿：只留图标）—— 文字收进 Tooltip，
