@@ -715,7 +715,7 @@ export function BigScreen({
                   key={`cover:${track.title}`}
                   role="button"
                   tabIndex={0}
-                  className="big-cover-wrap animate-track-in relative cursor-pointer justify-self-center outline-none focus-visible:ring-2 focus-visible:ring-accent/70 h-[clamp(170px,min(38vh,31vw),410px)] @max-[820px]/big:h-[clamp(160px,min(34vh,30vw),300px)]"
+                  className="big-cover-wrap animate-track-in group relative cursor-pointer justify-self-center outline-none focus-visible:ring-2 focus-visible:ring-accent/70 h-[clamp(170px,min(38vh,31vw),410px)] @max-[820px]/big:h-[clamp(160px,min(34vh,30vw),300px)]"
                   onClick={() => {
                     if (!swipedRef.current) onToggle()
                   }}
@@ -726,19 +726,30 @@ export function BigScreen({
                     onToggle()
                   }}
                 >
-                  {/* 封面环境投影：accent 光晕垫底，让封面从背景层上「浮」起来 */}
-                  <div className="bg-accent/30 blur-[38px] h-full inset-2 rounded-full scale-95 absolute translate-y-5 w-full"></div>
+                  {/* 封面环境投影：accent 光晕垫底，让封面从背景层上「浮」起来。
+                      播放时全亮、暂停时减半 —— 只动不透明度，作为播放状态的弱提示 */}
+                  <div
+                    className={`bg-accent/30 blur-[38px] h-full inset-2 rounded-full scale-95 absolute translate-y-5 w-full transition-opacity duration-500 ${
+                      playing ? 'opacity-100' : 'opacity-50'
+                    }`}
+                  ></div>
                   {/* 封面由**高度**定大小、宽度 aspect-ratio 推出来（旧 renderer
                       .fullplayer-art-box 的口径：min(52vh,100%)）—— 不能宽高都给定值，
                       窗口一宽就长成柱子。clamp(170px,min(38vh,31vw),410px)：
                       同时受高/宽约束（参考稿 45vh 口径，大窗封顶 410），
                       下限压到 170 让 495px 矮窗也放得下信息块 + 歌词，
                       小窗用容器查询降档；非方封面由 CoverImg 的 object-cover 居中裁切。 */}
-                  <div className="big-cover [&_svg]:h-full [&_svg]:w-full flex-none aspect-square h-full w-auto overflow-hidden rounded-[16px] ring-1 ring-white/20 shadow-[0_24px_60px_rgba(40,35,80,.28)] relative">
+                  <div className="big-cover [&_svg]:h-full [&_svg]:w-full flex-none aspect-square h-full w-auto overflow-hidden rounded-[16px] ring-1 ring-white/20 shadow-[0_24px_60px_rgba(40,35,80,.28)] relative transition-[transform,box-shadow] duration-300 ease-out group-hover:scale-[1.015] group-hover:shadow-[0_30px_72px_rgba(40,35,80,.34)] group-active:scale-[0.985]">
                     <CoverArt />
                     {/* 服务端封面（coverUrl 原始路径 → CoverImg 拼 access_token）；失败回退品牌占位。
                         封面现在能到 ~420px，原图宽度提到 512（旧版满窗口径：大封面要原图级） */}
                     <CoverImg raw={track.coverUrl} width={512} />
+                    {/* 玻璃高光：左上角一道极轻的斜向反光，给封面加一层「面」的质感；
+                        纯装饰层，不拦截指针 */}
+                    <div
+                      aria-hidden="true"
+                      className="pointer-events-none absolute inset-0 bg-linear-to-br from-white/16 via-white/0 to-transparent"
+                    ></div>
                   </div>
                 </div>
               </Tooltip>
