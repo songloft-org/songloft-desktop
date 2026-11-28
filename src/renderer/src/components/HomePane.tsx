@@ -1,7 +1,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 
 import type { Song as ServerSong, LibraryStats, SongFacet } from '@shared/types'
-import { getFacets, getLibraryStats, getPlaylistSongs, getSongs } from '@/api/endpoints'
+import {
+  getFacets,
+  getLibraryStats,
+  getPlaylistSongs,
+  getRandomSongs,
+  getSongs
+} from '@/api/endpoints'
 import { gradOf } from '@/lib/grad-of'
 import { mapLimit } from '@/lib/concurrency'
 import { markFresh, useStaleReload } from '@/lib/stale'
@@ -10,7 +16,7 @@ import { rowDuration } from '@/lib/song-row'
 import { useAuth } from '@/state/useAuth'
 import { usePlaylistCreate } from '@/state/usePlaylistCreate'
 import { usePlayer } from '@/state/usePlayer'
-import { usePlaylists, regularPlaylists } from '@/state/usePlaylists'
+import { FAVORITE_PLAYLIST_ID, usePlaylists, regularPlaylists } from '@/state/usePlaylists'
 import { useSettings } from '@/state/useSettings'
 import { Icon } from './ui/Icon'
 import { CoverImg } from './ui/CoverImg'
@@ -193,6 +199,52 @@ export function HomePane({
     loadHomeArtists()
   }, [loadHomeArtists])
 
+  // 档位先取（收藏/随机的条数随档位变化）
+  const wide = useWide()
+
+  // ── 收藏的歌曲（内置歌单 1，与 LikedPane 同源）：只取前 N 条作预览 ──
+  const FAV_LIMIT = wide ? 8 : 4
+  const [favSongs, setFavSongs] = useState<ServerSong[]>([])
+  const favsReqRef = useRef(0)
+  const loadHomeFavs = useCallback(() => {
+    if (!client) {
+      setFavSongs([])
+      return
+    }
+    const token = ++favsReqRef.current
+    getPlaylistSongs(client, FAVORITE_PLAYLIST_ID, { limit: 500 })
+      .then((res) => {
+        if (token !== favsReqRef.current) return
+        markFresh('home:favs')
+        setFavSongs(res.songs.slice(0, FAV_LIMIT))
+      })
+      .catch(() => {})
+  }, [client, FAV_LIMIT])
+  useEffect(() => {
+    loadHomeFavs()
+  }, [loadHomeFavs])
+
+  // ── 随便听听（/songs/random 一小批，「换一批」重拉；整批作为播放队列）──
+  const RAND_LIMIT = wide ? 10 : 6
+  const [randSongs, setRandSongs] = useState<ServerSong[]>([])
+  const randReqRef = useRef(0)
+  const loadHomeRandom = useCallback(() => {
+    if (!client) {
+      setRandSongs([])
+      return
+    }
+    const token = ++randReqRef.current
+    getRandomSongs(client, { limit: RAND_LIMIT })
+      .then((res) => {
+        if (token !== randReqRef.current) return
+        setRandSongs(res.songs)
+      })
+      .catch(() => {})
+  }, [client, RAND_LIMIT])
+  useEffect(() => {
+    loadHomeRandom()
+  }, [loadHomeRandom])
+
   // ── 我的歌单排序（localStorage 记忆）：先按所选口径稳定排序，再把置顶稳定提到最前 ──
   const [plSort, setPlSortState] = useState<PlSort>(readPlSort)
   const setPlSort = (s: PlSort) => {
@@ -217,13 +269,29 @@ export function HomePane({
     { key: 'home:recent', reload: () => loadHomeRecent() },
     { key: 'home:added', reload: () => loadHomeAdded() },
     { key: 'home:stats', reload: () => loadHomeStats() },
-    { key: 'home:artists', reload: () => loadHomeArtists() }
+    { key: 'home:artists', reload: () => loadHomeArtists() },
+    { key: 'home:favs', reload: () => loadHomeFavs() },
+    { key: 'home:rand', reload: () => loadHomeRandom() }
   ])
 
   const playRecent = (id: string) => {
     const idx = recent.findIndex((s) => String(s.id) === id)
     if (idx < 0) return
     void usePlayer.getState().playSongs(recent, idx, { type: 'recent', key: 'home' })
+  }
+
+  /** 收藏行起播：整份收藏的前 N 条为队列，上下文与 LikedPane 同口径 */
+  const playFav = (id: string) => {
+    const idx = favSongs.findIndex((s) => String(s.id) === id)
+    if (idx < 0) return
+    void usePlayer.getState().playSongs(favSongs, idx, { type: 'liked', key: 'favorite' })
+  }
+
+  /** 随便听听点卡：这一批随机歌就是队列（上下文 random，与页头随机播放同口径） */
+  const playRand = (id: string) => {
+    const idx = randSongs.findIndex((s) => String(s.id) === id)
+    if (idx < 0) return
+    void usePlayer.getState().playSongs(randSongs, idx, { type: 'random', key: 'shuffle' })
   }
 
   /** 歌单卡 hover ▶：拉整单歌曲起播（与歌单详情同一 PlaybackContext 口径） */
@@ -247,7 +315,6 @@ export function HomePane({
         : '连接服务器后，这里会显示你的曲库概览'
       : `本地歌曲 ${stats.total_songs} · 歌单 ${plCount} · 收藏 ${favCount} · 累计收听 ${listenDuration(stats.total_duration)}`
 
-  const wide = useWide()
   // 宽屏档歌单列数按实测宽度算（卡 ~200px + 14px 列距），两行收满；窄档固定 4 列
   const [plGridRef, plGridW] = useElementWidth<HTMLDivElement>()
   const wideCols = plGridW > 0 ? Math.max(4, Math.floor((plGridW + 14) / 214)) : 6
@@ -395,15 +462,20 @@ export function HomePane({
     </div>
   )
 
-  const miniRows = (limit: number, withDuration: boolean) => (
+  const miniRows = (
+    songs: ServerSong[],
+    limit: number,
+    withDuration: boolean,
+    play: (id: string) => void
+  ) => (
     <div className="flex flex-col gap-px overflow-hidden">
-      {recent.slice(0, limit).map((s) => {
+      {songs.slice(0, limit).map((s) => {
         const cur = queueSong ? String(queueSong.id) === String(s.id) : false
         return (
           <div
             key={s.id}
             className={`${MINIROW}${cur ? ' cur' : ''}`}
-            onClick={() => playRecent(String(s.id))}
+            onClick={() => play(String(s.id))}
           >
             <span className={`mart ${gradOf(s.title)}`}></span>
             <span className="mt">{s.title}</span>
@@ -412,10 +484,60 @@ export function HomePane({
           </div>
         )
       })}
-      {recent.length === 0 ? (
+      {songs.length === 0 ? (
         <div className="px-1.5 py-2 text-[10px] text-ink-3">
-          {authStatus === 'authenticated' ? '还没有播放记录' : '连接服务器后开始播放'}
+          {authStatus === 'authenticated' ? '还没有内容' : '连接服务器后开始使用'}
         </div>
+      ) : null}
+    </div>
+  )
+
+  /** 随便听听：小卡横带（封面 + 歌名 + 歌手），点击即播这一批；窄处自动换行 */
+  const randBand = (limit: number) => (
+    <div className="randband flex flex-wrap items-start gap-3">
+      {randSongs.slice(0, limit).map((s) => (
+        <div
+          key={s.id}
+          className="rdcard group w-[92px] min-w-0 flex-none cursor-pointer"
+          title={`${s.title} · ${s.artist || ''}`}
+          onClick={() => playRand(String(s.id))}
+        >
+          <div
+            className={`relative aspect-square overflow-hidden rounded-[9px] shadow-[0_3px_10px_rgba(40,35,80,.1)] transition-all duration-150 group-hover:shadow-[0_6px_16px_rgba(40,35,80,.18)] ${
+              s.cover_url || s.source_cover_url ? 'bg-surface-2' : gradOf(s.title)
+            }`}
+          >
+            {s.cover_url || s.source_cover_url ? (
+              <CoverImg raw={s.cover_url || s.source_cover_url} width={128} />
+            ) : (
+              <span className="grid h-full place-items-center text-[rgba(255,255,255,.85)] [&_.icon]:h-4 [&_.icon]:w-4">
+                <Icon name="i-disc" />
+              </span>
+            )}
+            <span className="rd-play absolute bottom-1.5 right-1.5 grid h-6 w-6 place-items-center rounded-full bg-[rgba(255,255,255,.94)] text-accent opacity-0 shadow-[0_2px_8px_rgba(30,25,70,.28)] transition-all duration-150 group-hover:opacity-100 [&_.icon]:h-2.5 [&_.icon]:w-2.5 [&_.icon]:fill-current [&_.icon]:stroke-none">
+              <Icon name="i-play" />
+            </span>
+          </div>
+          <b className="mt-1.5 block truncate text-[10.5px] font-semibold text-ink">{s.title}</b>
+          <span className="block truncate text-[9.5px] text-ink-3">{s.artist || ''}</span>
+        </div>
+      ))}
+      {randSongs.length === 0 ? (
+        <div className="px-1 py-2 text-[10px] text-ink-3">
+          {authStatus === 'authenticated' ? '曲库还没有内容' : '连接服务器后这里会推荐歌曲'}
+        </div>
+      ) : null}
+    </div>
+  )
+
+  /** 区头：标题 + 右侧动作位（查看全部 / 换一批） */
+  const headWith = (title: string, action?: { label: string; onClick: () => void }) => (
+    <div className={SECTION_HEAD}>
+      <b>{title}</b>
+      {action ? (
+        <button className="link cursor-pointer" onClick={action.onClick}>
+          {action.label}
+        </button>
       ) : null}
     </div>
   )
@@ -501,9 +623,10 @@ export function HomePane({
       </div>
 
       {wide ? (
-        /* ── 宽屏档：歌单全宽 6~8 列 → 歌手横带 → 次级三列（含统计瓦片）── */
-        <div className="flex min-h-0 flex-1 flex-col gap-[18px] overflow-hidden">
-          <section className="flex min-w-0 flex-col overflow-hidden">
+        /* ── 宽屏档：歌单全宽 6~8 列 → 歌手横带 → 随便听听 → 次级四列（含收藏与统计瓦片）──
+           内容超出视口时纵向滚动兜底（区块 flex-none 保持自然高度） */
+        <div className="flex min-h-0 flex-1 flex-col gap-[18px] overflow-y-auto overflow-x-hidden pr-0.5">
+          <section className="flex min-w-0 flex-none flex-col">
             {playlistHead}
             <div
               ref={plGridRef}
@@ -515,7 +638,7 @@ export function HomePane({
             </div>
           </section>
 
-          <section className="flex min-w-0 flex-none flex-col overflow-hidden">
+          <section className="flex min-w-0 flex-none flex-col">
             <div className={SECTION_HEAD}>
               <b>常听歌手</b>
               <span className="text-[9.5px] text-ink-3">按曲库曲目数排序</span>
@@ -532,17 +655,31 @@ export function HomePane({
             </div>
           </section>
 
-          <div className="grid min-h-0 flex-1 grid-cols-3 items-start gap-6 overflow-hidden">
-            <section className="flex min-w-0 flex-col overflow-hidden">
+          <section data-rand-band className="flex min-w-0 flex-none flex-col">
+            {headWith('随便听听', { label: '换一批', onClick: () => loadHomeRandom() })}
+            {randBand(10)}
+          </section>
+
+          <div className="grid flex-none grid-cols-4 items-start gap-6">
+            <section className="flex min-w-0 flex-col">
               <div className={SECTION_HEAD}>
                 <b>最近播放</b>
                 <button className="link cursor-pointer" onClick={() => onNavigate?.('recent')}>
                   查看全部
                 </button>
               </div>
-              {miniRows(8, true)}
+              {miniRows(recent, 8, true, playRecent)}
             </section>
-            <section className="flex min-w-0 flex-col overflow-hidden">
+            <section className="flex min-w-0 flex-col">
+              <div className={SECTION_HEAD}>
+                <b>收藏的歌曲</b>
+                <button className="link cursor-pointer" onClick={() => onNavigate?.('liked')}>
+                  查看全部
+                </button>
+              </div>
+              {miniRows(favSongs, 8, true, playFav)}
+            </section>
+            <section className="flex min-w-0 flex-col">
               <div className={SECTION_HEAD}>
                 <b>最近加入</b>
                 <button className="link cursor-pointer" onClick={() => onNavigate?.('library')}>
@@ -551,7 +688,7 @@ export function HomePane({
               </div>
               {albMinis(4)}
             </section>
-            <section className="flex min-w-0 flex-col overflow-hidden">
+            <section className="flex min-w-0 flex-col">
               <div className={SECTION_HEAD}>
                 <b>曲库概览</b>
                 <button className="link cursor-pointer" onClick={() => onNavigate?.('library')}>
@@ -563,16 +700,33 @@ export function HomePane({
           </div>
         </div>
       ) : (
-        /* ── 紧凑档：左歌单 4 列 + 右纵队（歌手 → 最近播放 → 最近加入）── */
-        <div className="home-cols grid flex-1 grid-cols-[1fr_300px] items-start gap-5.5 min-h-0 overflow-hidden">
-          <section className="hsec flex min-w-0 flex-col overflow-hidden">
+        /* ── 紧凑档：左（歌单网格 → 收藏 → 随便听听）+ 右纵队（歌手 → 最近播放 → 最近加入）
+           两列各自独立滚动（stretch 撑满行高，内容超出出滚动条） */
+        <div className="home-cols grid flex-1 grid-cols-[1fr_300px] gap-5.5 min-h-0 overflow-hidden">
+          <section
+            data-home-left
+            className="hsec flex min-h-0 min-w-0 flex-col overflow-y-auto overflow-x-hidden"
+          >
             {playlistHead}
-            <div className="pl-grid grid grid-cols-4 gap-x-3 gap-y-3.5 min-w-0">
+            <div className="pl-grid grid grid-cols-[repeat(auto-fill,160px)] gap-x-3 gap-y-3.5 min-w-0">
               {plCards(plLimit)}
+            </div>
+
+            <div className={`${SECTION_HEAD} mt-4`}>
+              <b>收藏的歌曲</b>
+              <button className="link cursor-pointer" onClick={() => onNavigate?.('liked')}>
+                查看全部
+              </button>
+            </div>
+            {miniRows(favSongs, 4, false, playFav)}
+
+            <div data-rand-band className="mt-4 flex flex-col">
+              {headWith('随便听听', { label: '换一批', onClick: () => loadHomeRandom() })}
+              {randBand(6)}
             </div>
           </section>
 
-          <section className="hsec flex min-w-0 flex-col overflow-hidden">
+          <section className="hsec flex min-h-0 min-w-0 flex-col overflow-y-auto overflow-x-hidden">
             <div className={SECTION_HEAD}>
               <b>常听歌手</b>
               <button className="link cursor-pointer" onClick={() => onNavigate?.('library')}>
@@ -597,7 +751,7 @@ export function HomePane({
                 查看全部
               </button>
             </div>
-            {miniRows(4, false)}
+            {miniRows(recent, 4, false, playRecent)}
 
             <div className={`${SECTION_HEAD} mt-4`}>
               <b>最近加入</b>
