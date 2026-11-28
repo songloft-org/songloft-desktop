@@ -1,4 +1,12 @@
-import { useEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent } from 'react'
+import {
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type CSSProperties,
+  type KeyboardEvent as ReactKeyboardEvent,
+  type PointerEvent
+} from 'react'
 import { CoverArt, Icon } from './ui/Icon'
 import { CoverImg } from './ui/CoverImg'
 import { MODES } from './PlayerBar'
@@ -406,6 +414,59 @@ export function BigScreen({
     commitPreview()
   }
 
+  /** 键盘定位：直接 seek 到目标行，不做预览 —— 键盘用户要的是即时反馈 */
+  const seekToLine = (index: number) => {
+    const line = lyricLines[index]
+    if (!line || !Number.isFinite(line.time)) return
+    clearWheelTimer()
+    cancelAutoScroll()
+    lyricDragRef.current = false
+    previewRef.current = null
+    setPreviewKind(null)
+    setScrub(null)
+    manualScrollRef.current = false
+    seek(duration > 0 ? Math.min(line.time, duration) : Math.max(0, line.time))
+    scrollRowToCenterIfHidden(
+      lyricsRef.current?.querySelector<HTMLElement>(`[data-lyr="${index}"]`) ?? null,
+      'instant'
+    )
+    setShowBackToCurrent(false)
+  }
+
+  const onLyricKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
+    if (!lyrics.synced || lyricLines.length === 0) return
+    const current = activeIdx >= 0 ? activeIdx : 0
+    let target: number
+    switch (event.key) {
+      case 'ArrowDown':
+      case 'ArrowRight':
+        target = Math.min(current + 1, lyricLines.length - 1)
+        break
+      case 'ArrowUp':
+      case 'ArrowLeft':
+        target = Math.max(current - 1, 0)
+        break
+      case 'PageDown':
+        target = Math.min(current + 5, lyricLines.length - 1)
+        break
+      case 'PageUp':
+        target = Math.max(current - 5, 0)
+        break
+      case 'Home':
+        target = 0
+        break
+      case 'End':
+        target = lyricLines.length - 1
+        break
+      default:
+        return
+    }
+    // 别让方向键冒泡到外层播放条 / 全局快捷键（它们也可能拿方向键切歌）
+    event.preventDefault()
+    event.stopPropagation()
+    seekToLine(target)
+  }
+
   /** 回到播放中的那句：撤掉手动浏览状态，强制居中（哪怕只是贴着边缘半露着） */
   const backToCurrent = (event: PointerEvent<HTMLButtonElement>) => {
     event.stopPropagation()
@@ -640,9 +701,17 @@ export function BigScreen({
               <Tooltip content={playing ? '暂停' : '播放'}>
                 <div
                   key={`cover:${track.title}`}
-                  className="big-cover-wrap animate-track-in flex-none relative cursor-pointer h-[clamp(200px,44vh,460px)] @max-[820px]/big:h-[clamp(170px,36vh,320px)]"
+                  role="button"
+                  tabIndex={0}
+                  className="big-cover-wrap animate-track-in flex-none relative cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-accent/70 h-[clamp(200px,44vh,460px)] @max-[820px]/big:h-[clamp(170px,36vh,320px)]"
                   onClick={() => {
                     if (!swipedRef.current) onToggle()
+                  }}
+                  onKeyDown={(event) => {
+                    if (event.key !== 'Enter' && event.key !== ' ') return
+                    event.preventDefault()
+                    event.stopPropagation()
+                    onToggle()
                   }}
                 >
                   {/* 封面环境投影：accent 光晕垫底，让封面从背景层上「浮」起来 */}
@@ -675,7 +744,10 @@ export function BigScreen({
                     <span className="ml-auto flex items-center gap-1 normal-case tracking-normal">
                       {hasTranslation ? (
                         <button
-                          className={`rounded px-1.5 py-0.5 text-[10px] transition-colors ${
+                          type="button"
+                          aria-label="显示翻译歌词"
+                          aria-pressed={showTranslation}
+                          className={`rounded px-1.5 py-1 text-[10px] transition-colors ${
                             showTranslation
                               ? 'bg-accent/12 text-accent'
                               : 'text-ink-3 hover:bg-surface-2 hover:text-ink'
@@ -691,7 +763,10 @@ export function BigScreen({
                       ) : null}
                       {hasRoman ? (
                         <button
-                          className={`rounded px-1.5 py-0.5 text-[10px] transition-colors ${
+                          type="button"
+                          aria-label="显示罗马音"
+                          aria-pressed={showRoman}
+                          className={`rounded px-1.5 py-1 text-[10px] transition-colors ${
                             showRoman
                               ? 'bg-accent/12 text-accent'
                               : 'text-ink-3 hover:bg-surface-2 hover:text-ink'
@@ -743,9 +818,17 @@ export function BigScreen({
                   ) : null}
                   <div
                     ref={lyricsRef}
-                    className="big-lyrics scroll relative flex min-h-0 flex-1 flex-col gap-[clamp(12px,1.2vw,18px)] overflow-y-auto py-1 pr-3 cursor-ns-resize touch-none @max-[820px]/big:gap-[clamp(9px,1vw,14px)]"
+                    role="slider"
+                    tabIndex={0}
+                    aria-label="歌词进度，方向键逐行定位，Home 与 End 跳首尾"
+                    aria-valuemin={0}
+                    aria-valuemax={Math.round(duration)}
+                    aria-valuenow={Math.round(position)}
+                    aria-valuetext={`${formatDuration(position)}，${activeLine?.text ?? '暂无歌词'}`}
+                    className="big-lyrics scroll relative flex min-h-0 flex-1 flex-col gap-[clamp(12px,1.2vw,18px)] overflow-y-auto py-1 pr-3 cursor-ns-resize outline-none focus-visible:ring-1 focus-visible:ring-accent/60 touch-none @max-[820px]/big:gap-[clamp(9px,1vw,14px)]"
                     style={lyricsOverflow ? LYRIC_FADE_STYLE : undefined}
                     onScroll={updateBackButton}
+                    onKeyDown={onLyricKeyDown}
                     onPointerDown={onLyricDown}
                     onPointerMove={onLyricMove}
                     onPointerUp={onLyricUp}
@@ -828,6 +911,7 @@ export function BigScreen({
                   </div>
                   {showBackToCurrent ? (
                     <button
+                      type="button"
                       className="bg-surface/90 text-ink-2 hover:text-accent absolute bottom-1 right-1 z-2 flex items-center gap-1 rounded-full px-2.5 py-1 text-[10.5px] shadow-[var(--tip-shadow)] transition-colors backdrop-blur-[6px]"
                       onPointerDown={(e) => e.stopPropagation()}
                       onClick={backToCurrent}

@@ -555,6 +555,30 @@ html[data-form='mini'] body {
   -webkit-app-region: no-drag;
 }
 
+/* P3 命中区：图标视觉尺寸不变（26px / 窗控 24px），只用透明伪元素把**纵向**
+   命中扩到 40px。左右刻意不扩 —— 控制栏按钮只隔 6px，横向扩会互相盖住邻钮；
+   纵向扩不影响布局、不碰 app-region，也不改变悬停底色的可见范围。 */
+.bigscreen .icon-btn,
+.bigscreen .exit-big,
+.bigscreen .win-ctrls button {
+  position: relative;
+}
+.bigscreen .icon-btn::after,
+.bigscreen .exit-big::after {
+  content: '';
+  position: absolute;
+  inset-inline: 0;
+  top: -7px;
+  bottom: -7px;
+}
+.bigscreen .win-ctrls button::after {
+  content: '';
+  position: absolute;
+  inset-inline: 0;
+  top: -8px;
+  bottom: -8px;
+}
+
 /* ── 滚动条 ─────────────────────────────────────────────────────────────────
    默认近乎隐形，悬停才显现（设计稿口径）。.ext-scroll / .lib-outer 有各自一份
    更细的规则（见 theme.css），这里只兜住普通容器。 */
