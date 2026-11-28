@@ -45,16 +45,16 @@ const WHEEL_LINE_PX = 100
    都是 Tailwind 静态字面量，保证 JIT 能生成；三档共用同一层渐变，没有内容区蒙版。 */
 const BG_TONE = {
   light: {
-    scrim: 'bg-linear-to-b from-surface/60 via-surface/78 to-surface/92',
-    edge: 'bg-[radial-gradient(ellipse_at_50%_42%,transparent_42%,rgba(18,16,9,0.34)_100%)]'
+    scrim: 'bg-linear-to-b from-surface/38 via-surface/62 to-surface/85',
+    edge: 'bg-[radial-gradient(ellipse_at_50%_42%,transparent_42%,rgba(24,20,42,0.16)_100%)]'
   },
   balanced: {
-    scrim: 'bg-linear-to-b from-surface/48 via-surface/68 to-surface/86',
-    edge: 'bg-[radial-gradient(ellipse_at_50%_42%,transparent_42%,rgba(18,16,9,0.26)_100%)]'
+    scrim: 'bg-linear-to-b from-surface/20 via-surface/40 to-surface/65',
+    edge: 'bg-[radial-gradient(ellipse_at_50%_42%,transparent_42%,rgba(24,20,42,0.10)_100%)]'
   },
   dark: {
-    scrim: 'bg-linear-to-b from-surface/36 via-surface/56 to-surface/78',
-    edge: 'bg-[radial-gradient(ellipse_at_50%_42%,transparent_42%,rgba(18,16,9,0.18)_100%)]'
+    scrim: 'bg-linear-to-b from-surface/10 via-surface/24 to-surface/48',
+    edge: 'bg-[radial-gradient(ellipse_at_50%_42%,transparent_42%,rgba(24,20,42,0.05)_100%)]'
   }
 } as const
 
@@ -649,8 +649,8 @@ export function BigScreen({
           />
           <div aria-hidden="true" className={`absolute inset-0 ${BG_TONE[bgTone].scrim}`}></div>
           <div aria-hidden="true" className={`absolute inset-0 ${BG_TONE[bgTone].edge}`}></div>
-          <div className="bg-[#c9b98d]/8 blur-3xl h-[230px] rounded-full w-[230px] absolute -left-20 top-[24%]"></div>
-          <div className="bg-[#c9b98d]/6 blur-3xl h-[200px] rounded-full w-[200px] absolute -right-16 top-[58%]"></div>
+          <div className="bg-accent/10 blur-3xl h-[230px] rounded-full w-[230px] absolute -left-20 top-[24%]"></div>
+          <div className="bg-accent/8 blur-3xl h-[200px] rounded-full w-[200px] absolute -right-16 top-[58%]"></div>
         </div>
         <div className="big-top items-center flex justify-between px-5 py-3.5 relative z-1">
           {/* 退出大屏（2026-11-28 用户定稿：只留图标）—— 文字收进 Tooltip，
@@ -863,7 +863,7 @@ export function BigScreen({
                             data-lyr={i}
                             className={`bl relative pl-3 leading-[1.5] transition-all duration-[200ms] ${
                               isActive
-                                ? `text-ink text-[clamp(20px,2.8vw,36px)] font-semibold @max-[820px]/big:text-[clamp(18px,3vw,28px)]`
+                                ? `${worded ? '' : 'text-accent'} text-[clamp(20px,2.8vw,36px)] font-semibold @max-[820px]/big:text-[clamp(18px,3vw,28px)]`
                                 : 'text-ink-2 text-[clamp(16px,2.2vw,28px)] opacity-80 @max-[820px]/big:text-[clamp(14px,2.4vw,22px)]'
                             }`}
                           >
