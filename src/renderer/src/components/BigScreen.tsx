@@ -186,10 +186,15 @@ export function BigScreen({
       <div
         className={`bigscreen [&.rel]:relative overflow-hidden bg-surface shadow-[inset_0_1px_0_0_rgba(255,255,255,.16)] [&_.ctrl-row]:pl-15 [&_.ctrl-row]:pr-15 [&_.playbar]:bg-transparent flex h-full flex-col relative ${closing ? 'animate-big-out' : 'animate-big-in'}`}
       >
-        {/* 氛围光斑（2026-11-28 用户定稿：背景不再整窗铺底）：只留两团局部 accent
-            光晕垫在内容面板后面；糊封面与半透明洗色收进下方 .big-glass 面板，
-            只贴合封面+信息+歌词的必要内容区 */}
+        {/* 沉浸背景层（2026-11-28 用户定稿：糊封面铺满整个窗口，不只贴内容区）：
+            糊封面大色块（inset 负值糊掉自己四边、blur 64 + saturate 1.3 旧 renderer
+            实测参数）+ 两团局部 accent 光晕，全部垫在内容后面；玻璃面板只做洗色。 */}
         <div className="pointer-events-none absolute inset-0 z-0">
+          <div
+            aria-hidden="true"
+            className="absolute inset-[-10%] bg-cover bg-center opacity-55 [filter:blur(64px)_saturate(1.3)]"
+            style={coverBgUrl ? { backgroundImage: `url("${coverBgUrl}")` } : undefined}
+          />
           <div className="bg-accent/14 blur-3xl h-[260px] rounded-full w-[260px] absolute -left-16 top-[22%]"></div>
           <div className="bg-accent/10 blur-3xl h-[220px] rounded-full w-[220px] absolute -right-12 top-[55%]"></div>
         </div>
@@ -232,20 +237,11 @@ export function BigScreen({
           onPointerUp={onUp}
           onPointerCancel={onUp}
         >
-          {/* 毛玻璃内容面板（2026-11-28 用户定稿：模糊/半透明更明显、只贴合必要内容区）。
-              三层质感：① 糊封面底（blur 64px + saturate 1.3，旧 renderer 实测参数，
-              opacity .65，inset 负值糊掉自己四边）；② surface 半透明洗色保文字可读；
-              ③ 顶部内描边高光给玻璃反光感。依旧不用 backdrop-filter —— 整窗采样主界面
-              那条链在 Wayland/iGPU 上不可靠（见文件上方注释），模糊只发生在小图上。
-              ★ flex 列 + h-full：歌词区要 flex-1 撑满剩余高度自己滚（旧 renderer
-              .fullplayer-lyrics 的同款前提 —— 外面得先是 flex 列，那句 flex:1 才有处生效），
-              h-full 提供确定的高度；max-h 防大窗拉得过长，超限时面板居中。 */}
+          {/* 毛玻璃内容面板：糊封面已在整窗背景层铺满（见上方注释），面板只做
+              ① surface 半透明洗色（玻璃磨砂感 + 保文字可读）与 ② 顶部内描边高光。
+              依旧不用 backdrop-filter —— 整窗采样主界面那条链在 Wayland/iGPU 上
+              不可靠（见文件上方注释），模糊只发生在小图上，任何窗口尺寸都稳定。 */}
           <div className="big-glass flex h-full max-h-[620px] w-full max-w-[880px] flex-col overflow-hidden rounded-[20px] shadow-[inset_0_1px_0_0_rgba(255,255,255,.18),0_18px_50px_rgba(30,26,60,.16)] relative">
-            <div
-              aria-hidden="true"
-              className="absolute inset-[-10%] bg-cover bg-center opacity-65 [filter:blur(64px)_saturate(1.3)]"
-              style={coverBgUrl ? { backgroundImage: `url("${coverBgUrl}")` } : undefined}
-            />
             <div aria-hidden="true" className="bg-surface/55 absolute inset-0"></div>
             <div
               aria-hidden="true"
