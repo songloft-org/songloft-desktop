@@ -754,7 +754,7 @@ export function BigScreen({
         </div>
         {/* 滑动手势区：仅封面+信息+歌词；select-none 防拖拽选字，pan-y 保留纵向页面滚动 */}
         <div
-          className="big-main items-center flex flex-1 justify-center min-h-0 px-15 @max-[820px]/big:px-8 py-2 relative z-1 cursor-grab select-none active:cursor-grabbing [touch-action:pan-y]"
+          className="big-main items-center flex flex-1 justify-center min-h-0 px-15 @max-[820px]/big:px-8 pb-2 relative z-1 cursor-grab select-none active:cursor-grabbing [touch-action:pan-y]"
           onPointerDown={onDown}
           onPointerMove={onMove}
           onPointerUp={onUp}
@@ -769,9 +769,10 @@ export function BigScreen({
             {/* 双栏网格：左列 = 封面 + 信息（略窄），右列 = 歌词（略宽、整列占满高度）。
                 items-stretch 而不是 items-center —— 歌词列要拿到整列高度才能 flex-1 撑满；
                 左列自己在内部 justify-center 居中，信息块长高不会再牵动右栏。
-                间距与内边距按容器宽度收放，上下留白随窗口高度 clamp(8px,2vh,20px)。 */}
+                间距与内边距按容器宽度收放；顶部不留白（贴住窗口上沿，把高度让给歌词），
+                底部留白随窗口高度 clamp(8px,2vh,20px)。 */}
             <div
-              className="big-swiper relative z-1 grid w-full min-w-0 min-h-0 flex-1 grid-cols-[minmax(0,0.88fr)_minmax(0,1.12fr)] items-stretch gap-[clamp(32px,5vw,80px)] px-9 py-[clamp(8px,2vh,20px)] @max-[1000px]/big:gap-[clamp(24px,3.6vw,52px)] @max-[1000px]/big:px-7 @max-[820px]/big:grid-cols-[minmax(0,0.94fr)_minmax(0,1.06fr)] @max-[820px]/big:gap-5 @max-[820px]/big:px-5 @max-[820px]/big:py-2"
+              className="big-swiper relative z-1 grid w-full min-w-0 min-h-0 flex-1 grid-cols-[minmax(0,0.88fr)_minmax(0,1.12fr)] items-stretch gap-[clamp(32px,5vw,80px)] px-9 pb-[clamp(8px,2vh,20px)] @max-[1000px]/big:gap-[clamp(24px,3.6vw,52px)] @max-[1000px]/big:px-7 @max-[820px]/big:grid-cols-[minmax(0,0.94fr)_minmax(0,1.06fr)] @max-[820px]/big:gap-5 @max-[820px]/big:px-5 @max-[820px]/big:pb-2"
               style={
                 {
                   transform: `translateX(${dragX * 0.18}px)`,
