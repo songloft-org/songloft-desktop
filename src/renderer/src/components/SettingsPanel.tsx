@@ -1671,7 +1671,11 @@ export function SettingsPane({
     setFailedLoading(true)
     void getFailedFingerprints(client)
       .then(setFailedItems)
-      .catch(() => setFailedItems([]))
+      .catch((error: unknown) => {
+        // 读不到 ≠ 没有失败：关掉弹窗如实说，别让空清单冒充「全部算出来了」
+        setFailedOpen(false)
+        notify('读取失败清单失败：' + errText(error))
+      })
       .finally(() => setFailedLoading(false))
   }
 
