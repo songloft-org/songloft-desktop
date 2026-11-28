@@ -197,8 +197,12 @@ export function BigScreen({
     }
     const box = el.getBoundingClientRect()
     const text = row.getBoundingClientRect()
+    // 首尾行可能被夹在容器边界、没法再滚，这时虽然落在淡出带里也算「已回中」
+    const canScrollUp = el.scrollTop > 1
+    const canScrollDown = el.scrollTop < el.scrollHeight - el.clientHeight - 1
     setShowBackToCurrent(
-      text.top < box.top + LYRIC_FADE_PX - 2 || text.bottom > box.bottom - LYRIC_FADE_PX + 2
+      (text.top < box.top + LYRIC_FADE_PX - 2 && canScrollUp) ||
+        (text.bottom > box.bottom - LYRIC_FADE_PX + 2 && canScrollDown)
     )
   }
 
@@ -413,10 +417,15 @@ export function BigScreen({
     manualScrollRef.current = false
     // 用界面上正在高亮的那行，不用 currentTime 重算：回中的目标必须和用户看到的「当前行」一致
     const index = activeIdxRef.current
-    scrollRowToCenter(
-      lyricsRef.current?.querySelector<HTMLElement>(`[data-lyr="${index}"]`) ?? null,
-      'smooth'
-    )
+    const row = lyricsRef.current?.querySelector<HTMLElement>(`[data-lyr="${index}"]`) ?? null
+    if (scrollRowToCenter(row, 'smooth')) {
+      /* 无边框窗失焦 / 自动化环境里 smooth scroll 可能只走一小段就停；兜一次即时落位，
+         真实窗口已滚到位时 helper 返回 false，不会重复跳。 */
+      window.setTimeout(() => {
+        scrollRowToCenter(row, 'instant')
+        updateBackButton()
+      }, 420)
+    }
     setShowBackToCurrent(false)
   }
 
