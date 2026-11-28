@@ -186,10 +186,17 @@ export function BigScreen({
       <div
         className={`bigscreen [&.rel]:relative overflow-hidden bg-surface shadow-[inset_0_1px_0_0_rgba(255,255,255,.16)] [&_.ctrl-row]:pl-15 [&_.ctrl-row]:pr-15 [&_.playbar]:bg-transparent flex h-full flex-col relative ${closing ? 'animate-big-out' : 'animate-big-in'}`}
       >
-        {/* 氛围光斑（2026-11-28 用户定稿：背景不再整窗铺底）：只留两团局部 accent
-            光晕垫在内容面板后面；糊封面与半透明洗色收进下方 .big-glass 面板，
-            只贴合封面+信息+歌词的必要内容区 */}
+        {/* 沉浸背景层（2026-11-28 用户定稿：整窗一体化背景，内容区不挂独立蒙版）：
+            ① 糊封面铺满整窗（inset 负值糊掉自己四边、blur 64 + saturate 1.3 旧 renderer
+            实测参数）；② surface 统一洗色同样整窗铺 —— 全窗每一处亮度一致，文字可读性
+            不靠局部面板。两团 accent 光晕垫在最上。 */}
         <div className="pointer-events-none absolute inset-0 z-0">
+          <div
+            aria-hidden="true"
+            className="absolute inset-[-10%] bg-cover bg-center opacity-55 [filter:blur(64px)_saturate(1.3)]"
+            style={coverBgUrl ? { backgroundImage: `url("${coverBgUrl}")` } : undefined}
+          />
+          <div aria-hidden="true" className="bg-surface/40 absolute inset-0"></div>
           <div className="bg-accent/14 blur-3xl h-[260px] rounded-full w-[260px] absolute -left-16 top-[22%]"></div>
           <div className="bg-accent/10 blur-3xl h-[220px] rounded-full w-[220px] absolute -right-12 top-[55%]"></div>
         </div>
@@ -232,25 +239,12 @@ export function BigScreen({
           onPointerUp={onUp}
           onPointerCancel={onUp}
         >
-          {/* 毛玻璃内容面板（2026-11-28 用户定稿：模糊/半透明更明显、只贴合必要内容区）。
-              三层质感：① 糊封面底（blur 64px + saturate 1.3，旧 renderer 实测参数，
-              opacity .65，inset 负值糊掉自己四边）；② surface 半透明洗色保文字可读；
-              ③ 顶部内描边高光给玻璃反光感。依旧不用 backdrop-filter —— 整窗采样主界面
-              那条链在 Wayland/iGPU 上不可靠（见文件上方注释），模糊只发生在小图上。
+          {/* 内容直接坐在整窗一体化背景上（2026-11-28 用户定稿：不挂独立蒙版/面板）——
+              这层只是排版容器：限宽限高 + 居中，无任何视觉样式。
               ★ flex 列 + h-full：歌词区要 flex-1 撑满剩余高度自己滚（旧 renderer
               .fullplayer-lyrics 的同款前提 —— 外面得先是 flex 列，那句 flex:1 才有处生效），
-              h-full 提供确定的高度；max-h 防大窗拉得过长，超限时面板居中。 */}
-          <div className="big-glass flex h-full max-h-[620px] w-full max-w-[880px] flex-col overflow-hidden rounded-[20px] shadow-[inset_0_1px_0_0_rgba(255,255,255,.18),0_18px_50px_rgba(30,26,60,.16)] relative">
-            <div
-              aria-hidden="true"
-              className="absolute inset-[-10%] bg-cover bg-center opacity-65 [filter:blur(64px)_saturate(1.3)]"
-              style={coverBgUrl ? { backgroundImage: `url("${coverBgUrl}")` } : undefined}
-            />
-            <div aria-hidden="true" className="bg-surface/55 absolute inset-0"></div>
-            <div
-              aria-hidden="true"
-              className="bg-[linear-gradient(180deg,rgba(255,255,255,.09),transparent_55%)] absolute inset-0"
-            ></div>
+              h-full 提供确定的高度；max-h 防大窗拉得过长，超限时内容居中。 */}
+          <div className="flex h-full max-h-[620px] w-full max-w-[880px] flex-col relative">
             <div
               className="big-swiper relative z-1 flex w-full flex-1 min-h-0 items-center gap-[clamp(16px,3vw,48px)] px-9 py-7 @max-[560px]/big:px-5 @max-[560px]/big:py-5 min-w-0"
               style={
@@ -309,7 +303,7 @@ export function BigScreen({
                     其余弱灰；带翻译行则小字随行。无词时一行占位（旧版是假数据） */}
                 <div
                   ref={lyricsRef}
-                  className="big-lyrics flex min-h-0 flex-1 flex-col gap-[clamp(8px,0.9vw,14px)] overflow-y-auto py-1 pr-1 [scrollbar-width:thin]"
+                  className="big-lyrics scroll flex min-h-0 flex-1 flex-col gap-[clamp(10px,1.1vw,16px)] overflow-y-auto py-1 pr-1"
                 >
                   {lyricLines.length > 0 ? (
                     lyricLines.map((line, i) => (
@@ -318,8 +312,8 @@ export function BigScreen({
                         data-lyr={i}
                         className={`bl leading-[1.5] transition-all duration-[200ms] ${
                           i === activeIdx
-                            ? 'text-accent text-[clamp(15px,1.7vw,22px)] font-semibold'
-                            : 'text-ink-3 text-[clamp(13px,1.3vw,17px)] opacity-75'
+                            ? 'text-accent text-[clamp(20px,2.8vw,36px)] font-semibold'
+                            : 'text-ink-3 text-[clamp(16px,2.2vw,28px)] opacity-75'
                         }`}
                       >
                         {line.text}
@@ -331,7 +325,7 @@ export function BigScreen({
                       </div>
                     ))
                   ) : (
-                    <div className="bl text-ink-3 text-[clamp(13px,1.3vw,17px)] opacity-75">
+                    <div className="bl text-ink-3 text-[clamp(16px,2.2vw,28px)] opacity-75">
                       暂无歌词
                     </div>
                   )}

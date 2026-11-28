@@ -257,7 +257,7 @@ export function HomePane({
                 className="alb [&:hover_.alb-cover]:shadow-[0_6px_16px_rgba(40,35,80,.2)] [&_b]:text-ink [&_b]:block [&_b]:text-[10.5px] [&_b]:font-semibold [&_b]:mt-1 [&_b]:overflow-hidden [&_b]:text-ellipsis [&_b]:whitespace-nowrap [&_span]:text-ink-3 [&_span]:block [&_span]:text-[9.5px] [&_span]:leading-[1.35] [&_span]:mt-0 [&_span]:overflow-hidden [&_span]:text-ellipsis [&_span]:whitespace-nowrap min-w-0"
               >
                 <div
-                  className={`alb-cover ${gradOf(s.album || s.title)} [&_.icon]:bottom-[5px] [&_.icon]:text-[rgba(255,255,255,.85)] [&_.icon]:h-3 [&_.icon]:absolute [&_.icon]:right-[5px] [&_.icon]:w-3 after:bg-[radial-gradient(circle_at_68%_18%,rgba(255,255,255,.3),transparent_62%)] after:content-[''] after:inset-0 after:absolute aspect-square overflow-hidden relative rounded-[7px] shadow-[0_3px_10px_rgba(40,35,80,.1)] transition-all`}
+                  className={`alb-cover ${gradOf(s.album || s.title)} [&_.icon]:bottom-[5px] [&_.icon]:text-[rgba(255,255,255,.85)] [&_.icon]:h-3 [&_.icon]:absolute [&_.icon]:right-[5px] [&_.icon]:w-3 aspect-square overflow-hidden relative rounded-[7px] shadow-[0_3px_10px_rgba(40,35,80,.1)] transition-all`}
                 >
                   {s.cover_url || s.source_cover_url ? (
                     <CoverImg raw={s.cover_url || s.source_cover_url} width={256} />
