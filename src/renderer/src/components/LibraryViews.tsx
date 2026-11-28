@@ -365,7 +365,7 @@ export function FolderTreeView({
 const RAD =
   'rad [&.off:hover]:border-line [&.off:hover]:shadow-[none] [&.off]:bg-surface-2 [&.off]:border-dashed [&.off_.rad-logo]:grayscale-[.6] [&.off_.rad-logo]:opacity-62 [&.off_.rad-meta_b]:text-ink-3 [&.off_.rad-play]:bg-line [&.off_.rad-play]:text-ink-3 [&.off_.rad-play]:shadow-[none] [&.on]:border-accent [&.on]:shadow-[0_3px_10px_rgba(127,119,221,.14)] [&.on_.rad-meta_b]:text-accent [&:hover_.rowbtn]:opacity-100 bg-surface border-line border-solid border duration-[150ms] flex-none hover:border-accent hover:shadow-[0_3px_10px_rgba(40,35,80,.07)] rounded-lg transition-all'
 const RAD_LOGO =
-  "rad-logo [&_.icon]:h-[15px] [&_.icon]:relative [&_.icon]:w-[15px] after:bg-[radial-gradient(circle_at_68%_18%,rgba(255,255,255,.3),transparent_62%)] after:content-[''] after:inset-0 after:absolute text-[rgba(255,255,255,.92)] grid flex-none h-7.5 overflow-hidden place-items-center relative rounded-[7px] w-7.5 "
+  'rad-logo [&_.icon]:h-[15px] [&_.icon]:relative [&_.icon]:w-[15px] text-[rgba(255,255,255,.92)] grid flex-none h-7.5 overflow-hidden place-items-center relative rounded-[7px] w-7.5 '
 const RAD_META =
   'rad-meta [&_b]:text-ink [&_b]:block [&_b]:text-[11.5px] [&_b]:font-semibold [&_b]:overflow-hidden [&_b]:text-ellipsis [&_b]:whitespace-nowrap flex-1 min-w-0'
 const RAD_URL =

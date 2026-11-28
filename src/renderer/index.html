@@ -11,7 +11,7 @@
   <body>
     <svg id="icon-sprite" width="0" height="0" style="position: absolute" aria-hidden="true">
       <defs>
-      <!--
+        <!--
         无封面时的样品占位图（CoverArt / #coverArt，2026-11-28 用户定稿）：
         统一「纯色底 + 左上亮光点」，与 mock 封面（fixtures/covers，ImageMagick
         三层白点：外晕 blur 34 / 中光 14 / 亮核 5）同一构图口径。品牌紫打底，
@@ -19,11 +19,12 @@
         衰减即最接近样品图柔光的做法。
         旧版（8 瓣椭圆菊花 + 橙心 + coverGrad 渐变）已退役。
       -->
-      <radialGradient id="coverHi" cx="0.30" cy="0.22" r="0.42">
-        <stop offset="0" stop-color="#FFFFFF" stop-opacity="0.95" />
-        <stop offset="0.18" stop-color="#FFFFFF" stop-opacity="0.5" />
-        <stop offset="1" stop-color="#FFFFFF" stop-opacity="0" />
-      </radialGradient>
+        <radialGradient id="coverHi" cx="0.30" cy="0.22" r="0.42">
+          <stop offset="0" stop-color="#FFFFFF" stop-opacity="0.95" />
+          <stop offset="0.18" stop-color="#FFFFFF" stop-opacity="0.5" />
+          <stop offset="1" stop-color="#FFFFFF" stop-opacity="0" />
+        </radialGradient>
+      </defs>
       <symbol id="coverArt" viewBox="0 0 40 40">
         <rect width="40" height="40" fill="#7B77DF" />
         <rect width="40" height="40" fill="url(#coverHi)" />

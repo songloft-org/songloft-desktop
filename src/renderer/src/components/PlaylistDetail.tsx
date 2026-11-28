@@ -481,9 +481,7 @@ export function PlaylistDetail({
             aria-label="更换封面"
             onClick={() => onCover?.()}
           >
-            <span
-              className={`pd-cvbg after:bg-[radial-gradient(circle_at_68%_18%,rgba(255,255,255,.28),transparent_62%)] after:content-[''] after:inset-0 after:absolute block h-full relative w-full g${(playlist.cv % 4) + 1}`}
-            >
+            <span className={`pd-cvbg block h-full relative w-full g${(playlist.cv % 4) + 1}`}>
               <CoverImg raw={playlist.coverUrl} width={256} />
             </span>
             <span className="pd-cvov [&_.icon]:h-[15px] [&_.icon]:w-[15px] absolute bg-[rgba(12,10,24,.56)] duration-[160ms] flex flex-col font-normal gap-[3px] inset-0 items-center justify-center opacity-0 text-[9px] text-white tracking-[.2px] transition-opacity">
