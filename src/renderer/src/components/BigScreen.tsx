@@ -333,7 +333,9 @@ export function BigScreen({
               </Tooltip>
             </div>
             <div className="ctrl-right items-end flex flex-col gap-[3px] @max-[640px]/big:items-center">
-              <div className="time [&_b]:text-ink-2 [&_b]:font-semibold text-ink-3 text-[11px] whitespace-nowrap">
+              {/* 时间行：已播 b 加粗 ink-2；总时长 2026-11-28 用户定稿从 ink-3 提到 ink-2 ——
+                  弱灰在深色背景（封面/环境）上几乎看不清 */}
+              <div className="time [&_b]:text-ink-2 [&_b]:font-semibold text-ink-2 text-[11px] whitespace-nowrap">
                 <b>{formatDuration(position)}</b> / {formatDuration(duration)}
               </div>
               <div className="ctrl-right-actions items-center flex gap-1 @max-[640px]/big:hidden">
