@@ -35,6 +35,14 @@ const reducedMotion = (): boolean =>
 const motionScroll = (behavior: ScrollBehavior): ScrollBehavior =>
   reducedMotion() ? 'instant' : behavior
 
+/** 歌词区悬浮胶囊（预览时间浮标 / 回到当前行）共用外观：磨砂底 + 细描边 + 入场动画 */
+const LYRIC_PILL =
+  'bg-surface/90 border border-line text-ink-2 rounded-full shadow-[var(--tip-shadow)] backdrop-blur-[6px] animate-tip'
+
+/** 译 / 音文字开关共用外观；选中态的后置类（bg/text/border）盖在它之上 */
+const LYRIC_TOGGLE =
+  'rounded-full border border-transparent min-w-6 px-2 py-0.5 text-center text-[11px] leading-4 font-medium transition-colors'
+
 /** 滑动切歌阈值：横向位移超过它且横向主导（盖过纵向）才算一次滑动 */
 const SWIPE_MIN = 60
 
@@ -764,7 +772,12 @@ export function BigScreen({
                     ★ big-info 整块 pl-3 + 歌词容器 -ml-3 抵消：眉标/歌名/歌手与歌词
                       文字落在同一条左缘线（歌词行的 12px 留给当前行标尺）。 */}
                 <div className="mb-2 flex items-center gap-2 text-[10px] font-medium tracking-[0.2em] text-ink-3/85 uppercase">
-                  <span className="bg-accent h-1.5 w-1.5 rounded-full"></span>
+                  <span
+                    aria-hidden="true"
+                    className={`bg-accent h-1.5 w-1.5 rounded-full transition-opacity ${
+                      playing ? 'animate-pulse' : 'opacity-45'
+                    }`}
+                  ></span>
                   正在播放
                   {/* 译 / 音固定在眉标右端；按钮在 swipe 区内，pointerdown 必须摘出来，
                       否则点开关会同时启动 big-main 的横向切歌手势 */}
@@ -775,9 +788,9 @@ export function BigScreen({
                           type="button"
                           aria-label="显示翻译歌词"
                           aria-pressed={showTranslation}
-                          className={`rounded px-1.5 py-1 text-[10px] transition-colors ${
+                          className={`${LYRIC_TOGGLE} ${
                             showTranslation
-                              ? 'bg-accent/12 text-accent'
+                              ? 'bg-accent/12 text-accent border-accent/25'
                               : 'text-ink-3 hover:bg-surface-2 hover:text-ink'
                           }`}
                           onPointerDown={(e) => e.stopPropagation()}
@@ -794,9 +807,9 @@ export function BigScreen({
                           type="button"
                           aria-label="显示罗马音"
                           aria-pressed={showRoman}
-                          className={`rounded px-1.5 py-1 text-[10px] transition-colors ${
+                          className={`${LYRIC_TOGGLE} ${
                             showRoman
-                              ? 'bg-accent/12 text-accent'
+                              ? 'bg-accent/12 text-accent border-accent/25'
                               : 'text-ink-3 hover:bg-surface-2 hover:text-ink'
                           }`}
                           onPointerDown={(e) => e.stopPropagation()}
@@ -844,7 +857,9 @@ export function BigScreen({
                     ></div>
                   ) : null}
                   {previewKind && scrub !== null ? (
-                    <div className="pointer-events-none absolute right-0 top-0 z-2 flex items-center gap-2 rounded-full bg-surface/90 px-2.5 py-1 text-[10.5px] shadow-[var(--tip-shadow)] backdrop-blur-[6px]">
+                    <div
+                      className={`${LYRIC_PILL} pointer-events-none absolute right-0 top-0 z-2 flex items-center gap-2 px-2.5 py-1 text-[10.5px]`}
+                    >
                       <span className="text-accent font-semibold tabular-nums">
                         {formatDuration(scrub)}
                       </span>{' '}
@@ -944,15 +959,18 @@ export function BigScreen({
                         )
                       })
                     ) : (
-                      <div className="bl text-ink-2 text-[clamp(16px,2.2vw,28px)] opacity-80">
-                        暂无歌词
+                      <div className="flex flex-1 flex-col items-center justify-center gap-1.5 py-8 text-center">
+                        <span className="text-ink-2 text-[clamp(16px,2.2vw,28px)] opacity-80">
+                          暂无歌词
+                        </span>
+                        <span className="text-ink-3 text-[12px]">当前曲目暂未提供歌词</span>
                       </div>
                     )}
                   </div>
                   {showBackToCurrent ? (
                     <button
                       type="button"
-                      className="bg-surface/90 text-ink-2 hover:text-accent absolute bottom-1 right-1 z-2 flex items-center gap-1 rounded-full px-2.5 py-1 text-[10.5px] shadow-[var(--tip-shadow)] transition-colors backdrop-blur-[6px]"
+                      className={`${LYRIC_PILL} hover:text-accent absolute bottom-1 right-1 z-2 flex items-center gap-1 px-2.5 py-1 text-[10.5px] transition-colors`}
                       onPointerDown={(e) => e.stopPropagation()}
                       onClick={backToCurrent}
                     >
