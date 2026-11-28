@@ -28,6 +28,13 @@ import type { Track } from '@/lib/data'
 const ICON_BTN =
   'icon-btn [&_.icon]:h-[15px] [&_.icon]:w-[15px] text-ink-2 grid duration-[150ms] h-6.5 hover:bg-surface-2 hover:text-ink place-items-center rounded-md transition-all w-6.5'
 
+/** 无障碍：系统开了「减少动态效果」时，退场与歌词滚动同步退化为即时完成 */
+const reducedMotion = (): boolean =>
+  typeof window !== 'undefined' &&
+  window.matchMedia?.('(prefers-reduced-motion: reduce)').matches === true
+const motionScroll = (behavior: ScrollBehavior): ScrollBehavior =>
+  reducedMotion() ? 'instant' : behavior
+
 /** 滑动切歌阈值：横向位移超过它且横向主导（盖过纵向）才算一次滑动 */
 const SWIPE_MIN = 60
 
@@ -225,7 +232,7 @@ export function BigScreen({
     if (center) {
       scrollRowToCenterIfHidden(
         lyricsRef.current?.querySelector<HTMLElement>(`[data-lyr="${index}"]`) ?? null,
-        'smooth'
+        motionScroll('smooth')
       )
     }
   }
@@ -251,7 +258,7 @@ export function BigScreen({
     // 不用 scrollIntoView：它会连 document 一起滚，大屏浮层会被顶出视口。
     scrollRowToCenterIfHidden(
       lyricsRef.current?.querySelector<HTMLElement>(`[data-lyr="${activeIdx}"]`) ?? null,
-      'smooth'
+      motionScroll('smooth')
     )
   }, [activeIdx])
 
@@ -479,14 +486,17 @@ export function BigScreen({
     // 用界面上正在高亮的那行，不用 currentTime 重算：回中的目标必须和用户看到的「当前行」一致
     const index = activeIdxRef.current
     const row = lyricsRef.current?.querySelector<HTMLElement>(`[data-lyr="${index}"]`) ?? null
-    if (scrollRowToCenter(row, 'smooth')) {
-      /* 无边框窗失焦 / 自动化环境里 smooth scroll 可能只走一小段就停；兜一次即时落位，
-         真实窗口已滚到位时 helper 返回 false，不会重复跳。 */
-      window.setTimeout(() => {
-        scrollRowToCenter(row, 'instant')
-        updateBackButton()
-      }, 420)
+    if (scrollRowToCenter(row, motionScroll('smooth'))) {
+      /* 无边框窗失焦 / 自动化环境里 smooth scroll 可能只走一小段就停；兜一次即时落位。
+         reduced-motion 下已经是 instant，不必再挂定时器。 */
+      if (!reducedMotion()) {
+        window.setTimeout(() => {
+          scrollRowToCenter(row, 'instant')
+          updateBackButton()
+        }, 420)
+      }
     }
+    updateBackButton()
     setShowBackToCurrent(false)
   }
 
@@ -546,6 +556,12 @@ export function BigScreen({
   const exit = () => {
     if (closingRef.current) return
     closingRef.current = true
+    // CSS 已把退场动画压到 0.01ms，不必再空等 220ms 才卸载
+    if (reducedMotion()) {
+      closingRef.current = false
+      onBack?.()
+      return
+    }
     setClosing(true)
     setTimeout(() => {
       closingRef.current = false

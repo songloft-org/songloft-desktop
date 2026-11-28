@@ -2470,3 +2470,20 @@
     max-width: none;
   }
 }
+
+/* ── 大屏动画降级（prefers-reduced-motion）──────────────────────────────────
+   只作用于大屏子树：进出场抽屉、切歌滑入、均衡器跳动与所有过渡压到 0.01ms。
+   animation-fill-mode 的 both 保留，元素停在终态（不会卡在半透明 / 位移中间）。
+   JS 侧另有 reducedMotion()：退场延时与平滑滚动同步降级，避免「动画没了还要等
+   220ms 才退出」这种观感不一致。 */
+@media (prefers-reduced-motion: reduce) {
+  .bigscreen,
+  .bigscreen *,
+  .bigscreen *::before,
+  .bigscreen *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
