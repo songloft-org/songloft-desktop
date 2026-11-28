@@ -2867,12 +2867,11 @@ export function SettingsPane({
                       >
                         <i style={{ width: `${fpPercent}%` }}></i>
                       </div>
-                      <div className="lib-btns">
-                        <button
-                          className="btn-soft w-full"
-                          disabled={act !== null}
-                          onClick={cancelFp}
-                        >
+                      {/* 自然宽度的琥珀警示钮：w-full 的描边软按钮铺满整行时看
+                         起来像空输入框，不像按钮（2026-11-28 反馈） */}
+                      <div className="lib-btns justify-end">
+                        <button className="btn-warn" disabled={act !== null} onClick={cancelFp}>
+                          <Icon name="i-close" className="h-3 w-3" />
                           {act === 'fp-cancel' ? '正在中断…' : '中断计算'}
                         </button>
                       </div>
