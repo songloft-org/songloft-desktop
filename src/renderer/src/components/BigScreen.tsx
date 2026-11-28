@@ -284,6 +284,8 @@ export function BigScreen({
             onScrub={setScrub}
             onSeek={seek}
             onSeekBy={seekBy}
+            /* 大屏不定稿轨道底色：未填充段透明，只留 accent 填充线（2026-11-28 用户定稿） */
+            noTrack
           />
           <div className="ctrl-row [&_.icon-btn]:h-6.5 [&_.icon-btn]:w-6.5 items-center grid gap-3 grid-cols-[1fr_auto_1fr] h-14 pb-0 pt-1.5 px-4">
             <div className="ctrl-left items-center flex gap-2.5 min-w-0">
