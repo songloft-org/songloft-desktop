@@ -2105,6 +2105,10 @@
     display: flex;
     gap: 6px;
     justify-content: flex-end;
+    /* footer 与内容之间必须有留白：内容常以滚动清单或 mb-0 的说明段收尾（失败清单、
+       缓存目录、更新包路径…），零间距会让按钮贴着最后一行。12px 与 .sd-p 的 11px
+       下边距同档；紧跟 .sd-p 时两者按块级外边距合并取大者，不会叠成 23px。 */
+    margin-top: 12px;
   }
   /* 弹窗底部的左侧工具组（验证 / 恢复默认）：margin-right:auto 与右侧确认对分开 */
   .sd-f .lead {
