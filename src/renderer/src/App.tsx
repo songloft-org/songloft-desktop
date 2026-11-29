@@ -32,6 +32,7 @@ import { useAuth } from './state/useAuth'
 import { usePlaylistCreate } from './state/usePlaylistCreate'
 import { primeAudio, usePlayer } from './state/usePlayer'
 import { usePlaylists } from './state/usePlaylists'
+import { useRenderCacheReconcile } from './state/render-cache'
 import { useSettings } from './state/useSettings'
 import { useSettingsPane } from './state/useSettingsPane'
 import { toast as pushToast } from './state/useToasts'
@@ -241,6 +242,13 @@ const PROTO_MODES: PlayMode[] = ['random', 'loop', 'single']
  *   真实应用外面已经有一张 `.win`，所以这里直接铺满窗口。
  */
 export function App() {
+  /*
+   * 扩展资源缓存的失效上报：主窗口是会话与插件列表的唯一主人（迷你窗没有列表），
+   * 只有这里能把后端版本 / 插件列表签名交给主进程比对，由它清掉插件会话里的旧 bundle。
+   * 客户端版本那一路在启动时由主进程自己比对（见 main/render-cache.ts）。
+   */
+  useRenderCacheReconcile()
+
   const surface = useUi((state) => state.surface)
   const windowForm = useUi((state) => state.windowForm)
   const setWindowForm = useUi((state) => state.setWindowForm)

@@ -67,10 +67,16 @@ function PluginWebView({ plugin }: { plugin: JSPlugin }) {
   const [state, setState] = useState<'loading' | 'ready' | 'error'>('loading')
   const viewRef = useRef<HTMLElement | null>(null)
   const theme = document.documentElement.dataset.mode === 'dark' ? 'dark' : 'light'
-  const src = useMemo(
-    () => pluginPageUrl(plugin, { baseUrl: baseUrl ?? '', accessToken, theme }),
-    [plugin, baseUrl, accessToken, theme]
-  )
+  const src = useMemo(() => {
+    const url = pluginPageUrl(plugin, { baseUrl: baseUrl ?? '', accessToken, theme })
+    if (!url) return ''
+    /*
+     * 插件换了包就换一个 URL：主进程收到列表签名变化后会清插件会话缓存，但那是异步的；
+     * 带上版本/更新时间后，即使清缓存稍慢一步，这一跳也不会命中旧 bundle。
+     */
+    const stamp = `${plugin.id}:${plugin.version}:${plugin.updatedAt ?? ''}`
+    return `${url}${url.includes('?') ? '&' : '?'}v=${encodeURIComponent(stamp)}`
+  }, [plugin, baseUrl, accessToken, theme])
 
   useEffect(() => {
     setState('loading')
