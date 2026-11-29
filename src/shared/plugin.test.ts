@@ -4,6 +4,7 @@ import {
   applyPluginOrder,
   entryPathsOf,
   isDisplayable,
+  isLynxPlugin,
   pluginDisplayName,
   pluginFallbackHue,
   pluginIconPath,
@@ -97,6 +98,20 @@ describe('isDisplayable', () => {
 
   it('没有 entryPath 就不可能出现（缺它的插件页地址拼不出来）', () => {
     expect(isDisplayable(plugin(''))).toBe(false)
+  })
+})
+
+describe('isLynxPlugin', () => {
+  it('只认后端显式声明的 lynx，空串与 webview 都走普通 webview 路径', () => {
+    expect(isLynxPlugin(plugin('a', { renderEngine: 'lynx' }))).toBe(true)
+    expect(isLynxPlugin(plugin('a', { renderEngine: 'webview' }))).toBe(false)
+    expect(isLynxPlugin(plugin('a', { renderEngine: '' }))).toBe(false)
+  })
+
+  it('不改变入口可见性：Lynx 插件照常按启用状态出现在侧栏', () => {
+    const lynx = plugin('a', { renderEngine: 'lynx', status: 'active' })
+    expect(isLynxPlugin(lynx)).toBe(true)
+    expect(isDisplayable(lynx)).toBe(true)
   })
 })
 

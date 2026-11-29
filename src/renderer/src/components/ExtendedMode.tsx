@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { PLUGIN_PARTITION, pluginPageUrl, type JSPlugin } from '@shared/plugin'
+import { isLynxPlugin, PLUGIN_PARTITION, pluginPageUrl, type JSPlugin } from '@shared/plugin'
 import { ExtensionsPane, type ExtView } from './ExtensionsPane'
 import type { InstalledExt } from '@/lib/extensions'
 import { pluginToInstalledExt } from '@/lib/plugin-view'
@@ -59,6 +59,9 @@ const navRank = (e: InstalledExt) => (e.pinned ? 0 : e.status === 'active' ? 1 :
  * ★ src 把 token 与主题拼在查询串上（webview 首次导航发不了自定义头，见 pluginPageUrl）；
  *   token 从 store 镜像订阅，刷新后 URL 跟着变、webview 用 key 整体重建。
  * ★ e2e 靠 `.plugin-view-overlay[data-state]` 判断「挂上了但一直转圈」：加载完成必须撤掉蒙层。
+ * ★ `renderEngine=lynx` 的插件也走这个 webview：Electron 是「非 Lynx 客户端」，打开的是
+ *   插件自带的 WebView 回退页（web-core + main.web.bundle），不是桌面端的 Lynx 运行时。
+ *   `data-render-engine` 把这一分流留在 DOM 上，便于区分两种回退页。
  */
 function PluginWebView({ plugin }: { plugin: JSPlugin }) {
   const baseUrl = useAuth((state) => state.baseUrl)
@@ -77,6 +80,8 @@ function PluginWebView({ plugin }: { plugin: JSPlugin }) {
     const stamp = `${plugin.id}:${plugin.version}:${plugin.updatedAt ?? ''}`
     return `${url}${url.includes('?') ? '&' : '?'}v=${encodeURIComponent(stamp)}`
   }, [plugin, baseUrl, accessToken, theme])
+  // 渲染模式只由后端声明决定；空串按普通 webview 处理（与 shared/plugin 的判定同源）
+  const renderEngine = isLynxPlugin(plugin) ? 'lynx' : 'webview'
 
   useEffect(() => {
     setState('loading')
@@ -112,7 +117,7 @@ function PluginWebView({ plugin }: { plugin: JSPlugin }) {
     'bg-surface border-line relative h-full min-h-[430px] overflow-hidden rounded-lg border'
   if (!src) {
     return (
-      <div className={shell}>
+      <div className={shell} data-render-engine={renderEngine}>
         <div
           className="plugin-view-overlay absolute inset-0 grid place-items-center"
           data-state="error"
@@ -130,6 +135,8 @@ function PluginWebView({ plugin }: { plugin: JSPlugin }) {
         ref={viewRef}
         src={src}
         partition={PLUGIN_PARTITION}
+        allowpopups={true}
+        data-render-engine={renderEngine}
         className="h-full w-full"
       />
       {state !== 'ready' ? (

@@ -156,6 +156,20 @@ export function isDisplayable(plugin: JSPlugin): boolean {
 }
 
 /**
+ * 插件是否声明了 Lynx 渲染引擎。
+ *
+ * ★ 这里只认后端下发的 `render_engine === 'lynx'`，不猜文件：插件包里有没有
+ *   `main.web.bundle` 是构建期的事，宿主没有清单以外的可靠判据。
+ *
+ * Electron 是「非 Lynx 客户端」：它不加载 `.lynx.bundle`，而是打开插件自带的
+ * WebView 回退页（`static/index.html`），由后端注入的 web-core 渲染 `.web.bundle`。
+ * 宿主侧据此标记画布并启用与原 renderer 对齐的桥接（见 renderer/lib/plugin-host-bridge）。
+ */
+export function isLynxPlugin(plugin: JSPlugin): boolean {
+  return plugin.renderEngine === 'lynx'
+}
+
+/**
  * 这一条插件「进不去」的原因。
  *
  * 只对进不去的说；能进的那一档由 pluginTipText 说另一句。
