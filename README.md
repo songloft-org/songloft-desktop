@@ -31,7 +31,7 @@ Songloft 是「客户端 + 自建 Go 后端」的结构：后端管曲库、标�
 | ![迷你模式](docs/screenshots/mini-player.png) | ![登录页](docs/screenshots/login-error.png) |
 
 其余界面的单张图在 [`docs/screenshots/`](docs/screenshots/)（首页 / 歌单 / 歌单详情 / 文件夹 /
-多选与批量操作 / 歌曲右键菜单 / 设置 / 插件管理），**全部 74 个巡览状态**的一览见
+多选与批量操作 / 歌曲右键菜单 / 设置 / 插件管理），**全部 98 个巡检状态**的一览见
 [`docs/e2e-walkthrough.png`](docs/e2e-walkthrough.png)。
 
 ---
@@ -266,7 +266,7 @@ JS 插件（扩展）的安装 / 启停 / 卸载 / 排序 / 本地包上传 / �
 | [`docs/electron-migration-evaluation.md`](docs/electron-migration-evaluation.md) | 换栈评估报告：10 条技术路线的横向对比与结论 |
 | [`NOTICE`](NOTICE) | 随产物分发的第三方组件署名与编解码器许可说明 |
 | [`docs/screenshots/`](docs/screenshots/) | 主要界面的截图（由巡检产物生成，见 [`scripts/e2e/shots.sh`](scripts/e2e/shots.sh)） |
-| [`docs/e2e-walkthrough.png`](docs/e2e-walkthrough.png) | 端到端巡检覆盖的 **74 个界面状态**一览（一格一步，带步骤名） |
+| [`docs/e2e-walkthrough.png`](docs/e2e-walkthrough.png) | 端到端巡检覆盖的 **98 个界面状态**一览（一格一步，带步骤名） |
 
 ---
 

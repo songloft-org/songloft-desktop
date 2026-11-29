@@ -105,7 +105,9 @@ export const isFalse = () => ({
 export const describe = (value) => {
   if (Array.isArray(value)) {
     const head = value.slice(0, 12).map((item) => asText(item))
-    return value.length > 12 ? `[${head.join(', ')}, …共 ${value.length} 项]` : `[${head.join(', ')}]`
+    return value.length > 12
+      ? `[${head.join(', ')}, …共 ${value.length} 项]`
+      : `[${head.join(', ')}]`
   }
   return show(value)
 }

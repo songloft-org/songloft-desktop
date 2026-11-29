@@ -16,7 +16,7 @@ export default {
   reset: 'reload',
   steps: [
     {
-      id: 'enter',
+      id: 'extensions-manage',
       title: '切到扩展面：管理页三个插件',
       run: "window.__t.click('.segment button', '扩展')",
       timeoutMs: 12000,
@@ -29,7 +29,7 @@ export default {
       }
     },
     {
-      id: 'store',
+      id: 'extensions-store',
       title: '插件商店：四张卡与四档动作',
       run: "window.__t.click('button', '扩展商店')",
       timeoutMs: 15000,

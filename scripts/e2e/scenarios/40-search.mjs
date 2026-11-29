@@ -30,12 +30,12 @@ export default {
         pageSubtitle: containsAll('关键词「摇滚」'),
         rows: exactly(12)
       },
-      probe: "window.__t.innerTextOf('.content[data-pane=\"search\"]')"
+      probe: 'window.__t.innerTextOf(\'.content[data-pane="search"]\')'
     },
     {
       id: 'group-title',
       title: '结果里确实有「歌曲 · 12」分组',
-      probe: "window.__t.innerTextOf('.content[data-pane=\"search\"]')",
+      probe: 'window.__t.innerTextOf(\'.content[data-pane="search"]\')',
       expect: {
         probe: containsAll('歌曲 · 12')
       }

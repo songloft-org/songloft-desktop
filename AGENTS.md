@@ -56,8 +56,9 @@ hls.js 只为「Chromium 桌面版不支持 `<audio>` 直接播 HLS」而存在�
 >   只换 `visibility`（`.page-slot[data-hidden]`）—— 页面组件不许自己读路由，参数由页面槽传。
 > * 逻辑层（`api/`、`state/`、`hooks/`、`lib/`）沿用旧实现的行为语义，播放核心仍是
 >   模块级单例媒体元素 + `usePlayer` 的宿主 / 镜像分流。
-> * **e2e 不写**：用户明确要求本轮不写 e2e 脚本，全部完成后由用户再要求再写。
->   `scripts/e2e/drive.mjs` 仍是旧 DOM 那一份，不要跑、也不要顺手重写。
+> * **e2e 已按当前 DOM 重写**（10 个场景 98 步）：语义锚点 + 内容断言 + JUnit/摘要报告，
+>   说明见 [`docs/e2e.md`](docs/e2e.md)。改界面时同步改 `scripts/e2e/lib/dom.mjs` 的锚点，
+>   不要退回视觉类名。
 > * **严格 1:1**：原型里没有的页面一律不实现，只汇报。当前已按此撤掉：登录页、
 >   搜索结果页、本机磁盘文件页、命令面板、DLNA 投送对话框、待安装更新提示。
 > * 尚未搬回旧版的能力：歌曲拖拽排序、曲库分面侧栏、排除目录编辑器、
@@ -94,10 +95,11 @@ pnpm dev                  # 开发（渲染层 HMR）
 
 pnpm run check            # ★ 提交前必跑：typecheck + lint + lint:class + format:check + test
 pnpm run build            # 产出 out/（main + preload + renderer）
-pnpm run e2e              # ⚠ 重建期间暂停：drive.mjs 仍绑旧 DOM，等界面稳定后重写
+pnpm run e2e              # 全量巡检：10 个场景 98 步（先 build；报告在 .e2e/report/）
+pnpm run e2e:smoke        # 打包产物启动冒烟（先 pack:linux；解包 tar.gz 在 Xvfb 里起一次）
 pnpm run shots            # 把巡检截图整理成文档用图（docs/screenshots + docs/e2e-walkthrough.png）
 pnpm run shots:baseline   # ★ 重建视觉基线：按语义定位走主要界面，22 张图存 .e2e-baseline/
-pnpm run shots:diff       # ★ 逐页比对基线（TOL=6 放宽阈值；差异图落 .e2e-diff/<时间戳>/）
+pnpm run shots:diff       # ★ 逐页比对基线（TOL 默认 0.5%；差异图落 .e2e-diff/<时间戳>/）
 pnpm run pack:linux       # 打 deb / AppImage / tar.gz 到 release/
 pnpm run pack:win         # 打 NSIS 安装包与免安装 zip（要在 Windows 上跑；Linux/macOS 上跑不动）
 pnpm run pack:mac         # 打 dmg / zip（要在 macOS 上跑）
@@ -306,9 +308,9 @@ src/
 代价是数据的新鲜度不再由「重新挂载」自动保证，改由那三个数据 hook 自己盯（见 §5.8）。
 
 ⚠️ **E2E 的选择器要限定在 `.surface-native` 里**：两面都在 DOM 里，而扩展面里也有一个用
-同一套 class 的侧栏。`scripts/e2e/drive.mjs` 的 `offCenter()` 已经这么写了 —— 不限定的话
-它会拿原生面那个侧栏的中心去量扩展面的图标，得到一个恒定的几十 px（断言"红了"，其实
-什么都没测到）。
+同一套 class 的侧栏。`scripts/e2e/lib/dom.mjs` 的 `vis()` 已经同时过滤 `[data-hidden="true"]`
+与 `[inert]` 子树 —— 不限定的话会拿原生面那个侧栏的中心去量扩展面的图标，得到一个恒定的
+几十 px（断言「红了」，其实什么都没测到）。
 
 ⚠️ **同一个理由，页面槽常驻之后 `drive.mjs` 的选择器一律走 `vis()`**（助手区那个包装）：
 它把范围收回「不在 `[data-hidden]` 子树里」的那一份。直接用 `document.querySelectorAll`
@@ -413,19 +415,34 @@ src/
 （见下节「歌词丢行」）。E2E 的断言用**内容**而不只是计数 —— 例如流派分面的卡片数与歌手分面
 同为 5，只数个数区分不出「有没有点中 chip」，所以断言的是卡片的**文字**变成流派名。
 
-`scripts/e2e/` 的结构：`server.mjs`（mock 后端）、`drive.mjs`（CDP 驱动器 + 步骤与断言）、
-`run.sh`（编排）、`shots.sh`（把截图整理成文档用图）、`fixtures/`（自动登录配置与封面）。
-产物落在 `.e2e/`（已 gitignore）。
+`scripts/e2e/` 的结构：
 
-一次巡检 **92 步**，覆盖：首页 / 曲库（类型与分面筛选、Ctrl+A 全选、文件夹逐级进入、服务器 / 电台 / 本地来回切）/
-歌单 / 最近 / 收藏 /
-搜索（含空态）/ 多选与右键菜单 / 设置九个分区 / 扩展面（插件管理、商店与订阅源、扩展页 webview）/
-播放（面板与满窗的歌词、队列、迷你窗）/ 当前曲在列表里的居中定位 / 命令面板 / 退出登录与登录。
-每步一张截图。
+| 文件 | 职责 |
+|---|---|
+| `run.sh` | 起 mock + Xvfb + Electron；端口预检；`setsid` 进程组收尾 |
+| `server.mjs` | 确定性 mock 后端（43 首 / 3 歌单 / 3 插件 / 4 商店条目…） |
+| `drive.mjs` | 编排器：连 CDP → 按场景跑 → 写报告 → 用退出码表达结论 |
+| `lib/cdp.mjs` | CDP 连接、事件缓冲（console / 异常 / 网络）、截图 |
+| `lib/dom.mjs` | 注入 `window.__t`：可见性过滤 + 语义锚点 + `counts()` 统计 |
+| `lib/assert.mjs` | 断言 DSL（exactly / containsAll / equals / matches…） |
+| `lib/runner.mjs` | 步骤执行：动作校验、期望轮询、失败现场 |
+| `lib/report.mjs` | JUnit XML + 中文摘要 + GitHub 注解 |
+| `scenarios/*.mjs` | 10 组用户流程（`_prelude.mjs` 是共用前置） |
+| `install-deps.sh` | CI 系统依赖（探测 `libasound2` / `libasound2t64`） |
+| `smoke-packaged.sh` / `.mjs` | Linux 打包产物的启动冒烟 |
+| `shots.sh` / `shots-baseline.mjs` | 文档用图与视觉基线 |
 
-⚠️ **迷你播放器在另一个窗口里**（独立 BrowserWindow，见 §4），所以那几步要切到**它的 CDP
-target** 上跑 —— STEPS 里用第 5 项 `'mini'` 标出来（`drive.mjs` 的 `sessionFor`）。不标就会在
-主窗口里找 `.mini-bar`，断言表现成 `NOT_FOUND`。
+产物落在 `.e2e/`（已 gitignore）：`shots/`（每步一张）、`failures/`（失败现场）、
+`report/summary.md` + `report/junit.xml`、`app.log` / `mock.log`。
+
+一次巡检 **10 个场景 98 步**，覆盖：外壳与启动 / 曲库（分页到底、类型与分面筛选、文件夹逐级进入、
+服务器 / 电台 / 本地来回切）/ 歌单 / 最近 / 收藏 / 搜索（含空态）/ 多选与右键菜单 /
+播放（队列与满窗歌词、迷你形态）/ 设置八个分区与两个更新弹窗 / 扩展面（管理、商店、订阅源、
+扩展页 webview）/ 退出登录与重新登录。判定标准、锚点契约与排障手册见
+[`docs/e2e.md`](docs/e2e.md)。
+
+⚠️ **迷你形态与主界面共用同一个 BrowserWindow**（`.form-main` / `.form-mini`），不再是
+第二个 CDP target；`#mini` / `#mini-host` 只服务「双击音频文件起的本地会话」。
 
 `pnpm run shots` 从这些截图生成**文档引用**的两份东西，`README.md` 与 `docs/development.md`
 引的就是它们（都是生成物，改界面后重跑，别手工截图替换）：
@@ -433,14 +450,14 @@ target** 上跑 —— STEPS 里用第 5 项 `'mini'` 标出来（`drive.mjs` �
 | 产物 | 用途 |
 |---|---|
 | `docs/screenshots/*.png` | 主要界面单张图（1440 宽折到 1080），嵌进 README |
-| `docs/e2e-walkthrough.png` | 全部 92 个状态的覆盖图，一格一步带步骤名 —— 用于一屏扫出「哪一格是空的」 |
+| `docs/e2e-walkthrough.png` | 全部 98 个状态的覆盖图，一格一步带步骤名 —— 用于一屏扫出「哪一格是空的」 |
 
 截图一律是**浅色主题**：`fixtures/config.json` 里把 `theme` 写成了 `light`（`system` 在无桌面
 偏好的 Xvfb 里本来也解析成浅色，写死只是为了避免随环境漂）。断言与主题无关，想换深色改这一项。
 
-⚠️ 在 `drive.mjs` 里加断言时注意**口径的形状**：`settingText` / `modalText` 取的是**整段字符串**，
-而 `containsAll` 早先只处理数组 —— 于是 8 条断言**恒假**，红的原因却像「界面上了错的内容」。
-断言不是代码，写错了不会编译报错；每种口径都在这两个文件里写清了它是什么形状。
+⚠️ 断言口径：`settingText` / `modalText` 取的是**整段字符串**；`containsAll` 现在对数组与
+字符串一视同仁（`lib/assert.mjs`）。新增断言前先读 `docs/e2e.md` §5 的锚点契约 ——
+`rows` 只是渲染出来的行，总数看 `.vh-sub`；长列表与文件夹树要先 `LOAD_ALL`。
 
 ---
 

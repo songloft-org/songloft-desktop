@@ -56,7 +56,7 @@ export default {
         queueItems: atLeast(20),
         queueCurrent: exactly(1)
       },
-      probe: "window.__t.innerTextOf('.mq-panel .mq-head')",
+      probe: "window.__t.innerTextOf('.mq-panel .mq-head')"
       /* 队列头：「播放队列」+「N 首」+ 收起钮 */
     },
     {

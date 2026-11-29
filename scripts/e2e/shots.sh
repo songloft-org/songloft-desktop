@@ -46,19 +46,19 @@ echo "==> 从 $count 张巡检截图生成文档用图"
 PICKS=(
   'home:home'
   'library:library'
-  'library-folders-tab:library-folders'
+  'folder-view:library-folders'
   'playlists:playlists'
   'playlist-detail:playlist-detail'
-  'search-results:search'
-  'song-menu:song-context-menu'
+  'results:search'
+  'context-menu:song-context-menu'
   'select-two:multi-select'
-  'settings-appearance:settings-appearance'
+  'settings-open:settings'
   'extensions-store:extensions-store'
   'extensions-manage:extensions-manage'
-  'fullplayer-open:full-player'
-  'mini-lyrics:mini-player:2x'
-  'logout:login'
-  'login-failed:login-error'
+  'big-open:full-player'
+  'mini-enter:mini-player:2x'
+  'login-unreachable:login'
+  'login-unreachable:login-error'
 )
 
 mkdir -p "$OUT_DIR"

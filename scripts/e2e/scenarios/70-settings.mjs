@@ -17,7 +17,7 @@ export default {
   reset: 'reload',
   steps: [
     {
-      id: 'open',
+      id: 'settings-open',
       title: '打开设置（八分区顺序）',
       run: "window.__t.clickIcon('i-gear')",
       expect: {
@@ -41,7 +41,13 @@ export default {
       title: '缓存数值来自后端 / 主进程（不是兜底值）',
       probe: "window.__t.innerTextOf('#sec-cache')",
       expect: {
-        probe: containsAll('137 个文件', '640 MB', '2 GB', '/var/lib/songloft/music_cache', '转码码率')
+        probe: containsAll(
+          '137 个文件',
+          '640 MB',
+          '2 GB',
+          '/var/lib/songloft/music_cache',
+          '转码码率'
+        )
       }
     },
     {
@@ -80,12 +86,14 @@ export default {
       run: "window.__t.click('.set-nav button.n', '关于')",
       timeoutMs: 12000,
       expect: { settingsActive: exactly('关于') },
-      probe: "window.__t.innerTextOf('#about-version') + '\\n' + window.__t.innerTextOf('#about-log')"
+      probe:
+        "window.__t.innerTextOf('#about-version') + '\\n' + window.__t.innerTextOf('#about-log')"
     },
     {
       id: 'about-values',
       title: '后端版本只补一个 v、日志等级读到了 debug',
-      probe: "window.__t.innerTextOf('#about-version') + '\\n' + window.__t.innerTextOf('#about-log')",
+      probe:
+        "window.__t.innerTextOf('#about-version') + '\\n' + window.__t.innerTextOf('#about-log')",
       expect: {
         probe: containsAll('服务器版本', 'v2.13.1', '客户端版本', '日志等级', '调试')
       }
