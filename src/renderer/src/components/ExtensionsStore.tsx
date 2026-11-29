@@ -137,10 +137,12 @@ function StoreCard({
             />
           ) : null}
         </span>
-        <Tooltip content={e.name}>
-          <span className="ext-card-name">{e.name}</span>
-        </Tooltip>
-        <span className="ext-card-ver">v{e.version}</span>
+        <div className="ext-card-title">
+          <Tooltip content={e.name}>
+            <span className="ext-card-name">{e.name}</span>
+          </Tooltip>
+          <span className="ext-card-ver">v{e.version}</span>
+        </div>
         <button
           className={act.cls}
           disabled={installing || act.kind === 'blocked'}
@@ -689,8 +691,10 @@ export function ExtensionsStore({ onBack }: { onBack: () => void }) {
             <div className="ext-card ext-skel" key={i}>
               <div className="ext-card-top">
                 <div className="ext-skel-b h-[30px] w-[30px] rounded-[7px]" />
-                <div className="ext-skel-b h-[11px]" style={{ width: w.n }} />
-                <div className="ext-skel-b h-[10px] w-[30px] flex-none" />
+                <div className="ext-card-title">
+                  <div className="ext-skel-b h-[11px]" style={{ width: w.n }} />
+                  <div className="ext-skel-b h-[10px] w-[30px]" />
+                </div>
               </div>
               <div className="ext-skel-b h-[10px] w-full" />
               <div className="ext-skel-b h-[10px]" style={{ width: w.d }} />
