@@ -388,18 +388,6 @@ export function HomePane({
     </div>
   )
 
-  const artistAllCell = () => (
-    <div
-      className="arcell min-w-0 flex-none cursor-pointer text-center"
-      onClick={() => onNavigate?.('library')}
-    >
-      <div className="mx-auto grid h-[110px] w-[110px] place-items-center rounded-full border-[1.5px] border-dashed border-line bg-surface-2 text-[20px] text-ink-3">
-        ⋯
-      </div>
-      <span className="mt-1.5 block truncate text-[10.5px] text-ink-2">全部歌手</span>
-    </div>
-  )
-
   /** 歌曲缩略卡横带：封面 + 歌名 + 歌手（随便听听 / 收藏 / 最近播放共用形态） */
   const songCards = (songs: ServerSong[], play: (id: string) => void, emptyText: string) => (
     <div className="flex flex-none flex-wrap gap-3.5">
@@ -551,7 +539,6 @@ export function HomePane({
           </div>
           <div data-artist-band className="flex flex-wrap items-start gap-3.5">
             {artists.slice(0, 10).map((f) => artistCell(f))}
-            {artistAllCell()}
             {artists.length === 0 ? (
               <div className="px-1 py-2 text-[10px] text-ink-3">
                 {authStatus === 'authenticated'
