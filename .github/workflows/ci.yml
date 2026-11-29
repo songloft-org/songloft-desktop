@@ -1,19 +1,17 @@
 # CI：把「提交前该跑的」纳入守门 —— check / e2e / 打包 + 产物校验。
 #
-# 为什么必须自动化：仓库此前没有任何 CI（没有 .github/），三平台打包、依赖审计、
-# 产物校验全靠开发者记得在本地手动执行；而 pnpm-workspace.yaml 的 allowBuilds 注释
-# 本身就把「CI 里用 --frozen-lockfile」当作既有场景来写，却没有 CI 真的这么跑。
+# 触发与分工：
+#   pull_request / push(main) → 三件全跑，PR 上新的提交会取消上一轮
+#   workflow_dispatch        → 手动跑，可选只跑某几个 e2e 场景（排障用）
+#   schedule（夜间）         → 全量 + 两代 Ubuntu 的依赖可解析性探测（提前发现镜像漂移）
 #
-# 三个 job 的分工正对应 AGENTS.md 第 7 节的验证表：
+# 三个 job 正对应 AGENTS.md 第 7 节的验证表：
 #   check   → 类型错误 / lint / 格式 / shared 纯函数
-#   e2e     → 界面「真的渲染成了什么」（真实点击 + DOM 断言 + 截图）
+#   e2e     → 界面「真的渲染成了什么」（真实点击 + DOM 断言 + 截图），定义在 e2e.yml
 #   package → 打包产物里的桌面集成（解包后断言 .desktop 文件名、StartupWMClass、AppArmor…）
 #
-# ⚠️ 本工作流尚未在真实 runner 上跑过（本地无法执行 GitHub Actions）。
-#    e2e 那一步的图形库清单已用 ubuntu:22.04 容器按**同一份 apt 清单**验证过：
-#    Electron 起得来、整轮巡检全绿 —— 所以下面那份 apt 行不必再加库；
-#    首次推送后仍按日志核对（runner 镜像与裸 22.04 不完全一样）。
-
+# 为什么 e2e 抽成可复用工作流（e2e.yml）：release.yml 的发版门禁要跑同一份，
+# 复制一遍必然漂移 —— 其中一处加了字体或改了镜像，另一处不会跟着变。
 name: CI
 
 on:
@@ -21,18 +19,29 @@ on:
     branches: [main, master]
   pull_request:
   workflow_dispatch:
+    inputs:
+      scenarios:
+        description: 只跑指定 e2e 场景（逗号分隔，如 00-shell,10-library）。留空 = 全量
+        required: false
+        default: ''
+        type: string
+  schedule:
+    # 夜间全量（UTC 03:17，避开整点的 runner 高峰）
+    - cron: '17 3 * * *'
 
 permissions:
   contents: read
 
 concurrency:
-  group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  # PR 上新的推送取消旧运行；主干与夜间不取消（主干要留下完整的通过记录）
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   check:
     name: check（类型 / Lint / 格式 / 单测）
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
       # pnpm 版本由 package.json 的 packageManager 字段决定，这里不再重复声明
@@ -48,41 +57,17 @@ jobs:
   e2e:
     name: e2e（mock 后端 + 真实界面断言）
     needs: check
-    # ★ 固定 22.04 而不是 ubuntu-latest：Electron 要的图形库在这批镜像上齐备，
-    #   且 libasound2 还没改名成 libasound2t64（24.04 起改名，直接 apt install 会失败）。
-    runs-on: ubuntu-22.04
-    steps:
-      - uses: actions/checkout@v7
-      - uses: pnpm/action-setup@v6
-      - uses: actions/setup-node@v7
-
-        with:
-          node-version-file: .nvmrc
-          cache: pnpm
-      - run: pnpm install --frozen-lockfile
-      - name: 装虚拟显示与 Electron 运行所需的图形库
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y \
-            xvfb libnss3 libatk1.0-0 libatk-bridge2.0-0 libcups2 libdrm2 libgtk-3-0 \
-            libgbm1 libasound2 libxkbcommon0 libxcomposite1 libxdamage1 libxfixes3 \
-            libxrandr2 libpango-1.0-0 libcairo2
-      # scripts/e2e/run.sh 会在缺 out/renderer/index.html 时直接报错退出，所以先 build
-      - run: pnpm run build
-      - run: pnpm run e2e
-      - name: 失败时把截图与日志带出来
-        if: failure()
-        uses: actions/upload-artifact@v7
-        with:
-          name: e2e-artifacts
-          path: .e2e
-          if-no-files-found: ignore
-          retention-days: 7
+    uses: ./.github/workflows/e2e.yml
+    with:
+      scenarios: ${{ github.event.inputs.scenarios || '' }}
+      runner: ubuntu-22.04
+      timeout: 30
 
   package:
     name: Linux 打包 + 产物校验
     needs: check
     runs-on: ubuntu-22.04
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
       - uses: pnpm/action-setup@v6
@@ -96,3 +81,30 @@ jobs:
       # （不报错、只是用户机器上图标回落成占位符），只有产物级断言抓得住。
       - run: pnpm run pack:linux
       - run: pnpm run verify:package
+      - name: 存档安装包
+        uses: actions/upload-artifact@v7
+        with:
+          name: linux-packages
+          if-no-files-found: error
+          retention-days: 7
+          path: |
+            release/*.deb
+            release/*.AppImage
+            release/*.tar.gz
+
+  deps-drift:
+    name: 依赖可解析性（${{ matrix.os }}）
+    # 只夜间跑：镜像换代与包改名是慢变量，PR 上多跑一遍只是浪费额度
+    if: github.event_name == 'schedule'
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-22.04, ubuntu-24.04]
+    steps:
+      - uses: actions/checkout@v7
+      - name: 刷新包索引
+        run: sudo apt-get update -qq
+      # 22.04 的 libasound2 在 24.04 改名成 libasound2t64；这一步提前发现「哪天又改名了」
+      - run: bash scripts/e2e/install-deps.sh --check-only

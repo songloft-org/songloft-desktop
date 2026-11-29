@@ -4,9 +4,10 @@
 #   1. 推送 `v*` 标签 —— 由 `pnpm run release`（bumpp）推送，见 bump.config.ts；
 #   2. 手动触发（workflow_dispatch），对**已存在**的标签重跑或补发。
 #
-# 三个 job 刻意分开，「产物是否齐全」由最后一个 job 兜底：
+# 四个 job 刻意分开，「产物是否齐全」由最后一个 job 兜底：
 #   preflight  校验「标签 ↔ package.json 版本」一致，并跑一遍 check
-#   build      三平台并行构建，每份产物只落在自己的 release/ 目录里
+#   e2e        复用 e2e.yml 跑全量界面巡检；失败则三平台一份产物都不构建
+#   build      三平台并行构建，每份产物只落在自己的 release/ 目录里；Linux 额外做启动冒烟
 #   release    生成发布说明 → 断言产物齐全 → 创建 Release 并上传 → 再断言说明与资产都在
 #
 # 为什么不用 electron-builder 的 GitHub publisher（`--publish always`）直接上传：
@@ -108,9 +109,20 @@ jobs:
       - name: 静态检查与单测
         run: pnpm run check
 
+  # 发版前的最后一道界面闸：与 CI 共用同一份 e2e 定义（e2e.yml）。
+  # 跑标签指向的那份代码；失败则三平台一份产物都不构建。
+  e2e:
+    name: e2e 门禁
+    needs: preflight
+    uses: ./.github/workflows/e2e.yml
+    with:
+      ref: ${{ github.event.inputs.tag || github.ref }}
+      runner: ubuntu-22.04
+      timeout: 30
+
   build:
     name: 构建 ${{ matrix.platform }}
-    needs: preflight
+    needs: [preflight, e2e]
     strategy:
       # 一个平台失败**不**取消其余平台：完整性判断需要看到三份结果，
       # 而不是第一份失败就收场（否则日志里只剩一半信息）。
@@ -148,6 +160,13 @@ jobs:
       # 由最后一个 job 统一上传 —— 任何一个平台都不该自己往 Release 上写东西。
       - name: 构建 ${{ matrix.platform }} 产物
         run: pnpm run ${{ matrix.script }}
+
+      # 「打包没报错」不等于「装出来的东西能起来」：解包 tar.gz 在 Xvfb 里真启动一次，
+      # 等首屏挂上再截图退出。只跑 Linux —— 另两个平台的产物 smoke 需要各自 runner，
+      # 而它们的时间成本远高于能抓到的问题（见 docs/e2e.md「平台边界」）。
+      - name: 产物启动冒烟（Linux）
+        if: matrix.platform == 'linux'
+        run: bash scripts/e2e/smoke-packaged.sh
 
       - name: 上传产物
         uses: actions/upload-artifact@v7

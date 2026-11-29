@@ -1,0 +1,108 @@
+# 可复用的 e2e 工作流：CI、夜间巡检与发版门禁共用这一份，避免三处漂移。
+#
+# 为什么固定 ubuntu-22.04 而不是 ubuntu-latest：Electron 要的图形库在 22.04 上齐备，
+# 且 libasound2 还没改名成 libasound2t64（见 scripts/e2e/install-deps.sh 的探测逻辑）。
+# Windows / macOS 不跑界面巡检 —— 它们只由发布流水线完成打包构建。
+#
+# 结果可见性：
+#   · 每一步写中文 GitHub Step Summary（report/summary.md）；
+#   · 失败步骤由驱动器直接打 `::error title=...::` 注解（最多 10 条，避免刷屏）；
+#   · 无论成败都上传 .e2e（截图 / 失败现场 / JUnit / app.log / mock.log）。
+name: e2e
+
+on:
+  workflow_call:
+    inputs:
+      scenarios:
+        description: 只跑指定场景，逗号分隔（如 00-shell,10-library）。留空 = 全量
+        required: false
+        default: ''
+        type: string
+      runner:
+        description: 运行镜像
+        required: false
+        default: ubuntu-22.04
+        type: string
+      ref:
+        description: 检出哪个 ref（发版门禁传标签；留空 = 触发引用）
+        required: false
+        default: ''
+        type: string
+      timeout:
+        description: 整个 job 的超时（分钟）
+        required: false
+        default: 30
+        type: number
+
+permissions:
+  contents: read
+
+jobs:
+  e2e:
+    name: e2e（mock 后端 + 真实界面断言）
+    runs-on: ${{ inputs.runner }}
+    timeout-minutes: ${{ inputs.timeout }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          # 发版门禁要跑标签指向的那份代码，而不是默认分支的 HEAD
+          ref: ${{ inputs.ref || github.ref }}
+
+      # pnpm 版本由 package.json 的 packageManager 字段决定
+      - uses: pnpm/action-setup@v6
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+
+      # Electron 二进制 ~100MB，每轮重下会让 e2e 的一半时间花在下载上。
+      # 键里带 lockfile 哈希：Electron 版本变了她自然换一份缓存。
+      - name: 缓存 Electron 二进制
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cache/electron
+            ~/.cache/electron-builder
+          key: ${{ runner.os }}-electron-${{ hashFiles('pnpm-lock.yaml') }}
+          restore-keys: |
+            ${{ runner.os }}-electron-
+
+      - name: 安装虚拟显示 / 图形库 / 中文字体
+        run: bash scripts/e2e/install-deps.sh
+
+      - run: pnpm install --frozen-lockfile
+
+      # run.sh 在缺 out/renderer/index.html 时直接报错退出，所以先 build
+      - name: 构建
+        run: pnpm run build
+
+      - name: 跑 e2e
+        env:
+          E2E_SCENARIOS: ${{ inputs.scenarios }}
+        run: pnpm run e2e
+
+      # 摘要要在 job 结束前写；失败时也要写，否则页面上只剩一行红叉
+      - name: 写入 Step Summary
+        if: always()
+        run: |
+          if [ -f .e2e/report/summary.md ]; then
+            cat .e2e/report/summary.md >> "$GITHUB_STEP_SUMMARY"
+          else
+            {
+              echo "## e2e 没有产出报告"
+              echo ""
+              echo "产物目录 .e2e 里没有 report/summary.md —— 多半是构建失败或驱动器早退。"
+              echo "先看本步骤前面的日志，以及下方 artifact 里的 app.log / mock.log。"
+            } >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: 上传产物（截图 / 失败现场 / JUnit / 日志）
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: e2e-artifacts
+          path: .e2e
+          # 构建失败时 .e2e 可能还不存在；这不是「报告丢了」，不必再报一次错
+          if-no-files-found: warn
+          retention-days: 14
