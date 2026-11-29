@@ -14,7 +14,12 @@
 import { create } from 'zustand'
 
 import { sameData } from '@shared/data'
-import { applyPlaylistOrder, sortPinnedFirst } from '@shared/playlist'
+import {
+  applyPlaylistOrder,
+  isUserPlaylist,
+  regularPlaylists,
+  sortPinnedFirst
+} from '@shared/playlist'
 import type { Playlist, PlaylistType, Song } from '@shared/types'
 import {
   addSongsToPlaylist,
@@ -448,11 +453,7 @@ export const usePlaylists = create<PlaylistState>((set, get) => ({
 }))
 
 /**
- * 「我的歌单」：用户自己建的普通歌单。
- *
- * ★ 侧栏与标题栏折叠菜单都用它 —— 同一个名单出现两处，不共用过滤条件的话迟早各自漂移
- *   （电台收藏与后端打上 built_in 标签的内置歌单都不进导航）。
+ * 「歌单」与「我的歌单」的口径在 @shared/playlist（isUserPlaylist / regularPlaylists），
+ * 这里转出口维持既有导入路径：侧栏/首页/搜索都从这里拿。
  */
-export function regularPlaylists(playlists: Playlist[]): Playlist[] {
-  return playlists.filter((p) => p.type === 'normal' && !p.labels.includes('built_in'))
-}
+export { isUserPlaylist, regularPlaylists }
