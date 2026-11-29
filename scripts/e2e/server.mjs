@@ -163,6 +163,43 @@ for (let a = 0; a < ALBUMS.length; a += 1) {
   }
 }
 
+
+// 电台（type=radio）：一条流地址就是一个台。供电台页签与封面一致性探针用
+// （cover_url 留 null：列表与播放侧都走缺省台标；title 是渐变键，三处必须同键）
+for (const rt of [
+  { title: '城市之声', url: 'https://stream.example/city.m3u8', format: 'HLS', bit_rate: 128 },
+  { title: '午夜爵士', url: 'https://stream.example/jazz.mp3', format: 'MP3', bit_rate: 96 }
+]) {
+  SONGS.push({
+    id,
+    type: 'radio',
+    title: rt.title,
+    artist: null,
+    album: null,
+    year: null,
+    genre: null,
+    language: null,
+    style: null,
+    duration: 0,
+    file_path: null,
+    url: rt.url,
+    cover_url: null,
+    lyric_url: null,
+    lyric_remote_url: null,
+    file_size: 0,
+    format: rt.format,
+    bit_rate: rt.bit_rate,
+    sample_rate: 0,
+    source_url: null,
+    source_cover_url: null,
+    is_live: true,
+    is_video: false,
+    added_at: new Date(Date.UTC(2026, 8, 1, 10, 12, 0)).toISOString(),
+    updated_at: new Date(Date.UTC(2026, 9, 1, 8, 0, 0)).toISOString()
+  })
+  id += 1
+}
+
 const PLAYLISTS = [
   {
     id: 1,

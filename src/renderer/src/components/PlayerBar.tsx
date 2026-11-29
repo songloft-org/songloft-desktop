@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { CoverArt, Icon } from './ui/Icon'
+import { CoverArt, Icon, RadioCover } from './ui/Icon'
 import { CoverImg } from './ui/CoverImg'
 import { PlayerProgress } from './PlayerProgress'
 import { QueuePanel } from './QueuePanel'
@@ -120,17 +120,25 @@ export function PlayerBar({
   /*
    * 大屏入口（封面缩略图）：hover 浮现半透明蒙版 + 单个向上的静态 ^（.thumb-veil，
    * 样式在 theme.css）。只有真封面（coverUrl 有值）才算「有歌可展开」—— 占位封面
-   * （无歌 / 封面缺失）不给蒙版、不响应点击、也不挂 tooltip。
+   * （无歌 / 封面缺失）不给蒙版、不响应点击、也不挂 tooltip。电台播放态也排除：
+   * 控制栏显示的是与电台列表一致的缺省台标（RadioCover），大屏的真封面逻辑接不上它。
    */
-  const expandable = Boolean(track.coverUrl)
+  const expandable = Boolean(track.coverUrl) && !track.radio
   const thumb = (
     <div
       className={`thumb relative flex-none h-8.5 w-8.5 overflow-hidden rounded-[5px]${expandable ? ' cursor-pointer' : ''}`}
       onClick={expandable ? onGotoBig : undefined}
     >
-      <CoverArt />
-      {/* 服务端封面（coverUrl 是原始路径，CoverImg 统一拼 access_token）；失败回退品牌占位 */}
-      <CoverImg raw={track.coverUrl} width={96} />
+      {track.radio ? (
+        // 电台播放态：缺省台标，与电台列表同一套渐变 + 图标（cover 就是 gradOf(台名)）
+        <RadioCover grad={track.cover} className="absolute inset-0" />
+      ) : (
+        <>
+          <CoverArt />
+          {/* 服务端封面（coverUrl 是原始路径，CoverImg 统一拼 access_token）；失败回退品牌占位 */}
+          <CoverImg raw={track.coverUrl} width={96} />
+        </>
+      )}
       {expandable ? (
         <span className="thumb-veil" aria-hidden="true">
           <i />

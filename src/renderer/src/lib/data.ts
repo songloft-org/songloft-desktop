@@ -9,6 +9,11 @@ export type Track = {
    * 有值时播放条/大屏用 CoverImg 渲真图，无值回退品牌占位 —— mock 数据不带它。
    */
   coverUrl?: string
+  /**
+   * 电台播放态（type=radio 或外链直播）：控制栏 / 迷你播放器据此改用电台缺省封面
+   * （RadioCover，与电台列表同一套渐变 + 台标），封面优先级高于 coverUrl。
+   */
+  radio?: boolean
 }
 
 export const recentTracks: Track[] = [

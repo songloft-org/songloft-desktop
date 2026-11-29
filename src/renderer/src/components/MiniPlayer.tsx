@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react'
-import { CoverArt, Icon } from './ui/Icon'
+import { CoverArt, Icon, RadioCover } from './ui/Icon'
 import { CoverImg } from './ui/CoverImg'
 import { Slider } from './ui/Slider'
 
@@ -96,6 +96,8 @@ export function MiniBar({
   subtitleOn,
   onSubtitle,
   coverUrl,
+  radio,
+  coverGrad,
   position,
   duration,
   onSeek,
@@ -140,6 +142,13 @@ export function MiniBar({
   onSubtitle?: () => void
   /** 服务端封面原始路径（CoverImg 统一拼 token）；不传 / 加载失败露出品牌占位 */
   coverUrl?: string | null
+  /**
+   * 电台播放态（与 Track.radio 同源）：封面改用缺省台标 RadioCover（与电台列表
+   * 同一套渐变 + 图标），优先级高于 coverUrl —— 列表从不用真封面，这里也不看。
+   */
+  radio?: boolean
+  /** 电台台标的渐变档（gradOf(台名)，与列表同一把键） */
+  coverGrad?: 'g1' | 'g2' | 'g3' | 'g4'
   /**
    * 进度条的真实位置 / 时长（秒）。两者都传且 duration > 0 才可拖拽（协议同
    * PlayerProgress：拖动只动本地 scrub、松手 onSeek）；不传 = 原型演示的静态 44%。
@@ -218,9 +227,16 @@ export function MiniBar({
      */
     <div className={MINI_BODY}>
       <div className={M_COVER}>
-        <CoverArt />
-        {/* 服务端封面（原始路径 → CoverImg 拼 token）；失败回退品牌占位，与主播放条同口径 */}
-        <CoverImg raw={coverUrl} width={96} />
+        {radio ? (
+          // 电台播放态：缺省台标与电台列表一致（渐变键来自调用方传的 coverGrad）
+          <RadioCover grad={coverGrad ?? 'g1'} className="absolute inset-0" />
+        ) : (
+          <>
+            <CoverArt />
+            {/* 服务端封面（原始路径 → CoverImg 拼 token）；失败回退品牌占位，与主播放条同口径 */}
+            <CoverImg raw={coverUrl} width={96} />
+          </>
+        )}
       </div>
       {/* 信息层：歌曲 + 时间，默认显示；.m-h hover 时整层淡出（判据在 base.css） */}
       <div className={M_INFO}>

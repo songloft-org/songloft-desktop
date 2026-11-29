@@ -45,9 +45,13 @@ function trackOf(song: ServerSong): Track {
     artist: song.artist ?? '',
     album: song.album ?? '',
     duration: rowDuration(song.duration),
+    // 封面渐变的键与电台列表同口径（radioToRow：gradOf(title || id)）——
+    // 电台播放态时 RadioCover 直接吃这一格，三处封面必然同色
     cover: gradOf(song.title || String(song.id)),
     // 封面存原始值：媒体端点要 ?access_token=，由消费端的 CoverImg 统一解析（曲库同口径）
-    coverUrl: song.cover_url || song.source_cover_url || undefined
+    coverUrl: song.cover_url || song.source_cover_url || undefined,
+    // 电台播放态判据与播放核心的 isLive 一致（type=radio 或外链直播流）
+    radio: song.type === 'radio' || song.is_live === true || undefined
   }
 }
 
@@ -201,6 +205,8 @@ function MiniForm({
       subtitleOn={subtitleOn}
       onSubtitle={onSubtitle}
       coverUrl={track.coverUrl ?? null}
+      radio={track.radio}
+      coverGrad={track.cover}
       position={currentTime}
       duration={duration}
       onSeek={seek}
