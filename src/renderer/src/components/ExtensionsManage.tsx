@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { Switch } from '@headlessui/react'
 import { Icon } from './ui/Icon'
 import { permDesc, type InstalledExt } from '@/lib/extensions'
 import { ExtDetailModal } from './ExtDetailModal'
@@ -324,27 +325,17 @@ export function ExtensionsManage({
                     })()}
                   </div>
                 </div>
-                {/* 「显示在导航栏」直接亮在行内（高频偏好，原在 ⋯ 菜单里）：
-                    亮 = 以 tab 形态显示在扩展模式标题栏；暗 = 收进「更多扩展」折叠菜单。
-                    停用项不进任何入口位，开关一并置灰，避免设了却看不到效果 */}
-                <Tooltip
-                  content={
-                    !enabled
-                      ? '扩展已禁用：启用后才能设置是否在扩展模式标题栏显示'
-                      : e.showInNav !== false
-                        ? '已显示在扩展模式标题栏：点击隐藏，收进「更多扩展」菜单'
-                        : '已收进「更多扩展」菜单：点击重新显示在扩展模式标题栏'
-                  }
-                >
-                  <button
-                    className={`ext-icobtn${e.showInNav !== false ? ' on' : ''}`}
-                    aria-label={`在导航栏显示 ${e.name}`}
-                    aria-pressed={e.showInNav !== false}
+                {/* 「显示在导航栏」用开关表达开/关（高频偏好，原在 ⋯ 菜单里）：
+                    开 = 以 tab 形态显示在扩展模式标题栏；关 = 收进「更多扩展」折叠菜单。
+                    停用项始终不进任何入口位，开关一并置灰，避免设了却看不到效果 */}
+                <Tooltip content="显示在导航栏">
+                  <Switch
+                    checked={e.showInNav !== false}
                     disabled={!enabled}
-                    onClick={() => toggleNav(e.id)}
-                  >
-                    <Icon name="i-puzzle" />
-                  </button>
+                    aria-label={`显示在导航栏：${e.name}`}
+                    onChange={() => toggleNav(e.id)}
+                    className={`switch${e.showInNav !== false ? ' on' : ''}`}
+                  />
                 </Tooltip>
                 {/* ⋯ 菜单收偏好与低频动作：启停也收进来（文案即动作），危险的卸载殿后 */}
                 <Tooltip content="更多操作">

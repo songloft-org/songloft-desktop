@@ -534,10 +534,13 @@ export function ExtendedMode({
   const tabsRef = useRef<HTMLDivElement | null>(null)
   const ovBtnRef = useRef<HTMLButtonElement | null>(null)
 
-  // tab 候选（勾了「显示在导航栏」且可打开的扩展）：按 navRank 排优先级，
-  // 同级保持已装顺序（sort 稳定）。停用的在 navExts 这一步就没进来
+  // tab 候选：只有「启用（非禁用/非异常）」且「显示在导航栏」开关打开的才进标题栏。
+  // 按 navRank 排优先级，同级保持已装顺序（sort 稳定）
   const tabExts = useMemo(
-    () => navExts.filter((e) => e.showInNav !== false).sort((a, b) => navRank(a) - navRank(b)),
+    () =>
+      navExts
+        .filter((e) => e.status === 'active' && e.showInNav !== false)
+        .sort((a, b) => navRank(a) - navRank(b)),
     [navExts]
   )
   const visibleIds = useMemo(
