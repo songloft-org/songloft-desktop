@@ -497,91 +497,90 @@ export function HomePane({
 
   return (
     <div
-      className="content home on [&.home]:flex-col gap-3.5 [&[data-gview='grid']_.lt]:hidden [&[data-gview='grid']_.sgv]:flex [&_.sgv]:hidden flex-1 min-h-0 overflow-hidden relative"
+      className="content home on [&.home]:flex-col gap-[18px] [&[data-gview='grid']_.lt]:hidden [&[data-gview='grid']_.sgv]:flex [&_.sgv]:hidden min-h-full relative mx-auto w-full max-w-[1280px]"
       data-pane="home"
     >
       {/* ── 单列上下结构：页头随内容一起滚动（不固定）
           曲库概览 → 我的歌单 → 常听歌手 → 随便听听 → 收藏 → 最近播放 → 最近加入
-          整页一个纵向滚动容器，各区块 flex-none 保持自然高度（不用 [&>*] 变体——
-          Tailwind 扫描器不提取裸 >* 候选） ── */}
-      <div className="home-scroll flex min-h-0 flex-1 flex-col gap-[18px] overflow-y-auto overflow-x-hidden pr-0.5">
-        <div className="home-head items-baseline flex flex-none gap-2.5 justify-between">
-          <div className="flex min-w-0 items-baseline gap-2.5">
-            <b className="text-ink text-[17px] font-bold tracking-[.2px]">首页</b>
-            <span className="text-ink-3 truncate text-[10.5px]">{statSub}</span>
-          </div>
-          <button
-            className="btn-soft [&_.icon]:h-3 [&_.icon]:w-3 bg-accent items-center flex duration-[150ms] flex-none text-[10.5px] gap-1.5 text-white px-3 py-[5px] rounded-[14px] transition-all hover:bg-accent-strong border border-solid border-transparent shadow-[0_2px_6px_rgba(127,119,221,.3)]"
-            onClick={onRandom}
-          >
-            <Icon name="i-shuffle" />
-            随机播放
+          滚动层已上移到 App.tsx 的 page-keep.home-outer（滚动条贴视口右缘）；
+          这里 min-h-full 让数据少时内容列撑满视口，数据多时自然长高交给外层滚。
+          各区块 flex-none 保持自然高度（不用 [&>*] 变体——Tailwind 扫描器不提取裸 >* 候选） ── */}
+      <div className="home-head items-baseline flex flex-none gap-2.5 justify-between">
+        <div className="flex min-w-0 items-baseline gap-2.5">
+          <b className="text-ink text-[17px] font-bold tracking-[.2px]">首页</b>
+          <span className="text-ink-3 truncate text-[10.5px]">{statSub}</span>
+        </div>
+        <button
+          className="btn-soft [&_.icon]:h-3 [&_.icon]:w-3 bg-accent items-center flex duration-[150ms] flex-none text-[10.5px] gap-1.5 text-white px-3 py-[5px] rounded-[14px] transition-all hover:bg-accent-strong border border-solid border-transparent shadow-[0_2px_6px_rgba(127,119,221,.3)]"
+          onClick={onRandom}
+        >
+          <Icon name="i-shuffle" />
+          随机播放
+        </button>
+      </div>
+
+      <section data-sec="stats" className="flex min-w-0 flex-none flex-col">
+        {statTiles}
+      </section>
+
+      <section data-sec="playlists" className="flex min-w-0 flex-none flex-col">
+        {playlistHead}
+        <div className="pl-grid grid flex-none grid-cols-[repeat(auto-fill,160px)] gap-x-3 gap-y-3.5 min-w-0">
+          {plCards(plLimit)}
+        </div>
+      </section>
+
+      <section data-sec="artists" className="flex min-w-0 flex-none flex-col">
+        <div className={SECTION_HEAD}>
+          <b>常听歌手</b>
+          <span className="text-[9.5px] text-ink-3">按曲库曲目数排序</span>
+          <button className="link cursor-pointer" onClick={() => onNavigate?.('library')}>
+            全部歌手
           </button>
         </div>
+        <div data-artist-band className="flex flex-wrap items-start gap-3.5">
+          {artists.slice(0, 10).map((f) => artistCell(f))}
+          {artists.length === 0 ? (
+            <div className="px-1 py-2 text-[10px] text-ink-3">
+              {authStatus === 'authenticated'
+                ? '曲库里还没有歌手信息'
+                : '连接服务器后这里会显示常听歌手'}
+            </div>
+          ) : null}
+        </div>
+      </section>
 
-        <section data-sec="stats" className="flex min-w-0 flex-none flex-col">
-          {statTiles}
-        </section>
+      <section data-sec="rand" className="flex min-w-0 flex-none flex-col">
+        {headWith('随便听听', { label: '换一批', onClick: () => loadHomeRandom() })}
+        {songCards(
+          randSongs,
+          playRand,
+          authStatus === 'authenticated' ? '曲库还没有内容' : '连接服务器后这里会推荐歌曲'
+        )}
+      </section>
 
-        <section data-sec="playlists" className="flex min-w-0 flex-none flex-col">
-          {playlistHead}
-          <div className="pl-grid grid flex-none grid-cols-[repeat(auto-fill,160px)] gap-x-3 gap-y-3.5 min-w-0">
-            {plCards(plLimit)}
-          </div>
-        </section>
+      <section data-sec="favs" className="flex min-w-0 flex-none flex-col">
+        {headWith('收藏的歌曲', { label: '查看全部', onClick: () => onNavigate?.('liked') })}
+        {songCards(
+          favSongs,
+          playFav,
+          authStatus === 'authenticated' ? '还没有收藏的歌曲' : '连接服务器后开始使用'
+        )}
+      </section>
 
-        <section data-sec="artists" className="flex min-w-0 flex-none flex-col">
-          <div className={SECTION_HEAD}>
-            <b>常听歌手</b>
-            <span className="text-[9.5px] text-ink-3">按曲库曲目数排序</span>
-            <button className="link cursor-pointer" onClick={() => onNavigate?.('library')}>
-              全部歌手
-            </button>
-          </div>
-          <div data-artist-band className="flex flex-wrap items-start gap-3.5">
-            {artists.slice(0, 10).map((f) => artistCell(f))}
-            {artists.length === 0 ? (
-              <div className="px-1 py-2 text-[10px] text-ink-3">
-                {authStatus === 'authenticated'
-                  ? '曲库里还没有歌手信息'
-                  : '连接服务器后这里会显示常听歌手'}
-              </div>
-            ) : null}
-          </div>
-        </section>
+      <section data-sec="recent" className="flex min-w-0 flex-none flex-col">
+        {headWith('最近播放', { label: '查看全部', onClick: () => onNavigate?.('recent') })}
+        {songCards(
+          recent,
+          playRecent,
+          authStatus === 'authenticated' ? '还没有播放记录' : '连接服务器后开始播放'
+        )}
+      </section>
 
-        <section data-sec="rand" className="flex min-w-0 flex-none flex-col">
-          {headWith('随便听听', { label: '换一批', onClick: () => loadHomeRandom() })}
-          {songCards(
-            randSongs,
-            playRand,
-            authStatus === 'authenticated' ? '曲库还没有内容' : '连接服务器后这里会推荐歌曲'
-          )}
-        </section>
-
-        <section data-sec="favs" className="flex min-w-0 flex-none flex-col">
-          {headWith('收藏的歌曲', { label: '查看全部', onClick: () => onNavigate?.('liked') })}
-          {songCards(
-            favSongs,
-            playFav,
-            authStatus === 'authenticated' ? '还没有收藏的歌曲' : '连接服务器后开始使用'
-          )}
-        </section>
-
-        <section data-sec="recent" className="flex min-w-0 flex-none flex-col">
-          {headWith('最近播放', { label: '查看全部', onClick: () => onNavigate?.('recent') })}
-          {songCards(
-            recent,
-            playRecent,
-            authStatus === 'authenticated' ? '还没有播放记录' : '连接服务器后开始播放'
-          )}
-        </section>
-
-        <section data-sec="added" className="flex min-w-0 flex-none flex-col">
-          {headWith('最近加入', { label: '本地曲库', onClick: () => onNavigate?.('library') })}
-          {albumCards()}
-        </section>
-      </div>
+      <section data-sec="added" className="flex min-w-0 flex-none flex-col">
+        {headWith('最近加入', { label: '本地曲库', onClick: () => onNavigate?.('library') })}
+        {albumCards()}
+      </section>
     </div>
   )
 }

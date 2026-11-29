@@ -392,6 +392,13 @@ html[data-form='mini'] body {
   margin-inline: auto;
 }
 
+/* 首页滚动层上移到 page-keep 后，这一层要顶到视口右缘（滚动条贴窗缘），
+   不能再吃 1280px 内容护栏；内容列自身的 max-width + mx-auto 负责居中。 */
+.page-keep.home-outer {
+  max-width: none;
+  margin-inline: 0;
+}
+
 .page-keep[data-hidden='true'] {
   display: none;
 }
