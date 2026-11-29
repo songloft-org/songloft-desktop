@@ -50,6 +50,7 @@ import {
   sortSongs
 } from './LibraryViews'
 import { InfiniteFoot, useInfinite, useInfiniteRemote } from '@/lib/infinite'
+import { playAllSongs } from '@/lib/play-all'
 import { useSelectAllShortcut } from '@/lib/use-select-all-shortcut'
 import { useDismissOnOutside } from '@/lib/use-dismiss-on-outside'
 import { markFresh, useStaleReload } from '@/lib/stale'
@@ -617,7 +618,10 @@ export function LibraryPane({ active = true }: { active?: boolean }) {
         setAllPicked(true)
         return
       }
-      return void loadAllServer().then(() => setAllPicked(true))
+      // 列表身份已变（刷新 / 换筛选）时不要把全选打到新一代列表上
+      return void loadAllServer().then((result) => {
+        if (result !== 'cancelled') setAllPicked(true)
+      })
     },
     moreTip: foldScoped ? '再按一次 Ctrl + A 选中当前文件夹的全部歌曲' : undefined,
     doneTip: foldScoped ? '已选中当前文件夹的全部歌曲' : undefined,
@@ -627,23 +631,20 @@ export function LibraryPane({ active = true }: { active?: boolean }) {
   // ── 多选操作条的动作（播放 / 入队按可见行序；收藏复用本页既有口径）──
   const playPicked = () => {
     if (!pickedRaw.length) return
-    const known = new Set(pickedRaw.map((s) => s.id))
-    if (src === 'server') playAt(pickedRaw, 0, serverPlayCtx)
-    else void usePlayer.getState().playSongs(pickedRaw, 0, LOCAL_CONTEXT)
-    // 全选（含未加载）时播放/入队只到手已加载的部分：余下分页后台续拉接进队尾（播放全部同款）
+    // 全选（含未加载）时播放只到手已加载的部分：余下分页后台续拉接进队尾（播放全部同款）
     if (allPicked && src === 'server' && !serverInf.done) {
-      void (async () => {
-        for (let attempt = 0; attempt < 2; attempt += 1) {
-          const result = await loadAllServer((added) => {
-            const fresh = added.filter((s) => !known.has(s.id))
-            for (const s of fresh) known.add(s.id)
-            if (fresh.length > 0) usePlayer.getState().addToQueue(fresh)
-          })
-          if (result !== 'failed') return
-          await new Promise((resolve) => setTimeout(resolve, 400))
-        }
-        notify('剩余歌曲没有加载完，队列可能不完整 —— 可再播一次')
-      })()
+      void playAllSongs({
+        initial: pickedRaw,
+        loadAll: loadAllServer,
+        play: (songs) => playAt(songs, 0, serverPlayCtx),
+        append: (songs) => usePlayer.getState().addToQueue(songs)
+      }).then((result) => {
+        if (result === 'incomplete') notify('剩余歌曲没有加载完，队列可能不完整 —— 可再播一次')
+      })
+    } else if (src === 'server') {
+      playAt(pickedRaw, 0, serverPlayCtx)
+    } else {
+      void usePlayer.getState().playSongs(pickedRaw, 0, LOCAL_CONTEXT)
     }
     notify('播放选中的 ' + pickedRows.length + ' 首 · 从「' + pickedRows[0].t + '」开始')
   }
@@ -818,27 +819,18 @@ export function LibraryPane({ active = true }: { active?: boolean }) {
     playLocalFileAt(idx)
   }
   // 播放全部（服务器）：先以已加载页起播，余下分页 loadAll 后台续拉、按 id 去重接进队尾
-  //（旧 renderer 同口径 —— 用户按的是「播放」，不该等整份列表就位）
+  //（用户按的是「播放」，不该等整份列表就位；首屏未回时由续拉的第一页起播）
   const playAllServer = () => {
-    const raw = serverInf.items
-    if (!raw.length) {
-      notify('列表是空的')
-      return
-    }
-    const queued = new Set(raw.map((s) => s.id))
-    playAt(raw, 0, serverPlayCtx)
-    void (async () => {
-      for (let attempt = 0; attempt < 2; attempt += 1) {
-        const result = await loadAllServer((added) => {
-          const fresh = added.filter((s) => !queued.has(s.id))
-          for (const s of fresh) queued.add(s.id)
-          if (fresh.length > 0) usePlayer.getState().addToQueue(fresh)
-        })
-        if (result !== 'failed') return
-        await new Promise((resolve) => setTimeout(resolve, 400))
-      }
-      notify('剩余歌曲没有加载完，队列可能不完整 —— 可再点一次「播放全部」继续')
-    })()
+    void playAllSongs({
+      initial: serverInf.items,
+      loadAll: loadAllServer,
+      play: (songs) => playAt(songs, 0, serverPlayCtx),
+      append: (songs) => usePlayer.getState().addToQueue(songs)
+    }).then((result) => {
+      if (result === 'empty') notify('列表是空的')
+      else if (result === 'incomplete')
+        notify('剩余歌曲没有加载完，队列可能不完整 —— 可再点一次「播放全部」继续')
+    })
   }
   const menuAct = (k: string) => {
     if (!menu) return

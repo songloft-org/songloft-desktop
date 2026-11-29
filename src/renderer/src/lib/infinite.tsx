@@ -331,6 +331,43 @@ export function useInfiniteRemote<T>(opts: {
   const scrollbarDrag = useRef(false)
   const dragPendingPage = useRef<{ items: T[]; total: number; token: number } | null>(null)
   const dragPendingMore = useRef(false)
+  // loadAll 排队等闸的唤醒表：闸一释放（或身份作废）就兑现，卸载时也不能留下挂起的等待者
+  const idleWaiters = useRef<Set<() => void>>(new Set())
+
+  const wakeIdleWaiters = useCallback(() => {
+    const waiters = [...idleWaiters.current]
+    idleWaiters.current = new Set()
+    for (const wake of waiters) wake()
+  }, [])
+
+  /** 释放分页闸并唤醒等闸者；syncLoading=false 用于 reset / 卸载（新的一轮自己管 UI） */
+  const releaseGate = useCallback(
+    (syncLoading = true) => {
+      loadingRef.current = false
+      if (syncLoading) setLoading(false)
+      wakeIdleWaiters()
+    },
+    [wakeIdleWaiters]
+  )
+
+  /** 作废当前代次并唤醒等闸者：refresh / resetKey / 卸载都让在途 loadAll 立即返回 cancelled */
+  const invalidate = useCallback(() => {
+    seq.current += 1
+    wakeIdleWaiters()
+  }, [wakeIdleWaiters])
+
+  /** 闸被占时排队等它落位，而不是把「此刻有人在加载」误判成列表身份变更 */
+  const waitForIdle = useCallback(
+    () =>
+      new Promise<void>((resolve) => {
+        if (!loadingRef.current) {
+          resolve()
+          return
+        }
+        idleWaiters.current.add(resolve)
+      }),
+    []
+  )
 
   const run = useCallback(
     (replace: boolean) => {
@@ -347,7 +384,7 @@ export function useInfiniteRemote<T>(opts: {
          * 收尾因序号不符让给我们），由本次重取接管闸。
          */
         if (!replace) return
-        seq.current += 1
+        invalidate()
       }
       const limit = replace ? Math.max(pageSize, itemsRef.current.length) : pageSize
       const token = ++seq.current
@@ -377,13 +414,12 @@ export function useInfiniteRemote<T>(opts: {
           if (token !== seq.current) return
           // 冻结中：闸保持占用（IO 再触发 run 会被入口拦成 pendingMore），松手由 onDragEnd 收尾
           if (dragPendingPage.current?.token === token) return
-          loadingRef.current = false
-          setLoading(false)
+          releaseGate()
           // 页太少没填满视口时哨兵仍在触发区：链式补载下一页（此刻 loading 已解除）
           chainCheckRef.current?.()
         })
     },
-    [pageSize]
+    [pageSize, invalidate, releaseGate]
   )
 
   const loadMore = useCallback(() => run(false), [run])
@@ -398,15 +434,21 @@ export function useInfiniteRemote<T>(opts: {
    *   （loadAll 本来就会把余下的都接上）。列表本身也跟着补全（页脚的「正在加载」是真的）。
    * ★ 零新增即 failed：后端排序平局打转 / 翻页期间数据被增删时，同一个 offset 再要
    *   也只会原地转 —— 静默返回 complete 会骗过调用方（队列此刻一定是残缺的）。
-   * ★ 作废：resetKey 切换 / refresh / 卸载都会作废（检查序号）。作废后 loading 的收尾
-   *   归触发作废的那一方，这里不碰。
+   * ★ 闸被占不算作废：首屏 / 滚动分页 / 拖拽冻结期间调用会排队等它落位，再接着续拉 ——
+   *   否则「播放全部」恰好点在一页在途时，队列就永远停在已加载的那几页。
+   * ★ 作废：resetKey 切换 / refresh / 卸载都会作废并唤醒等待者（返回 cancelled）。
+   *   作废后 loading 的收尾归触发作废的那一方，这里不碰。
    */
   const loadAll = useCallback<LoadAll<T>>(
     async (onPage) => {
-      if (loadingRef.current) return 'cancelled'
+      const seqAtStart = seq.current
+      while (loadingRef.current) {
+        if (seq.current !== seqAtStart) return 'cancelled'
+        await waitForIdle()
+      }
+      if (seq.current !== seqAtStart) return 'cancelled'
       loadingRef.current = true
       setLoading(true)
-      const seqAtStart = seq.current
       try {
         while (seq.current === seqAtStart && itemsRef.current.length < totalRef.current) {
           const page = await fetchRef.current(itemsRef.current.length, pageSize).catch(() => null)
@@ -431,13 +473,10 @@ export function useInfiniteRemote<T>(opts: {
           ? 'complete'
           : 'cancelled'
       } finally {
-        if (seq.current === seqAtStart) {
-          loadingRef.current = false
-          setLoading(false)
-        }
+        if (seq.current === seqAtStart) releaseGate()
       }
     },
-    [pageSize]
+    [pageSize, waitForIdle, releaseGate]
   )
 
   // 追加一页后，若哨兵仍在触发区（页数据太少没填满视口），链式补载下一页
@@ -463,8 +502,7 @@ export function useInfiniteRemote<T>(opts: {
       totalRef.current = page.total
       setItems(itemsRef.current)
       setTotal(page.total)
-      loadingRef.current = false
-      setLoading(false)
+      releaseGate()
       chainCheckRef.current?.()
     } else if (dragPendingMore.current) {
       dragPendingMore.current = false
@@ -480,8 +518,8 @@ export function useInfiniteRemote<T>(opts: {
       run(false)
       return
     }
-    seq.current += 1 // 在途请求全部作废
-    loadingRef.current = false
+    invalidate() // 在途请求与等闸者全部作废
+    releaseGate(false)
     itemsRef.current = []
     totalRef.current = 0
     setItems([])
@@ -489,7 +527,7 @@ export function useInfiniteRemote<T>(opts: {
     setError(false)
     setNearBottom(false)
     run(false)
-  }, [resetKey, run])
+  }, [resetKey, run, invalidate, releaseGate])
 
   // 哨兵挂载 → 建观察器：root 取运行时滚动祖先，rootMargin 提前 240px 触发
   const sentinelRef = useCallback(
@@ -522,10 +560,11 @@ export function useInfiniteRemote<T>(opts: {
   // 卸载：作废在途请求 + 回收观察器
   useEffect(
     () => () => {
-      seq.current += 1
+      invalidate()
+      releaseGate(false)
       ioRef.current?.disconnect()
     },
-    []
+    [invalidate, releaseGate]
   )
 
   return {
