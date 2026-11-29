@@ -14,6 +14,7 @@ import {
 } from '@/lib/extensions'
 import { discoveryToStoreExt, registryToStoreExt } from '@/lib/plugin-view'
 import { discoveryNote } from '@/lib/github-view'
+import { mergeStoreEntries } from '@/lib/store-merge'
 import { GITHUB_DISCOVERY_NAME } from '@shared/ipc'
 import {
   discoveryInstallState,
@@ -237,11 +238,13 @@ export function ExtensionsStore({ onBack }: { onBack: () => void }) {
   const [githubProxy, setGithubProxyValue] = useState('')
   const [githubNote, setGithubNote] = useState('')
   const [githubMatches, setGithubMatches] = useState<StoreExt[]>([])
-  const [entries, setEntries] = useState<StoreExt[]>([])
-  /** entries 的镜像：分页追加时用它算 hasMore，避免把 entries.length 塞进 loadPage 依赖
-   *  造成「加载 → 回调变 → 回到第一页重拉」的死循环 */
+  /** 订阅源那一半的分页列表。GitHub 结果单独存，合并只在渲染时算 —— 这样翻页不会把
+   *  GitHub 那一截顶到第二页中间，它始终是整个列表的末尾 */
+  const [registryEntries, setRegistryEntries] = useState<StoreExt[]>([])
+  /** registryEntries 的镜像：分页追加时用它算 hasMore，避免把 registryEntries.length 塞进
+   *  loadPage 依赖造成「加载 → 回调变 → 回到第一页重拉」的死循环 */
   const entriesRef = useRef<StoreExt[]>([])
-  const [total, setTotal] = useState(0)
+  const [registryTotal, setRegistryTotal] = useState(0)
   const [page, setPage] = useState(1)
   const [hasMore, setHasMore] = useState(false)
   const [warnings, setWarnings] = useState<string[]>([])
@@ -276,6 +279,13 @@ export function ExtensionsStore({ onBack }: { onBack: () => void }) {
   const isAll = sourceId === 'all'
   const sourceUrl = isGithub || isAll ? '' : (activeSource.url ?? '')
   const sourceToken = isGithub || isAll ? '' : (activeSource.token ?? '')
+
+  /** 两处来源并成一个列表：订阅源按后端原序在前，GitHub 去重后接在末尾 */
+  const { entries, githubCount } = useMemo(
+    () => mergeStoreEntries(registryEntries, githubMatches),
+    [registryEntries, githubMatches]
+  )
+  const total = registryTotal + githubCount
 
   /** 核对过的发现结果：本地再按卡片上写着的字段比一遍，并按名字命中 / stars / 更新排序 */
   const discoveryRows = useCallback(
@@ -321,9 +331,9 @@ export function ExtensionsStore({ onBack }: { onBack: () => void }) {
           if (req !== reqRef.current) return
           if (!res.ok) {
             setError(res.message)
-            setEntries([])
+            setRegistryEntries([])
             entriesRef.current = []
-            setTotal(0)
+            setRegistryTotal(0)
             setHasMore(false)
             setGithubNote('')
             return
@@ -331,8 +341,8 @@ export function ExtensionsStore({ onBack }: { onBack: () => void }) {
           const rows = discoveryRows(res.page, search)
           const next = append ? [...entriesRef.current, ...rows] : rows
           entriesRef.current = next
-          setEntries(next)
-          setTotal(res.page.total)
+          setRegistryEntries(next)
+          setRegistryTotal(res.page.total)
           setPage(target)
           // GitHub 一页可能被校验过滤成空；这时不自动翻下一页，免得连翻几页空结果
           setHasMore(res.page.nextPage != null && rows.length > 0)
@@ -351,8 +361,8 @@ export function ExtensionsStore({ onBack }: { onBack: () => void }) {
           const mapped = res.plugins.map(registryToStoreExt)
           const next = append ? [...entriesRef.current, ...mapped] : mapped
           entriesRef.current = next
-          setEntries(next)
-          setTotal(res.total)
+          setRegistryEntries(next)
+          setRegistryTotal(res.total)
           setPage(res.page)
           setHasMore(next.length < res.total)
           setWarnings(res.warnings)
@@ -431,7 +441,7 @@ export function ExtensionsStore({ onBack }: { onBack: () => void }) {
     void loadPage(1)
   }, [client, sourceId, search, loadPage])
 
-  // 「全部订阅源」带关键词时也要问 GitHub：命中的卡片单独列在订阅源结果下面，
+  // 「全部订阅源」带关键词时也要问 GitHub：命中结果去重后并入同一列表的末尾，
   // 否则「搜得到所有可装插件」只对恰好选中 GitHub 那一格的人成立。
   useEffect(() => {
     if (!isAll || !search || !client || !githubEnabled) {
@@ -533,8 +543,7 @@ export function ExtensionsStore({ onBack }: { onBack: () => void }) {
     minHostVersion: e.minHostVersion,
     update: e.hasUpdate ? e.version : undefined
   })
-  const detail =
-    entries.find((e) => e.id === detailId) ?? githubMatches.find((e) => e.id === detailId) ?? null
+  const detail = entries.find((e) => e.id === detailId) ?? null
   // 详情弹窗复用卡片那套动作口径（不兼容 > 冲突 > 更新 > 已装 > 安装），避免两处按钮行为分叉
   const detailAction = detail ? actionOf(detail) : null
 
@@ -653,6 +662,13 @@ export function ExtensionsStore({ onBack }: { onBack: () => void }) {
           {githubNote}
         </div>
       ) : null}
+      {githubCount > 0 ? (
+        <Tooltip content="按「入口 + 名称」与订阅源结果去重：重复的保留订阅源那条，其余接在列表末尾">
+          <div className="text-ink-3 w-fit text-[10px]" role="status">
+            已合并 GitHub 社区匹配 {githubCount} 个（已去重，列在末尾）
+          </div>
+        </Tooltip>
+      ) : null}
       {isAll && search && sideLoading ? (
         <div className="text-ink-3 text-[10px]" role="status">
           正在搜索 GitHub 社区…
@@ -724,16 +740,6 @@ export function ExtensionsStore({ onBack }: { onBack: () => void }) {
           ) : null}
         </div>
       )}
-
-      {/* 聚合搜索的 GitHub 旁路：不计入订阅源分页的 total，单独成组展示 */}
-      {isAll && search && githubMatches.length > 0 ? (
-        <div className="flex flex-none flex-col gap-1.5">
-          <div className="text-ink-3 text-[10.5px]">
-            GitHub 社区里还匹配到 {githubMatches.length} 个
-          </div>
-          <div className="ext-grid content-start pb-1">{githubMatches.map(card)}</div>
-        </div>
-      ) : null}
 
       {detail && detailAction ? (
         <ExtDetailModal
