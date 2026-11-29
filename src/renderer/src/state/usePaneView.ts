@@ -13,7 +13,8 @@ import {
   PANE_VIEW_DEFAULT,
   PANE_VIEW_MODES,
   type PaneViewKey,
-  type PaneViewMode
+  type PaneViewMode,
+  type PaneViewOf
 } from '@shared/ipc'
 
 import { useSettings } from './useSettings'
@@ -22,16 +23,17 @@ import { useSettings } from './useSettings'
  * 纯解析：override 优先，其次校验过的缓存，最后默认档。
  * hook 的薄内核拆出来是为了能脱离 React 单测（校验口径与 normalizePaneViewModes 对齐）。
  */
-export function resolvePaneView(
-  key: PaneViewKey,
+export function resolvePaneView<K extends PaneViewKey>(
+  key: K,
   cached: unknown,
   override: PaneViewMode | null
-): PaneViewMode {
-  if (override !== null && PANE_VIEW_MODES[key].includes(override)) return override
-  if (cached !== undefined && PANE_VIEW_MODES[key].includes(cached as PaneViewMode)) {
-    return cached as PaneViewMode
+): PaneViewOf<K> {
+  const modes = PANE_VIEW_MODES[key]
+  if (override !== null && modes.includes(override)) return override as PaneViewOf<K>
+  if (cached !== undefined && modes.includes(cached as PaneViewMode)) {
+    return cached as PaneViewOf<K>
   }
-  return PANE_VIEW_DEFAULT
+  return PANE_VIEW_DEFAULT as PaneViewOf<K>
 }
 
 /**
@@ -39,18 +41,22 @@ export function resolvePaneView(
  *
  * ★ choose 必须从 getState() 取最新 viewModes 再展开：patch 是**整份覆盖**这个键
  *   （主进程浅合并），用渲染闭包里的旧值会把别的窗口 / 别处刚写进的页档冲掉。
+ * ★ 返回类型按页键收窄：view/choose/show 只接受该页白名单里的档位，
+ *   往只收 'list' | 'grid' 的列表组件下传时不需要断言。
  */
-export function usePaneView(key: PaneViewKey): {
-  view: PaneViewMode
-  choose: (mode: PaneViewMode) => void
-  show: (mode: PaneViewMode) => void
+export function usePaneView<K extends PaneViewKey>(
+  key: K
+): {
+  view: PaneViewOf<K>
+  choose: (mode: PaneViewOf<K>) => void
+  show: (mode: PaneViewOf<K>) => void
 } {
   const cached = useSettings((s) => s.settings.viewModes?.[key])
   const [override, setOverride] = useState<PaneViewMode | null>(null)
   const view = resolvePaneView(key, cached, override)
 
   const choose = useCallback(
-    (mode: PaneViewMode) => {
+    (mode: PaneViewOf<K>) => {
       setOverride(null)
       const { settings, patch } = useSettings.getState()
       void patch({ viewModes: { ...settings.viewModes, [key]: mode } })
@@ -58,7 +64,7 @@ export function usePaneView(key: PaneViewKey): {
     [key]
   )
 
-  const show = useCallback((mode: PaneViewMode) => setOverride(mode), [])
+  const show = useCallback((mode: PaneViewOf<K>) => setOverride(mode), [])
 
   return { view, choose, show }
 }

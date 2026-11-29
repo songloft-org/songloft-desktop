@@ -838,13 +838,19 @@ export type PaneViewKey = (typeof PANE_VIEW_KEYS)[number]
 export type PaneViewMode = 'list' | 'grid' | 'fold'
 export type PaneViewModes = Partial<Record<PaneViewKey, PaneViewMode>>
 
-/** 各页允许的视图档位（归一与 hook 的白名单共用这一份，别处不要再抄字面量） */
-export const PANE_VIEW_MODES: Record<PaneViewKey, readonly PaneViewMode[]> = {
+/** 各页允许的视图档位（as const 是为了让 PaneViewOf 能按页键推出字面量并集） */
+const PANE_VIEW_MODE_SETS = {
   library: ['list', 'grid', 'fold'],
   liked: ['list', 'grid'],
   recent: ['list', 'grid'],
   playlist: ['list', 'grid']
-}
+} as const
+
+/** 某一页允许的视图档并集（hook 的 view/choose/show 按它收窄，别处不要再抄字面量） */
+export type PaneViewOf<K extends PaneViewKey> = (typeof PANE_VIEW_MODE_SETS)[K][number]
+
+/** 运行时白名单（归一与 resolvePaneView 共用；与 PANE_VIEW_MODE_SETS 同源同序） */
+export const PANE_VIEW_MODES: Record<PaneViewKey, readonly PaneViewMode[]> = PANE_VIEW_MODE_SETS
 
 /** 缓存缺失 / 读取失败时的默认视图（四页当前都是列表起步） */
 export const PANE_VIEW_DEFAULT: PaneViewMode = 'list'

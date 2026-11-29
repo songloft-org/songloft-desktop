@@ -26,6 +26,7 @@ import {
   usePlaylists
 } from '@/state/usePlaylists'
 import { useSettings } from '@/state/useSettings'
+import { usePaneView } from '@/state/usePaneView'
 import { usePlayer } from '@/state/usePlayer'
 import { toast as pushToast } from '@/state/useToasts'
 import { CoverImg } from './ui/CoverImg'
@@ -321,7 +322,8 @@ const DIM_FIELD = {
 export function LibraryPane({ active = true }: { active?: boolean }) {
   const [src, setSrc] = useState<'local' | 'radio' | 'server'>('server')
   const [sub, setSub] = useState(0)
-  const [view, setView] = useState<'list' | 'grid' | 'fold'>('list')
+  // 视图档记忆在本机设置（viewModes.library）：fold 只有服务器曲库有目录树可折
+  const { view, choose: chooseView, show: showView } = usePaneView('library')
   const [showHidden, setShowHidden] = useState(false)
   const [sortOpen, setSortOpen] = useState(false)
   const [sortIdx, setSortIdx] = useState(0)
@@ -828,7 +830,7 @@ export function LibraryPane({ active = true }: { active?: boolean }) {
                   setDim('')
                   setDimBrowse(false)
                   setSortIdx(0)
-                  if (v !== 'server' && view === 'fold') setView('list')
+                  if (v !== 'server' && view === 'fold') showView('list') // 改显不落盘：fold 记忆留给服务器页签
                 }}
               >
                 {v === 'local' ? '本地' : v === 'radio' ? '电台' : '服务器'}
@@ -939,12 +941,18 @@ export function LibraryPane({ active = true }: { active?: boolean }) {
             {src === 'radio' ? null : (
               <div className={LIB_VSW}>
                 <Tooltip content="列表视图">
-                  <button className={view === 'list' ? 'on' : ''} onClick={() => setView('list')}>
+                  <button
+                    className={view === 'list' ? 'on' : ''}
+                    onClick={() => chooseView('list')}
+                  >
                     <Icon name="i-list-music" />
                   </button>
                 </Tooltip>
                 <Tooltip content="缩略图视图">
-                  <button className={view === 'grid' ? 'on' : ''} onClick={() => setView('grid')}>
+                  <button
+                    className={view === 'grid' ? 'on' : ''}
+                    onClick={() => chooseView('grid')}
+                  >
                     <Icon name="i-grid" />
                   </button>
                 </Tooltip>
@@ -952,7 +960,7 @@ export function LibraryPane({ active = true }: { active?: boolean }) {
                   <button
                     className={view === 'fold' ? 'on' : ''}
                     onClick={() => {
-                      setView('fold')
+                      chooseView('fold')
                       setEntry('')
                     }}
                   >
@@ -1901,7 +1909,7 @@ export function PlaylistsPane({
 export function LikedPane({ active = true }: { active?: boolean }) {
   const [tab, setTab] = useState<'server' | 'radio'>('server')
   const [sub, setSub] = useState(0)
-  const [view, setView] = useState<'list' | 'grid'>('list')
+  const { view, choose: chooseView } = usePaneView('liked')
   const [showHidden, setShowHidden] = useState(false)
   const [sortIdx, setSortIdx] = useState(0)
   const [sortOpen, setSortOpen] = useState(false)
@@ -2349,12 +2357,18 @@ export function LikedPane({ active = true }: { active?: boolean }) {
             {tab === 'server' ? (
               <div className={LIB_VSW}>
                 <Tooltip content="列表视图">
-                  <button className={view === 'list' ? 'on' : ''} onClick={() => setView('list')}>
+                  <button
+                    className={view === 'list' ? 'on' : ''}
+                    onClick={() => chooseView('list')}
+                  >
                     <Icon name="i-list-music" />
                   </button>
                 </Tooltip>
                 <Tooltip content="缩略图视图">
-                  <button className={view === 'grid' ? 'on' : ''} onClick={() => setView('grid')}>
+                  <button
+                    className={view === 'grid' ? 'on' : ''}
+                    onClick={() => chooseView('grid')}
+                  >
                     <Icon name="i-grid" />
                   </button>
                 </Tooltip>
@@ -2621,7 +2635,7 @@ export function LikedPane({ active = true }: { active?: boolean }) {
 }
 
 export function RecentPane({ active = true }: { active?: boolean }) {
-  const [view, setView] = useState<'list' | 'grid'>('list')
+  const { view, choose: chooseView } = usePaneView('recent')
   // current 要传给 LibraryList（♫ 标记落在点过的那行）；"h0" 是 mock 时代的死值残留
   const { current, select } = useSelection()
   // ── 真数据源：本机偏好 recentSongIds（播放成功时写，上限 200）→ 按 id 反查 ──
@@ -2789,12 +2803,12 @@ export function RecentPane({ active = true }: { active?: boolean }) {
           <div className="vh-acts [&_.vsw]:ml-0 items-center flex flex-none gap-2">
             <div className={LIB_VSW} id="rc-vsw">
               <Tooltip content="列表视图">
-                <button className={view === 'list' ? 'on' : ''} onClick={() => setView('list')}>
+                <button className={view === 'list' ? 'on' : ''} onClick={() => chooseView('list')}>
                   <Icon name="i-list-music" />
                 </button>
               </Tooltip>
               <Tooltip content="缩略图视图">
-                <button className={view === 'grid' ? 'on' : ''} onClick={() => setView('grid')}>
+                <button className={view === 'grid' ? 'on' : ''} onClick={() => chooseView('grid')}>
                   <Icon name="i-grid" />
                 </button>
               </Tooltip>

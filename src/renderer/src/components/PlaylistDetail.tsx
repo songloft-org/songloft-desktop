@@ -6,6 +6,7 @@ import { songToRow, type LibraryRow } from '@/lib/song-row'
 import { useAuth } from '@/state/useAuth'
 import { usePlayer } from '@/state/usePlayer'
 import { usePlaylists } from '@/state/usePlaylists'
+import { usePaneView } from '@/state/usePaneView'
 import { LibraryList } from './LibraryCore'
 import { CoverImg } from './ui/CoverImg'
 import { RMI, RMH } from '@/lib/wbui'
@@ -86,7 +87,8 @@ export function PlaylistDetail({
   active?: boolean
 }) {
   const [q, setQ] = useState('')
-  const [view, setView] = useState<'list' | 'grid'>('list')
+  // 视图档记忆在本机设置（viewModes.playlist）：所有歌单共用一页偏好
+  const { view, choose: chooseView } = usePaneView('playlist')
   const [sortIdx, setSortIdx] = useState(0)
   const [sortOpen, setSortOpen] = useState(false)
   const sortRef = useRef<HTMLDivElement>(null)
@@ -595,12 +597,12 @@ export function PlaylistDetail({
           </Tooltip>
           <div className={VSW}>
             <Tooltip content="列表视图">
-              <button className={view === 'list' ? 'on' : ''} onClick={() => setView('list')}>
+              <button className={view === 'list' ? 'on' : ''} onClick={() => chooseView('list')}>
                 <Icon name="i-list-music" />
               </button>
             </Tooltip>
             <Tooltip content="缩略图视图">
-              <button className={view === 'grid' ? 'on' : ''} onClick={() => setView('grid')}>
+              <button className={view === 'grid' ? 'on' : ''} onClick={() => chooseView('grid')}>
                 <Icon name="i-grid" />
               </button>
             </Tooltip>
