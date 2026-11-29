@@ -18,14 +18,17 @@ const MAX_FAILURES_IN_SUMMARY = 20
 const MAX_ANNOTATIONS = 10
 
 function xml(value) {
-  return String(value ?? '')
-    // XML 1.0 不允许这些控制字符；日志里偶尔会混进 ANSI 颜色码
-    .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g, '')
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
-    .replace(/'/g, '&apos;')
+  return (
+    String(value ?? '')
+      // XML 1.0 不允许这些控制字符；日志里偶尔会混进 ANSI 颜色码
+      // eslint-disable-next-line no-control-regex -- 这里就是要清掉控制字符
+      .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g, '')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&apos;')
+  )
 }
 
 const seconds = (ms) => (ms / 1000).toFixed(3)
@@ -121,10 +124,15 @@ export function buildSummary(runs, meta = {}) {
   lines.push(
     `- 场景 ${totals.scenarios} 个、步骤 ${totals.steps} 步；失败步骤 ${totals.failed} 个（动作失败 ${totals.actionFailed} 个）`
   )
-  lines.push(`- 耗时 ${(totals.durationMs / 1000).toFixed(1)}s；Node ${meta.node ?? '?'}；${meta.platform ?? ''}`)
-  if (meta.startedAt) lines.push(`- 开始 ${meta.startedAt}${meta.finishedAt ? `，结束 ${meta.finishedAt}` : ''}`)
+  lines.push(
+    `- 耗时 ${(totals.durationMs / 1000).toFixed(1)}s；Node ${meta.node ?? '?'}；${meta.platform ?? ''}`
+  )
+  if (meta.startedAt)
+    lines.push(`- 开始 ${meta.startedAt}${meta.finishedAt ? `，结束 ${meta.finishedAt}` : ''}`)
   if (meta.blocked?.length) {
-    lines.push(`- 已阻断 ${meta.blocked.length} 个外网请求（客户端更新检查，结果按结构断言，不依赖外网）`)
+    lines.push(
+      `- 已阻断 ${meta.blocked.length} 个外网请求（客户端更新检查，结果按结构断言，不依赖外网）`
+    )
   }
   lines.push('')
 
@@ -163,7 +171,9 @@ export function buildSummary(runs, meta = {}) {
         }
         if (step.shot) lines.push(`- 截图：\`${step.shot}\``)
         if (step.exceptions?.length) {
-          lines.push(`- 渲染层异常：\`${String(step.exceptions.at(-1)?.text ?? '').slice(0, 200)}\``)
+          lines.push(
+            `- 渲染层异常：\`${String(step.exceptions.at(-1)?.text ?? '').slice(0, 200)}\``
+          )
         }
       }
     }

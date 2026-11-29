@@ -32,7 +32,7 @@ async function collect(session, step) {
 
 function judge(stats, expect) {
   return Object.entries(expect).map(([key, assertion]) => {
-    let ok = false
+    let ok
     try {
       ok = Boolean(assertion.test(stats[key]))
     } catch {
@@ -43,22 +43,29 @@ function judge(stats, expect) {
 }
 
 async function waitExpect(session, step) {
-  const timeoutMs = step.timeoutMs ?? DEFAULT_TIMEOUT
-  const deadline = Date.now() + timeoutMs
-  let results = []
-  let stats = {}
-  do {
-    stats = await collect(session, step)
-    results = judge(stats, step.expect ?? {})
-    if (results.every((item) => item.ok)) break
-    if (Date.now() >= deadline) break
+  const deadline = Date.now() + (step.timeoutMs ?? DEFAULT_TIMEOUT)
+  let judged
+  for (;;) {
+    const stats = await collect(session, step)
+    const results = judge(stats, step.expect ?? {})
+    judged = { results, stats }
+    if (results.every((item) => item.ok) || Date.now() >= deadline) break
     await sleep(120)
-  } while (true)
-  return { results, stats }
+  }
+  return judged
 }
 
 function recentEvents(list, since) {
   return list.filter((item) => (item.at ?? 0) >= since).slice(-20)
+}
+
+async function runAction(session, step) {
+  if (!step.run) return 'OK'
+  try {
+    return await session.evaluate(step.run)
+  } catch (error) {
+    return `ERR ${error instanceof Error ? error.message : String(error)}`
+  }
 }
 
 async function writeFailure(dir, scenario, step, payload, session) {
@@ -103,12 +110,7 @@ export async function runScenario(scenario, ctx) {
   const records = []
   for (const step of scenario.steps) {
     const started = Date.now()
-    let action = 'OK'
-    try {
-      action = step.run ? await session.evaluate(step.run) : 'OK'
-    } catch (error) {
-      action = `ERR ${error instanceof Error ? error.message : String(error)}`
-    }
+    const action = await runAction(session, step)
 
     let results = []
     let stats = {}
@@ -134,7 +136,10 @@ export async function runScenario(scenario, ctx) {
       results = [...results, { key: '__action', label: '动作成功', actual: action, ok: false }]
     }
     if (expectationError) {
-      results = [...results, { key: '__probe', label: '统计可取', actual: expectationError, ok: false }]
+      results = [
+        ...results,
+        { key: '__probe', label: '统计可取', actual: expectationError, ok: false }
+      ]
     }
 
     await sleep(step.waitMs ?? SETTLE_MS)
@@ -173,17 +178,23 @@ export async function runScenario(scenario, ctx) {
       record.exceptions = recentEvents(session.exceptions, started - 1500)
       record.network = recentEvents(session.network, started - 1500)
       try {
-        await writeFailure(failuresDir, scenario, step, {
-          scenario: scenario.id,
-          step: step.id,
-          title: record.title,
-          action: record.action,
-          expectations: record.expectations,
-          stats: record.stats,
-          console: record.console,
-          exceptions: record.exceptions,
-          network: record.network
-        }, session)
+        await writeFailure(
+          failuresDir,
+          scenario,
+          step,
+          {
+            scenario: scenario.id,
+            step: step.id,
+            title: record.title,
+            action: record.action,
+            expectations: record.expectations,
+            stats: record.stats,
+            console: record.console,
+            exceptions: record.exceptions,
+            network: record.network
+          },
+          session
+        )
       } catch (error) {
         log(`  ! 失败现场落盘失败：${error instanceof Error ? error.message : error}`)
       }

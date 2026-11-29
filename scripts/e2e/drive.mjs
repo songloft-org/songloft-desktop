@@ -20,14 +20,13 @@ import { join, resolve } from 'node:path'
 import { connect, sleep } from './lib/cdp.mjs'
 import { HELPERS, READY_EXPR } from './lib/dom.mjs'
 import { runScenario } from './lib/runner.mjs'
-import { buildAnnotations, totalsOf, writeReports } from './lib/report.mjs'
+import { buildAnnotations, writeReports } from './lib/report.mjs'
 import { SCENARIOS } from './scenarios/index.mjs'
 
 const CDP_PORT = Number(process.env.CDP_PORT ?? 9222)
 const OUT = resolve(process.env.E2E_OUT_DIR ?? '.e2e')
 const SHOTS = resolve(process.env.SHOT_DIR ?? join(OUT, 'shots'))
 const FAILURES = resolve(process.env.E2E_FAILURES ?? join(OUT, 'failures'))
-const REPORT = resolve(process.env.E2E_REPORT_DIR ?? join(OUT, 'report'))
 
 const filter = (process.env.E2E_SCENARIOS ?? '')
   .split(',')
