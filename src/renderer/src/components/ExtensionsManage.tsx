@@ -8,10 +8,13 @@ import { Tooltip } from './ui/Tooltip'
 /**
  * 扩展管理页：只列已经装上的，「还能装的」在扩展商店里（页头右上角唯一入口）。
  * 布局按当前 UI 的紧凑口径重排（不是照抄参考稿的三行卡）：
- * 一行 = 图标 + 名称/徽标 + 描述次行 + 「来源 · 作者 · 主页」第三行 + 右端启用开关与 ⋯ 菜单，
+ * 一行 = 图标 + 名称/徽标 + 描述次行 + 「来源 · 作者 · 主页」第三行 + 右端「显示在导航栏」开关与 ⋯ 菜单，
  * 三行文本把元信息和描述分开：描述过长省略号截断，不会把主页链接挤没。
  * 行内「权限 N」徽标：悬停 tooltip 速览清单，点开详情弹窗（完整权限 + meta）。
- * ⋯ 菜单两个入口：点按钮（锚定行内）或行上右键（fixed 在鼠标坐标，防出屏）。
+ * ⋯ 菜单收偏好与低频动作：启用/禁用（文案即动作：启用的显示「禁用」，禁用的显示「启用」）、
+ * 常驻运行、详情、检查更新、卸载殿后。菜单两种打开方式：点 ⋯ 按钮（锚定行内）或
+ * 行上右键（fixed 在鼠标坐标，防出屏）。
+ * 禁用态整行置灰 + 「已禁用」徽标，状态由 store 乐观更新驱动，翻转即同步样式。
  * 已装列表（exts）受控于外层：标题栏扩展 tab 与这里共用一份数据，「显示在导航栏」开关
  * 改的就是它——本组件只做展示与交互，不持有数据。
  */
@@ -82,13 +85,17 @@ export function ExtensionsManage({
     onMove(from, to)
   }
 
-  /** 启用开关：真状态来自后端，界面只把意图交给调用方（store 里乐观翻） */
+  /**
+   * 启用 / 禁用（⋯ 菜单动作项，文案即动作）：菜单里显示的是**将要执行**的动作 ——
+   * 启用中的扩展显示「禁用」，点击发 enabled=false 真正停用；禁用的显示「启用」，
+   * 点击发 enabled=true。真状态来自后端，界面只把意图交给调用方（store 里乐观翻）。
+   */
   const toggle = (id: string) => {
     const e = exts.find((item) => item.id === id)
     if (e) onToggle(id, e.status !== 'active')
   }
   const togglePin = (id: string) => onTogglePin(id)
-  /** 显示在扩展模式标题栏（tab 形态）：缺省显示，勾掉即收进 ⋯ 折叠菜单 */
+  /** 显示在扩展模式标题栏（行内开关，tab 形态）：缺省显示，关掉即收进「更多扩展」折叠菜单 */
   const toggleNav = (id: string) => onToggleNav(id)
   /** 卸载是不可逆动作：菜单只负责打开确认弹窗，真删在弹窗的确认回调里 */
   const uninstall = (e: InstalledExt) => setConfirmUninstall(e)
@@ -214,7 +221,7 @@ export function ExtensionsManage({
             return (
               <div
                 key={e.id}
-                className={`ext-row${dragIdx === i ? ' dragging' : ''}${
+                className={`ext-row${enabled ? '' : ' disabled'}${dragIdx === i ? ' dragging' : ''}${
                   overIdx === i && dragIdx !== null && dragIdx !== i ? ' over' : ''
                 }`}
                 draggable
@@ -283,6 +290,11 @@ export function ExtensionsManage({
                         <span className="ext-badge warn">运行异常</span>
                       </Tooltip>
                     ) : null}
+                    {e.status === 'disabled' ? (
+                      <Tooltip content="已禁用：扩展不参与运行，可在「更多」菜单重新启用">
+                        <span className="ext-badge">已禁用</span>
+                      </Tooltip>
+                    ) : null}
                     {e.pinned ? <span className="ext-badge accent">常驻</span> : null}
                   </div>
                   <div className="ext-meta">
@@ -312,14 +324,26 @@ export function ExtensionsManage({
                     })()}
                   </div>
                 </div>
-                {/* 行内只留最高频的启用开关；偏好与低频动作收进行尾 ⋯ 菜单，
-                    危险的卸载殿后（与工具栏「分组 + 殿后」同一逻辑） */}
-                <button
-                  className={`switch${enabled ? ' on' : ''}`}
-                  aria-label={`启用 ${e.name}`}
-                  aria-pressed={enabled}
-                  onClick={() => toggle(e.id)}
-                ></button>
+                {/* 「显示在导航栏」直接亮在行内（高频偏好，原在 ⋯ 菜单里）：
+                    亮 = 以 tab 形态显示在扩展模式标题栏；暗 = 收进「更多扩展」折叠菜单。
+                    作用说明放 tooltip，图标钮共用 ext-icobtn 的 on 态 */}
+                <Tooltip
+                  content={
+                    e.showInNav !== false
+                      ? '已显示在扩展模式标题栏：点击隐藏，收进「更多扩展」菜单'
+                      : '已收进「更多扩展」菜单：点击重新显示在扩展模式标题栏'
+                  }
+                >
+                  <button
+                    className={`ext-icobtn${e.showInNav !== false ? ' on' : ''}`}
+                    aria-label={`在导航栏显示 ${e.name}`}
+                    aria-pressed={e.showInNav !== false}
+                    onClick={() => toggleNav(e.id)}
+                  >
+                    <Icon name="i-puzzle" />
+                  </button>
+                </Tooltip>
+                {/* ⋯ 菜单收偏好与低频动作：启停也收进来（文案即动作），危险的卸载殿后 */}
                 <Tooltip content="更多操作">
                   <button
                     className={`ext-icobtn ext-more${openMenu?.id === e.id && openMenu.atMore ? ' on' : ''}`}
@@ -347,10 +371,16 @@ export function ExtensionsManage({
                           { position: 'fixed', left: openMenu.x, top: openMenu.y, right: 'auto' }
                     }
                   >
-                    <button onClick={() => toggleNav(e.id)}>
-                      <Icon name="i-puzzle" />
-                      显示在导航栏
-                      {e.showInNav !== false ? <Icon name="i-check" className="chk" /> : null}
+                    {/* 启停：文案即动作 —— 启用中的显示「禁用」，点击发 enabled=false
+                        真正停用；禁用中的显示「启用」。store 乐观翻转，失败回滚并弹错 */}
+                    <button
+                      onClick={() => {
+                        setOpenMenu(null)
+                        toggle(e.id)
+                      }}
+                    >
+                      <Icon name="i-switch" />
+                      {enabled ? '禁用' : '启用'}
                     </button>
                     <button onClick={() => togglePin(e.id)}>
                       <Icon name="i-pin" />

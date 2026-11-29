@@ -1539,6 +1539,15 @@
   .ext-row.over {
     box-shadow: inset 0 2px 0 var(--color-accent);
   }
+  /* 禁用态整行置灰：内容淡化去色（行内仍可操作，「更多」菜单里重新启用）。
+     类名由 status 派生，store 乐观翻转状态后随重渲染即时同步 */
+  .ext-row.disabled {
+    filter: grayscale(0.8);
+    opacity: 0.55;
+  }
+  .ext-row.disabled:hover {
+    opacity: 0.75;
+  }
   /* GitHub star 徽标：复用 .ext-badge.warn 琥珀配色，这里只补图标排布 */
   .ext-badge.star {
     align-items: center;
