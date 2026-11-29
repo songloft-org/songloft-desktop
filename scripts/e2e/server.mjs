@@ -1055,6 +1055,12 @@ const server = createServer((req, res) => {
     })
   }
 
+  /*
+   * 首页「随便听听」/「随机播放」用的随机批：形状与 /songs 同款。
+   * 不真的打乱（确定性优先）—— 客户端只把它当队列用，顺序不影响任何断言。
+   */
+  if (path === '/api/v1/songs/random') return json(res, 200, songsResponse(url))
+
   if (path === '/api/v1/songs') return json(res, 200, songsResponse(url))
   if (path === '/api/v1/songs/ids') {
     const r = songsResponse(url)

@@ -1,0 +1,91 @@
+/**
+ * 扩展面：管理 / 商店 / 订阅源 / 扩展页 webview。
+ *
+ * 断言口径：
+ *   · 管理页三行来自插件列表 + 顺序端点 + 状态端点，**顺序与角标**一起断言；
+ *   · 商店四张卡的动作文字是「按条目状态推出来的」四档，写死成一档就会红；
+ *   · 订阅源弹窗里 GitHub 发现那张卡的 Token 不能回填（只显示「已配置（末尾 WXYZ）」）；
+ *   · 扩展页是 <webview>（独立进程），判据是「挂上了 + 蒙层撤了」，只判挂上会漏掉一直转圈。
+ */
+
+import { atLeast, containsAll, exactly } from '../lib/assert.mjs'
+
+export default {
+  id: '80-extensions',
+  title: '扩展面：管理 / 商店 / 扩展页',
+  reset: 'reload',
+  steps: [
+    {
+      id: 'enter',
+      title: '切到扩展面：管理页三个插件',
+      run: "window.__t.click('.segment button', '扩展')",
+      timeoutMs: 12000,
+      expect: {
+        surface: exactly('extensions'),
+        extRows: exactly(3),
+        extNames: containsAll('电台时光机', '歌词补全', '豆瓣标签'),
+        extBadges: containsAll('v2.0.1', 'v1.2.0', 'v0.9.3', '运行异常'),
+        extSidebar: exactly(1)
+      }
+    },
+    {
+      id: 'store',
+      title: '插件商店：四张卡与四档动作',
+      run: "window.__t.click('button', '扩展商店')",
+      timeoutMs: 15000,
+      expect: {
+        storeCards: exactly(4),
+        storeNames: containsAll('封面墙', '歌词补全', '豆瓣标签', '专辑墙'),
+        storeActions: containsAll('安装', '立即更新', '重新安装', '覆盖安装')
+      }
+    },
+    {
+      id: 'source-menu',
+      title: '来源下拉：全部 → GitHub 发现 → 各 URL 源',
+      run: "window.__t.clickLabel('筛选订阅源')",
+      probe: "window.__t.texts('.sel-pop .sel-opt .sel-lb')",
+      expect: {
+        probe: containsAll('全部订阅源', 'GitHub 发现', '官方源', '私有源')
+      }
+    },
+    {
+      id: 'source-menu-close',
+      title: 'Esc 收起来源下拉',
+      run: "window.__t.key('Escape')",
+      expect: { menus: exactly(0) }
+    },
+    {
+      id: 'registries',
+      title: '订阅源弹窗：GitHub 卡 + 两个 URL 源',
+      run: "window.__t.click('button', '订阅源')",
+      timeoutMs: 12000,
+      expect: {
+        modals: exactly(1),
+        modalTitles: containsAll('管理订阅源'),
+        modalText: containsAll('GitHub 发现', '已配置', 'WXYZ', '官方源', '私有源')
+      }
+    },
+    {
+      id: 'registries-close',
+      title: '取消关闭订阅源弹窗',
+      run: "window.__t.click('.rsm-dialog button', '取消')",
+      expect: { modals: exactly(0) }
+    },
+    {
+      id: 'plugin-page',
+      title: '打开「歌词补全」：webview 挂上且蒙层撤掉',
+      run: "window.__t.click('.ext-sidebar .nav-item', '歌词补全')",
+      timeoutMs: 20000,
+      expect: {
+        pluginWebviews: exactly(1),
+        pluginOverlays: exactly(0)
+      }
+    },
+    {
+      id: 'back-native',
+      title: '切回原生面',
+      run: "window.__t.click('.segment button', '音乐')",
+      expect: { surface: exactly('native'), navs: atLeast(5) }
+    }
+  ]
+}

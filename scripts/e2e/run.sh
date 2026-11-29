@@ -32,9 +32,18 @@ NODE_BIN="${NODE_BIN:-$(command -v node || true)}"
 
 USER_DATA="$OUT_DIR/userdata"
 SHOTS="$OUT_DIR/shots"
+FAILURES="$OUT_DIR/failures"
+REPORT="$OUT_DIR/report"
 MOCK_LOG="$OUT_DIR/mock.log"
 APP_LOG="$OUT_DIR/app.log"
 CDP_PORT="${CDP_PORT:-9222}"
+# mock 端口写死 58091：fixtures/config.json 里的服务器地址就是它，改这里要连夹具一起改。
+MOCK_PORT=58091
+
+# 中文界面与字体：CI 镜像默认没有中文字体时，截图会出豆腐块（DOM 断言不受影响，
+# 但人看报告时第一眼就会怀疑「界面坏了」）。LANG 只在没有显式设置时兜底。
+export LANG="${LANG:-C.UTF-8}"
+export LC_ALL="${LC_ALL:-C.UTF-8}"
 
 if [ -z "$NODE_BIN" ]; then
   echo "✗ 找不到 node，请设置 NODE_BIN" >&2
@@ -48,6 +57,17 @@ if [ ! -x "$ROOT/node_modules/electron/dist/electron" ]; then
   echo "✗ 找不到 electron 二进制 —— 先跑 pnpm install" >&2
   exit 1
 fi
+
+# ── 端口预检 ────────────────────────────────────────────────────────────────
+# 上一轮残留实例最隐蔽的症状不是「起不来」，而是 drive 连到**旧实例**上：
+# 断言对着上一份界面报错，看起来像这次改动坏了。所以占用就直接失败，不猜。
+for port in "$CDP_PORT" "$MOCK_PORT"; do
+  if curl -sf -m 1 "http://127.0.0.1:$port/json/version" >/dev/null 2>&1 \
+     || curl -sf -m 1 "http://127.0.0.1:$port/api/v1/version" >/dev/null 2>&1; then
+    echo "✗ 端口 $port 已被占用（疑似上一轮残留）。先用 cbkill 结束对应进程，再重跑" >&2
+    exit 1
+  fi
+done
 
 # 驱动器先做语法检查。脚本里的模板字符串一旦被反引号提前闭合，要等应用起来、
 # 连上 CDP 之后才报 SyntaxError —— 白白浪费一整轮 70 秒。
@@ -77,7 +97,7 @@ if [ -n "$TMP_AVAIL_KB" ] && [ "$TMP_AVAIL_KB" -lt 262144 ]; then
 fi
 
 rm -rf "$OUT_DIR"
-mkdir -p "$USER_DATA" "$SHOTS"
+mkdir -p "$USER_DATA" "$SHOTS" "$FAILURES" "$REPORT"
 # 夹具里的设置写死了 `theme: light`：文档引用的那些截图就是这一份观感
 # （`system` 在没有桌面偏好的 Xvfb 里本来也解析成浅色，写死只是为了不受环境影响；
 #  想拍一套深色的，改 fixtures/config.json 那一项即可，断言与主题无关）。
@@ -137,7 +157,9 @@ cleanup() {
 }
 trap cleanup EXIT
 
-CDP_PORT="$CDP_PORT" SHOT_DIR="$SHOTS" "$NODE_BIN" "$DRIVER"
+CDP_PORT="$CDP_PORT" SHOT_DIR="$SHOTS" E2E_OUT_DIR="$OUT_DIR" \
+  E2E_FAILURES="$FAILURES" E2E_REPORT_DIR="$REPORT" \
+  "$NODE_BIN" "$DRIVER"
 DRIVE_RC=$?
 
 echo "=== mock：未实现的端点 ==="
@@ -148,6 +170,10 @@ grep -vE 'wayland_object|wayland_surface|ozone_platform|xdg/portal|StatusNotifie
   "$APP_LOG" | tail -20
 
 echo "=== 截图：$SHOTS ==="
-ls "$SHOTS" | sed 's/^/  /'
+ls "$SHOTS" 2>/dev/null | sed 's/^/  /'
+
+echo "=== 报告：$REPORT ==="
+[ -f "$REPORT/summary.md" ] && sed 's/^/  /' "$REPORT/summary.md"
+[ -f "$REPORT/junit.xml" ] && echo "  junit.xml（$(wc -c <"$REPORT/junit.xml") 字节）"
 
 exit $DRIVE_RC

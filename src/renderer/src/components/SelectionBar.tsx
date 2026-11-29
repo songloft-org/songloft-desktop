@@ -46,9 +46,15 @@ export function SelectionBar({
   onClear: () => void
 }) {
   return (
-    <div className="sticky bottom-1.5 z-20 flex items-center justify-between gap-2 border-line border-solid bg-surface border rounded-[11px] px-2.5 py-1.5 shadow-[0_10px_28px_rgba(20,16,40,.2)]">
+    <div
+      data-e2e="selection-bar"
+      className="sticky bottom-1.5 z-20 flex items-center justify-between gap-2 border-line border-solid bg-surface border rounded-[11px] px-2.5 py-1.5 shadow-[0_10px_28px_rgba(20,16,40,.2)]"
+    >
       <div className="flex min-w-0 items-center gap-1.5">
-        <span className="flex-none items-center bg-accent-soft text-accent font-semibold inline-flex h-[19px] gap-1 px-2 rounded-card text-label">
+        <span
+          data-e2e="selection-count"
+          className="flex-none items-center bg-accent-soft text-accent font-semibold inline-flex h-[19px] gap-1 px-2 rounded-card text-label"
+        >
           <Icon name="i-check" className="h-3 w-3" />
           {selectAll ? `已选中全部 ${count} 首` : `已选 ${count} 首`}
         </span>
