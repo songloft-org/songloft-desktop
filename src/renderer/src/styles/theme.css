@@ -1131,12 +1131,11 @@
   }
 
   /* ---- 分类标题与吸顶面包屑 ----
-     大标题回归普通文档流（不再自带 sticky）：右栏滚动时标题跟着滚走，吸顶交给
+     大标题回归普通文档流（不再自带 sticky）：页面滚动时标题跟着滚走，吸顶交给
      .set-bar 面包屑条——分区顶越过内容区顶才渲染（SettingsPanel 的 stuckId）。
-     absolute 不占文档流，条高度怎么调都不会让大标题和行内容跳位置；
-     高度也从原来 sticky 标题的 ~36px 收紧到 30px。内容是「主分类 › 当前子分类」
-     （子分类取 spy 的 activeSub，仅当确实属于吸住的分区时显示）；底色不透明
-     （surface）盖住滚过的行，底部细线与行分隔线同一根。
+     面包屑是 .set-main 顶部的 sticky 元素（sticky 对 page-keep 的整页滚动生效）；
+     高度 30px。内容是「主分类 › 当前子分类」（子分类取 spy 的 activeSub，仅当确实
+     属于吸住的分区时显示）；底色不透明（surface）盖住滚过的行，底部细线与行分隔线同一根。
      注：sec-head（子分类标题）不做吸顶——子分区矮时没粘滞空间，行为不可靠。 */
   .set-main h4 {
     padding-bottom: 16px;
@@ -1148,18 +1147,19 @@
     font-weight: 400;
     letter-spacing: 0;
   }
-  /* left: 124px = 左导航 w-[124px]；padding-left 16 对齐 set-main 的 pl-4；高度 30px 收紧吸顶 */
+  /* 放进 .set-main 顶部当 sticky（对 page-keep 生效）：负外边距抵消 set-main 的
+     pl-4/pr-1.5，让面包屑盖满内容列宽度；不占文档流的做法已随内滚一起作废。 */
   .set-bar {
     align-items: center;
     background: var(--color-surface);
     border-bottom: 1px solid var(--color-line);
     display: flex;
     height: 30px;
-    left: 124px;
+    margin: 0 -16px 0 -16px;
     padding: 0 16px;
-    position: absolute;
-    right: 0;
+    position: sticky;
     top: 0;
+    width: calc(100% + 32px);
     z-index: 30;
   }
   .set-bar .crumb {
@@ -1212,19 +1212,20 @@
     display: none;
   }
 
-  /* ---- 长内容页（音乐库）需要滚动 ----
-     设置已迁入主内容区：面板高度由内容区 flex 拉伸决定（不再受视口 max-height 约束），
-     .set-main 必须 min-height:0 才会收缩并滚动；flex item 默认 min-height:auto，
-     少了这条它会把面板一路撑到内容高度，容器高度形同虚设。
-     左栏不滚：导航与账号块始终整条可见，跟着面板高度 stretch。 */
+  /* ---- 长内容页（设置）滚动 ----
+     滚动层已上移到 App.tsx 的 page-keep（滚动条贴视口右缘）；.set-main 只做
+     内容列锚点，不能再声明 overflow —— 否则它会变成滚动容器，sticky 面包屑
+     和 page-keep 的滚动联动都会失效。窄窗才给横向滚动兜底（内容列 380px 下限）。 */
   .set-main {
-    /* overflow-x 用 auto 而不是 hidden：内容列有 380px 下限，窄窗低于下限时
-       出横向滚动条，而不是无声裁掉行右侧的控件 */
     min-height: 0;
-    overflow-x: auto;
-    overflow-y: auto;
-    scrollbar-color: transparent transparent;
-    scrollbar-width: thin;
+  }
+  @media (max-width: 900px) {
+    .set-main {
+      /* 窄窗低于下限时出横向滚动条，而不是无声裁掉行右侧的控件 */
+      overflow-x: auto;
+      scrollbar-color: transparent transparent;
+      scrollbar-width: thin;
+    }
   }
   .set-main::-webkit-scrollbar {
     width: 7px;

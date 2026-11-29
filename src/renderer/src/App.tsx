@@ -699,7 +699,7 @@ export function App() {
                   ) : null}
                   {visitedPanes.has('settings') ? (
                     <div
-                      className="page-keep flex min-h-0 flex-1 flex-col"
+                      className="page-keep lib-outer flex min-h-0 flex-1 flex-col overflow-x-hidden overflow-y-auto"
                       data-hidden={pane !== 'settings' ? 'true' : undefined}
                     >
                       <SettingsPane settings={settings} update={update} onReset={resetSettings} />
