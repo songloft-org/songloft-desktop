@@ -28,3 +28,27 @@ export function CoverArt({ className = '' }: { className?: string }) {
     </svg>
   )
 }
+
+/**
+ * 电台缺省封面：品牌渐变（gradOf 台名）+ 白色电台图标。
+ *
+ * 与电台列表的 rad-logo 是同一套口径（同一个 gradOf 键、同一颗 #i-radio）——
+ * 控制栏 / 迷你播放器在电台播放态用它，别处再写一份迟早跟列表漂移。
+ * 尺寸由调用方的容器定（通常 absolute inset-0 铺满），图标按容器 40% 缩放，
+ * 颜色照抄列表的 rgba(255,255,255,.92)。
+ */
+export function RadioCover({
+  grad = 'g1',
+  className = ''
+}: {
+  grad?: 'g1' | 'g2' | 'g3' | 'g4'
+  className?: string
+}) {
+  return (
+    <span
+      className={`${grad} ${className} grid place-items-center overflow-hidden [&_.icon]:h-[40%] [&_.icon]:relative [&_.icon]:w-[40%] text-[rgba(255,255,255,.92)]`}
+    >
+      <Icon name="i-radio" />
+    </span>
+  )
+}
