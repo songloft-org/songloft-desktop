@@ -794,14 +794,15 @@
      .set-pane 显隐规则保留（section 永远带 .on），select/range 等后代选择器仍挂在它下面。 */
 
   /* ---- 整页宽度护栏 ----
-     上限罩住整页（页头的「设置」标题一起）：
-     819 = 页面自身左右内边距 52 + 导航 124 + set-main 边框与内边距 23 + 内容列 620，
-     内容列上限由此自然得出，不再单独设 max。下限不下放到整页：窄窗时整页
-     min-width 会把内容挤出 win 的 overflow-hidden 被裁掉；窄窗兜底由
-     内容列自己的 min-width + set-main 横向滚动承担（页头只是标题+头像块，不需要护）。 */
+     与音乐模式其它内容页统一 1280px（居中由外层 .page-keep 负责）。
+     ⚠️ 不要在这里加 margin-inline:auto：.page-keep 是 flex 列容器，交叉轴上的
+     auto 外边距会取代 stretch，让这一列收缩成 fit-content（实测只有 637px），
+     1280px 上限就永远碰不到。下限也不下放到整页：窄窗时整页 min-width 会把
+     内容挤出 win 的 overflow-hidden 被裁掉；窄窗兜底由内容列自己的 min-width
+     + set-main 横向滚动承担（页头只是标题+头像块，不需要护）。 */
   .content[data-pane='settings'] {
-    max-width: 819px;
-    margin-inline: auto; /* 超宽窗时在侧边栏右侧的剩余空间内居中 */
+    width: 100%;
+    max-width: 1280px;
   }
 
   .set-pane {
