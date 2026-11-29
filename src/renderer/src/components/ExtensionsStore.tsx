@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { Icon } from './ui/Icon'
 import { Select, type SelectOption } from './ui/Select'
 import { ExtDetailModal } from './ExtDetailModal'
@@ -6,23 +6,30 @@ import { RegistrySourcesModal } from './RegistrySourcesModal'
 import { Tooltip } from './ui/Tooltip'
 import {
   permDesc,
-  registrySources,
-  storeExts,
   toneOf,
   type InstalledExt,
   type RegistrySource,
   type StoreActionKind,
   type StoreExt
 } from '@/lib/extensions'
+import { registryToStoreExt } from '@/lib/plugin-view'
+import {
+  getPluginRegistries,
+  installFromRegistry,
+  refreshRegistry,
+  updatePluginRegistries,
+  type RegistrySource as ApiRegistrySource
+} from '@/api/plugins'
+import { useAuth } from '@/state/useAuth'
+import { usePlugins } from '@/state/usePlugins'
+import { toast } from '@/state/useToasts'
+import { confirmDialog } from '@/state/useConfirm'
 
 const SEARCH =
   'ext-search [&_.icon]:h-3 [&_.icon]:w-3 bg-surface border-line border-solid border flex h-[26px] items-center gap-1.5 outline-none px-2.5 rounded-md text-[11px] transition-all'
 
-/** 无限滚动每次加载的条数（对齐真实返回 page_size=20） */
+/** 服务端分页大小（与 refreshRegistry 的 pageSize 对齐） */
 const PAGE_SIZE = 20
-
-/** 模拟远端拉取的耗时（mock 数据是同步常量，按真实接口的节奏走一遍加载态） */
-const LOAD_DELAY = 700
 
 /** 骨架屏占位卡宽度预设：名称/描述行逐卡抖动，避免整屏占位一模一样 */
 const SKELS = [
@@ -40,9 +47,14 @@ const SKELS = [
   { n: '34%', d: '66%' }
 ]
 
-/** 动作按钮状态：三色区分（安装=accent 实底 / 立即更新=琥珀描边 / 重新安装=默认灰）。
- *  档位判定顺序不可反——冲突的条目 installed 是 false，只看 installed 会把它画成「安装」；
- *  冲突是第四档特殊态（红描边「覆盖安装」），优先级压过三态。 */
+const ALL_SOURCES: RegistrySource = {
+  id: 'all',
+  name: '全部订阅源',
+  desc: '聚合所有已启用的源',
+  enabled: true
+}
+
+/** 动作按钮状态：冲突 > 更新 > 已装 > 安装，顺序不可反 */
 function actionOf(e: StoreExt): {
   kind: StoreActionKind
   label: string
@@ -58,74 +70,167 @@ function actionOf(e: StoreExt): {
   return { kind: 'install', label: '安装', icon: 'i-download', cls: 'ext-btn primary' }
 }
 
+function toUiSource(source: ApiRegistrySource): RegistrySource {
+  return {
+    id: source.url,
+    name: source.name,
+    desc: source.token ? '私有订阅源' : '公开订阅源',
+    url: source.url,
+    enabled: source.enabled,
+    token: source.token,
+    tokenTail: source.token ? source.token.slice(-4) : undefined,
+    match: source.name
+  }
+}
+
 /**
- * 扩展商店：管理页下面的一层（唯一入口在管理页页头右上角，唯一退路是本页页头
- * 左上角的「扩展管理」）。卡片网格走 auto-fill（窄窗一列、宽窗自动三列），动作按钮
- * 三态三色（安装/立即更新/重新安装，冲突条目另有红色「覆盖安装」）；装完就地翻状态、
- * 不整页重算（mock 无远端列表）。进店与「刷新」模拟一次远端拉取，期间渲染骨架屏。
- * 列表无限滚动：底部哨兵进视口（含预载带 rootMargin）就追加 PAGE_SIZE 条；
- * 筛选/换源/改关键词都回到 PAGE_SIZE 重新累积。
+ * 扩展商店：列表走 `/jsplugins/registry/refresh` 真分页，订阅源走
+ * `/settings/plugin-registries`，安装走 `/jsplugins/registry/install`（冲突需确认后覆盖）。
+ * 不再有本地 mock 数组与假延时：加载态由真实请求驱动，warnings 也照实展示。
  */
 export function ExtensionsStore({ onBack }: { onBack: () => void }) {
-  const [entries, setEntries] = useState<StoreExt[]>(storeExts)
+  const client = useAuth((s) => s.client)
+  const [entries, setEntries] = useState<StoreExt[]>([])
+  const [total, setTotal] = useState(0)
+  const [page, setPage] = useState(1)
+  const [warnings, setWarnings] = useState<string[]>([])
   const [keyword, setKeyword] = useState('')
+  const [search, setSearch] = useState('')
   const [source, setSource] = useState(0)
-  // 无限滚动：当前已显示条数（筛选变化时重置）
-  const [visible, setVisible] = useState(PAGE_SIZE)
-  // 详情弹窗当前展示的商店条目 id（点卡片打开；与扩展管理同一个 ExtDetailModal）
-  const [detailId, setDetailId] = useState<string | null>(null)
-  // 订阅源：管理弹窗里增删改开关，「保存」才落回这里；下拉选项随之派生
-  const [sources, setSources] = useState<RegistrySource[]>(registrySources)
-  const [srcModal, setSrcModal] = useState(false)
-  // 商店加载态：进店与点「刷新」都模拟一次远端拉取，期间列表区渲染骨架屏
+  const [sources, setSources] = useState<RegistrySource[]>([ALL_SOURCES])
   const [loading, setLoading] = useState(true)
+  const [loadingMore, setLoadingMore] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const [installingId, setInstallingId] = useState<string | null>(null)
+  const [detailId, setDetailId] = useState<string | null>(null)
+  const [srcModal, setSrcModal] = useState(false)
+  const reqRef = useRef(0)
 
-  const sourceOpts: SelectOption[] = sources.map((s, i) => ({
-    value: i,
-    label: s.name,
+  const activeSource = sources[Math.min(source, sources.length - 1)] ?? ALL_SOURCES
+  const sourceOpts: SelectOption[] = sources.map((s) => ({
+    value: sources.indexOf(s),
+    label: s.enabled ? s.name : `${s.name}（已停用）`,
     desc: s.desc
   }))
-  const sel = sources[Math.min(source, sources.length - 1)] ?? sources[0]
-  const srcName = sel?.name ?? ''
-  // 来源收窄：all 只聚合「启用」的源（停用的源不参与聚合搜索，但单独选中它仍然能看）
-  const srcFilter = (e: StoreExt) => {
-    if (!sel || sel.id === 'all') {
-      const ms = sources.filter((s) => s.enabled && s.match).map((s) => s.match as string)
-      return ms.length === 0 || ms.includes(e.source)
-    }
-    return e.source === sel.match
-  }
-  // 来源筛选：全部之外按 match 收窄；关键词跨 name/desc/entryPath
-  const kw = keyword.trim().toLowerCase()
-  const list = entries.filter(
-    (e) =>
-      srcFilter(e) &&
-      (!kw ||
-        e.name.toLowerCase().includes(kw) ||
-        e.desc.toLowerCase().includes(kw) ||
-        e.entryPath.toLowerCase().includes(kw))
+  const sourceUrl = activeSource.id === 'all' ? '' : (activeSource.url ?? '')
+  const sourceToken = activeSource.token ?? ''
+
+  /** 拉取一页。append=false 先清空（搜索/换源/刷新），append=true 追加下一页 */
+  const loadPage = useCallback(
+    async (target: number, append = false, force = false) => {
+      const api = useAuth.getState().client
+      if (!api) {
+        setError('尚未连接服务器')
+        setLoading(false)
+        return
+      }
+      const token = ++reqRef.current
+      if (append) setLoadingMore(true)
+      else setLoading(true)
+      setError(null)
+      try {
+        const res = await refreshRegistry(api, {
+          page: target,
+          pageSize: PAGE_SIZE,
+          search,
+          sourceUrl,
+          sourceToken,
+          force
+        })
+        if (token !== reqRef.current) return
+        const mapped = res.plugins.map(registryToStoreExt)
+        setEntries((prev) => (append ? [...prev, ...mapped] : mapped))
+        setTotal(res.total)
+        setPage(res.page)
+        setWarnings(res.warnings)
+      } catch (e: unknown) {
+        if (token !== reqRef.current) return
+        setError(e instanceof Error ? e.message : '商店列表加载失败')
+      } finally {
+        if (token === reqRef.current) {
+          setLoading(false)
+          setLoadingMore(false)
+        }
+      }
+    },
+    [search, sourceUrl, sourceToken]
   )
-  const shown = list.slice(0, visible)
-  const hasMore = visible < list.length
 
-  /** 安装/更新/覆盖就地翻状态：mock 里「装」就是把条目落成已装最新 */
-  const doInstall = (id: string) =>
-    setEntries((prev) =>
-      prev.map((e) =>
-        e.id === id
-          ? {
-              ...e,
-              installed: true,
-              installedVersion: e.version,
-              hasUpdate: false,
-              conflict: false
-            }
-          : e
-      )
+  // 订阅源（真设置项）。切换账号时重读，URL 本身就是身份
+  useEffect(() => {
+    if (!client) {
+      setSources([ALL_SOURCES])
+      return
+    }
+    let alive = true
+    getPluginRegistries(client)
+      .then((list) => {
+        if (alive) setSources([ALL_SOURCES, ...list.map(toUiSource)])
+      })
+      .catch(() => {
+        if (alive) setSources([ALL_SOURCES])
+      })
+    return () => {
+      alive = false
+    }
+  }, [client])
+
+  // 输入防抖：后端接收 search 参数，不再前端过滤本地数组
+  useEffect(() => {
+    const t = setTimeout(() => setSearch(keyword.trim()), 300)
+    return () => clearTimeout(t)
+  }, [keyword])
+
+  // 关键词 / 订阅源变化 → 回到第一页重拉
+  useEffect(() => {
+    void loadPage(1)
+  }, [client, source, search, loadPage])
+
+  const hasMore = entries.length < total
+  const sentinelRef = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    const el = sentinelRef.current
+    if (!el || !hasMore || loading || loadingMore) return
+    const io = new IntersectionObserver(
+      (es) => {
+        if (es.some((e) => e.isIntersecting)) void loadPage(page + 1, true)
+      },
+      { rootMargin: '0px 0px 200px 0px' }
     )
+    io.observe(el)
+    return () => io.disconnect()
+  }, [hasMore, loading, loadingMore, page, loadPage])
 
-  /** 商店条目 → 详情弹窗数据：ExtDetailModal 吃 InstalledExt 形状，商店条目缺的
-   *  运行时字段（status/pinned 等）按中性值补位；有更新则亮「可更新」徽标 */
+  const doInstall = async (e: StoreExt) => {
+    const api = useAuth.getState().client
+    if (!api || installingId) return
+    if (e.conflict) {
+      const ok = await confirmDialog({
+        title: `覆盖安装「${e.name}」`,
+        message: `本机已由「${e.conflictWith}」占用同一入口，覆盖后会被替换。`,
+        confirmLabel: '覆盖安装',
+        danger: true
+      })
+      if (!ok) return
+    }
+    setInstallingId(e.id)
+    try {
+      await installFromRegistry(api, {
+        downloadUrl: e.downloadUrl ?? '',
+        sourceUrl: e.sourceUrl || sourceUrl,
+        overwrite: e.conflict
+      })
+      toast(`已安装「${e.name}」`, 'success')
+      await usePlugins.getState().load()
+      await loadPage(1, false, true)
+    } catch (err: unknown) {
+      toast('安装失败', 'error', err instanceof Error ? err.message : undefined)
+    } finally {
+      setInstallingId(null)
+    }
+  }
+
+  /** 商店条目 → 详情弹窗数据：ExtDetailModal 吃 InstalledExt 形状 */
   const toDetail = (e: StoreExt): InstalledExt => ({
     id: e.id,
     name: e.name,
@@ -137,54 +242,43 @@ export function ExtensionsStore({ onBack }: { onBack: () => void }) {
     tone: e.tone ?? toneOf(e.entryPath),
     source: e.source,
     homepage: e.homepage,
-    permissions: e.permissions,
+    permissions: [],
     update: e.hasUpdate ? e.version : undefined
   })
   const detail = entries.find((e) => e.id === detailId) ?? null
 
-  /** 保存订阅源：沿用当前选中的源（按 id 找回下标，源被删了就回到全部） */
-  const saveSources = (next: RegistrySource[]) => {
-    const prevId = sel?.id
-    setSources(next)
-    const idx = next.findIndex((s) => s.id === prevId)
-    setSource(idx >= 0 ? idx : 0)
-    setVisible(PAGE_SIZE)
+  /** 保存订阅源：整表 PUT，URL 变化即删除旧源 + 新增新源 */
+  const saveSources = async (next: RegistrySource[]) => {
+    const api = useAuth.getState().client
+    if (!api) return
+    const prevUrl = activeSource.id === 'all' ? '' : activeSource.url
+    try {
+      const saved = await updatePluginRegistries(
+        api,
+        next
+          .filter((s) => s.id !== 'all')
+          .map((s) => ({
+            url: s.url ?? '',
+            name: s.name,
+            enabled: s.enabled,
+            token: s.token ?? ''
+          }))
+      )
+      const ui = [ALL_SOURCES, ...saved.map(toUiSource)]
+      setSources(ui)
+      const idx = ui.findIndex((s) => (s.id === 'all' ? !prevUrl : s.url === prevUrl))
+      setSource(idx >= 0 ? idx : 0)
+      toast('订阅源已保存', 'success')
+    } catch (err: unknown) {
+      toast('订阅源保存失败', 'error', err instanceof Error ? err.message : undefined)
+    }
+    setSrcModal(false)
   }
 
-  /** 刷新：回到第一页并重走一次加载态（骨架屏） */
-  const reload = () => {
-    setVisible(PAGE_SIZE)
-    setLoading(true)
-  }
-
-  // 加载态计时：loading 翻 true 就起一次延时，到点收工；卸载时清掉
-  useEffect(() => {
-    if (!loading) return
-    const t = setTimeout(() => setLoading(false), LOAD_DELAY)
-    return () => clearTimeout(t)
-  }, [loading])
-
-  // 无限滚动：哨兵进视口（预载带 200px）就追加一页。deps 带上 visible——
-  // 追加后哨兵可能仍在视口内（新增行不够多时），重建观察器让它立刻再触发，
-  // 直到填满视口或列表耗尽；!hasMore 时不挂观察器，天然收敛
-  const sentinelRef = useRef<HTMLDivElement>(null)
-  useEffect(() => {
-    const el = sentinelRef.current
-    if (!el || !hasMore) return
-    const io = new IntersectionObserver(
-      (es) => {
-        if (es.some((e) => e.isIntersecting)) setVisible((v) => v + PAGE_SIZE)
-      },
-      { rootMargin: '0px 0px 200px 0px' }
-    )
-    io.observe(el)
-    return () => io.disconnect()
-  }, [hasMore, visible, kw, source, sources])
+  const reload = () => void loadPage(1, false, true)
 
   return (
     <div className="flex flex-1 flex-col gap-3 mt-3">
-      {/* 页头：返回钮在最左上角（本页唯一退路，与「进商店」那颗钮对角相望），
-          图标形态但保留 32px 点击区与描边，够醒目也够好点；标题跟在后面 */}
       <div className="flex flex-none items-center justify-between gap-3">
         <div className="flex items-center gap-3">
           <Tooltip content="返回扩展管理">
@@ -199,8 +293,8 @@ export function ExtensionsStore({ onBack }: { onBack: () => void }) {
             <div className="text-ink text-[16px] font-bold tracking-[.2px]">扩展商店</div>
             <div className="text-ink-3 mt-0.5 text-[11px]">
               {loading
-                ? `正在从 ${srcName} 读取扩展…`
-                : `安装与更新都在服务端完成 · ${srcName} · 共 ${list.length} 个`}
+                ? `正在从 ${activeSource.name} 读取扩展…`
+                : `安装与更新都在服务端完成 · ${activeSource.name} · 共 ${total} 个`}
             </div>
           </div>
         </div>
@@ -220,7 +314,6 @@ export function ExtensionsStore({ onBack }: { onBack: () => void }) {
         </div>
       </div>
 
-      {/* 搜索 + 来源：搜什么 + 搜哪儿是同一件事的两半，同一行铺满 */}
       <div className="flex flex-none items-center gap-2">
         <div className={`${SEARCH} flex-1`}>
           <Icon name="i-search" className="text-ink-3" />
@@ -229,26 +322,32 @@ export function ExtensionsStore({ onBack }: { onBack: () => void }) {
             type="search"
             placeholder="搜索扩展…"
             value={keyword}
-            onChange={(ev) => {
-              setKeyword(ev.target.value)
-              setVisible(PAGE_SIZE)
-            }}
+            onChange={(ev) => setKeyword(ev.target.value)}
           />
         </div>
         <Select
           value={source}
           options={sourceOpts}
-          onChange={(v) => {
-            setSource(v)
-            setVisible(PAGE_SIZE)
-          }}
+          onChange={(v) => setSource(v)}
           label="筛选订阅源"
         />
       </div>
 
-      {/* 加载中：骨架屏占位（aria-hidden 纯装饰，读屏不念）；宽度抖动逐卡不同，
-          结构复刻真实卡片的四段布局，加载完无缝换真卡 */}
-      {loading ? (
+      {warnings.length ? (
+        <div className="text-danger text-[10px]" role="status">
+          {warnings.join('；')}
+        </div>
+      ) : null}
+      {error ? (
+        <div className="text-ink-3 flex flex-1 flex-col items-center justify-center gap-1.5 text-center">
+          <Icon name="i-alert" className="text-danger h-6 w-6" />
+          <div className="text-[11.5px]">商店加载失败</div>
+          <div className="text-[10.5px]">{error}</div>
+          <button className="ext-btn mt-1" onClick={reload}>
+            重试
+          </button>
+        </div>
+      ) : loading ? (
         <div className="ext-grid flex-1 content-start pb-1" aria-hidden>
           {SKELS.map((w, i) => (
             <div className="ext-card ext-skel" key={i}>
@@ -270,24 +369,24 @@ export function ExtensionsStore({ onBack }: { onBack: () => void }) {
             </div>
           ))}
         </div>
-      ) : list.length === 0 ? (
+      ) : entries.length === 0 ? (
         <div className="text-ink-3 flex flex-1 flex-col items-center justify-center gap-1.5 text-center">
           <Icon name="i-store" className="text-ink-3 h-6 w-6" />
-          <div className="text-[11.5px]">{kw ? '没有匹配的扩展' : '商店里还没有扩展'}</div>
+          <div className="text-[11.5px]">{keyword ? '没有匹配的扩展' : '商店里还没有扩展'}</div>
           <div className="text-[10.5px]">
-            {kw ? '换个关键词试试，也可以按入口名搜（如 miot）' : '点右上角「订阅源」添加一个源'}
+            {keyword
+              ? '换个关键词试试，也可以按入口名搜（如 miot）'
+              : '点右上角「订阅源」添加一个源'}
           </div>
         </div>
       ) : (
         <div className="ext-grid flex-1 content-start pb-1">
-          {shown.map((e) => {
+          {entries.map((e) => {
             const act = actionOf(e)
             return (
               <div
                 className="ext-card"
                 key={e.id}
-                // 点卡片开详情（与管理页点行同一行为）；卡内控件（动作钮/主页链接）
-                // 自己消费点击，closest 排除后不冒泡成「打开详情」
                 onClick={(ev) => {
                   if ((ev.target as HTMLElement).closest('button, a')) return
                   setDetailId(e.id)
@@ -296,7 +395,6 @@ export function ExtensionsStore({ onBack }: { onBack: () => void }) {
                 <div className="ext-card-top">
                   <span className={`ext-av ${e.tone ?? toneOf(e.entryPath)}`}>
                     {e.name.slice(0, 1)}
-                    {/* 真实返回的 icon 是代理地址：加载失败退回字母头像（mock 预览全走兜底） */}
                     {e.icon ? (
                       <img
                         alt=""
@@ -312,26 +410,18 @@ export function ExtensionsStore({ onBack }: { onBack: () => void }) {
                     <span className="ext-card-name">{e.name}</span>
                   </Tooltip>
                   <span className="ext-card-ver">v{e.version}</span>
-                  <button className={act.cls} onClick={() => doInstall(e.id)}>
+                  <button
+                    className={act.cls}
+                    disabled={installingId === e.id}
+                    onClick={() => void doInstall(e)}
+                  >
                     <Icon name={act.icon} />
-                    {act.label}
+                    {installingId === e.id ? '安装中…' : act.label}
                   </button>
                 </div>
                 <p className="ext-card-desc">{e.desc || '暂无描述'}</p>
                 <div className="ext-card-tags">
                   <span className="ext-badge">{e.source}</span>
-                  {/* GitHub 发现条目：来源 tag 右边显示 star 数（千位缩写），配色沿用琥珀徽标 */}
-                  {e.stars != null && (
-                    <Tooltip content={`GitHub Stars：${e.stars.toLocaleString()}`}>
-                      <span className="ext-badge warn star">
-                        <Icon name="i-star" className="h-[10px] w-[10px]" />
-                        {e.stars >= 1000
-                          ? `${(e.stars / 1000).toFixed(1).replace(/\.0$/, '')}k`
-                          : e.stars}
-                      </span>
-                    </Tooltip>
-                  )}
-                  {/* 权限数量：与管理页同一套——悬停 tooltip 逐项中文说明，点开详情看完整清单 */}
                   {e.permissions?.length ? (
                     <Tooltip
                       content={e.permissions
@@ -358,13 +448,16 @@ export function ExtensionsStore({ onBack }: { onBack: () => void }) {
               </div>
             )
           })}
-          {/* 无限滚动哨兵：IntersectionObserver 盯着它，进视口（含 200px 预载带）
-              就追加一页；列表耗尽后不渲染，观察器随之卸载 */}
           {hasMore ? (
             <div ref={sentinelRef} className="col-span-full h-px" />
-          ) : list.length > PAGE_SIZE ? (
+          ) : entries.length > PAGE_SIZE ? (
             <div className="text-ink-3 col-span-full pb-2.5 pt-1 text-center text-[10.5px]">
-              已加载全部 {list.length} 个
+              已加载全部 {total} 个
+            </div>
+          ) : null}
+          {loadingMore ? (
+            <div className="text-ink-3 col-span-full pb-2.5 pt-1 text-center text-[10.5px]">
+              正在加载下一页…
             </div>
           ) : null}
         </div>
@@ -374,7 +467,7 @@ export function ExtensionsStore({ onBack }: { onBack: () => void }) {
       {srcModal ? (
         <RegistrySourcesModal
           sources={sources}
-          onSave={saveSources}
+          onSave={(next) => void saveSources(next)}
           onClose={() => setSrcModal(false)}
         />
       ) : null}

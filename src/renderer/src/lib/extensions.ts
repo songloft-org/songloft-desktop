@@ -256,6 +256,9 @@ export type StoreExt = {
   homepage?: string
   /** 图标 URL（真实返回是 /api/v1/proxy 代理地址）：加载失败兜底字母头像 */
   icon?: string
+  /** 安装参数：下载地址与来源 URL（后端按 URL 解析私有源 token） */
+  downloadUrl?: string
+  sourceUrl?: string
   /** GitHub Stars（仅「GitHub 发现」来源的条目）：tag 右边显示 star 数 */
   stars?: number
   /** 权限清单：卡片只展示数量（悬停看明细），完整清单在详情弹窗里看。
@@ -913,6 +916,8 @@ export type RegistrySource = {
   match?: string
   url?: string
   enabled: boolean
+  /** 私有源 token（后端返回真值；弹窗里「留空 = 不修改」） */
+  token?: string
   tokenTail?: string
   special?: 'github'
 }

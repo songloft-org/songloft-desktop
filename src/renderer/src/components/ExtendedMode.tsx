@@ -1,11 +1,30 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { isLynxPlugin, PLUGIN_PARTITION, pluginPageUrl, type JSPlugin } from '@shared/plugin'
+import type { Song } from '@shared/types'
+import { getSong } from '@/api/endpoints'
+import {
+  handlePluginHostCall,
+  pluginPlayerState,
+  type PluginHostContext,
+  type PluginHostRequest
+} from '@/lib/plugin-host-bridge'
+import { usePlayer } from '@/state/usePlayer'
 import { ExtensionsPane, type ExtView } from './ExtensionsPane'
-import { installedExts, type InstalledExt } from '@/lib/extensions'
+import type { InstalledExt } from '@/lib/extensions'
+import { pluginToInstalledExt } from '@/lib/plugin-view'
+import { togglePlugin } from '@/lib/plugin-actions'
+import { useOrderedPlugins, usePlugins } from '@/state/usePlugins'
+import { useAuth } from '@/state/useAuth'
+import { toast } from '@/state/useToasts'
+import {
+  checkPluginUpdate,
+  cleanupPluginStorage,
+  updateAllPlugins,
+  updatePlugin,
+  uploadPlugin
+} from '@/api/plugins'
 import { Icon } from './ui/Icon'
 import { Tooltip } from './ui/Tooltip'
-
-const PCARD =
-  'pcard [&_.pcard-tag]:text-ink-3 [&_.pcard-tag]:text-[9px] [&_.pcard-tag]:absolute [&_.pcard-tag]:right-2.5 [&_.pcard-tag]:top-2 [&_h4]:text-ink-2 [&_h4]:text-[11px] [&_h4]:font-semibold [&_h4]:mb-3 bg-surface border-line border-solid border p-3.5 relative rounded-[10px] shadow-[0_2px_8px_rgba(40,35,80,.05)]'
 
 /** 标题栏扩展 tab：tone 字母头像 + 名称；active 用 accent-soft 底（与侧栏 nav-item 同语言） */
 const NAV_TAB =
@@ -26,14 +45,6 @@ const DOT_CLS: Record<InstalledExt['status'], string> = {
   disabled: 'bg-ink-3'
 }
 
-/** 扩展模式队列示例条目（原稿硬编码文案；「山海 · 草东」为原稿缩写，与数据集 artist 全称不一致，故不接数据避免漂移） */
-const QUEUE_ROWS = [
-  { num: '1', qt: '夜航星 · 不才', dur: '04:32' },
-  { num: '2', qt: '山海 · 草东', dur: '04:41' }
-]
-
-const SCENES = ['原声', '现场', '低音增强', '人声']
-
 /** tab 带内相邻 tab 的间距（与容器 gap-1 一致，量测累加用） */
 const TAB_GAP = 4
 /** tab 带右缘呼吸空隙：最后一个可见 tab 不顶着 overflow 按钮的边界 */
@@ -45,15 +56,277 @@ const STATUS_TIP: Record<InstalledExt['status'], string> = {
   disabled: '已停用'
 }
 
+/** 宿主桥：guest → 宿主只走 console 通道（preload 被主进程移除，见 windows.ts） */
+const HOST_CALL_MARKER = '__SONGLOFT_PLUGIN_HOST_CALL__'
+
+/**
+ * 注入 guest 的桥接脚本。
+ *
+ * ★ 只读地包一层 `window.postMessage`：Lynx 回退页的 shim 把 hostCall 发到
+ *   `window.parent.postMessage`，而 webview 的 guest 是顶层文档（parent === window），
+ *   所以在这里就能截到，再借 console 送回宿主。
+ * ★ 回程**不用** postMessage：shim 只收来自 iframe parent 的消息（它判了 event.source），
+ *   guest 自己发的会被丢掉。直接对 `<lynx-view>` 调 `sendGlobalEvent` 才送得进去。
+ * ★ `<lynx-view>` 由 web-core 异步创建；先排队，等元素出现再 flush，超时就丢弃，
+ *   不让一个没渲染成功的插件把队列一直挂着。
+ */
+const BRIDGE_SCRIPT = `(() => {
+  if (window.__songloftHostBridge) return
+  var original = window.postMessage.bind(window)
+  window.postMessage = function (message, targetOrigin, transfer) {
+    if (message && typeof message === 'object' && message.type === 'songloft-host-call') {
+      try { console.log('${HOST_CALL_MARKER}' + JSON.stringify(message)) } catch (_) {}
+    }
+    return original(message, targetOrigin, transfer)
+  }
+  var pending = []
+  var timer = null
+  var view = function () { return document.getElementById('plugin-view') }
+  function enqueue(fn) {
+    pending.push(fn)
+    if (timer) return
+    timer = setInterval(function () {
+      var lv = view()
+      if (!lv) return
+      clearInterval(timer); timer = null
+      for (var i = 0; i < pending.length; i++) {
+        try { pending[i](lv) } catch (_) {}
+      }
+      pending = []
+    }, 120)
+    setTimeout(function () {
+      if (timer) { clearInterval(timer); timer = null; pending = [] }
+    }, 10000)
+  }
+  window.__songloftHostBridge = {
+    push: function (event, data) {
+      enqueue(function (lv) {
+        lv.sendGlobalEvent('SongloftPluginBridge.push', [{ event: event, data: JSON.stringify(data) }])
+      })
+    },
+    reply: function (callId, result) {
+      enqueue(function (lv) {
+        lv.sendGlobalEvent('SongloftPluginBridge.hostReply', [{ callId: callId, result: JSON.stringify(result) }])
+      })
+    },
+    theme: function (theme) {
+      enqueue(function (lv) {
+        lv.globalProps = Object.assign({}, lv.globalProps || {}, { theme: theme })
+      })
+    }
+  }
+})()`
+
+type WebviewEl = HTMLElement & {
+  executeJavaScript?: (script: string) => Promise<unknown>
+  isLoading?: () => boolean
+}
+
+/** 宿主桥的依赖接真 store：播放器取当前快照，歌曲按 id 从后端补 */
+const pluginHostContext: PluginHostContext = {
+  getPlayer: () => usePlayer.getState(),
+  resolveSongs: async (ids) => {
+    const client = useAuth.getState().client
+    if (!client) return []
+    const rows = await Promise.all(ids.map((id) => getSong(client, id).catch(() => null)))
+    return rows.filter((row): row is Song => row !== null)
+  }
+}
+
+/** 状态变更的节流键：与原 renderer 同款，不含 currentTime（进度有专门的订阅） */
+function playerSignature(state: ReturnType<typeof usePlayer.getState>): string {
+  const song = state.currentSong()
+  return [state.cursor, state.playing, song?.id ?? '', state.playMode, state.queue.length].join('|')
+}
+
+const runScript = (view: WebviewEl | null, script: string) => {
+  const promise = view?.executeJavaScript?.(script)
+  void promise?.catch(() => {})
+}
+
+const pushPlayerState = (view: WebviewEl | null) => {
+  const json = JSON.stringify(pluginPlayerState(usePlayer.getState()))
+  runScript(view, `window.__songloftHostBridge?.push('playerState', ${JSON.stringify(json)})`)
+}
+
+const pushTheme = (view: WebviewEl | null) => {
+  const theme = document.documentElement.dataset.mode === 'dark' ? 'dark' : 'light'
+  runScript(view, `window.__songloftHostBridge?.theme(${JSON.stringify(theme)})`)
+}
+
 /** tab 显示优先级：常驻(0) > 运行中(1) > 异常/停用(2)。数值越小越靠前，
  *  空间不足时从队尾（低优先级）开始收纳进折叠菜单 */
 const navRank = (e: InstalledExt) => (e.pinned ? 0 : e.status === 'active' ? 1 : 2)
 
+/**
+ * 插件页容器：真页面由后端注入，宿主只负责开一个独立分区的 <webview>。
+ *
+ * ★ 分区必须是 PLUGIN_PARTITION：插件页的脚本、static 和后端公共运行时都落在那一格
+ *   Chromium 会话缓存里；用默认会话会把第三方代码和封面/接口混在一起，升级时也清不干净。
+ * ★ src 把 token 与主题拼在查询串上（webview 首次导航发不了自定义头，见 pluginPageUrl）；
+ *   token 从 store 镜像订阅，刷新后 URL 跟着变、webview 用 key 整体重建。
+ * ★ e2e 靠 `.plugin-view-overlay[data-state]` 判断「挂上了但一直转圈」：加载完成必须撤掉蒙层。
+ * ★ `renderEngine=lynx` 的插件也走这个 webview：Electron 是「非 Lynx 客户端」，打开的是
+ *   插件自带的 WebView 回退页（web-core + main.web.bundle），不是桌面端的 Lynx 运行时。
+ *   `data-render-engine` 把这一分流留在 DOM 上，便于区分两种回退页。
+ */
+function PluginWebView({ plugin }: { plugin: JSPlugin }) {
+  const baseUrl = useAuth((state) => state.baseUrl)
+  const accessToken = useAuth((state) => state.accessToken)
+  const [attempt, setAttempt] = useState(0)
+  const [state, setState] = useState<'loading' | 'ready' | 'error'>('loading')
+  const viewRef = useRef<HTMLElement | null>(null)
+  const theme = document.documentElement.dataset.mode === 'dark' ? 'dark' : 'light'
+  const src = useMemo(() => {
+    const url = pluginPageUrl(plugin, { baseUrl: baseUrl ?? '', accessToken, theme })
+    if (!url) return ''
+    /*
+     * 插件换了包就换一个 URL：主进程收到列表签名变化后会清插件会话缓存，但那是异步的；
+     * 带上版本/更新时间后，即使清缓存稍慢一步，这一跳也不会命中旧 bundle。
+     */
+    const stamp = `${plugin.id}:${plugin.version}:${plugin.updatedAt ?? ''}`
+    return `${url}${url.includes('?') ? '&' : '?'}v=${encodeURIComponent(stamp)}`
+  }, [plugin, baseUrl, accessToken, theme])
+  // 渲染模式只由后端声明决定；空串按普通 webview 处理（与 shared/plugin 的判定同源）
+  const renderEngine = isLynxPlugin(plugin) ? 'lynx' : 'webview'
+
+  useEffect(() => {
+    setState('loading')
+  }, [src, attempt])
+
+  useEffect(() => {
+    const element = viewRef.current
+    if (!element || !src) return
+    const view = element as WebviewEl
+    const ready = () => runScript(view, BRIDGE_SCRIPT)
+    const done = () => {
+      setState('ready')
+      ready()
+      pushTheme(view)
+      pushPlayerState(view)
+    }
+    const fail = (event: Event) => {
+      // -3 = ERR_ABORTED：换页/重登导致的导航取消，不是真的失败
+      if ((event as Event & { errorCode?: number }).errorCode === -3) return
+      setState('error')
+    }
+    const gone = () => setState('error')
+    const onConsole = (event: Event) => {
+      const message = (event as Event & { message?: string }).message ?? ''
+      if (!message.startsWith(HOST_CALL_MARKER)) return
+      let req: PluginHostRequest
+      try {
+        req = JSON.parse(message.slice(HOST_CALL_MARKER.length)) as PluginHostRequest
+      } catch {
+        return
+      }
+      void handlePluginHostCall(req, pluginHostContext).then((reply) => {
+        const callId = JSON.stringify(req.id ?? null)
+        const result = JSON.stringify(JSON.stringify(reply))
+        runScript(view, `window.__songloftHostBridge?.reply(${callId}, ${result})`)
+      })
+    }
+    view.addEventListener('dom-ready', ready)
+    view.addEventListener('did-finish-load', done)
+    view.addEventListener('did-fail-load', fail)
+    view.addEventListener('render-process-gone', gone)
+    view.addEventListener('console-message', onConsole)
+    // 极快返回时事件可能早于 effect 挂上：兜底查一次（只把 loading 翻成 ready）
+    const timer = window.setTimeout(() => {
+      if (view.isLoading?.() === false) setState((prev) => (prev === 'loading' ? 'ready' : prev))
+    }, 600)
+    return () => {
+      window.clearTimeout(timer)
+      view.removeEventListener('dom-ready', ready)
+      view.removeEventListener('did-finish-load', done)
+      view.removeEventListener('did-fail-load', fail)
+      view.removeEventListener('render-process-gone', gone)
+      view.removeEventListener('console-message', onConsole)
+    }
+  }, [src, attempt])
+
+  // 播放状态变化才推，进度不进签名（原 renderer 同款节流）
+  useEffect(() => {
+    let previous = playerSignature(usePlayer.getState())
+    return usePlayer.subscribe((next) => {
+      const signature = playerSignature(next)
+      if (signature === previous) return
+      previous = signature
+      pushPlayerState(viewRef.current as WebviewEl | null)
+    })
+  }, [])
+
+  // 主题变化走 DOM 属性（换肤改的是 documentElement 上的 data-mode）
+  useEffect(() => {
+    const observer = new MutationObserver(() => pushTheme(viewRef.current as WebviewEl | null))
+    observer.observe(document.documentElement, { attributes: true, attributeFilter: ['data-mode'] })
+    return () => observer.disconnect()
+  }, [])
+
+  const shell =
+    'bg-surface border-line relative h-full min-h-[430px] overflow-hidden rounded-lg border'
+  if (!src) {
+    return (
+      <div className={shell} data-render-engine={renderEngine}>
+        <div
+          className="plugin-view-overlay absolute inset-0 grid place-items-center"
+          data-state="error"
+        >
+          <div className="text-ink-3 text-[11px]">此插件没有可打开的页面</div>
+        </div>
+      </div>
+    )
+  }
+
+  return (
+    <div className={shell}>
+      {/* allowpopups 必须落成 **attribute**：Electron 的 webview 在 attach 时读属性，
+          而 React 19 对 custom element 的布尔 prop 走 property 赋值，DOM 上不留痕迹。
+          传字符串（非空即开）才真正生效。 */}
+      <webview
+        key={`${src}#${attempt}`}
+        ref={viewRef}
+        src={src}
+        partition={PLUGIN_PARTITION}
+        // allowpopups 必须落成 **attribute**：Electron 的 webview 在 attach 时读属性，
+        // 而 React 19 对这个布尔 prop 走 property 赋值，DOM 上不留痕迹（探针实测）。
+        // 传字符串再断回 boolean：运行时是字符串，React 才会把它渲染成属性。
+        allowpopups={'true' as unknown as boolean}
+        data-render-engine={renderEngine}
+        className="h-full w-full"
+      />
+      {state !== 'ready' ? (
+        <div
+          className="plugin-view-overlay bg-surface-2 absolute inset-0 grid place-items-center"
+          data-state={state}
+        >
+          {state === 'loading' ? (
+            <div className="text-ink-3 flex flex-col items-center gap-2 text-[11px]">
+              <span className="border-line border-t-accent h-5 w-5 animate-spin rounded-full border-2" />
+              正在加载插件页面…
+            </div>
+          ) : (
+            <div className="text-ink-3 flex flex-col items-center gap-2 text-[11px]">
+              <div>插件页面加载失败</div>
+              <button className="ext-btn" onClick={() => setAttempt((n) => n + 1)}>
+                重试
+              </button>
+            </div>
+          )}
+        </div>
+      ) : null}
+    </div>
+  )
+}
+
 export function ExtendedMode({
+  active = false,
   onGotoNormal,
   view,
   onView
 }: {
+  /** 扩展面当前是否可见：只有可见时才拉插件列表（登录前/音乐模式不发请求） */
+  active?: boolean
   onGotoNormal?: () => void
   /** 扩展页视图记忆：由调用方持有，跨屏切换后仍落在上次打开的管理/商店 */
   view?: ExtView
@@ -61,7 +334,6 @@ export function ExtendedMode({
 }) {
   // 溢出菜单默认收起：点 ⋯ 展开
   const [menuOpen, setMenuOpen] = useState(false)
-  const [playing, setPlaying] = useState(false)
   // 当前页：'manage' = 扩展管理/商店，其余 = 已装扩展 id（画布由它提供）
   const [sel, setSel] = useState<'manage' | string>('manage')
   // 选中来源：侧栏点 = 管理页内预览（留侧栏，画布只在右侧）；标题栏 tab / 折叠菜单点 = 插件
@@ -81,9 +353,165 @@ export function ExtendedMode({
     setSelFrom('manage')
     onView?.('manage')
   }
-  // 已装扩展列表（受控）：管理页与标题栏 tab/折叠菜单共用一份数据——「显示在导航栏」
-  // 开关在管理页行尾菜单里改，标题栏 tab 随之增减；拷贝初始数据避免污染模块常量
-  const [exts, setExts] = useState<InstalledExt[]>(() => installedExts.map((e) => ({ ...e })))
+  // ── 已装扩展：唯一事实源是 usePlugins（/jsplugins + plugin-order + keep-alive）。
+  // 这里只派生 UI 需要的三份本地状态：导航栏显示偏好、更新检查结果、以及适配后的展示行。
+  const plugins = useOrderedPlugins()
+  const keepAlive = usePlugins((s) => s.keepAlive)
+  const storeLoading = usePlugins((s) => s.loading)
+  const storeError = usePlugins((s) => s.error)
+  const [hiddenNav, setHiddenNav] = useState<ReadonlySet<string>>(() => new Set())
+  const [updates, setUpdates] = useState<Record<number, string>>({})
+  const client = useAuth((s) => s.client)
+  const authStatus = useAuth((s) => s.status)
+  const loading = storeLoading || (authStatus === 'booting' && active)
+  const error = authStatus === 'unauthenticated' && !client ? '尚未连接服务器' : storeError
+
+  const load = useCallback(async () => {
+    if (!useAuth.getState().client) return
+    try {
+      await usePlugins.getState().load()
+    } catch {
+      // store 已保存 error，界面据此渲染重试入口
+    }
+  }, [])
+  useEffect(() => {
+    if (active && client) void load()
+  }, [active, client, load])
+
+  const exts = useMemo(
+    () =>
+      plugins.map((p) =>
+        pluginToInstalledExt(p, {
+          pinned: keepAlive.includes(p.entryPath),
+          showInNav: !hiddenNav.has(p.entryPath),
+          update: updates[p.id]
+        })
+      ),
+    [plugins, keepAlive, hiddenNav, updates]
+  )
+
+  const pluginById = (id: string) => plugins.find((p) => String(p.id) === id) ?? null
+  // 画布只服务真插件：sel 可能指向已被卸载的那一项（列表没同步刷新），此时给兜底提示
+  const selectedPlugin = sel === 'manage' ? null : pluginById(sel)
+  const onToggle = (id: string, enabled: boolean) => {
+    const p = pluginById(id)
+    if (p) togglePlugin(p, enabled)
+  }
+  const onToggleNav = (id: string) => {
+    const p = pluginById(id)
+    if (!p) return
+    setHiddenNav((prev) => {
+      const next = new Set(prev)
+      if (next.has(p.entryPath)) next.delete(p.entryPath)
+      else next.add(p.entryPath)
+      return next
+    })
+  }
+  const onTogglePin = (id: string) => {
+    const p = pluginById(id)
+    if (!p) return
+    void usePlugins
+      .getState()
+      .setKeepAlive(p.entryPath, !keepAlive.includes(p.entryPath))
+      .catch((e: unknown) =>
+        toast('常驻设置失败', 'error', e instanceof Error ? e.message : undefined)
+      )
+  }
+  const onMove = (from: number, to: number) => {
+    const next = plugins.map((p) => p.entryPath)
+    const [moved] = next.splice(from, 1)
+    if (!moved) return
+    next.splice(to, 0, moved)
+    void usePlugins
+      .getState()
+      .setOrder(next)
+      .catch((e: unknown) =>
+        toast('排序保存失败', 'error', e instanceof Error ? e.message : undefined)
+      )
+  }
+  const onCheckUpdate = (id: string) => {
+    const p = pluginById(id)
+    const api = useAuth.getState().client
+    if (!p || !api) return
+    void checkPluginUpdate(api, p.id)
+      .then((res) => {
+        if (res.hasUpdate) {
+          setUpdates((prev) => ({ ...prev, [p.id]: res.remoteVersion }))
+          toast(`「${p.name}」有新版 v${res.remoteVersion}`)
+        } else {
+          toast(`「${p.name}」已是最新版`)
+        }
+      })
+      .catch((e: unknown) =>
+        toast('检查更新失败', 'error', e instanceof Error ? e.message : undefined)
+      )
+  }
+  const onUpdate = (id: string) => {
+    const p = pluginById(id)
+    const api = useAuth.getState().client
+    if (!p || !api) return
+    void updatePlugin(api, p.id)
+      .then((updated) => {
+        usePlugins.getState().applyUpdated(updated)
+        setUpdates((prev) => {
+          const next = { ...prev }
+          delete next[p.id]
+          return next
+        })
+        toast(`「${p.name}」已更新至 v${updated.version}`, 'success')
+      })
+      .catch((e: unknown) => toast('更新失败', 'error', e instanceof Error ? e.message : undefined))
+  }
+  const onUpdateAll = () => {
+    const api = useAuth.getState().client
+    if (!api) return
+    void updateAllPlugins(api)
+      .then((res) => {
+        toast(`已更新 ${res.updated} 个扩展，跳过 ${res.skipped} 个`, 'success')
+        setUpdates({})
+        return load()
+      })
+      .catch((e: unknown) =>
+        toast('批量更新失败', 'error', e instanceof Error ? e.message : undefined)
+      )
+  }
+  const onUninstall = (id: string) => {
+    const p = pluginById(id)
+    if (!p) return
+    // 确认已在 ExtensionsManage 里问过，这里直接执行（plugin-actions.uninstallPlugin
+    // 自带一次确认，不能再用，否则用户被问两遍）
+    void usePlugins
+      .getState()
+      .remove(p.id)
+      .then(
+        () => toast(`已卸载「${p.name}」`, 'success'),
+        (e: unknown) => toast('卸载失败', 'error', e instanceof Error ? e.message : undefined)
+      )
+  }
+  const onUpload = (file: File) => {
+    const api = useAuth.getState().client
+    if (!api) return
+    void uploadPlugin(api, file)
+      .then((res) => {
+        if (res.success > 0) toast(`已安装 ${res.success} 个扩展包`, 'success')
+        if (res.failed > 0)
+          toast(
+            `${res.failed} 个扩展包安装失败`,
+            'error',
+            res.results.find((r) => !r.success)?.error
+          )
+        return load()
+      })
+      .catch((e: unknown) => toast('上传失败', 'error', e instanceof Error ? e.message : undefined))
+  }
+  const onCleanup = () => {
+    const api = useAuth.getState().client
+    if (!api) return
+    void cleanupPluginStorage(api)
+      .then((res) => toast(res.message || `已清理 ${res.cleaned} 个残留`, 'success'))
+      .catch((e: unknown) => toast('清理失败', 'error', e instanceof Error ? e.message : undefined))
+  }
+
   // 标题栏能放下几个 tab：null = 尚未量测（layout effect 里量，首帧不闪）；
   // tab 全量渲染、超出 fitCount 的只 visibility 藏显——宽度不随 fitCount 变化，量测不震荡
   const [fitCount, setFitCount] = useState<number | null>(null)
@@ -349,7 +777,19 @@ export function ExtendedMode({
               view={view ?? 'manage'}
               onView={onView ?? (() => {})}
               exts={exts}
-              onExts={setExts}
+              loading={loading}
+              error={error}
+              onToggle={onToggle}
+              onToggleNav={onToggleNav}
+              onTogglePin={onTogglePin}
+              onMove={onMove}
+              onCheckUpdate={onCheckUpdate}
+              onUpdate={onUpdate}
+              onUpdateAll={onUpdateAll}
+              onUninstall={onUninstall}
+              onUpload={onUpload}
+              onRefresh={() => void load()}
+              onCleanup={onCleanup}
             />
           </div>
         ) : (
@@ -357,97 +797,13 @@ export function ExtendedMode({
             className="min-w-0 flex-1"
             style={{ padding: '18px 18px 20px', background: 'var(--color-surface-2)' }}
           >
-            <div className="canvas bg-surface-2 border-accent border-dashed border-[1.5px] m-0 min-h-[430px] p-5 relative rounded-lg">
-              <div className="canvas-tag bg-accent text-white text-[9px] left-4 tracking-[.5px] absolute px-2 py-[1px] rounded top-[-9px]">
-                插件画布 · {exts.find((e) => e.id === sel)?.name ?? '未知扩展'} ·
-                播放器不绘制任何内容
+            {selectedPlugin ? (
+              <PluginWebView plugin={selectedPlugin} />
+            ) : (
+              <div className="border-line text-ink-3 grid h-full min-h-[430px] place-items-center rounded-lg border border-dashed text-[11px]">
+                插件不可用，请回扩展管理重新安装
               </div>
-              <div className="plugin-grid grid gap-3.5 grid-cols-[1.2fr_1fr] grid-rows-[auto_auto] h-full">
-                <div className={PCARD}>
-                  <span className="pcard-tag">插件 · 频谱</span>
-                  <h4>实时频谱</h4>
-                  <div className="spectrum [&_i]:bg-accent [&_i]:flex-1 [&_i]:opacity-85 [&_i]:rounded-[2px_2px_0_0] items-end flex gap-[3px] h-[130px]">
-                    <i style={{ height: '35%' }}></i>
-                    <i style={{ height: '58%' }}></i>
-                    <i style={{ height: '80%' }}></i>
-                    <i style={{ height: '46%' }}></i>
-                    <i style={{ height: '92%' }}></i>
-                    <i style={{ height: '66%' }}></i>
-                    <i style={{ height: '40%' }}></i>
-                    <i style={{ height: '74%' }}></i>
-                    <i style={{ height: '54%' }}></i>
-                    <i style={{ height: '88%' }}></i>
-                    <i style={{ height: '62%' }}></i>
-                    <i style={{ height: '44%' }}></i>
-                    <i style={{ height: '70%' }}></i>
-                    <i style={{ height: '36%' }}></i>
-                    <i style={{ height: '56%' }}></i>
-                    <i style={{ height: '82%' }}></i>
-                    <i style={{ height: '48%' }}></i>
-                    <i style={{ height: '64%' }}></i>
-                    <i style={{ height: '38%' }}></i>
-                    <i style={{ height: '72%' }}></i>
-                  </div>
-                </div>
-                <div className={PCARD}>
-                  <span className="pcard-tag">插件 · 逐字歌词</span>
-                  <h4>逐字歌词</h4>
-                  <div className="lyric-lines [&_.l.cur]:text-accent [&_.l.cur]:text-[15px] [&_.l.cur]:font-semibold [&_.l.cur_em]:text-accent-strong [&_.l.cur_em]:not-italic [&_.l]:text-ink-3 [&_.l]:text-[12px] [&_.l]:text-center flex flex-col gap-2 h-[130px] justify-center">
-                    <div className="l">夜色漫过了街角</div>
-                    <div className="l cur">
-                      照亮<em>孤独</em>的星光
-                    </div>
-                    <div className="l">我们在银河里远航</div>
-                  </div>
-                </div>
-                <div className={PCARD}>
-                  <span className="pcard-tag">插件 · 播放控制</span>
-                  <h4>播放控制（本身就是插件）</h4>
-                  <div className="pctrl [&_.play-main]:h-9 [&_.play-main]:w-9 items-center flex gap-3.5 justify-center px-0 py-2.5">
-                    <button className="icon-btn [&_.icon]:h-[15px] [&_.icon]:w-[15px] text-ink-2 grid duration-[150ms] h-6.5 hover:bg-surface-2 hover:text-ink place-items-center rounded-md transition-all w-6.5">
-                      <Icon name="i-prev" />
-                    </button>
-                    <Tooltip content={playing ? '暂停' : '播放'}>
-                      <button
-                        className="play-main [&_.icon]:fill-white [&_.icon]:h-4 [&_.icon]:stroke-none [&_.icon]:w-4 bg-accent text-white grid flex-none h-7.5 hover:bg-accent-strong place-items-center rounded-full w-7.5"
-                        onClick={() => setPlaying((v) => !v)}
-                      >
-                        <Icon name={playing ? 'i-pause' : 'i-play'} />
-                      </button>
-                    </Tooltip>
-                    <button className="icon-btn [&_.icon]:h-[15px] [&_.icon]:w-[15px] text-ink-2 grid duration-[150ms] h-6.5 hover:bg-surface-2 hover:text-ink place-items-center rounded-md transition-all w-6.5">
-                      <Icon name="i-next" />
-                    </button>
-                  </div>
-                </div>
-                <div className={PCARD}>
-                  <span className="pcard-tag">插件 · 队列 / 场景</span>
-                  <h4>队列与音效场景</h4>
-                  <div className="mini-queue [&_.qrow]:px-1.5 [&_.qrow]:py-1 flex flex-col gap-1.5">
-                    {QUEUE_ROWS.map((row) => (
-                      <div
-                        key={row.num}
-                        className="qrow [&_.num]:text-ink-3 [&_.num]:text-[10px] [&_.num]:w-3.5 [&_.qd]:text-ink-3 [&_.qd]:text-[10px] [&_.qt]:text-ink [&_.qt]:flex-1 [&_.qt]:text-[11px] items-center text-ink-2 flex gap-2.5 hover:bg-surface-2 px-2 py-1.5 rounded-md"
-                      >
-                        <span className="num">{row.num}</span>
-                        <span className="qt">{row.qt}</span>
-                        <span className="qd">{row.dur}</span>
-                      </div>
-                    ))}
-                  </div>
-                  <div className="scenes flex flex-wrap gap-2" style={{ marginTop: 12 }}>
-                    {SCENES.map((name, i) => (
-                      <span
-                        key={name}
-                        className={`scene${i === 0 ? ' on' : ''} [&.on]:bg-accent-soft [&.on]:border-accent [&.on]:text-accent bg-surface-2 border-line border-solid border text-ink-2 text-[10px] px-3 py-[7px] rounded-2xl`}
-                      >
-                        {name}
-                      </span>
-                    ))}
-                  </div>
-                </div>
-              </div>
-            </div>
+            )}
           </div>
         )}
       </div>
