@@ -11,7 +11,7 @@ import { LibraryList, TrackRow, useExplorerRowClick } from './LibraryCore'
 
 const FOOT = 'lt-foot border-line border-t text-ink-3 flex-none text-micro mt-1 pb-0 pt-1.5 px-1.5'
 const LIB_SCROLL =
-  'lib-scroll [&.gs]:grid [&.gs]:gap-x-2 [&.gs]:gap-y-2.5 [&::-webkit-scrollbar-button]:hidden [&::-webkit-scrollbar-button]:h-0 [&::-webkit-scrollbar-button]:w-0 [&::-webkit-scrollbar-corner]:bg-transparent [&::-webkit-scrollbar-thumb]:bg-clip-padding-box [&::-webkit-scrollbar-thumb]:bg-transparent [&::-webkit-scrollbar-thumb]:border-transparent [&::-webkit-scrollbar-thumb]:border-solid [&::-webkit-scrollbar-thumb]:border-0.5 [&::-webkit-scrollbar-thumb]:duration-[180ms] [&::-webkit-scrollbar-thumb]:rounded [&::-webkit-scrollbar-thumb]:transition-[background] [&::-webkit-scrollbar-track]:bg-transparent [&::-webkit-scrollbar]:w-[7px] flex flex-1 flex-col gap-[1px] hover:[&::-webkit-scrollbar-thumb]:bg-[rgba(120,115,140,.34)] hover:[&::-webkit-scrollbar-track]:bg-[rgba(120,115,140,.08)] hover:[scrollbar-color:rgba(120,115,140,.34)_transparent] pr-0.5 [scrollbar-color:transparent_transparent] [scrollbar-gutter:stable] [scrollbar-width:thin]'
+ 'lib-scroll [&.gs]:grid [&.gs]:gap-x-2 [&.gs]:gap-y-2.5 flex flex-1 flex-col gap-[1px] pr-0.5 '
 
 const FNAV_UP =
   'fnav-up [&.is-root]:opacity-30 [&.is-root]:pointer-events-none [&_.icon]:h-[11px] [&_.icon]:w-[11px] bg-surface border-line border-solid border text-ink-3 grid duration-[120ms] flex-none h-[19px] hover:border-accent hover:text-accent place-items-center rounded-[5px] transition-all w-[19px]'
