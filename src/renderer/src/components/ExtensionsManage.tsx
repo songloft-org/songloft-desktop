@@ -326,18 +326,21 @@ export function ExtensionsManage({
                 </div>
                 {/* 「显示在导航栏」直接亮在行内（高频偏好，原在 ⋯ 菜单里）：
                     亮 = 以 tab 形态显示在扩展模式标题栏；暗 = 收进「更多扩展」折叠菜单。
-                    作用说明放 tooltip，图标钮共用 ext-icobtn 的 on 态 */}
+                    停用项不进任何入口位，开关一并置灰，避免设了却看不到效果 */}
                 <Tooltip
                   content={
-                    e.showInNav !== false
-                      ? '已显示在扩展模式标题栏：点击隐藏，收进「更多扩展」菜单'
-                      : '已收进「更多扩展」菜单：点击重新显示在扩展模式标题栏'
+                    !enabled
+                      ? '扩展已禁用：启用后才能设置是否在扩展模式标题栏显示'
+                      : e.showInNav !== false
+                        ? '已显示在扩展模式标题栏：点击隐藏，收进「更多扩展」菜单'
+                        : '已收进「更多扩展」菜单：点击重新显示在扩展模式标题栏'
                   }
                 >
                   <button
                     className={`ext-icobtn${e.showInNav !== false ? ' on' : ''}`}
                     aria-label={`在导航栏显示 ${e.name}`}
                     aria-pressed={e.showInNav !== false}
+                    disabled={!enabled}
                     onClick={() => toggleNav(e.id)}
                   >
                     <Icon name="i-puzzle" />

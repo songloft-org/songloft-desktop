@@ -13,7 +13,7 @@ import { ExtensionsPane, type ExtView } from './ExtensionsPane'
 import type { InstalledExt } from '@/lib/extensions'
 import { pluginToInstalledExt } from '@/lib/plugin-view'
 import { togglePlugin } from '@/lib/plugin-actions'
-import { useOrderedPlugins, usePlugins } from '@/state/usePlugins'
+import { useDisplayablePlugins, useOrderedPlugins, usePlugins } from '@/state/usePlugins'
 import { useAuth } from '@/state/useAuth'
 import { toast } from '@/state/useToasts'
 import {
@@ -154,8 +154,8 @@ const pushTheme = (view: WebviewEl | null) => {
   runScript(view, `window.__songloftHostBridge?.theme(${JSON.stringify(theme)})`)
 }
 
-/** tab 显示优先级：常驻(0) > 运行中(1) > 异常/停用(2)。数值越小越靠前，
- *  空间不足时从队尾（低优先级）开始收纳进折叠菜单 */
+/** tab 显示优先级：常驻(0) > 运行中(1)。数值越小越靠前，空间不足时从队尾
+ *  （低优先级）开始收纳进折叠菜单。停用 / 异常在进 tab 前就已被过滤掉 */
 const navRank = (e: InstalledExt) => (e.pinned ? 0 : e.status === 'active' ? 1 : 2)
 
 /**
@@ -356,6 +356,9 @@ export function ExtendedMode({
   // ── 已装扩展：唯一事实源是 usePlugins（/jsplugins + plugin-order + keep-alive）。
   // 这里只派生 UI 需要的三份本地状态：导航栏显示偏好、更新检查结果、以及适配后的展示行。
   const plugins = useOrderedPlugins()
+  // 侧栏 / 标题栏 / 更多菜单的可展示子集：停用与运行异常没有可打开的页面，
+  // 不进入口位（isDisplayable 口径与上游 ActiveDestinations 一致）
+  const displayable = useDisplayablePlugins()
   const keepAlive = usePlugins((s) => s.keepAlive)
   const storeLoading = usePlugins((s) => s.loading)
   const storeError = usePlugins((s) => s.error)
@@ -378,19 +381,31 @@ export function ExtendedMode({
     if (active && client) void load()
   }, [active, client, load])
 
-  const exts = useMemo(
-    () =>
-      plugins.map((p) =>
-        pluginToInstalledExt(p, {
-          pinned: keepAlive.includes(p.entryPath),
-          showInNav: !hiddenNav.has(p.entryPath),
-          update: updates[p.id]
-        })
-      ),
-    [plugins, keepAlive, hiddenNav, updates]
+  const toExt = useCallback(
+    (p: JSPlugin): InstalledExt =>
+      pluginToInstalledExt(p, {
+        pinned: keepAlive.includes(p.entryPath),
+        showInNav: !hiddenNav.has(p.entryPath),
+        update: updates[p.id]
+      }),
+    [keepAlive, hiddenNav, updates]
   )
+  // 管理页用全量（停用项留在那里才能重新启用）；入口位只用可展示的那一份
+  const exts = useMemo(() => plugins.map(toExt), [plugins, toExt])
+  const navExts = useMemo(() => displayable.map(toExt), [displayable, toExt])
 
   const pluginById = (id: string) => plugins.find((p) => String(p.id) === id) ?? null
+  // 已选中的扩展后来被停用：退回管理页，别让停用插件的页面继续挂在画布上
+  const disabledIds = useMemo(
+    () => new Set(plugins.filter((p) => p.status === 'inactive').map((p) => String(p.id))),
+    [plugins]
+  )
+  useEffect(() => {
+    if (sel !== 'manage' && disabledIds.has(sel)) {
+      setSel('manage')
+      setSelFrom('manage')
+    }
+  }, [sel, disabledIds])
   // 画布只服务真插件：sel 可能指向已被卸载的那一项（列表没同步刷新），此时给兜底提示
   const selectedPlugin = sel === 'manage' ? null : pluginById(sel)
   const onToggle = (id: string, enabled: boolean) => {
@@ -519,10 +534,11 @@ export function ExtendedMode({
   const tabsRef = useRef<HTMLDivElement | null>(null)
   const ovBtnRef = useRef<HTMLButtonElement | null>(null)
 
-  // tab 候选（勾了「显示在导航栏」的扩展）：按 navRank 排优先级，同级保持已装顺序（sort 稳定）
+  // tab 候选（勾了「显示在导航栏」且可打开的扩展）：按 navRank 排优先级，
+  // 同级保持已装顺序（sort 稳定）。停用的在 navExts 这一步就没进来
   const tabExts = useMemo(
-    () => exts.filter((e) => e.showInNav !== false).sort((a, b) => navRank(a) - navRank(b)),
-    [exts]
+    () => navExts.filter((e) => e.showInNav !== false).sort((a, b) => navRank(a) - navRank(b)),
+    [navExts]
   )
   const visibleIds = useMemo(
     () => new Set((fitCount == null ? tabExts : tabExts.slice(0, fitCount)).map((e) => e.id)),
@@ -530,8 +546,8 @@ export function ExtendedMode({
   )
   // 折叠菜单的扩展区：没勾「显示在导航栏」的 + 勾了但标题栏放不下的，同样按 navRank 排
   const menuExts = useMemo(
-    () => exts.filter((e) => !visibleIds.has(e.id)).sort((a, b) => navRank(a) - navRank(b)),
-    [exts, visibleIds]
+    () => navExts.filter((e) => !visibleIds.has(e.id)).sort((a, b) => navRank(a) - navRank(b)),
+    [navExts, visibleIds]
   )
 
   /** 量 tab 带能放几个：容器可用宽逐个累加 tab 宽 + 间距，第一个塞不下的开始全部收纳。
@@ -745,11 +761,11 @@ export function ExtendedMode({
             </button>
             <div className="bg-line flex-none h-[1px] mb-0 mt-2 mx-[9px]"></div>
             <div className="side-group items-center text-ink-3 flex flex-none text-[10px] gap-1.5 justify-between tracking-[.5px] pb-[5px] pl-[9px] pr-1 pt-[11px]">
-              <span>已安装扩展</span>
-              <span className="text-ink-3 opacity-70">{exts.length}</span>
+              <span>可打开扩展</span>
+              <span className="text-ink-3 opacity-70">{navExts.length}</span>
             </div>
             <div className="side-list [&::-webkit-scrollbar-button]:hidden [&::-webkit-scrollbar-button]:h-0 [&::-webkit-scrollbar-button]:w-0 [&::-webkit-scrollbar-thumb]:bg-clip-padding-box [&::-webkit-scrollbar-thumb]:bg-transparent [&::-webkit-scrollbar-thumb]:border-transparent [&::-webkit-scrollbar-thumb]:border-solid [&::-webkit-scrollbar-thumb]:border-0.5 [&::-webkit-scrollbar-thumb]:duration-[180ms] [&::-webkit-scrollbar-thumb]:rounded [&::-webkit-scrollbar-thumb]:transition-[background] [&::-webkit-scrollbar-track]:bg-transparent [&::-webkit-scrollbar]:w-[7px] flex flex-1 flex-col gap-0.5 hover:[&::-webkit-scrollbar-thumb]:bg-[rgba(120,115,140,.34)] hover:[&::-webkit-scrollbar-track]:bg-[rgba(120,115,140,.08)] -mr-2.5 min-h-0 overflow-x-hidden overflow-y-auto pr-0 [scrollbar-color:transparent_transparent] [scrollbar-width:thin]">
-              {exts.map((e) => (
+              {navExts.map((e) => (
                 <Tooltip key={e.id} content={`${e.name} · v${e.version} · ${STATUS_TIP[e.status]}`}>
                   <button
                     className={`nav-item ${SIDE_NAV} w-full text-left${sel === e.id ? ' active' : ''}`}
