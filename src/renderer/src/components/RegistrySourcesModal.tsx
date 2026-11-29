@@ -78,9 +78,10 @@ export function RegistrySourcesModal({
     const all = sources.find((s) => s.id === 'all')
     onSave([
       ...(all ? [{ ...all }] : []),
-      ...draft.map((s) =>
-        tokens[s.id]?.trim() ? { ...s, tokenTail: tokens[s.id].trim().slice(-4) } : s
-      )
+      ...draft.map((s) => {
+        const token = tokens[s.id]?.trim()
+        return token ? { ...s, token, tokenTail: token.slice(-4) } : s
+      })
     ])
     onClose()
   }

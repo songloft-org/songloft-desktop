@@ -63,6 +63,8 @@ export function registryToStoreExt(entry: RegistryEntry): StoreExt {
     conflictWith: entry.conflictWith,
     homepage: entry.homepage,
     icon: entry.icon,
+    downloadUrl: entry.downloadUrl,
+    sourceUrl: entry.sourceUrl,
     tone: toneOf(entry.entryPath || entry.name)
   }
 }
