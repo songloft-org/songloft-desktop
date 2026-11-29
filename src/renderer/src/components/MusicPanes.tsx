@@ -658,6 +658,17 @@ export function LibraryPane({ active = true }: { active?: boolean }) {
     }
     notify(target ? '已收藏选中的 ' + pickedRows.length + ' 首' : '已取消收藏选中的歌曲')
   }
+  /*
+   * 操作条计数口径（SelectionBar 的 props 约定）：全选模式给**筛选总数**（含未加载的），
+   * 不是已加载行数 —— 不然「已选中全部 30 首」会跟 toast 里「选中全部 40 首」对不上。
+   */
+  const selCount = allPicked
+    ? foldScoped
+      ? folderRows.length
+      : src === 'server'
+        ? serverInf.total
+        : sortedMock.length
+    : pickedRows.length
 
   const acts =
     src === 'local'
@@ -1258,9 +1269,9 @@ export function LibraryPane({ active = true }: { active?: boolean }) {
 
         {/* 多选操作条：≥2 首才出现（单项时行上的按钮 / 右键菜单都够用）；
             sticky 在滚动层（page-keep）底部，滚到哪都钉在窗底（歌单详情同款） */}
-        {pickedRows.length > 1 ? (
+        {pickedRows.length > 1 || (allPicked && selCount > 1) ? (
           <SelectionBar
-            count={pickedRows.length}
+            count={selCount}
             selectAll={allPicked}
             favAll={pickedFavAll}
             onPlay={playPicked}
