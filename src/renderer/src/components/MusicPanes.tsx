@@ -6,7 +6,12 @@ import type { RadioRow } from '@/lib/dataset'
 import { radioToRow, songToRow } from '@/lib/song-row'
 import { formatBytes } from '@/lib/format'
 import { resolveRecentSongs } from '@/lib/recent'
-import { pickLocalFiles, playLocalFileAt, useLocalFiles } from '@/state/useLocalFiles'
+import {
+  pickLocalFiles,
+  playLocalFileAt,
+  useLocalFiles,
+  LOCAL_CONTEXT
+} from '@/state/useLocalFiles'
 import { PLC, PLART, RMI, RMH } from '@/lib/wbui'
 import { gradOf } from '@/lib/grad-of'
 import {
@@ -36,11 +41,20 @@ import { Tooltip } from './ui/Tooltip'
 import { PlaylistMetaModal } from './ui/PlaylistMetaModal'
 import { LibraryList } from './LibraryCore'
 import { PlaylistDetail } from './PlaylistDetail'
-import { DimBrowseView, FolderTreeView, RadioList, dimCount, sortSongs } from './LibraryViews'
+import {
+  DimBrowseView,
+  FolderTreeView,
+  RadioList,
+  dimCount,
+  folderSongsAt,
+  sortSongs
+} from './LibraryViews'
 import { InfiniteFoot, useInfinite, useInfiniteRemote } from '@/lib/infinite'
+import { useSelectAllShortcut } from '@/lib/use-select-all-shortcut'
 import { useDismissOnOutside } from '@/lib/use-dismiss-on-outside'
 import { markFresh, useStaleReload } from '@/lib/stale'
 import { menuKeys, ptRect, useRmenu } from './rmenu'
+import { SelectionBar } from './SelectionBar'
 
 /* 内容页壳：padding 统一由 .normal-body 的父规则给（pt 0 / pb 6px 圆角半高 / px 6.5），
    这里不再重复声明，避免两层规则互相牵制 */
@@ -524,6 +538,138 @@ export function LibraryPane({ active = true }: { active?: boolean }) {
   const inf = src === 'server' ? serverInf : mockInf
   // LibraryList 吃显示行：服务器源 = 派生行（已加载即全部），mock 源 = 内存切片
   const listRows: Song[] = src === 'server' ? serverRows : mockInf.items
+
+  // ── 多选（PlaylistDetail 同款模型：行选中集 + 「全选」一态；列表/缩略图/文件夹三视图共用）──
+  // 生效中的选中集是**推导**而不是快照：allPicked 时 pickedIds 直接含全部已加载行，
+  // 无限滚动往后加载的新行天然在选中范围里（「二次全选后，新加载的歌也保持选中」就是这么成立的）。
+  const [selIds, setSelIds] = useState<Set<string>>(new Set())
+  const [allPicked, setAllPicked] = useState(false)
+  const clearSel = useCallback(() => {
+    setSelIds(new Set())
+    setAllPicked(false)
+  }, [])
+  // 手动点选即退出「全选」模式，选中集以最后一次操作为准（ids 已由库层按行号顺序整理）
+  const handleSelectionChange = useCallback((ids: string[]) => {
+    setAllPicked(false)
+    setSelIds(new Set(ids))
+  }, [])
+  /*
+   * 选中范围的「身份」：数据源 / 子标签 / 隐藏 / 视图口径 / 会话。任一变化，行与选中集
+   * 的对应关系作废，整体清空。视图只分两种口径：flat（列表 ↔ 缩略图，同一份行，选中
+   * 直接沿用——三种视图选中一致就靠这条）与 fold（范围是「当前文件夹」，目录路径进 key，
+   * 进出 fold / 切目录都清）。服务器源的排序是服务端重查（行整个换掉）要清；
+   * 本地排序是纯重排，id 语义仍成立，不清。
+   */
+  const selScopeKey = `${src}:${sub}:${showHidden}:${
+    view === 'fold' ? 'fold:' + path.join('/') : 'flat'
+  }:${src === 'server' ? sortIdx : ''}:${auth.status}:${auth.baseUrl ?? ''}`
+  useEffect(clearSel, [selScopeKey, clearSel])
+
+  // fold 视图的选择范围 = 当前目录自己的歌（不含子目录，与目录树里可见的歌行同源；
+  // 目录不存在时按根目录算，与 FolderTreeView 的兜底同款）
+  const foldScoped = src === 'server' && view === 'fold'
+  const folderRows = useMemo(
+    () => (foldScoped ? folderSongsAt(subFiltered, path, showHidden, sortIdx) : []),
+    [foldScoped, subFiltered, path, showHidden, sortIdx]
+  )
+  const pickedIds = useMemo(
+    () => (allPicked ? new Set((foldScoped ? folderRows : listRows).map((s) => s.id)) : selIds),
+    [allPicked, foldScoped, folderRows, listRows, selIds]
+  )
+  /** 选中集的歌（按可见行序）——播放 / 入队的顺序就是列表顺序 */
+  const pickedRows = useMemo(() => {
+    const pool = foldScoped ? folderRows : listRows
+    return pool.filter((s) => pickedIds.has(s.id))
+  }, [foldScoped, folderRows, listRows, pickedIds])
+  /** 选中集的原始歌（ServerSong 本体）：播放 / 入队要的是歌本身 */
+  const pickedRaw = useMemo(() => {
+    const byId = new Map<string, ServerSong>()
+    if (src === 'server') {
+      for (const s of serverInf.items) byId.set(String(s.id), s)
+    } else {
+      for (const s of localFiles) byId.set(String(s.id), s)
+    }
+    return pickedRows.map((r) => byId.get(r.id)).filter((s): s is ServerSong => s !== undefined)
+  }, [pickedRows, src, serverInf.items, localFiles])
+  const pickedFavAll =
+    src === 'server' && pickedRows.length > 0 && pickedRows.every((s) => favs.has(s.id))
+
+  /*
+   * Ctrl/⌘+A 两段式全选（lib/use-select-all-shortcut，歌单详情同款）：第一击选已加载的
+   * 行，第二击扩到整份筛选（含未加载）—— allPicked 一开，之后分页加载进来的新行自动
+   * 处于选中态。fold 视图的「整份」= 当前文件夹（范围口径，含子树没加载出来的歌：
+   * 先把余下分页拉完，推导再从完整数据里圈当前文件夹）。
+   */
+  useSelectAllShortcut({
+    active: active && (src === 'local' || (src === 'server' && !!client && !(dimBrowse && dim))),
+    loaded: foldScoped ? folderRows.length : inf.loaded,
+    // fold 的 total 也给目录歌数：全加载完（serverInf.done）时 loaded >= total 成立，
+    // 不会多问一次「再按一次」；还有页没拉完时靠 hasMore 走两段式
+    total: foldScoped ? folderRows.length : src === 'server' ? serverInf.total : sortedMock.length,
+    hasMore: foldScoped ? !serverInf.done : !inf.done,
+    onSelectAllRows: () => {
+      setAllPicked(false)
+      setSelIds(new Set((foldScoped ? folderRows : listRows).map((s) => s.id)))
+    },
+    onSelectAllIds: () => {
+      if (!foldScoped) {
+        // 本地曲库整份在内存：mock 分页只是切片，一下就能圈到全部
+        setAllPicked(true)
+        return
+      }
+      return void loadAllServer().then(() => setAllPicked(true))
+    },
+    moreTip: foldScoped ? '再按一次 Ctrl + A 选中当前文件夹的全部歌曲' : undefined,
+    doneTip: foldScoped ? '已选中当前文件夹的全部歌曲' : undefined,
+    tip: (message) => pushToast(message)
+  })
+
+  // ── 多选操作条的动作（播放 / 入队按可见行序；收藏复用本页既有口径）──
+  const playPicked = () => {
+    if (!pickedRaw.length) return
+    const known = new Set(pickedRaw.map((s) => s.id))
+    if (src === 'server') playAt(pickedRaw, 0, serverPlayCtx)
+    else void usePlayer.getState().playSongs(pickedRaw, 0, LOCAL_CONTEXT)
+    // 全选（含未加载）时播放/入队只到手已加载的部分：余下分页后台续拉接进队尾（播放全部同款）
+    if (allPicked && src === 'server' && !serverInf.done) {
+      void (async () => {
+        for (let attempt = 0; attempt < 2; attempt += 1) {
+          const result = await loadAllServer((added) => {
+            const fresh = added.filter((s) => !known.has(s.id))
+            for (const s of fresh) known.add(s.id)
+            if (fresh.length > 0) usePlayer.getState().addToQueue(fresh)
+          })
+          if (result !== 'failed') return
+          await new Promise((resolve) => setTimeout(resolve, 400))
+        }
+        notify('剩余歌曲没有加载完，队列可能不完整 —— 可再播一次')
+      })()
+    }
+    notify('播放选中的 ' + pickedRows.length + ' 首 · 从「' + pickedRows[0].t + '」开始')
+  }
+  const queuePicked = () => {
+    if (!pickedRaw.length) return
+    usePlayer.getState().addToQueue(pickedRaw, 'end')
+    notify('已把选中的 ' + pickedRows.length + ' 首加入播放队列')
+  }
+  const favPicked = () => {
+    const target = !pickedFavAll
+    for (const row of pickedRows) {
+      void usePlaylists.getState().setFavorite(Number(row.id), target)
+    }
+    notify(target ? '已收藏选中的 ' + pickedRows.length + ' 首' : '已取消收藏选中的歌曲')
+  }
+  /*
+   * 操作条计数口径（SelectionBar 的 props 约定）：全选模式给**筛选总数**（含未加载的），
+   * 不是已加载行数 —— 不然「已选中全部 30 首」会跟 toast 里「选中全部 40 首」对不上。
+   */
+  const selCount = allPicked
+    ? foldScoped
+      ? folderRows.length
+      : src === 'server'
+        ? serverInf.total
+        : sortedMock.length
+    : pickedRows.length
 
   const acts =
     src === 'local'
@@ -1009,6 +1155,10 @@ export function LibraryPane({ active = true }: { active?: boolean }) {
               openMap={openFolders}
               showHidden={showHidden}
               current={current}
+              /* 多选与列表/缩略图共用同一份选中集；Ctrl+A 的范围口径是当前文件夹，
+                 目录切换的清空由 selScopeKey 把关（path 在 key 里） */
+              selection={pickedIds}
+              onSelectionChange={handleSelectionChange}
               onPath={setPath}
               onToggle={(p) => setOpenFolders((m) => ({ ...m, [p]: !m[p] }))}
               onSelect={select}
@@ -1092,6 +1242,12 @@ export function LibraryPane({ active = true }: { active?: boolean }) {
                 view={view === 'grid' ? 'grid' : 'list'}
                 current={current}
                 selected={null}
+                selection={pickedIds}
+                /* 单击 / Ctrl / Shift 的选中语义在库层裁决（LibraryList.rowClick）；
+                   手动点选即退出「全选」模式，选中集以最后一次操作为准。
+                   多选模型接管了单击（不再点亮 current 高亮）；起播由双击 / 菜单承担 */
+                onSelectionChange={handleSelectionChange}
+                onSelect={() => undefined}
                 withSrc={src !== 'local'}
                 withAct
                 actKind={src === 'local' ? 'del' : 'fav'}
@@ -1103,7 +1259,6 @@ export function LibraryPane({ active = true }: { active?: boolean }) {
                     extra={src === 'local' ? '拖动文件到窗口可追加' : hiddenTail}
                   />
                 }
-                onSelect={select}
                 onPlay={playRow}
                 onFav={toggleFav}
                 onMore={openMenu}
@@ -1112,6 +1267,20 @@ export function LibraryPane({ active = true }: { active?: boolean }) {
             </>
           )}
         </div>
+
+        {/* 多选操作条：≥2 首才出现（单项时行上的按钮 / 右键菜单都够用）；
+            sticky 在滚动层（page-keep）底部，滚到哪都钉在窗底（歌单详情同款） */}
+        {pickedRows.length > 1 || (allPicked && selCount > 1) ? (
+          <SelectionBar
+            count={selCount}
+            selectAll={allPicked}
+            favAll={pickedFavAll}
+            onPlay={playPicked}
+            onQueue={queuePicked}
+            onFav={src === 'server' ? favPicked : undefined}
+            onClear={clearSel}
+          />
+        ) : null}
       </div>
       {menu && menuSong ? (
         <div

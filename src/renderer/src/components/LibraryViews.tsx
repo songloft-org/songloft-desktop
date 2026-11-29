@@ -6,7 +6,7 @@ import { usePlayer } from '@/state/usePlayer'
 import { usePlaylists } from '@/state/usePlaylists'
 import { Icon } from './ui/Icon'
 import { Tooltip } from './ui/Tooltip'
-import { LibraryList, TrackRow } from './LibraryCore'
+import { LibraryList, TrackRow, useExplorerRowClick } from './LibraryCore'
 
 const FOOT =
   'lt-foot border-line border-t text-ink-3 flex-none text-[9.5px] mt-1 pb-0 pt-1.5 px-1.5'
@@ -130,9 +130,15 @@ type TreeNode = {
 function buildTree(rows: Song[]): TreeNode {
   const root: TreeNode = { name: '', path: '', dirs: {}, order: [], songs: [] }
   rows.forEach((s) => {
+    /*
+     * ★ 末段是文件名，不是目录：歌归属**它所在的文件夹**（原 renderer 按.dirname 分组）。
+     *   不 pop 的话每首歌都套进一个以文件名命名的假目录里，进到专辑一层看到的全是
+     *   「01 - track.flac」目录、一首歌都看不见。p 为空（网络源无文件路径）→ 根目录的歌。
+     */
     const segs = String(s.p || '')
       .split('/')
       .filter(Boolean)
+    segs.pop()
     let node = root
     let acc = ''
     segs.forEach((seg) => {
@@ -162,6 +168,24 @@ function nodeAt(root: TreeNode, segs: string[]) {
   return node || null
 }
 
+/**
+ * 当前目录（path）下的歌 —— 只算这一层自己的歌，不含子目录（与目录树里可见的歌行同源，
+ * 也与 NavBar meta 的计数口径一致）。目录不存在（path 悬空）时按根目录算，
+ * 与 FolderTreeView 的 `const node = cur || root` 兜底同款。
+ *
+ * 消费方：曲库页 fold 视图的选择推导（allPicked 圈「当前文件夹范围」）与 Ctrl+A。
+ */
+export function folderSongsAt(
+  songs: Song[],
+  path: string[],
+  showHidden: boolean,
+  sortIdx: number
+): Song[] {
+  const root = buildTree(songs.filter((s) => showHidden || !s.hid))
+  const node = nodeAt(root, path) || root
+  return sortSongs(node.songs, sortIdx)
+}
+
 function treeStat(node: TreeNode): { songs: number; dirs: number } {
   let songs = node.songs.length
   let dirs = 0
@@ -179,12 +203,21 @@ const FS_SONGS =
 function FolderSongs({
   songs,
   current,
+  selection,
+  onSelectionChange,
   onSelect
 }: {
   songs: Song[]
   current: string | null
+  /** 多选选中集：曲库页三种视图共用同一份（列表/缩略图同源），这里只做展示与行点击 */
+  selection?: ReadonlySet<string> | null
+  /** 选择集变化（fold 视图整树共用同一个回调：选中集在页层，目录范围由页层把关） */
+  onSelectionChange?: (ids: string[], anchor: number | null) => void
+  /** 未启用多选时的单击语义（老行为） */
   onSelect: (id: string) => void
 }) {
+  /* Ctrl/Shift 语义与列表/缩略图同一套（useExplorerRowClick）；锚点按每层目录的歌行记账 */
+  const rowClick = useExplorerRowClick(songs, selection, onSelectionChange, onSelect)
   if (!songs.length) return null
   return (
     <div className={FS_SONGS}>
@@ -195,8 +228,9 @@ function FolderSongs({
           index={i}
           on={current === s.id}
           selected={false}
+          picked={selection?.has(s.id) ?? false}
           withSrc
-          onSelect={onSelect}
+          onSelect={(_, e) => rowClick(i, e)}
         />
       ))}
     </div>
@@ -213,6 +247,8 @@ function FolderNode({
   onToggle,
   onEnter,
   current,
+  selection,
+  onSelectionChange,
   onSelect
 }: {
   node: TreeNode
@@ -221,6 +257,8 @@ function FolderNode({
   onToggle: (path: string) => void
   onEnter: (path: string) => void
   current: string | null
+  selection?: ReadonlySet<string> | null
+  onSelectionChange?: (ids: string[], anchor: number | null) => void
   onSelect: (id: string) => void
 }) {
   const st = treeStat(node)
@@ -269,12 +307,16 @@ function FolderNode({
                   onToggle={onToggle}
                   onEnter={onEnter}
                   current={current}
+                  selection={selection}
+                  onSelectionChange={onSelectionChange}
                   onSelect={onSelect}
                 />
               ))}
             <FolderSongs
               songs={sortSongs(node.songs, sortIdx)}
               current={current}
+              selection={selection}
+              onSelectionChange={onSelectionChange}
               onSelect={onSelect}
             />
           </>
@@ -291,6 +333,8 @@ export function FolderTreeView({
   openMap,
   showHidden,
   current,
+  selection,
+  onSelectionChange,
   onPath,
   onToggle,
   onSelect
@@ -301,6 +345,9 @@ export function FolderTreeView({
   openMap: Record<string, boolean>
   showHidden: boolean
   current: string | null
+  /** 多选选中集（与列表/缩略图共用同一份，见曲库页） */
+  selection?: ReadonlySet<string> | null
+  onSelectionChange?: (ids: string[], anchor: number | null) => void
   onPath: (path: string[]) => void
   onToggle: (path: string) => void
   onSelect: (id: string) => void
@@ -339,12 +386,16 @@ export function FolderTreeView({
                 onToggle={onToggle}
                 onEnter={(p) => onPath(pathArr(p))}
                 current={current}
+                selection={selection}
+                onSelectionChange={onSelectionChange}
                 onSelect={onSelect}
               />
             ))}
           <FolderSongs
             songs={sortSongs(node.songs, sortIdx)}
             current={current}
+            selection={selection}
+            onSelectionChange={onSelectionChange}
             onSelect={onSelect}
           />
         </div>

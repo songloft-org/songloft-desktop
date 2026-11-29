@@ -263,8 +263,8 @@ function PluginWebView({ plugin }: { plugin: JSPlugin }) {
     return () => observer.disconnect()
   }, [])
 
-  const shell =
-    'bg-surface border-line relative h-full min-h-[430px] overflow-hidden rounded-lg border'
+  // 铺满整个内容区：不带圆角/边框（圆角会在四角露出底色，看起来像残留 padding）
+  const shell = 'bg-surface relative h-full min-h-[430px] overflow-hidden'
   if (!src) {
     return (
       <div className={shell} data-render-engine={renderEngine}>
@@ -795,7 +795,11 @@ export function ExtendedMode({
         ) : (
           <div
             className="min-w-0 flex-1"
-            style={{ padding: '18px 18px 20px', background: 'var(--color-surface-2)' }}
+            style={{
+              // 插件页铺满整个内容区，不额外留 padding；只有「插件不可用」的空态才留边距
+              padding: selectedPlugin ? 0 : '18px 18px 20px',
+              background: 'var(--color-surface-2)'
+            }}
           >
             {selectedPlugin ? (
               <PluginWebView plugin={selectedPlugin} />

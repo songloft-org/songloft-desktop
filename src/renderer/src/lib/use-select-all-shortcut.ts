@@ -42,6 +42,14 @@ export interface SelectAllShortcutOptions {
   onSelectAllRows: () => void
   /** 全选**整份筛选结果**（含还没加载出来的部分） */
   onSelectAllIds: () => void | Promise<void>
+  /**
+   * 第一击提示的覆盖文案（默认「再按一次 Ctrl + A 选中全部 N 首」）。
+   * 全选范围不是「整份列表」时覆盖 —— 文件夹视图的范围口径是当前文件夹，
+   * N 就不该拿整份筛选的总数来念。
+   */
+  moreTip?: string
+  /** 二次确认完成提示的覆盖文案（默认「已选中全部 N 首」） */
+  doneTip?: string
   /** 提示出口（全局 toast；「再按一次」的问询与「已选中全部」的结果都从这走） */
   tip: (message: string) => void
 }
@@ -87,7 +95,8 @@ export function useSelectAllShortcut(options: SelectAllShortcutOptions): void {
       if (event.key.toLowerCase() !== 'a' && event.code !== 'KeyA') return
       if (isTypingTarget(event.target)) return
 
-      const { loaded, total, hasMore, onSelectAllRows, onSelectAllIds, tip } = latest.current
+      const { loaded, total, hasMore, onSelectAllRows, onSelectAllIds, moreTip, doneTip, tip } =
+        latest.current
       // 列表还没到 / 空了：没有可选的，连默认行为也不用拦
       if (total === 0) return
 
@@ -110,8 +119,14 @@ export function useSelectAllShortcut(options: SelectAllShortcutOptions): void {
       // 还有没加载的。已经问过一次 → 这一下是「是」：把范围扩到整份筛选
       if (armed.current) {
         disarm()
-        void onSelectAllIds()
-        tip(`已选中全部 ${total} 首`)
+        /*
+         * 完成提示等 onSelectAllIds 收尾再报：曲库文件夹视图的「全选（含未加载）」
+         * 要先 loadAll 再推导，同步报的话 toast 抢在选中真正扩出去之前。
+         * 同步回调走微任务，时序上仍是立即。
+         */
+        void Promise.resolve(onSelectAllIds()).then(() => {
+          tip(doneTip ?? `已选中全部 ${total} 首`)
+        })
         return
       }
 
@@ -122,8 +137,8 @@ export function useSelectAllShortcut(options: SelectAllShortcutOptions): void {
         timer.current = null
         armed.current = false
       }, SELECT_ALL_CONFIRM_TIMEOUT)
-      // 只说「再按一次会选中全部 N 首」：还差多少首是内部账，用户关心的是「全选到哪」
-      tip(`再按一次 Ctrl + A 选中全部 ${total} 首`)
+      // 只说「再按一次会选中全部」：还差多少首是内部账，用户关心的是「全选到哪」
+      tip(moreTip ?? `再按一次 Ctrl + A 选中全部 ${total} 首`)
     }
 
     window.addEventListener('keydown', onKeyDown)
