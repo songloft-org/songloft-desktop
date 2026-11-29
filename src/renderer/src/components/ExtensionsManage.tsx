@@ -419,7 +419,40 @@ export function ExtensionsManage({
         </div>
       )}
 
-      {detail ? <ExtDetailModal ext={detail} onClose={() => setDetailId(null)} /> : null}
+      {detail ? (
+        <ExtDetailModal
+          ext={detail}
+          onClose={() => setDetailId(null)}
+          actions={
+            <>
+              <button className="ext-btn" onClick={() => toggle(detail.id)}>
+                <Icon name="i-switch" />
+                {detail.status === 'active' ? '禁用' : '启用'}
+              </button>
+              <button className="ext-btn" onClick={() => togglePin(detail.id)}>
+                <Icon name="i-pin" />
+                常驻运行
+                {detail.pinned ? <Icon name="i-check" /> : null}
+              </button>
+              <button className="ext-btn" onClick={() => checkUpdate(detail.id)}>
+                <Icon name={detail.update ? 'i-download' : 'i-refresh'} />
+                {detail.update ? `更新至 v${detail.update}` : '检查更新'}
+              </button>
+              {/* 卸载先收起详情，确认弹窗再问一次；真删仍在确认回调里 */}
+              <button
+                className="ext-btn danger"
+                onClick={() => {
+                  setDetailId(null)
+                  uninstall(detail)
+                }}
+              >
+                <Icon name="i-trash" />
+                卸载
+              </button>
+            </>
+          }
+        />
+      ) : null}
       {confirmUninstall ? (
         <ConfirmDialog
           title={`卸载「${confirmUninstall.name}」`}

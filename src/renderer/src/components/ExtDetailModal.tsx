@@ -1,4 +1,4 @@
-import { useEffect } from 'react'
+import { useEffect, type ReactNode } from 'react'
 import { useCloseOnSurfaceChange } from '@/state/useSurfaceClose'
 import { createPortal } from 'react-dom'
 import { permDesc, sensitivePerms, type InstalledExt } from '@/lib/extensions'
@@ -10,8 +10,17 @@ import { Tooltip } from './ui/Tooltip'
  *  顺带收容行内放不下的 meta（许可证 / 最低宿主版本 / 入口 / 更新时间），
  *  描述全文也不再截断。弹窗范式与添加电台（rc-mask / rc-dialog）同一家。
  *  蒙版 portal 到最近 `.win`（= Electron 程序的窗体卡片）：盖住窗体
- *  而非浏览器视口——设计画布上有多个 .win 屏，fixed 会盖到画布其他区域。 */
-export function ExtDetailModal({ ext, onClose }: { ext: InstalledExt; onClose: () => void }) {
+ *  而非浏览器视口——设计画布上有多个 .win 屏，fixed 会盖到画布其他区域。
+ *  actions 是可选的底部操作区：管理页传启停 / 常驻 / 更新 / 卸载，商店详情不传。 */
+export function ExtDetailModal({
+  ext,
+  onClose,
+  actions
+}: {
+  ext: InstalledExt
+  onClose: () => void
+  actions?: ReactNode
+}) {
   // 蒙版 portal 到 .win：切面时自行关闭，避免盖在新界面上
   useCloseOnSurfaceChange(onClose)
   const { ref, host } = useWinHost<HTMLDivElement>()
@@ -72,6 +81,7 @@ export function ExtDetailModal({ ext, onClose }: { ext: InstalledExt; onClose: (
           {ext.renderEngine ? <span className="ext-badge">{ext.renderEngine}</span> : null}
           {ext.update ? <span className="ext-badge accent">可更新 v{ext.update}</span> : null}
           {ext.status === 'error' ? <span className="ext-badge warn">运行异常</span> : null}
+          {ext.status === 'disabled' ? <span className="ext-badge">已禁用</span> : null}
           {ext.pinned ? <span className="ext-badge accent">常驻</span> : null}
         </div>
 
@@ -131,6 +141,11 @@ export function ExtDetailModal({ ext, onClose }: { ext: InstalledExt; onClose: (
               橙色为敏感权限：可触达扩展沙箱之外（网络 / 文件 / 命令执行）
             </span>
           </div>
+        ) : null}
+
+        {/* 操作区由调用方给：与行尾 ⋯ 菜单同一组动作，按钮样式沿用 ext-btn */}
+        {actions ? (
+          <div className="border-line flex flex-wrap gap-1.5 border-t pt-2.5">{actions}</div>
         ) : null}
       </div>
     </div>
