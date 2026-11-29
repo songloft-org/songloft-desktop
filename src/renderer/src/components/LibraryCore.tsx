@@ -1,5 +1,6 @@
-import { useRef, type MouseEvent, type ReactNode } from 'react'
+import { useMemo, useRef, type MouseEvent, type ReactNode } from 'react'
 import type { Song } from '@/lib/data'
+import { explorerSelect } from '@/lib/row-select'
 import { CARD, CV, GF, GM, GS, GS_FLOW, LT, LT_FLOW, RB, ROW } from '@/lib/wbui'
 import { CoverImg } from './ui/CoverImg'
 import { Icon } from './ui/Icon'
@@ -243,6 +244,43 @@ export function TrackCard({
   )
 }
 
+/**
+ * 行点击选中语义的 React 包装（explorerSelect，见 lib/row-select.ts）：
+ * 锚点在 hook 内部记账，回调身份稳定（每次渲染只刷新入参镜像，不重挂监听）。
+ *
+ * 列表/缩略图行（LibraryList）与文件夹视图歌行（FolderSongs）共用，保证三种视图
+ * 的 Ctrl/Shift 语义一致。未传 onSelectionChange 时退回 onSelect 单击语义。
+ */
+export function useExplorerRowClick(
+  songs: Song[],
+  selection: ReadonlySet<string> | null | undefined,
+  onSelectionChange: ((ids: string[], anchor: number | null) => void) | undefined,
+  onSelect?: (id: string, e: MouseEvent<HTMLElement>) => void
+): (index: number, event: MouseEvent<HTMLElement>) => void {
+  const anchorRef = useRef<number | null>(null)
+  const latest = useRef({ songs, selection, onSelectionChange, onSelect })
+  latest.current = { songs, selection, onSelectionChange, onSelect }
+  return useMemo(
+    () =>
+      (index: number, event: MouseEvent<HTMLElement>): void => {
+        const cur = latest.current
+        explorerSelect({
+          songs: cur.songs,
+          selection: cur.selection,
+          anchor: anchorRef.current,
+          index,
+          event,
+          onSelect: cur.onSelect,
+          onChange: cur.onSelectionChange ?? (() => undefined),
+          setAnchor: (i) => {
+            anchorRef.current = i
+          }
+        })
+      },
+    []
+  )
+}
+
 export function LibraryList({
   /** 外滚形态：列表根不自带滚动（滚动交给页面外层容器），见 wbui LT_FLOW */
   flow = false,
@@ -295,9 +333,6 @@ export function LibraryList({
   onMore?: (id: string, e: MouseEvent<HTMLElement>) => void
   onRemove?: (id: string) => void
 }) {
-  /** Shift 连选的锚点：上一次**不带 Shift** 的点击落点（语义同旧 renderer SongTable） */
-  const anchorRef = useRef<number | null>(null)
-
   /*
    * 行点击的选中语义，照 Windows 资源管理器（旧 renderer SongTable.handleRowClick 同口径）：
    *   · 单击                → 只留这一行
@@ -305,50 +340,10 @@ export function LibraryList({
    *   · Shift 单击          → 从锚点到这一行整段替换选择
    *   · Ctrl + Shift 单击   → 把这一段叠到已有选择上，不丢掉原来选的那些
    *
-   * ★ 锚点必须是「上一次不带 Shift 的点击」，不能拿选中集的末项顶替：按住 Shift 先点远处、
-   *   再点近处时，末项口径会把区间越收越小，而 Windows 里区间始终绕同一个锚点伸缩。
-   * ★ 锚点会过期，唯一的情形是列表变短到锚点那一行不再存在（删歌 / 换筛选）。这时当作
-   *   没有锚点、退回单击语义，否则会拿一个越界下标铺出一条几千项的空区间。
-   * ★ 结果一律按行号顺序整理：连点的先后不该决定「播放选中」放出来的顺序。
-   * ★ 未启用多选（不传 onSelectionChange）的调用方走原单击语义，行为不变。
+   * 纯逻辑在 lib/row-select.ts（explorerSelect，带单测）；这里只做 React 侧的锚点记账。
+   * 未启用多选（不传 onSelectionChange）的调用方走原单击语义，行为不变。
    */
-  const rowClick = (index: number, event: MouseEvent<HTMLElement>): void => {
-    const song = songs[index]
-    if (!song) return
-    if (!onSelectionChange) {
-      onSelect(song.id, event)
-      return
-    }
-
-    const additive = event.ctrlKey || event.metaKey
-    const raw = anchorRef.current
-    const anchor = raw != null && raw >= 0 && raw < songs.length ? raw : null
-    const current = selection ? Array.from(selection) : []
-
-    if (event.shiftKey && anchor !== null) {
-      const [from, to] = anchor < index ? [anchor, index] : [index, anchor]
-      const range: string[] = []
-      for (let i = from; i <= to; i += 1) {
-        const s = songs[i]
-        if (s) range.push(s.id)
-      }
-      const next = additive ? Array.from(new Set([...current, ...range])) : range
-      // 锚点不动：接着按 Shift 点，区间还是在同一个锚点上伸缩
-      onSelectionChange(next, anchor)
-      return
-    }
-
-    if (additive) {
-      const has = selection?.has(song.id) ?? false
-      const next = has ? current.filter((id) => id !== song.id) : [...current, song.id]
-      anchorRef.current = index
-      onSelectionChange(next, index)
-      return
-    }
-
-    anchorRef.current = index
-    onSelectionChange([song.id], index)
-  }
+  const rowClick = useExplorerRowClick(songs, selection, onSelectionChange, onSelect)
 
   return view === 'list' ? (
     <div className={flow ? LT_FLOW : LT}>
