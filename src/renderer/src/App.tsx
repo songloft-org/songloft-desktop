@@ -305,11 +305,11 @@ export function App() {
     void usePlaylists.getState().setFavorite(curSong.id, !favoriteIds.has(curSong.id))
   }
 
-  // 首页「随机播放」：/songs/random 拉一批直接起播
+  // 首页「随机播放」：/songs/random 拉 200 首直接起播
   const playRandom = () => {
     const client = useAuth.getState().client
     if (!client) return
-    void getRandomSongs(client, { limit: 20 })
+    void getRandomSongs(client, { limit: 200 })
       .then((res) => {
         if (res.songs.length) {
           return usePlayer.getState().playSongs(res.songs, 0, { type: 'random', key: 'random' })
