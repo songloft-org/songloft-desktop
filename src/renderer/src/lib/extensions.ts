@@ -25,6 +25,8 @@ export type InstalledExt = {
   update?: string
   /** 图标底色：复用封面渐变 g1..g4 */
   tone: 'g1' | 'g2' | 'g3' | 'g4'
+  /** 已装插件图标在后端 static/ 下的相对路径（由 pluginIconPath 拼好），空 = 用首字母头像 */
+  icon?: string
   homepage?: string
   /** 装的来源（官方源 / 社区 / 本地上传）。后端暂无此字段，由 author/homepage 派生 */
   source?: string
@@ -235,8 +237,8 @@ export const installedExts: InstalledExt[] = [
   }
 ]
 
-/** 商店条目的动作档位：未装 / 可更新 / 已装最新 / 入口冲突（判定顺序不可反，冲突优先） */
-export type StoreActionKind = 'install' | 'update' | 'installed' | 'conflict'
+/** 商店条目的动作档位：宿主不兼容 / 入口冲突 / 可更新 / 已装最新 / 未装（判定顺序不可反） */
+export type StoreActionKind = 'install' | 'update' | 'installed' | 'conflict' | 'blocked'
 
 /** 扩展商店条目。installed/hasUpdate/conflict 由后端判，这里 mock 时直接给结论 */
 export type StoreExt = {
@@ -261,6 +263,18 @@ export type StoreExt = {
   sourceUrl?: string
   /** GitHub Stars（仅「GitHub 发现」来源的条目）：tag 右边显示 star 数 */
   stars?: number
+  /** 来源类别：GitHub 发现不是订阅源条目，徽标 / 详情 / 安装都据此分派 */
+  sourceKind?: 'github'
+  /** `owner/repo`：GitHub 卡片上的仓库身份，也是搜索匹配字段之一 */
+  repository?: string
+  /** Release 页面（清单的 homepage 可能为空，用它兜底详情里的「主页」） */
+  releaseUrl?: string
+  /** 仓库数字 id：安装成功后写进 githubInstalls 的凭据 */
+  githubRepoId?: number
+  /** 最低宿主版本（GitHub 清单里有，订阅源条目不给） */
+  minHostVersion?: string
+  /** 宿主版本低于插件要求：按钮禁用，不能让人一路点到失败 */
+  incompatible?: boolean
   /** 权限清单：卡片只展示数量（悬停看明细），完整清单在详情弹窗里看。
    *  与扩展管理同 id 的条目，权限与 installedExts 保持一致 */
   permissions?: string[]

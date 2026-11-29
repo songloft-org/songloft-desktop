@@ -1539,13 +1539,17 @@
   .ext-row.over {
     box-shadow: inset 0 2px 0 var(--color-accent);
   }
-  /* 禁用态整行置灰：内容淡化去色（行内仍可操作，「更多」菜单里重新启用）。
-     类名由 status 派生，store 乐观翻转状态后随重渲染即时同步 */
-  .ext-row.disabled {
+  /* 禁用态置灰：只淡化**行内容**，绝不作用在 .ext-row 自身。
+     ★ filter / opacity 落在行上会分别建立「fixed 后代的包含块」与「层叠上下文」：
+       右键菜单（position: fixed）会按行的盒子而不是视口定位，菜单的 z-index 也被困在
+       行内、被后面的兄弟行盖住（鼠标移到菜单上却高亮下一行）。挪到内容子元素上后，
+       行只是普通 relative 容器，菜单的定位与层级都正常。
+     行内仍可操作（「更多」菜单里重新启用）；类名由 status 派生，store 翻转后同步 */
+  .ext-row.disabled > :not(.ext-menu) {
     filter: grayscale(0.8);
     opacity: 0.55;
   }
-  .ext-row.disabled:hover {
+  .ext-row.disabled:hover > :not(.ext-menu) {
     opacity: 0.75;
   }
   /* GitHub star 徽标：复用 .ext-badge.warn 琥珀配色，这里只补图标排布 */
@@ -1698,9 +1702,16 @@
     height: 30px;
     width: 30px;
   }
+  /* 名称与版本号竖排：名称独占整行宽度，窄卡不再被版本号挤掉一截 */
+  .ext-card-title {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    gap: 1px;
+    min-width: 0;
+  }
   .ext-card-name {
     color: var(--color-ink);
-    flex: 1;
     font-size: 11.5px;
     font-weight: 600;
     min-width: 0;
@@ -1708,11 +1719,10 @@
     text-overflow: ellipsis;
     white-space: nowrap;
   }
-  /* 版本号跟在名称右边：名称过长截断也不挤掉版本（ver 不参与伸缩） */
   .ext-card-ver {
     color: var(--color-ink-3);
-    flex: none;
     font-size: 10px;
+    line-height: 1.2;
   }
   .ext-card-desc {
     color: var(--color-ink-2);

@@ -1,5 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { Switch } from '@headlessui/react'
 import { Icon } from './ui/Icon'
+import { ExtIcon } from './ui/ExtIcon'
 import { permDesc, type InstalledExt } from '@/lib/extensions'
 import { ExtDetailModal } from './ExtDetailModal'
 import { ConfirmDialog } from './ConfirmDialog'
@@ -255,7 +257,7 @@ export function ExtensionsManage({
               >
                 {/* 抓手行首常隐、hover 显形：整行可拖，抓手只是提示 */}
                 <Icon name="i-grip" className="ext-grip" />
-                <span className={`ext-av ${e.tone}`}>{e.name.slice(0, 1)}</span>
+                <ExtIcon icon={e.icon} source="installed" name={e.name} tone={e.tone} />
                 <div className="min-w-0 flex-1">
                   <div className="flex items-center gap-1.5">
                     <Tooltip content={`${e.name} · ${e.entryPath}`}>
@@ -324,24 +326,17 @@ export function ExtensionsManage({
                     })()}
                   </div>
                 </div>
-                {/* 「显示在导航栏」直接亮在行内（高频偏好，原在 ⋯ 菜单里）：
-                    亮 = 以 tab 形态显示在扩展模式标题栏；暗 = 收进「更多扩展」折叠菜单。
-                    作用说明放 tooltip，图标钮共用 ext-icobtn 的 on 态 */}
-                <Tooltip
-                  content={
-                    e.showInNav !== false
-                      ? '已显示在扩展模式标题栏：点击隐藏，收进「更多扩展」菜单'
-                      : '已收进「更多扩展」菜单：点击重新显示在扩展模式标题栏'
-                  }
-                >
-                  <button
-                    className={`ext-icobtn${e.showInNav !== false ? ' on' : ''}`}
-                    aria-label={`在导航栏显示 ${e.name}`}
-                    aria-pressed={e.showInNav !== false}
-                    onClick={() => toggleNav(e.id)}
-                  >
-                    <Icon name="i-puzzle" />
-                  </button>
+                {/* 「显示在导航栏」用开关表达开/关（高频偏好，原在 ⋯ 菜单里）：
+                    开 = 以 tab 形态显示在扩展模式标题栏；关 = 收进「更多扩展」折叠菜单。
+                    停用项始终不进任何入口位，开关一并置灰，避免设了却看不到效果 */}
+                <Tooltip content="显示在导航栏">
+                  <Switch
+                    checked={e.showInNav !== false}
+                    disabled={!enabled}
+                    aria-label={`显示在导航栏：${e.name}`}
+                    onChange={() => toggleNav(e.id)}
+                    className={`switch${e.showInNav !== false ? ' on' : ''}`}
+                  />
                 </Tooltip>
                 {/* ⋯ 菜单收偏好与低频动作：启停也收进来（文案即动作），危险的卸载殿后 */}
                 <Tooltip content="更多操作">
@@ -425,7 +420,40 @@ export function ExtensionsManage({
         </div>
       )}
 
-      {detail ? <ExtDetailModal ext={detail} onClose={() => setDetailId(null)} /> : null}
+      {detail ? (
+        <ExtDetailModal
+          ext={detail}
+          onClose={() => setDetailId(null)}
+          actions={
+            <>
+              <button className="ext-btn" onClick={() => toggle(detail.id)}>
+                <Icon name="i-switch" />
+                {detail.status === 'active' ? '禁用' : '启用'}
+              </button>
+              <button className="ext-btn" onClick={() => togglePin(detail.id)}>
+                <Icon name="i-pin" />
+                常驻运行
+                {detail.pinned ? <Icon name="i-check" /> : null}
+              </button>
+              <button className="ext-btn" onClick={() => checkUpdate(detail.id)}>
+                <Icon name={detail.update ? 'i-download' : 'i-refresh'} />
+                {detail.update ? `更新至 v${detail.update}` : '检查更新'}
+              </button>
+              {/* 卸载先收起详情，确认弹窗再问一次；真删仍在确认回调里 */}
+              <button
+                className="ext-btn danger"
+                onClick={() => {
+                  setDetailId(null)
+                  uninstall(detail)
+                }}
+              >
+                <Icon name="i-trash" />
+                卸载
+              </button>
+            </>
+          }
+        />
+      ) : null}
       {confirmUninstall ? (
         <ConfirmDialog
           title={`卸载「${confirmUninstall.name}」`}
