@@ -62,22 +62,6 @@ function useWide(): boolean {
   return wide
 }
 
-/** 容器宽度实测：宽屏档的歌单列数随实际宽度算，跨断点平滑（8 列 ↔ 6 列…） */
-function useElementWidth<T extends HTMLElement>() {
-  const ref = useRef<T | null>(null)
-  const [width, setWidth] = useState(0)
-  useEffect(() => {
-    const el = ref.current
-    if (!el) return
-    const ro = new ResizeObserver((entries) => {
-      for (const entry of entries) setWidth(entry.contentRect.width)
-    })
-    ro.observe(el)
-    return () => ro.disconnect()
-  }, [])
-  return [ref, width] as const
-}
-
 /** 累计收听时长：一小时以上给小时（一位小数），否则给分钟 */
 function listenDuration(seconds: number): string {
   if (seconds >= 3600) return `${(seconds / 3600).toFixed(1)}h`
@@ -315,10 +299,9 @@ export function HomePane({
         : '连接服务器后，这里会显示你的曲库概览'
       : `本地歌曲 ${stats.total_songs} · 歌单 ${plCount} · 收藏 ${favCount} · 累计收听 ${listenDuration(stats.total_duration)}`
 
-  // 宽屏档歌单列数按实测宽度算（卡 ~200px + 14px 列距），两行收满；窄档固定 4 列
-  const [plGridRef, plGridW] = useElementWidth<HTMLDivElement>()
-  const wideCols = plGridW > 0 ? Math.max(4, Math.floor((plGridW + 14) / 214)) : 6
-  const plLimit = wide ? wideCols * 2 - 1 : 7
+  // 歌单卡固定宽度：窄档 160px、宽屏档 200px（auto-fill 定宽列，列数随宽度自然增减，
+  // 卡片本身不随窗口大小缩放）；显示条数给足两行上限，多余列自然留白
+  const plLimit = wide ? 15 : 7
 
   /* ── 共用渲染片段（compact / wide 两态复用，只换容器与数量）────────────── */
 
@@ -629,10 +612,8 @@ export function HomePane({
           <section className="flex min-w-0 flex-none flex-col">
             {playlistHead}
             <div
-              ref={plGridRef}
               data-wide-grid
-              className="grid gap-x-3.5 gap-y-3 min-w-0"
-              style={{ gridTemplateColumns: `repeat(${wideCols}, minmax(0, 1fr))` }}
+              className="grid flex-none grid-cols-[repeat(auto-fill,200px)] gap-x-3.5 gap-y-3 min-w-0"
             >
               {plCards(plLimit)}
             </div>
