@@ -440,9 +440,10 @@ export function PlaylistDetail({
   }
 
   return (
-    /* 滚动层=详情根（与曲库同款外滚形态）：根撑满 page-keep，右缘即窗缘，
-         挂 .lib-outer 复用窗缘滚动条样式组；内容（头部/工具栏/列表/页脚）自然长高，
-         由本层统一滚——列表根用 flow 形态不再自带滚动（见 LibraryList 的 flow 注释）。 */
+    /* 滚动层=详情根（与曲库同款外滚形态）：根撑满 page-keep，右缘即内容列右缘
+         （宽窗时随 1280px 护栏列居中），挂 .lib-outer 复用同款滚动条样式组；
+         内容（头部/工具栏/列表/页脚）自然长高，由本层统一滚——列表根用 flow 形态
+         不再自带滚动（见 LibraryList 的 flow 注释）。 */
     <div
       ref={paneRef}
       className="content on lib-outer flex-1 overflow-x-hidden overflow-y-auto relative px-7.5 py-6.5"

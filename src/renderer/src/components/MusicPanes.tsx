@@ -50,7 +50,8 @@ const CONTENT = 'content on gap-3.5 flex-1 overflow-hidden relative'
 const LIST_CONTENT = 'content on gap-3.5 min-h-full relative'
 
 /** 列表页内容容器：App.tsx 的 page-keep（挂 .lib-outer）是唯一滚动层，
- *  滚动条贴住窗体右缘（page-keep 右缘即窗缘，不再需要 -mr/pr 吃 .content 的 px-6.5）；
+ *  滚动条贴住内容列右缘（page-keep 右缘即 1280px 护栏列右缘，宽窗时随内容列居中，
+ *  不再需要 -mr/pr 吃 .content 的 px-6.5）；
  *  这里 flex-1 撑满内容壳，数据多于视口时随内容一起长高。
  *  列表模式表头吸顶由 .lt 的 lt-head sticky top-0 对 page-keep 生效。 */
 const PAGE_SCROLL = 'flex-1 flex flex-col gap-3.5 relative'

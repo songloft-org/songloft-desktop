@@ -384,6 +384,12 @@ html[data-form='mini'] body {
  */
 .page-keep {
   min-width: 0;
+  /* 音乐模式内容页统一宽度护栏：宽窗时内容列封顶 1280px，auto 外边距吃掉
+     侧栏右侧的剩余空间 → 内容列居中；窄窗仍随 flex-1 自适应。
+     设置页自身另有 819px 护栏，会在这条 1280px 列里再居中一层。 */
+  width: 100%;
+  max-width: 1280px;
+  margin-inline: auto;
 }
 
 .page-keep[data-hidden='true'] {
