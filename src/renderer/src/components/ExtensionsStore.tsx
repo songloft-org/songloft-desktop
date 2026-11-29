@@ -18,9 +18,11 @@ import { mergeStoreEntries } from '@/lib/store-merge'
 import { GITHUB_DISCOVERY_NAME } from '@shared/ipc'
 import {
   discoveryInstallState,
+  discoveryRowKey,
   matchesDiscoveryCardKeyword,
+  matchesDiscoveryKeyword,
   rankDiscoveryPlugins,
-  type GithubDiscoveryPage
+  type GithubDiscoveryPlugin
 } from '@shared/github-discovery'
 import {
   getPluginRegistries,
@@ -243,7 +245,10 @@ export function ExtensionsStore({ onBack }: { onBack: () => void }) {
   const [githubToken, setGithubToken] = useState('')
   const [githubProxy, setGithubProxyValue] = useState('')
   const [githubNote, setGithubNote] = useState('')
-  const [githubMatches, setGithubMatches] = useState<StoreExt[]>([])
+  /** 已核对过的 GitHub 条目（原始模型）：无关键词浏览建立，搜索时在本地按清单身份再比一遍。
+   *  GitHub 的仓库搜索只认仓库名/描述/README，认不出清单里的插件名 —— 没有这份集合，
+   *  照卡片上的名字搜就一个都搜不到。 */
+  const [knownGithub, setKnownGithub] = useState<GithubDiscoveryPlugin[]>([])
   /** 订阅源那一半的分页列表。GitHub 结果单独存，合并只在渲染时算 —— 这样翻页不会把
    *  GitHub 那一截顶到第二页中间，它始终是整个列表的末尾 */
   const [registryEntries, setRegistryEntries] = useState<StoreExt[]>([])
@@ -286,18 +291,22 @@ export function ExtensionsStore({ onBack }: { onBack: () => void }) {
   const sourceUrl = isGithub || isAll ? '' : (activeSource.url ?? '')
   const sourceToken = isGithub || isAll ? '' : (activeSource.token ?? '')
 
-  /** 两处来源并成一个列表：订阅源按后端原序在前，GitHub 去重后接在末尾 */
-  const { entries, githubCount } = useMemo(
-    () => mergeStoreEntries(registryEntries, githubMatches),
-    [registryEntries, githubMatches]
-  )
-  const total = registryTotal + githubCount
-
-  /** 核对过的发现结果：本地再按卡片上写着的字段比一遍，并按名字命中 / stars / 更新排序 */
-  const discoveryRows = useCallback(
-    (result: GithubDiscoveryPage, term: string): StoreExt[] =>
-      rankDiscoveryPlugins(result.plugins, term)
-        .filter((plugin) => !term || matchesDiscoveryCardKeyword(plugin, term))
+  /** 核对过的发现条目 → 卡片。'card' 用于复核 GitHub 自己搜出来的那批（按卡片上写着的字，
+   *  去掉只在 README 里提到关键词的仓库）；'identity' 用于本地已知集合，只比插件名 /
+   *  入口 / 作者 / owner-repo —— 描述是一整段话，拿它搜已知集合几乎什么都能命中。 */
+  const toStoreRows = useCallback(
+    (
+      plugins: readonly GithubDiscoveryPlugin[],
+      term: string,
+      match: 'card' | 'identity'
+    ): StoreExt[] =>
+      rankDiscoveryPlugins(plugins, term)
+        .filter((plugin) => {
+          if (!term) return true
+          return match === 'card'
+            ? matchesDiscoveryCardKeyword(plugin, term)
+            : matchesDiscoveryKeyword(plugin, term)
+        })
         .map((plugin) =>
           discoveryToStoreExt(
             plugin,
@@ -311,6 +320,20 @@ export function ExtensionsStore({ onBack }: { onBack: () => void }) {
         ),
     [installed, backendVersion, githubInstalls]
   )
+
+  /** 「全部订阅源」里的 GitHub 那一截：无关键词 = 浏览已知第一页；有关键词 = 在已知集合
+   *  里按清单身份本地匹配。GitHub 那边搜到的新条目由旁路请求补进 knownGithub。 */
+  const githubMatches = useMemo(
+    () => (isAll ? toStoreRows(knownGithub, search, search ? 'identity' : 'card') : []),
+    [isAll, search, knownGithub, toStoreRows]
+  )
+
+  /** 两处来源并成一个列表：订阅源按后端原序在前，GitHub 去重后接在末尾 */
+  const { entries, githubCount } = useMemo(
+    () => mergeStoreEntries(registryEntries, githubMatches),
+    [registryEntries, githubMatches]
+  )
+  const total = registryTotal + githubCount
 
   /** 拉取一页。append=false 先清空（搜索/换源/刷新），append=true 追加下一页 */
   const loadPage = useCallback(
@@ -344,7 +367,7 @@ export function ExtensionsStore({ onBack }: { onBack: () => void }) {
             setGithubNote('')
             return
           }
-          const rows = discoveryRows(res.page, search)
+          const rows = toStoreRows(res.page.plugins, search, 'card')
           const next = append ? [...entriesRef.current, ...rows] : rows
           entriesRef.current = next
           setRegistryEntries(next)
@@ -392,7 +415,7 @@ export function ExtensionsStore({ onBack }: { onBack: () => void }) {
       githubProxy,
       githubToken,
       discoverGithub,
-      discoveryRows
+      toStoreRows
     ]
   )
 
@@ -447,12 +470,14 @@ export function ExtensionsStore({ onBack }: { onBack: () => void }) {
     void loadPage(1)
   }, [client, sourceId, search, loadPage])
 
-  // 「全部订阅源」无论有没有关键词都要包含 GitHub 发现：结果去重后并入同一列表末尾。
-  // 不带关键词时 discoverySearchQuery 就是 topic:songloft-plugin，等于浏览社区目录的第一页；
+  // 「全部订阅源」无论有没有关键词都要问 GitHub：把核对过的条目累积进已知集合，
+  // 搜索时就能在本地按**清单里的插件名 / 入口 / 作者 / owner-repo**再匹配一遍 ——
+  // GitHub 的仓库搜索只认仓库名/描述/README，照卡片上的名字搜它一句都匹配不上。
+  // 请求失败不清空已知集合：本地命中照样能出现在结果里（匿名限流时尤其重要）。
   // 被订阅源开关关掉时这一档不参与聚合（单独选中「GitHub 发现」仍可看）。
   useEffect(() => {
     if (!isAll || !client || !githubEnabled) {
-      setGithubMatches([])
+      setKnownGithub([])
       return
     }
     let alive = true
@@ -463,21 +488,17 @@ export function ExtensionsStore({ onBack }: { onBack: () => void }) {
       token: githubToken,
       force: false
     }).then((res) => {
-      if (alive) setGithubMatches(res.ok ? discoveryRows(res.page, search) : [])
+      if (!alive || !res.ok) return
+      const fresh = rankDiscoveryPlugins(res.page.plugins, search)
+      setKnownGithub((prev) => {
+        const seen = new Set(prev.map(discoveryRowKey))
+        return [...prev, ...fresh.filter((p) => !seen.has(discoveryRowKey(p)))]
+      })
     })
     return () => {
       alive = false
     }
-  }, [
-    isAll,
-    search,
-    client,
-    githubEnabled,
-    githubProxy,
-    githubToken,
-    discoverGithubSide,
-    discoveryRows
-  ])
+  }, [isAll, search, client, githubEnabled, githubProxy, githubToken, discoverGithubSide])
 
   const sentinelRef = useRef<HTMLDivElement>(null)
   useEffect(() => {
