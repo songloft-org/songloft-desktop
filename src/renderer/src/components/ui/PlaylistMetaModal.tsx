@@ -14,11 +14,9 @@ const IN_CLS =
 
 const HINT_CLS = 'rc-hint [&.err]:text-[#C8625C] text-ink-3 text-micro leading-[1.45]'
 
-const BTN_SOFT_CLS =
-  'btn-soft [&_.icon]:h-3 [&_.icon]:w-3 items-center bg-surface border-line border-solid border text-ink-2 flex duration-150 flex-none text-label gap-1.5 hover:bg-accent-soft hover:border-accent hover:text-accent px-3 py-[5px] rounded-pill transition-all'
+const BTN_SOFT_CLS = 'btn-soft'
 
-const BTN_SOLID_CLS =
-  'btn-solid [&_.icon]:h-3 [&_.icon]:w-3 items-center bg-accent border-transparent border-solid border text-white flex duration-150 flex-none text-label gap-1.5 hover:brightness-[1.07] px-3 py-[5px] rounded-pill shadow-accent transition-all'
+const BTN_SOLID_CLS = 'btn-solid'
 
 export type PlaylistMetaModalProps = {
   /** create = 新建歌单；edit = 编辑歌单信息（标题与保存按钮文案、初始值跟随切换） */

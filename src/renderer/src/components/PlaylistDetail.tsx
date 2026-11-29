@@ -46,10 +46,8 @@ const SORTS: [string, string][] = [
 const DD_ITEM =
   'dd-item [&.on]:bg-accent-soft [&.on]:font-semibold [&.on]:text-accent [&.on_.ck]:opacity-100 [&.on_.hint]:opacity-72 [&.on_.hint]:text-accent [&_.ck]:flex-none [&_.ck]:h-[11px] [&_.ck]:opacity-0 [&_.ck]:text-accent [&_.ck]:w-[11px] [&_.hint]:flex-none [&_.hint]:tabular-nums [&_.hint]:text-[9px] [&_.hint]:text-ink-3 [&_.nm]:flex-1 [&_.nm]:min-w-0 [&_.nm]:overflow-hidden [&_.nm]:text-ellipsis [&_.nm]:whitespace-nowrap duration-[100ms] flex gap-1.5 hover:bg-surface-2 hover:text-ink items-center pb-[5px] pl-1.5 pr-2 pt-[5px] rounded-md text-label text-ink-2 text-left transition-all w-full'
 
-const BTN_SOLID =
-  'btn-solid [&_.icon]:h-3 [&_.icon]:w-3 items-center bg-accent border-transparent border-solid border flex duration-150 flex-none gap-1.5 hover:brightness-[1.07] px-3 py-[5px] rounded-pill shadow-accent text-label text-white transition-all'
-const BTN_SOFT =
-  'btn-soft [&_.icon]:h-3 [&_.icon]:w-3 items-center bg-surface-2 border-line border-solid border flex duration-150 flex-none gap-1.5 hover:border-accent hover:text-accent px-3 py-[5px] rounded-pill text-label text-ink-2 transition-all'
+const BTN_SOLID = 'btn-solid'
+const BTN_SOFT = 'btn-soft bg-surface-2'
 const LNK =
   'lnk [&.icobtn.on]:bg-accent-soft [&.icobtn.on]:text-accent [&.icobtn.on_.icon]:text-accent [&.icobtn]:px-1.5 [&.icobtn]:py-[3px] [&.icobtn_.icon]:h-[13px] [&.icobtn_.icon]:w-[13px] [&:hover_.icon]:text-accent [&_.icon]:duration-[120ms] [&_.icon]:h-3 [&_.icon]:text-ink-3 [&_.icon]:transition-all [&_.icon]:w-3 items-center flex duration-[120ms] gap-[5px] hover:bg-surface-2 hover:text-ink px-[7px] py-[3px] rounded-[5px] text-[10px] text-ink-2 transition-all whitespace-nowrap'
 const VSW =
@@ -806,15 +804,11 @@ export function PlaylistDetail({
             </div>
 
             <div className="rc-f [&_.btn-soft]:px-[13px] [&_.btn-soft]:py-[5px] [&_.btn-solid]:px-[13px] [&_.btn-solid]:py-[5px] items-center flex gap-1.5 justify-end mt-[3px]">
-              <button
-                ref={delCancelRef}
-                className="btn-soft [&_.icon]:h-3 [&_.icon]:w-3 items-center bg-surface border-line border-solid border text-ink-2 flex duration-150 flex-none text-label gap-1.5 hover:bg-accent-soft hover:border-accent hover:text-accent px-3 py-[5px] rounded-pill transition-all"
-                onClick={() => setDelOpen(false)}
-              >
+              <button ref={delCancelRef} className="btn-soft" onClick={() => setDelOpen(false)}>
                 取消
               </button>
               <button
-                className="btn-solid cf-ok [&_.icon]:h-3 [&_.icon]:w-3 items-center bg-[#C8625C] border-transparent border-solid border text-white flex duration-150 flex-none text-label gap-1.5 hover:brightness-[1.07] px-3 py-[5px] rounded-pill shadow-[0_2px_6px_rgba(200,98,92,.3)] transition-all"
+                className="btn-solid cf-ok bg-[#C8625C] shadow-[0_2px_6px_rgba(200,98,92,.3)]"
                 onClick={() => {
                   setDelOpen(false)
                   onDelete()

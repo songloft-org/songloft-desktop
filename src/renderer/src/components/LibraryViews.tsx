@@ -11,7 +11,7 @@ import { LibraryList, TrackRow, useExplorerRowClick } from './LibraryCore'
 
 const FOOT = 'lt-foot border-line border-t text-ink-3 flex-none text-micro mt-1 pb-0 pt-1.5 px-1.5'
 const LIB_SCROLL =
- 'lib-scroll [&.gs]:grid [&.gs]:gap-x-2 [&.gs]:gap-y-2.5 flex flex-1 flex-col gap-[1px] pr-0.5 '
+  'lib-scroll [&.gs]:grid [&.gs]:gap-x-2 [&.gs]:gap-y-2.5 flex flex-1 flex-col gap-[1px] pr-0.5 '
 
 const FNAV_UP =
   'fnav-up [&.is-root]:opacity-30 [&.is-root]:pointer-events-none [&_.icon]:h-[11px] [&_.icon]:w-[11px] bg-surface border-line border-solid border text-ink-3 grid duration-[120ms] flex-none h-[19px] hover:border-accent hover:text-accent place-items-center rounded-[5px] transition-all w-[19px]'

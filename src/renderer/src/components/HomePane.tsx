@@ -511,7 +511,7 @@ export function HomePane({
           <span className="text-ink-3 truncate text-label">{statSub}</span>
         </div>
         <button
-          className="btn-soft [&_.icon]:h-3 [&_.icon]:w-3 bg-accent items-center flex duration-150 flex-none text-label gap-1.5 text-white px-3 py-[5px] rounded-pill transition-all hover:bg-accent-strong border border-solid border-transparent shadow-accent"
+          className="btn-soft bg-accent text-white hover:bg-accent-strong border-transparent shadow-accent"
           onClick={onRandom}
         >
           <Icon name="i-shuffle" />

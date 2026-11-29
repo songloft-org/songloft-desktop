@@ -754,7 +754,7 @@ function ClientUpdateModal({
                 {formatBytes(progress?.received ?? 0)}
                 {progress && progress.total > 0 ? ` / ${formatBytes(progress.total)}` : ''}
               </span>
-              <button className="btn-soft sm flex-none" onClick={cancel}>
+              <button className="btn-soft sm" onClick={cancel}>
                 取消
               </button>
             </div>

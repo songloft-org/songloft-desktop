@@ -263,14 +263,11 @@ function AddRadioModal({
         </div>
 
         <div className="rc-f [&_.btn-soft]:px-[13px] [&_.btn-soft]:py-[5px] [&_.btn-solid.is-off]:pointer-events-auto [&_.btn-solid]:px-[13px] [&_.btn-solid]:py-[5px] items-center flex gap-1.5 justify-end mt-[3px]">
-          <button
-            className="btn-soft [&_.icon]:h-3 [&_.icon]:w-3 items-center bg-surface border-line border-solid border text-ink-2 flex duration-150 flex-none text-label gap-1.5 hover:bg-accent-soft hover:border-accent hover:text-accent px-3 py-[5px] rounded-pill transition-all"
-            onClick={onClose}
-          >
+          <button className="btn-soft" onClick={onClose}>
             取消
           </button>
           <button
-            className={`btn-solid [&.is-off]:opacity-42 [&.is-off]:pointer-events-none [&.is-off]:shadow-[none] [&_.icon]:h-3 [&_.icon]:w-3 items-center bg-accent border-transparent border-solid border text-white flex duration-150 flex-none text-label gap-1.5 hover:brightness-[1.07] px-3 py-[5px] rounded-pill shadow-accent transition-all${url.trim() ? '' : ' is-off'}`}
+            className={`btn-solid transition-all${url.trim() ? '' : ' is-off'}`}
             onClick={submit}
           >
             <Icon name="i-plus" />
@@ -952,10 +949,7 @@ export function LibraryPane({ active = true }: { active?: boolean }) {
               <button
                 key={a.text}
                 className={
-                  (a.solid
-                    ? 'btn-solid [&.is-off]:opacity-42 [&.is-off]:pointer-events-none [&.is-off]:shadow-[none] [&_.icon]:h-3 [&_.icon]:w-3 items-center bg-accent border-transparent border-solid border text-white flex duration-150 flex-none text-label gap-1.5 hover:brightness-[1.07] px-3 py-[5px] rounded-pill shadow-accent transition-all'
-                    : 'btn-soft [&_.icon]:h-3 [&_.icon]:w-3 items-center bg-surface border-line border-solid border text-ink-2 flex duration-150 flex-none text-label gap-1.5 hover:bg-accent-soft hover:border-accent hover:text-accent px-3 py-[5px] rounded-pill transition-all') +
-                  (a.solid && localEmpty ? ' is-off' : '')
+                  (a.solid ? 'btn-solid' : 'btn-soft') + (a.solid && localEmpty ? ' is-off' : '')
                 }
                 onClick={() => actClick(a.text)}
               >
@@ -1184,10 +1178,7 @@ export function LibraryPane({ active = true }: { active?: boolean }) {
               <Icon name="i-folder" />
               <b>列表是空的</b>
               <span>打开文件，或把文件夹直接拖进窗口</span>
-              <button
-                className="btn-solid [&.is-off]:opacity-42 [&.is-off]:pointer-events-none [&.is-off]:shadow-[none] [&_.icon]:h-3 [&_.icon]:w-3 items-center bg-accent border-transparent border-solid border text-white flex duration-150 flex-none text-label gap-1.5 hover:brightness-[1.07] px-3 py-[5px] rounded-pill shadow-accent transition-all"
-                onClick={() => actClick('打开文件…')}
-              >
+              <button className="btn-solid" onClick={() => actClick('打开文件…')}>
                 <Icon name="i-folder" />
                 打开文件…
               </button>
@@ -1209,10 +1200,7 @@ export function LibraryPane({ active = true }: { active?: boolean }) {
               <Icon name="i-disc" />
               <b>加载失败</b>
               <span>服务器没有按时响应（后端负载过高或网络不稳时会出现）</span>
-              <button
-                className="btn-solid [&.is-off]:opacity-42 [&.is-off]:pointer-events-none [&.is-off]:shadow-[none] [&_.icon]:h-3 [&_.icon]:w-3 items-center bg-accent border-transparent border-solid border text-white flex duration-150 flex-none text-label gap-1.5 hover:brightness-[1.07] px-3 py-[5px] rounded-pill shadow-accent transition-all"
-                onClick={() => refreshServer()}
-              >
+              <button className="btn-solid" onClick={() => refreshServer()}>
                 <Icon name="i-refresh" />
                 重试
               </button>
@@ -1432,15 +1420,11 @@ export function LibraryPane({ active = true }: { active?: boolean }) {
             ) : null}
 
             <div className="rc-f [&_.btn-soft]:px-[13px] [&_.btn-soft]:py-[5px] [&_.btn-solid.is-off]:pointer-events-auto [&_.btn-solid]:px-[13px] [&_.btn-solid]:py-[5px] items-center flex gap-1.5 justify-end mt-[3px]">
-              <button
-                ref={delCancelRef}
-                className="btn-soft [&_.icon]:h-3 [&_.icon]:w-3 items-center bg-surface border-line border-solid border text-ink-2 flex duration-150 flex-none text-label gap-1.5 hover:bg-accent-soft hover:border-accent hover:text-accent px-3 py-[5px] rounded-pill transition-all"
-                onClick={() => setDelCtx(null)}
-              >
+              <button ref={delCancelRef} className="btn-soft" onClick={() => setDelCtx(null)}>
                 取消
               </button>
               <button
-                className="btn-solid cf-ok [&.is-off]:opacity-42 [&.is-off]:pointer-events-none [&.is-off]:shadow-[none] [&_.icon]:h-3 [&_.icon]:w-3 items-center bg-[#C8625C] border-transparent border-solid border text-white flex duration-150 flex-none text-label gap-1.5 hover:brightness-[1.07] px-3 py-[5px] rounded-pill shadow-[0_2px_6px_rgba(200,98,92,.3)] transition-all"
+                className="btn-solid cf-ok bg-[#C8625C] shadow-[0_2px_6px_rgba(200,98,92,.3)]"
                 onClick={() => {
                   const id = delSong.id
                   const w = wipe && delWipeable
@@ -1718,7 +1702,7 @@ export function PlaylistsPane({
           </div>
           <div className="vh-acts items-center flex flex-none gap-2">
             <button
-              className="btn-soft [&_.icon]:h-3 [&_.icon]:w-3 items-center bg-surface-2 border-line border-solid border text-ink-2 flex text-label gap-1.5 px-3 py-[5px] rounded-pill"
+              className="btn-soft bg-surface-2"
               onClick={refresh}
               disabled={authStatus !== 'authenticated'}
             >
@@ -1726,7 +1710,7 @@ export function PlaylistsPane({
               {loading ? '刷新中…' : '刷新'}
             </button>
             <button
-              className="btn-solid [&_.icon]:h-3 [&_.icon]:w-3 items-center bg-accent text-white flex text-label gap-1.5 px-3 py-[5px] rounded-pill"
+              className="btn-solid"
               onClick={() => setCreating(true)}
               disabled={authStatus !== 'authenticated'}
             >
@@ -1984,14 +1968,11 @@ export function PlaylistsPane({
               }}
             />
             <div className="rc-f [&_.btn-soft]:px-[13px] [&_.btn-soft]:py-[5px] [&_.btn-solid]:px-[13px] [&_.btn-solid]:py-[5px] items-center flex gap-1.5 justify-end mt-[3px]">
-              <button
-                className="btn-soft [&_.icon]:h-3 [&_.icon]:w-3 items-center bg-surface border-line border-solid border text-ink-2 flex duration-150 flex-none text-label gap-1.5 hover:bg-accent-soft hover:border-accent hover:text-accent px-3 py-[5px] rounded-pill transition-all"
-                onClick={() => setRenaming(null)}
-              >
+              <button className="btn-soft" onClick={() => setRenaming(null)}>
                 取消
               </button>
               <button
-                className="btn-solid [&_.icon]:h-3 [&_.icon]:w-3 items-center bg-accent text-white flex duration-150 flex-none text-label gap-1.5 px-3 py-[5px] rounded-pill transition-all disabled:opacity-40"
+                className="btn-solid disabled:opacity-40"
                 disabled={!renameDraft.trim()}
                 onClick={handleRename}
               >
@@ -2055,13 +2036,13 @@ export function PlaylistsPane({
                   <div className="rc-f [&_.btn-soft]:px-[13px] [&_.btn-soft]:py-[5px] [&_.btn-solid]:px-[13px] [&_.btn-solid]:py-[5px] items-center flex gap-1.5 justify-end mt-[3px]">
                     <button
                       ref={plDelCancelRef}
-                      className="btn-soft [&_.icon]:h-3 [&_.icon]:w-3 items-center bg-surface border-line border-solid border text-ink-2 flex duration-150 flex-none text-label gap-1.5 hover:bg-accent-soft hover:border-accent hover:text-accent px-3 py-[5px] rounded-pill transition-all"
+                      className="btn-soft"
                       onClick={() => setDelReq(null)}
                     >
                       取消
                     </button>
                     <button
-                      className="btn-solid cf-ok [&_.icon]:h-3 [&_.icon]:w-3 items-center bg-[#C8625C] border-transparent border-solid border text-white flex duration-150 flex-none text-label gap-1.5 hover:brightness-[1.07] px-3 py-[5px] rounded-pill shadow-[0_2px_6px_rgba(200,98,92,.3)] transition-all"
+                      className="btn-solid cf-ok bg-[#C8625C] shadow-[0_2px_6px_rgba(200,98,92,.3)]"
                       onClick={() => doDeletePl(delReq)}
                     >
                       删除
@@ -2397,11 +2378,7 @@ export function LikedPane({ active = true }: { active?: boolean }) {
             {acts.map((a) => (
               <button
                 key={a.text}
-                className={
-                  a.solid
-                    ? 'btn-solid [&_.icon]:h-3 [&_.icon]:w-3 items-center bg-accent border-transparent border-solid border text-white flex duration-150 flex-none text-label gap-1.5 hover:brightness-[1.07] px-3 py-[5px] rounded-pill shadow-accent transition-all'
-                    : 'btn-soft [&_.icon]:h-3 [&_.icon]:w-3 items-center bg-surface border-line border-solid border text-ink-2 flex duration-150 flex-none text-label gap-1.5 hover:bg-accent-soft hover:border-accent hover:text-accent px-3 py-[5px] rounded-pill transition-all'
-                }
+                className={a.solid ? 'btn-solid' : 'btn-soft'}
                 onClick={
                   a.text === '添加电台'
                     ? () => setRadOpen(true)
@@ -2779,15 +2756,11 @@ export function LikedPane({ active = true }: { active?: boolean }) {
             ) : null}
 
             <div className="rc-f [&_.btn-soft]:px-[13px] [&_.btn-soft]:py-[5px] [&_.btn-solid.is-off]:pointer-events-auto [&_.btn-solid]:px-[13px] [&_.btn-solid]:py-[5px] items-center flex gap-1.5 justify-end mt-[3px]">
-              <button
-                ref={delCancelRef}
-                className="btn-soft [&_.icon]:h-3 [&_.icon]:w-3 items-center bg-surface border-line border-solid border text-ink-2 flex duration-150 flex-none text-label gap-1.5 hover:bg-accent-soft hover:border-accent hover:text-accent px-3 py-[5px] rounded-pill transition-all"
-                onClick={() => setDelCtx(null)}
-              >
+              <button ref={delCancelRef} className="btn-soft" onClick={() => setDelCtx(null)}>
                 取消
               </button>
               <button
-                className="btn-solid cf-ok [&.is-off]:opacity-42 [&.is-off]:pointer-events-none [&.is-off]:shadow-[none] [&_.icon]:h-3 [&_.icon]:w-3 items-center bg-[#C8625C] border-transparent border-solid border text-white flex duration-150 flex-none text-label gap-1.5 hover:brightness-[1.07] px-3 py-[5px] rounded-pill shadow-[0_2px_6px_rgba(200,98,92,.3)] transition-all"
+                className="btn-solid cf-ok bg-[#C8625C] shadow-[0_2px_6px_rgba(200,98,92,.3)]"
                 onClick={() => {
                   const id = delSong.id
                   const w = wipe && delWipeable
@@ -2996,10 +2969,7 @@ export function RecentPane({ active = true }: { active?: boolean }) {
                 <Icon name="i-refresh" />
               </button>
             </Tooltip>
-            <button
-              className="btn-soft [&_.icon]:h-3 [&_.icon]:w-3 items-center bg-surface border-line border-solid border text-ink-2 flex duration-150 flex-none text-label gap-1.5 hover:bg-accent-soft hover:border-accent hover:text-accent px-3 py-[5px] rounded-pill transition-all"
-              onClick={clearRecent}
-            >
+            <button className="btn-soft" onClick={clearRecent}>
               清空记录
             </button>
           </div>
