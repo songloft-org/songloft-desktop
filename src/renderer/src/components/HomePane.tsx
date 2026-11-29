@@ -368,7 +368,8 @@ export function HomePane({
     </>
   )
 
-  const artistCell = (f: SongFacet, size: number) => (
+  /** 常听歌手圆头像：固定 56px（单列下 64px 偏大，与缩略卡 110px 不成比例） */
+  const artistCell = (f: SongFacet) => (
     <div
       key={f.value}
       className="arcell min-w-0 flex-none cursor-pointer text-center"
@@ -376,46 +377,36 @@ export function HomePane({
       onClick={() => onNavigate?.('library')}
     >
       <div
-        className={`relative mx-auto grid place-items-center overflow-hidden rounded-full shadow-[0_2px_8px_rgba(40,35,80,.18)] ${
-          size === 64 ? 'h-16 w-16' : 'h-[58px] w-[58px]'
-        } ${f.cover_url ? 'bg-surface-2' : gradOf(f.value)}`}
+        className={`relative mx-auto grid h-[56px] w-[56px] place-items-center overflow-hidden rounded-full shadow-[0_2px_8px_rgba(40,35,80,.18)] ${
+          f.cover_url ? 'bg-surface-2' : gradOf(f.value)
+        }`}
       >
         {f.cover_url ? (
           <CoverImg raw={f.cover_url} width={128} />
         ) : (
-          <span
-            className={`font-semibold text-white ${size === 64 ? 'text-[19px]' : 'text-[17px]'}`}
-          >
+          <span className="font-semibold text-white text-[17px]">
             {f.value.charAt(0).toUpperCase()}
           </span>
         )}
-        <span className="absolute bottom-0 right-0 grid h-4 min-w-4 place-items-center rounded-full border border-line bg-surface px-1 text-[8.5px] font-semibold tabular-nums text-ink-2">
+        <span className="absolute bottom-0 right-0 grid h-3.5 min-w-3.5 place-items-center rounded-full border border-line bg-surface px-1 text-[8px] font-semibold tabular-nums text-ink-2">
           {f.count}
         </span>
       </div>
-      <span
-        className={`mt-1 block truncate text-ink-2 ${size === 64 ? 'text-[10.5px]' : 'text-[10px]'}`}
-      >
+      <span className="mt-1 block truncate text-[10px] text-ink-2">
         {f.value}
       </span>
     </div>
   )
 
-  const artistAllCell = (size: number) => (
+  const artistAllCell = () => (
     <div
       className="arcell min-w-0 flex-none cursor-pointer text-center"
       onClick={() => onNavigate?.('library')}
     >
-      <div
-        className={`mx-auto grid place-items-center rounded-full border-[1.5px] border-dashed border-line bg-surface-2 text-ink-3 ${
-          size === 64 ? 'h-16 w-16 text-[15px]' : 'h-[58px] w-[58px] text-[14px]'
-        }`}
-      >
+      <div className="mx-auto grid h-[56px] w-[56px] place-items-center rounded-full border-[1.5px] border-dashed border-line bg-surface-2 text-[13px] text-ink-3">
         ⋯
       </div>
-      <span
-        className={`mt-1 block truncate text-ink-2 ${size === 64 ? 'text-[10.5px]' : 'text-[10px]'}`}
-      >
+      <span className="mt-1 block truncate text-[10px] text-ink-2">
         全部歌手
       </span>
     </div>
@@ -556,7 +547,7 @@ export function HomePane({
       {/* ── 单列上下结构：曲库概览 → 我的歌单 → 常听歌手 → 随便听听 → 收藏 → 最近播放 → 最近加入
           整页一个纵向滚动容器，各区块 flex-none 保持自然高度（不用 [&>*] 变体——
           Tailwind 扫描器不提取裸 >* 候选） ── */}
-      <div className="flex min-h-0 flex-1 flex-col gap-[18px] overflow-y-auto overflow-x-hidden pr-0.5">
+      <div className="home-scroll flex min-h-0 flex-1 flex-col gap-[18px] overflow-y-auto overflow-x-hidden pr-0.5">
         <section data-sec="stats" className="flex min-w-0 flex-none flex-col">
           {headWith('曲库概览', { label: '打开曲库', onClick: () => onNavigate?.('library') })}
           {statTiles}
@@ -577,9 +568,9 @@ export function HomePane({
               全部歌手
             </button>
           </div>
-          <div data-artist-band className="flex flex-wrap items-start gap-6">
-            {artists.slice(0, 10).map((f) => artistCell(f, 64))}
-            {artistAllCell(64)}
+          <div data-artist-band className="flex flex-wrap items-start gap-5">
+            {artists.slice(0, 10).map((f) => artistCell(f))}
+            {artistAllCell()}
             {artists.length === 0 ? (
               <div className="px-1 py-2 text-[10px] text-ink-3">
                 {authStatus === 'authenticated'
