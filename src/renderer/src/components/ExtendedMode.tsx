@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { PLUGIN_PARTITION, pluginPageUrl, type JSPlugin } from '@shared/plugin'
 import { ExtensionsPane, type ExtView } from './ExtensionsPane'
 import type { InstalledExt } from '@/lib/extensions'
 import { pluginToInstalledExt } from '@/lib/plugin-view'
@@ -15,9 +16,6 @@ import {
 } from '@/api/plugins'
 import { Icon } from './ui/Icon'
 import { Tooltip } from './ui/Tooltip'
-
-const PCARD =
-  'pcard [&_.pcard-tag]:text-ink-3 [&_.pcard-tag]:text-[9px] [&_.pcard-tag]:absolute [&_.pcard-tag]:right-2.5 [&_.pcard-tag]:top-2 [&_h4]:text-ink-2 [&_h4]:text-[11px] [&_h4]:font-semibold [&_h4]:mb-3 bg-surface border-line border-solid border p-3.5 relative rounded-[10px] shadow-[0_2px_8px_rgba(40,35,80,.05)]'
 
 /** 标题栏扩展 tab：tone 字母头像 + 名称；active 用 accent-soft 底（与侧栏 nav-item 同语言） */
 const NAV_TAB =
@@ -38,14 +36,6 @@ const DOT_CLS: Record<InstalledExt['status'], string> = {
   disabled: 'bg-ink-3'
 }
 
-/** 扩展模式队列示例条目（原稿硬编码文案；「山海 · 草东」为原稿缩写，与数据集 artist 全称不一致，故不接数据避免漂移） */
-const QUEUE_ROWS = [
-  { num: '1', qt: '夜航星 · 不才', dur: '04:32' },
-  { num: '2', qt: '山海 · 草东', dur: '04:41' }
-]
-
-const SCENES = ['原声', '现场', '低音增强', '人声']
-
 /** tab 带内相邻 tab 的间距（与容器 gap-1 一致，量测累加用） */
 const TAB_GAP = 4
 /** tab 带右缘呼吸空隙：最后一个可见 tab 不顶着 overflow 按钮的边界 */
@@ -60,6 +50,105 @@ const STATUS_TIP: Record<InstalledExt['status'], string> = {
 /** tab 显示优先级：常驻(0) > 运行中(1) > 异常/停用(2)。数值越小越靠前，
  *  空间不足时从队尾（低优先级）开始收纳进折叠菜单 */
 const navRank = (e: InstalledExt) => (e.pinned ? 0 : e.status === 'active' ? 1 : 2)
+
+/**
+ * 插件页容器：真页面由后端注入，宿主只负责开一个独立分区的 <webview>。
+ *
+ * ★ 分区必须是 PLUGIN_PARTITION：插件页的脚本、static 和后端公共运行时都落在那一格
+ *   Chromium 会话缓存里；用默认会话会把第三方代码和封面/接口混在一起，升级时也清不干净。
+ * ★ src 把 token 与主题拼在查询串上（webview 首次导航发不了自定义头，见 pluginPageUrl）；
+ *   token 从 store 镜像订阅，刷新后 URL 跟着变、webview 用 key 整体重建。
+ * ★ e2e 靠 `.plugin-view-overlay[data-state]` 判断「挂上了但一直转圈」：加载完成必须撤掉蒙层。
+ */
+function PluginWebView({ plugin }: { plugin: JSPlugin }) {
+  const baseUrl = useAuth((state) => state.baseUrl)
+  const accessToken = useAuth((state) => state.accessToken)
+  const [attempt, setAttempt] = useState(0)
+  const [state, setState] = useState<'loading' | 'ready' | 'error'>('loading')
+  const viewRef = useRef<HTMLElement | null>(null)
+  const theme = document.documentElement.dataset.mode === 'dark' ? 'dark' : 'light'
+  const src = useMemo(
+    () => pluginPageUrl(plugin, { baseUrl: baseUrl ?? '', accessToken, theme }),
+    [plugin, baseUrl, accessToken, theme]
+  )
+
+  useEffect(() => {
+    setState('loading')
+  }, [src, attempt])
+
+  useEffect(() => {
+    const view = viewRef.current
+    if (!view || !src) return
+    const done = () => setState('ready')
+    const fail = (event: Event) => {
+      // -3 = ERR_ABORTED：换页/重登导致的导航取消，不是真的失败
+      if ((event as Event & { errorCode?: number }).errorCode === -3) return
+      setState('error')
+    }
+    const gone = () => setState('error')
+    view.addEventListener('did-finish-load', done)
+    view.addEventListener('did-fail-load', fail)
+    view.addEventListener('render-process-gone', gone)
+    // 极快返回时事件可能早于 effect 挂上：兜底查一次（只把 loading 翻成 ready）
+    const timer = window.setTimeout(() => {
+      const loading = (view as HTMLElement & { isLoading?: () => boolean }).isLoading?.()
+      if (loading === false) setState((prev) => (prev === 'loading' ? 'ready' : prev))
+    }, 600)
+    return () => {
+      window.clearTimeout(timer)
+      view.removeEventListener('did-finish-load', done)
+      view.removeEventListener('did-fail-load', fail)
+      view.removeEventListener('render-process-gone', gone)
+    }
+  }, [src, attempt])
+
+  const shell =
+    'bg-surface border-line relative h-full min-h-[430px] overflow-hidden rounded-lg border'
+  if (!src) {
+    return (
+      <div className={shell}>
+        <div
+          className="plugin-view-overlay absolute inset-0 grid place-items-center"
+          data-state="error"
+        >
+          <div className="text-ink-3 text-[11px]">此插件没有可打开的页面</div>
+        </div>
+      </div>
+    )
+  }
+
+  return (
+    <div className={shell}>
+      <webview
+        key={`${src}#${attempt}`}
+        ref={viewRef}
+        src={src}
+        partition={PLUGIN_PARTITION}
+        className="h-full w-full"
+      />
+      {state !== 'ready' ? (
+        <div
+          className="plugin-view-overlay bg-surface-2 absolute inset-0 grid place-items-center"
+          data-state={state}
+        >
+          {state === 'loading' ? (
+            <div className="text-ink-3 flex flex-col items-center gap-2 text-[11px]">
+              <span className="border-line border-t-accent h-5 w-5 animate-spin rounded-full border-2" />
+              正在加载插件页面…
+            </div>
+          ) : (
+            <div className="text-ink-3 flex flex-col items-center gap-2 text-[11px]">
+              <div>插件页面加载失败</div>
+              <button className="ext-btn" onClick={() => setAttempt((n) => n + 1)}>
+                重试
+              </button>
+            </div>
+          )}
+        </div>
+      ) : null}
+    </div>
+  )
+}
 
 export function ExtendedMode({
   active = false,
@@ -76,7 +165,6 @@ export function ExtendedMode({
 }) {
   // 溢出菜单默认收起：点 ⋯ 展开
   const [menuOpen, setMenuOpen] = useState(false)
-  const [playing, setPlaying] = useState(false)
   // 当前页：'manage' = 扩展管理/商店，其余 = 已装扩展 id（画布由它提供）
   const [sel, setSel] = useState<'manage' | string>('manage')
   // 选中来源：侧栏点 = 管理页内预览（留侧栏，画布只在右侧）；标题栏 tab / 折叠菜单点 = 插件
@@ -134,6 +222,8 @@ export function ExtendedMode({
   )
 
   const pluginById = (id: string) => plugins.find((p) => String(p.id) === id) ?? null
+  // 画布只服务真插件：sel 可能指向已被卸载的那一项（列表没同步刷新），此时给兜底提示
+  const selectedPlugin = sel === 'manage' ? null : pluginById(sel)
   const onToggle = (id: string, enabled: boolean) => {
     const p = pluginById(id)
     if (p) togglePlugin(p, enabled)
@@ -538,97 +628,13 @@ export function ExtendedMode({
             className="min-w-0 flex-1"
             style={{ padding: '18px 18px 20px', background: 'var(--color-surface-2)' }}
           >
-            <div className="canvas bg-surface-2 border-accent border-dashed border-[1.5px] m-0 min-h-[430px] p-5 relative rounded-lg">
-              <div className="canvas-tag bg-accent text-white text-[9px] left-4 tracking-[.5px] absolute px-2 py-[1px] rounded top-[-9px]">
-                插件画布 · {exts.find((e) => e.id === sel)?.name ?? '未知扩展'} ·
-                播放器不绘制任何内容
+            {selectedPlugin ? (
+              <PluginWebView plugin={selectedPlugin} />
+            ) : (
+              <div className="border-line text-ink-3 grid h-full min-h-[430px] place-items-center rounded-lg border border-dashed text-[11px]">
+                插件不可用，请回扩展管理重新安装
               </div>
-              <div className="plugin-grid grid gap-3.5 grid-cols-[1.2fr_1fr] grid-rows-[auto_auto] h-full">
-                <div className={PCARD}>
-                  <span className="pcard-tag">插件 · 频谱</span>
-                  <h4>实时频谱</h4>
-                  <div className="spectrum [&_i]:bg-accent [&_i]:flex-1 [&_i]:opacity-85 [&_i]:rounded-[2px_2px_0_0] items-end flex gap-[3px] h-[130px]">
-                    <i style={{ height: '35%' }}></i>
-                    <i style={{ height: '58%' }}></i>
-                    <i style={{ height: '80%' }}></i>
-                    <i style={{ height: '46%' }}></i>
-                    <i style={{ height: '92%' }}></i>
-                    <i style={{ height: '66%' }}></i>
-                    <i style={{ height: '40%' }}></i>
-                    <i style={{ height: '74%' }}></i>
-                    <i style={{ height: '54%' }}></i>
-                    <i style={{ height: '88%' }}></i>
-                    <i style={{ height: '62%' }}></i>
-                    <i style={{ height: '44%' }}></i>
-                    <i style={{ height: '70%' }}></i>
-                    <i style={{ height: '36%' }}></i>
-                    <i style={{ height: '56%' }}></i>
-                    <i style={{ height: '82%' }}></i>
-                    <i style={{ height: '48%' }}></i>
-                    <i style={{ height: '64%' }}></i>
-                    <i style={{ height: '38%' }}></i>
-                    <i style={{ height: '72%' }}></i>
-                  </div>
-                </div>
-                <div className={PCARD}>
-                  <span className="pcard-tag">插件 · 逐字歌词</span>
-                  <h4>逐字歌词</h4>
-                  <div className="lyric-lines [&_.l.cur]:text-accent [&_.l.cur]:text-[15px] [&_.l.cur]:font-semibold [&_.l.cur_em]:text-accent-strong [&_.l.cur_em]:not-italic [&_.l]:text-ink-3 [&_.l]:text-[12px] [&_.l]:text-center flex flex-col gap-2 h-[130px] justify-center">
-                    <div className="l">夜色漫过了街角</div>
-                    <div className="l cur">
-                      照亮<em>孤独</em>的星光
-                    </div>
-                    <div className="l">我们在银河里远航</div>
-                  </div>
-                </div>
-                <div className={PCARD}>
-                  <span className="pcard-tag">插件 · 播放控制</span>
-                  <h4>播放控制（本身就是插件）</h4>
-                  <div className="pctrl [&_.play-main]:h-9 [&_.play-main]:w-9 items-center flex gap-3.5 justify-center px-0 py-2.5">
-                    <button className="icon-btn [&_.icon]:h-[15px] [&_.icon]:w-[15px] text-ink-2 grid duration-[150ms] h-6.5 hover:bg-surface-2 hover:text-ink place-items-center rounded-md transition-all w-6.5">
-                      <Icon name="i-prev" />
-                    </button>
-                    <Tooltip content={playing ? '暂停' : '播放'}>
-                      <button
-                        className="play-main [&_.icon]:fill-white [&_.icon]:h-4 [&_.icon]:stroke-none [&_.icon]:w-4 bg-accent text-white grid flex-none h-7.5 hover:bg-accent-strong place-items-center rounded-full w-7.5"
-                        onClick={() => setPlaying((v) => !v)}
-                      >
-                        <Icon name={playing ? 'i-pause' : 'i-play'} />
-                      </button>
-                    </Tooltip>
-                    <button className="icon-btn [&_.icon]:h-[15px] [&_.icon]:w-[15px] text-ink-2 grid duration-[150ms] h-6.5 hover:bg-surface-2 hover:text-ink place-items-center rounded-md transition-all w-6.5">
-                      <Icon name="i-next" />
-                    </button>
-                  </div>
-                </div>
-                <div className={PCARD}>
-                  <span className="pcard-tag">插件 · 队列 / 场景</span>
-                  <h4>队列与音效场景</h4>
-                  <div className="mini-queue [&_.qrow]:px-1.5 [&_.qrow]:py-1 flex flex-col gap-1.5">
-                    {QUEUE_ROWS.map((row) => (
-                      <div
-                        key={row.num}
-                        className="qrow [&_.num]:text-ink-3 [&_.num]:text-[10px] [&_.num]:w-3.5 [&_.qd]:text-ink-3 [&_.qd]:text-[10px] [&_.qt]:text-ink [&_.qt]:flex-1 [&_.qt]:text-[11px] items-center text-ink-2 flex gap-2.5 hover:bg-surface-2 px-2 py-1.5 rounded-md"
-                      >
-                        <span className="num">{row.num}</span>
-                        <span className="qt">{row.qt}</span>
-                        <span className="qd">{row.dur}</span>
-                      </div>
-                    ))}
-                  </div>
-                  <div className="scenes flex flex-wrap gap-2" style={{ marginTop: 12 }}>
-                    {SCENES.map((name, i) => (
-                      <span
-                        key={name}
-                        className={`scene${i === 0 ? ' on' : ''} [&.on]:bg-accent-soft [&.on]:border-accent [&.on]:text-accent bg-surface-2 border-line border-solid border text-ink-2 text-[10px] px-3 py-[7px] rounded-2xl`}
-                      >
-                        {name}
-                      </span>
-                    ))}
-                  </div>
-                </div>
-              </div>
-            </div>
+            )}
           </div>
         )}
       </div>
