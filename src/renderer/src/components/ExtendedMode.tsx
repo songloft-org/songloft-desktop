@@ -288,7 +288,10 @@ function PluginWebView({ plugin }: { plugin: JSPlugin }) {
         ref={viewRef}
         src={src}
         partition={PLUGIN_PARTITION}
-        allowpopups={true}
+        // allowpopups 必须落成 **attribute**：Electron 的 webview 在 attach 时读属性，
+        // 而 React 19 对这个布尔 prop 走 property 赋值，DOM 上不留痕迹（探针实测）。
+        // 传字符串再断回 boolean：运行时是字符串，React 才会把它渲染成属性。
+        allowpopups={'true' as unknown as boolean}
         data-render-engine={renderEngine}
         className="h-full w-full"
       />
