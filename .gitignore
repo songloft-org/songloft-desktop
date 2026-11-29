@@ -10,6 +10,9 @@ coverage/
 
 # 端到端巡检的产物（截图 / 日志 / 临时 userData）
 .e2e/
+# 视觉回归的基线截图与逐页差异图（绑定当轮构建产物与字体渲染，跨机器没有可比性）
+.e2e-baseline/
+.e2e-diff/
 
 # 发布说明：由 .github/scripts/generate-changelog.sh 生成，release 工作流再用
 # `gh release --notes-file` 把它写进 Release。本地手动跑脚本时也会落到仓库根，不该进版本库

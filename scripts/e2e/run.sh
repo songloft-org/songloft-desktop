@@ -51,8 +51,16 @@ fi
 
 # 驱动器先做语法检查。脚本里的模板字符串一旦被反引号提前闭合，要等应用起来、
 # 连上 CDP 之后才报 SyntaxError —— 白白浪费一整轮 70 秒。
-if ! "$NODE_BIN" --check "$E2E_DIR/drive.mjs"; then
-  echo "✗ drive.mjs 语法错误，先修脚本" >&2
+#
+# E2E_DRIVER 可换掉驱动器：截图基线（shots-baseline.mjs，只拍图不断言）走的是同一条
+# 起停链路，没必要再复制一份 mock / xvfb / 进程组清理。
+DRIVER="${E2E_DRIVER:-$E2E_DIR/drive.mjs}"
+case "$DRIVER" in
+  /*) ;;
+  *) DRIVER="$ROOT/$DRIVER" ;;
+esac
+if ! "$NODE_BIN" --check "$DRIVER"; then
+  echo "✗ $(basename "$DRIVER") 语法错误，先修脚本" >&2
   exit 1
 fi
 
@@ -129,7 +137,7 @@ cleanup() {
 }
 trap cleanup EXIT
 
-CDP_PORT="$CDP_PORT" SHOT_DIR="$SHOTS" "$NODE_BIN" "$E2E_DIR/drive.mjs"
+CDP_PORT="$CDP_PORT" SHOT_DIR="$SHOTS" "$NODE_BIN" "$DRIVER"
 DRIVE_RC=$?
 
 echo "=== mock：未实现的端点 ==="

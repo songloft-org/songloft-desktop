@@ -29,6 +29,8 @@
     "test": "vitest run",
     "e2e": "bash scripts/e2e/run.sh",
     "shots": "bash scripts/e2e/shots.sh",
+    "shots:baseline": "bash scripts/e2e/baseline.sh",
+    "shots:diff": "bash scripts/e2e/diff-shots.sh",
     "lint": "eslint .",
     "audit": "pnpm audit --audit-level=high",
     "format": "prettier --write .",

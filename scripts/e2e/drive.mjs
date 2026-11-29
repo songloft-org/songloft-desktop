@@ -682,15 +682,14 @@ window.__t = {
     pluginOverlays: vis('.plugin-view-overlay').map((e) => e.dataset.state ?? ''),
     /*
      * 迷你播放器。
-     * ★ 它的界面**在另一个窗口里**（独立 BrowserWindow → 另一个渲染进程 → 另一个 CDP
-     *   target，见 main/mini-window.ts），所以这一份探针在哪个页面里跑就量到哪一边：
-     *   · 主窗口这边这三个数永远是 0 —— 那正是「主界面没有被换成迷你条」的证据；
-     *   · 迷你窗那边 .mini-player 恒为 1，面板/队列按开合变化。
-     *   ★ 迷你那几个 DOM 不在任何 .surface 里，所以不走 vis()（那一页里也没有 data-hidden）。
+     * ★ 2026-11-23 起它与主界面**共用同一个 BrowserWindow**（main/window-form.ts 只换
+     *   JSX 与窗口几何）：.form-main / .form-mini 两块常驻 DOM，只换 data-hidden。
+     *   所以这里一律走 vis() —— 藏起来的那一形态里的 .mini-player 不该被数进来。
+     * ★ 面板只有一份：迷你队列就是 QueuePanel（.mq-panel），歌词那颗钮开的是独立的
+     *   字幕悬浮窗，不在本页 DOM 里。
      */
-    miniPlayer: document.querySelectorAll('.mini-player').length,
-    miniPanel: document.querySelectorAll('.mini-panel').length,
-    miniQueue: document.querySelectorAll('.mini-queue').length,
+    miniPlayer: vis('.mini-player').length,
+    miniPanel: vis('.mq-panel').length,
     /*
      * 底栏那颗迷你按钮的按下态。窗口是**主进程**开的，渲染层没有别的渠道知道它开着没有
      * （状态由主进程推回来，见 useUi.miniOpen）—— 所以这一条同时验了两件事：
@@ -704,41 +703,27 @@ window.__t = {
           ? ''
           : 'missing',
     /*
-     * 迷你条中栏那两行（歌名 / 歌手）与右上角那一组窗口钮。
-     * ★ 中栏的行数必须**去重后再数**：一行放不下时那一行会挂两份文本（循环滚动的第二份），
-     *   直接数 .mini-line-copy 会随歌名长短在 2 与 4 之间飘。
-     * ★ 窗口钮按 aria-label 逐个点名（equals 连顺序一起钉）：这一条同时挡住「少了一颗」
-     *   与「那第三颗『退出迷你模式』又回来了」—— 独立窗口之后它已经没有意义。
+     * 迷你条中栏那两行（歌名 / 歌手）与时间。.m-song 里就是 <b> 歌名 + <span> 歌手，
+     * 去重后再数：一行放不下时设计稿会挂第二份文本，直接数元素个数会随歌名长短飘。
      */
     miniInfo: [
       ...new Set(
-        [...document.querySelectorAll('.mini-info-text .mini-line-copy')].map((e) =>
-          (e.textContent || '').trim()
-        )
+        vis('.m-song b, .m-song span').map((e) => (e.textContent || '').trim())
       )
     ],
-    miniTime: (document.querySelector('.mini-time') || {}).textContent ?? '',
+    miniTime: (vis('.m-time')[0] || {}).textContent ?? '',
     /*
-     * 中栏第一行（歌名）的**文本**。只数行数（miniInfo）挡不住「快照根本没送到」——
+     * 中栏第一行（歌名）的**文本**。只数行数（miniInfo）挡不住「根本没送到」——
      * 那种情况下那两行会显示占位文案（「未在播放」/ 空歌手），行数照样是 2，形状断言全绿。
-     * 所以这一条按**内容**断言（hasSong）。迷你窗的状态全靠主窗口推（见 state/mini-host.ts），
-     * 「推不过去」是本项目踩过的真缺陷（严格模式把接线拆掉之后没装回来）。
+     * 所以这一条按**内容**断言（hasSong）。
      */
-    miniTitle: (
-      document.querySelector('.mini-info-text .mini-line-copy') || {}
-    ).textContent?.trim() ?? '',
+    miniTitle: (vis('.m-song b')[0] || {}).textContent?.trim() ?? '',
     /*
-     * 那颗主播放键此刻的文案（暂停 / 播放）。它与主窗口底栏那颗读的是**同一份播放状态**，
-     * 所以这一条就是「两个播放器在播放 / 暂停上一致」的直接断言 —— 迷你窗显示「暂停」而底下的
-     * 音频真的在放，两件事只有同一个事实源时才同时成立。
+     * 那颗主播放键此刻是「暂停」还是「播放」。按 symbol 的 href 认（#i-pause / #i-play），
+     * 不依赖文案 —— 图标钮上没有 aria-label 可读。它与底栏那颗读的是同一份播放状态。
      */
-    miniPlayLabel:
-      (document.querySelector('.mini-controls .play-btn') || {}).getAttribute?.('aria-label') ??
-      '',
-    miniControls: document.querySelectorAll('.mini-controls button').length,
-    miniWinButtons: [...document.querySelectorAll('.mini-window-actions button')].map(
-      (e) => e.getAttribute('aria-label') || ''
-    ),
+    miniPlayLabel: (vis('.m-h .play use')[0] || {}).getAttribute?.('href') ?? '',
+    miniControls: vis('.m-h button').length,
     // 登录页：形状 + 出错时那条提示（探不通服务器与账号密码错是两句不同的话）
     login: document.querySelectorAll('.login').length,
     probeText: [...document.querySelectorAll('.probe-result')]
@@ -1538,67 +1523,51 @@ const STEPS = [
     { fullPlayer: exactly(0), titlebarGlass: exactly(true) }
   ],
   /*
-   * ── 迷你播放器（一个**独立的窗口**，见 main/mini-window.ts）─────────────────
-   * 底栏那颗按钮只开 / 关那个窗口；主窗口自始至终不缩、不重排、也不换界面 ——
-   * 所以「点完之后主窗口里没有 .mini-player」与「按钮变成按下态」这两条要一起断言：
-   * 只看前者的话，「按钮没接上」也能过。
+   * ── 迷你播放器（2026-11-23 起与主界面**共用同一个窗口**）──────────────────
+   * 底栏那颗按钮把同一个 BrowserWindow 切成迷你形态（main/window-form.ts）：.form-main
+   * 藏起、.form-mini 显形、窗口缩到 320×68。所以这三件事要一起断言：
+   *   ① 按钮进了按下态（主进程那条推送真的回来了）；
+   *   ② 迷你条真的显形（可见的 .mini-player 恰好 1 条）；
+   *   ③ 条上真的是**当前这首歌**、且播放键还是「暂停」（同一份播放状态，不是另起一份）。
+   * 只看 ① 的话，「按钮接上了但窗口没切」也能过。
    */
   [
     '56-mini-open',
     "window.__t.clickLabel('迷你播放器')",
     2600,
-    { miniOpen: exactly('true'), miniPlayer: exactly(0) }
+    {
+      miniOpen: exactly('true'),
+      miniPlayer: exactly(1),
+      miniTitle: hasSong,
+      /* 正在播放时那颗主键是 pause —— 按 symbol 的 href 认，图标钮上没有文案可读 */
+      miniPlayLabel: matches(/pause/)
+    }
   ],
   /*
-   * 下面这几步在**迷你窗那一页**里跑（另一个 target，见 STEPS 上面那段说明）。
-   *
    * 这一步不带动作，只验条本身的形状 —— 点封面（这一条上唯一不点出动作的地方）。
-   * 中栏**两行**（歌名 / 歌手 + 时间）、时间在第一行之下、控件五颗、右上角**只有关闭一颗**：
-   * 这几条正是这一版重做过的外观，截图看不出「少了一行」或「多了一颗钮」。
+   * 中栏**两行**（歌名 / 歌手 + 时间）、时间格式、控制层**九颗钮**：
+   * 这几条正是「少了一行」「少了一颗钮」这类截图看不出来的回归。
    */
   [
     '57-mini-bar',
-    "window.__t.click('.mini-cover')",
+    "window.__t.click('.m-cover')",
     600,
     {
       miniPlayer: exactly(1),
       miniPanel: exactly(0),
       miniInfo: countIs(2),
-      /*
-       * ★ 内容是关键：上一段（第 50 步双击歌曲行）刚把这首歌放起来，所以迷你窗此刻必须显示
-       *   这一首的歌名、并显示「暂停」—— 主窗口在播、迷你窗却在「未在播放」/「播放」，
-       *   就是本仓库踩过的那个缺陷（接线被严格模式的卸下拆掉、没装回来）。
-       *   时间那一行同理：`--:--/--:--` 正是「快照没到」的样子，两个形状它都匹配不上。
-       */
       miniTitle: hasSong,
-      miniPlayLabel: exactly('暂停'),
       miniTime: matches(/^\d{1,2}:\d{2}\/\d{1,2}:\d{2}$/),
-      miniControls: exactly(5),
-      /*
-       * 右上角两组：下拉（那份显示设置菜单的唯一入口：三根浓度滑块 + 歌词字号）+ 关闭。
-       * 这类「少一颗 / 多一颗钮」正是截图看不出来的，而那颗下拉还兼着「封面右键收不到」之后
-       * 的全部入口。★ 文案是逐字比对的，菜单内容变了它就该跟着改（下拉那颗叫「显示设置」而不是
-       * 「不透明度」—— 菜单里有歌词字号，见 MiniPlayer.tsx 那颗钮上的说明）。
-       */
-      miniWinButtons: equals('显示设置', '关闭')
-    },
-    'mini'
+      miniControls: exactly(9)
+    }
   ],
-  // 条下面能展开歌词 / 队列。歌词这一份与底栏、满窗播放共用同一个 LyricsView，
-  // 所以那 10 行的断言在这里同样成立 —— 丢行的回归只该有一份，但三处都得罩住。
+  // 条下面能展开队列（迷你形态：内联在条正下方，窗口随之变高）。控制层最后一颗就是队列。
+  ['58-mini-queue', "window.__t.click('.m-h button:last-child')", 1600, { miniPanel: exactly(1) }],
   [
-    '58-mini-lyrics',
-    'window.__t.clickLabel("歌词")',
-    2000,
-    { miniPanel: exactly(1), lyricLines: exactly(10) },
-    'mini'
-  ],
-  [
-    '59-mini-queue',
-    'window.__t.clickLabel("播放队列")',
-    1600,
-    { miniPanel: exactly(1), miniQueue: exactly(1) },
-    'mini'
+    '59-mini-queue-closed',
+    "window.__t.click('.m-h button:last-child')",
+    1200,
+    { miniPanel: exactly(0) }
   ],
   [
     '60-mini-close',
