@@ -350,14 +350,6 @@ export function HomePane({
           </span>
         </div>
       ))}
-      {/* 新建歌单：与卡片同形的虚线位 —— 点开全局创建弹窗（不再绕道歌单页） */}
-      <div className="plcard min-w-0 cursor-pointer" onClick={openCreate}>
-        <div className="grid aspect-square place-items-center rounded-[10px] border-[1.5px] border-dashed border-line text-[16px] text-ink-3 transition-all duration-150 hover:border-accent hover:text-accent">
-          ＋
-        </div>
-        <b className="mt-1.5 block text-[11px] font-medium text-ink-3">新建歌单</b>
-        <span className="block text-[9.5px] text-ink-3">起个名就行</span>
-      </div>
       {sortedPls.length === 0 ? (
         <div className="self-center px-1 text-[10px] leading-[1.7] text-ink-3">
           {authStatus === 'authenticated'
@@ -368,7 +360,7 @@ export function HomePane({
     </>
   )
 
-  /** 常听歌手圆头像：固定 56px（单列下 64px 偏大，与缩略卡 110px 不成比例） */
+  /** 常听歌手圆头像：直径 110px，与歌曲缩略卡边长一致（视觉节奏对齐） */
   const artistCell = (f: SongFacet) => (
     <div
       key={f.value}
@@ -377,24 +369,22 @@ export function HomePane({
       onClick={() => onNavigate?.('library')}
     >
       <div
-        className={`relative mx-auto grid h-[56px] w-[56px] place-items-center overflow-hidden rounded-full shadow-[0_2px_8px_rgba(40,35,80,.18)] ${
+        className={`relative mx-auto grid h-[110px] w-[110px] place-items-center overflow-hidden rounded-full shadow-[0_2px_8px_rgba(40,35,80,.18)] ${
           f.cover_url ? 'bg-surface-2' : gradOf(f.value)
         }`}
       >
         {f.cover_url ? (
-          <CoverImg raw={f.cover_url} width={128} />
+          <CoverImg raw={f.cover_url} width={256} />
         ) : (
-          <span className="font-semibold text-white text-[17px]">
+          <span className="font-semibold text-white text-[28px]">
             {f.value.charAt(0).toUpperCase()}
           </span>
         )}
-        <span className="absolute bottom-0 right-0 grid h-3.5 min-w-3.5 place-items-center rounded-full border border-line bg-surface px-1 text-[8px] font-semibold tabular-nums text-ink-2">
+        <span className="absolute bottom-0.5 right-0.5 grid h-4.5 min-w-4.5 place-items-center rounded-full border border-line bg-surface px-1 text-[9px] font-semibold tabular-nums text-ink-2">
           {f.count}
         </span>
       </div>
-      <span className="mt-1 block truncate text-[10px] text-ink-2">
-        {f.value}
-      </span>
+      <span className="mt-1.5 block truncate text-[10.5px] text-ink-2">{f.value}</span>
     </div>
   )
 
@@ -403,12 +393,10 @@ export function HomePane({
       className="arcell min-w-0 flex-none cursor-pointer text-center"
       onClick={() => onNavigate?.('library')}
     >
-      <div className="mx-auto grid h-[56px] w-[56px] place-items-center rounded-full border-[1.5px] border-dashed border-line bg-surface-2 text-[13px] text-ink-3">
+      <div className="mx-auto grid h-[110px] w-[110px] place-items-center rounded-full border-[1.5px] border-dashed border-line bg-surface-2 text-[20px] text-ink-3">
         ⋯
       </div>
-      <span className="mt-1 block truncate text-[10px] text-ink-2">
-        全部歌手
-      </span>
+      <span className="mt-1.5 block truncate text-[10.5px] text-ink-2">全部歌手</span>
     </div>
   )
 
@@ -514,12 +502,6 @@ export function HomePane({
           <span className="mt-0.5 block text-[9.5px] text-ink-3">{t.l}</span>
         </div>
       ))}
-      <button
-        className="cursor-pointer rounded-[9px] border-[1.5px] border-dashed border-line text-[10.5px] text-accent transition-all hover:border-accent"
-        onClick={() => onNavigate?.('library')}
-      >
-        打开曲库 →
-      </button>
     </div>
   ) : (
     <div className="px-1 py-2 text-[10px] text-ink-3">正在读取曲库统计…</div>
@@ -549,7 +531,6 @@ export function HomePane({
           Tailwind 扫描器不提取裸 >* 候选） ── */}
       <div className="home-scroll flex min-h-0 flex-1 flex-col gap-[18px] overflow-y-auto overflow-x-hidden pr-0.5">
         <section data-sec="stats" className="flex min-w-0 flex-none flex-col">
-          {headWith('曲库概览', { label: '打开曲库', onClick: () => onNavigate?.('library') })}
           {statTiles}
         </section>
 
@@ -568,7 +549,7 @@ export function HomePane({
               全部歌手
             </button>
           </div>
-          <div data-artist-band className="flex flex-wrap items-start gap-5">
+          <div data-artist-band className="flex flex-wrap items-start gap-3.5">
             {artists.slice(0, 10).map((f) => artistCell(f))}
             {artistAllCell()}
             {artists.length === 0 ? (
