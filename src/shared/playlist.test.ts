@@ -9,7 +9,7 @@
 
 import { describe, expect, it } from 'vitest'
 
-import { applyPlaylistOrder, sortPinnedFirst } from './playlist'
+import { applyPlaylistOrder, isUserPlaylist, regularPlaylists, sortPinnedFirst } from './playlist'
 import type { Playlist } from './types'
 
 function playlist(id: number, extra: Partial<Playlist> = {}): Playlist {
@@ -52,6 +52,24 @@ describe('sortPinnedFirst', () => {
     const list = [playlist(1), playlist(2, { pinned_at: '2026-01-01' })]
     sortPinnedFirst(list)
     expect(ids(list)).toEqual([1, 2])
+  })
+})
+
+describe('isUserPlaylist / regularPlaylists', () => {
+  it('内置收藏与 built_in 都不算「我的歌单」', () => {
+    expect(isUserPlaylist(playlist(1))).toBe(true)
+    expect(isUserPlaylist(playlist(2, { type: 'radio' }))).toBe(false)
+    expect(isUserPlaylist(playlist(3, { labels: ['built_in'] }))).toBe(false)
+  })
+
+  it('hidden 的歌单不进「我的歌单」（歌单页开着「显示隐藏」时 store 里会混入它们）', () => {
+    const list = [playlist(1), playlist(2, { labels: ['hidden'] }), playlist(3, { type: 'radio' })]
+    expect(ids(regularPlaylists(list))).toEqual([1])
+  })
+
+  it('其它标签不影响收录（置顶等标签照常进）', () => {
+    const list = [playlist(1, { labels: ['netease'] }), playlist(2, { pinned_at: '2026-01-01' })]
+    expect(ids(regularPlaylists(list))).toEqual([1, 2])
   })
 })
 

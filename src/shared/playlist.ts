@@ -29,6 +29,28 @@ export function sortPinnedFirst(playlists: Playlist[]): Playlist[] {
 }
 
 /**
+ * 用户自建的普通歌单（「歌单」这个概念本身的口径）。
+ *
+ * 内置收藏（歌曲收藏 / 电台收藏）与后端打上 built_in 标签的内置歌单都不算。
+ * 「要不要显示隐藏的那批」是另一件事，这里不管 hidden —— 由调用方自己定（歌单页的
+ * 「显示隐藏」开关）。
+ */
+export function isUserPlaylist(playlist: Pick<Playlist, 'type' | 'labels'>): boolean {
+  return playlist.type === 'normal' && !playlist.labels.includes('built_in')
+}
+
+/**
+ * 「我的歌单」：用户自建的、**看得见**的普通歌单。
+ *
+ * ★ 侧栏、首页、搜索共用这一份过滤 —— 同一个名单出现三处，不共用的话迟早各自漂移。
+ *   隐藏的歌单也不进：歌单页开着「显示隐藏」时 store 里会混入 hidden 那批，不在这里
+ *   剔掉，它们就会从侧栏/首页漏出来。
+ */
+export function regularPlaylists(playlists: Playlist[]): Playlist[] {
+  return playlists.filter((p) => isUserPlaylist(p) && !p.labels.includes('hidden'))
+}
+
+/**
  * 按给定 id 序列重排：**未列入的项保持原来的槽位**。
  *
  * ★ 「保持槽位」不是随手定的，它和服务端 `PUT /playlists/reorder` 的语义一致

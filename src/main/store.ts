@@ -20,6 +20,7 @@ import {
   DEFAULT_UI_SETTINGS,
   type AppSettings,
   type ClientUiSettings,
+  normalizePaneViewModes,
   type ServerEntry,
   type SkinId,
   UI_SETTING_RANGES,
@@ -274,6 +275,11 @@ export class ConfigStore {
         ...persisted.githubDiscovery
       }
       settings.uiSettings = normalizeUiSettings(persisted.uiSettings)
+      /*
+       * 各内容页记住的视图（viewModes）同样逐键归一：坏类型整份丢、未知键 / 非法档位
+       * 逐键剔（如手改配置把 liked 写成 'fold'）—— 消费端只面对合法值（见 shared/ipc.ts）。
+       */
+      settings.viewModes = normalizePaneViewModes(persisted.viewModes)
       /*
        * 外观三项（主题色 / 跟随封面 / 界面缩放）**以 uiSettings 为权威**，顶层只是播放器与
        * 外观模块消费的镜像（双写见渲染层 useSettingsPane.toAppPatch）。
