@@ -25,6 +25,7 @@ import {
   isDeletablePlaylist,
   usePlaylists
 } from '@/state/usePlaylists'
+import { isUserPlaylist } from '@shared/playlist'
 import { useSettings } from '@/state/useSettings'
 import { usePaneView } from '@/state/usePaneView'
 import { usePlayer } from '@/state/usePlayer'
@@ -1347,26 +1348,25 @@ export function PlaylistsPane({
     ctxSel: '[data-plmenu],[data-plk]'
   })
 
-  /** 真歌单 → 卡片视图模型。口径与侧栏 regularPlaylists 一致：内置收藏 / built_in 不进这一页。 */
+  /** 真歌单 → 卡片视图模型。口径与侧栏同源（@shared/playlist 的 isUserPlaylist）：
+   *  内置收藏 / built_in 不进这一页；hidden 收不收由下面的 showHidden 开关自己定。 */
   const cards = useMemo(() => {
-    const items = playlists
-      .filter((p) => p.type === 'normal' && !p.labels.includes('built_in'))
-      .map((p) => {
-        const net = p.remote_count
-        const loc = Math.max(p.song_count - net, 0)
-        return {
-          pl: p,
-          key: String(p.id),
-          name: p.name,
-          desc: p.description ?? '',
-          meta: net > 0 ? `${loc} 本地 · ${net} 网络` : `${loc} 本地`,
-          coverUrl: p.cover_url ?? undefined,
-          grad: gradOf(p.name),
-          cv: Number(gradOf(p.name).slice(1)) || 1,
-          hid: p.labels.includes('hidden'),
-          pinned: Boolean(p.pinned_at)
-        }
-      })
+    const items = playlists.filter(isUserPlaylist).map((p) => {
+      const net = p.remote_count
+      const loc = Math.max(p.song_count - net, 0)
+      return {
+        pl: p,
+        key: String(p.id),
+        name: p.name,
+        desc: p.description ?? '',
+        meta: net > 0 ? `${loc} 本地 · ${net} 网络` : `${loc} 本地`,
+        coverUrl: p.cover_url ?? undefined,
+        grad: gradOf(p.name),
+        cv: Number(gradOf(p.name).slice(1)) || 1,
+        hid: p.labels.includes('hidden'),
+        pinned: Boolean(p.pinned_at)
+      }
+    })
     // 「显示隐藏」关着时不渲染隐藏卡（数据可能仍带着：store.load 的 includeHidden 口径由这里兜）
     return showHidden ? items : items.filter((c) => !c.hid)
   }, [playlists, showHidden])
