@@ -390,6 +390,43 @@
     scrollbar-color: rgba(120, 115, 140, 0.34) rgba(120, 115, 140, 0.08);
   }
 
+  /* ---------- 筛选 chip 条（曲库工具栏） ----------
+     这段原先是一整串 460 字符的原子写在 JSX 里（`[&_.chip.on_em]:opacity-62` 这类），
+     读不出「这条是什么」，也没法在 DevTools 里反查到规则。
+     结构 = 一个横向可滚、不显滚动条的 chip 行；chip 的观感在 base.css 的 .chip，
+     这里只补这条带子里特有的密度与计数。`dims-has-on` 是「带激活态」的那一版。 */
+  .dims {
+    align-items: center;
+    display: flex;
+    flex: none;
+    gap: 6px;
+    overflow-x: auto;
+    overflow-y: hidden;
+    scrollbar-width: none;
+    -ms-overflow-style: none;
+  }
+  .dims::-webkit-scrollbar {
+    display: none;
+  }
+  .dims .chip {
+    align-items: center;
+    display: flex;
+    font-size: var(--text-label);
+    gap: 4px;
+    padding: 3px 9px;
+    white-space: nowrap;
+  }
+  .dims .chip em {
+    color: var(--color-ink-3);
+    font-size: var(--text-micro);
+    font-style: normal;
+    font-variant-numeric: tabular-nums;
+  }
+  .dims-has-on .chip.on em {
+    color: var(--color-accent);
+    opacity: 0.62;
+  }
+
   /* 曲库工具栏按钮：renderActs() 用 b.cls 拼类名（btn-soft / btn-solid），
      静态扫不到，token 串直接对齐同类静态实例（如「随机播放」「新建歌单」）。 */
   .btn-soft {

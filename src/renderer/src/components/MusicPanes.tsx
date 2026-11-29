@@ -1116,7 +1116,7 @@ export function LibraryPane({ active = true }: { active?: boolean }) {
         </div>
 
         {dimBrowse && src === 'server' && view !== 'fold' ? (
-          <div className="dims [&_.chip.on_em]:text-accent [&_.chip.on_em]:opacity-62 [&_.chip]:items-center [&_.chip]:flex [&_.chip]:text-label [&_.chip]:gap-1 [&_.chip]:px-[9px] [&_.chip]:py-[3px] [&_.chip]:whitespace-nowrap [&_.chip_em]:text-ink-3 [&_.chip_em]:text-micro [&_.chip_em]:not-italic [&_.chip_em]:tabular-nums items-center flex flex-none gap-1.5 [-ms-overflow-style:none] overflow-x-auto overflow-y-hidden [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+          <div className="dims dims-has-on">
             {DIMS.map((d) => (
               <button
                 key={d.id}
@@ -2531,7 +2531,7 @@ export function LikedPane({ active = true }: { active?: boolean }) {
         </div>
 
         {tab === 'server' && dimBrowse ? (
-          <div className="dims [&_.chip]:flex [&_.chip]:text-label [&_.chip]:items-center [&_.chip]:gap-1 [&_.chip]:px-[9px] [&_.chip]:py-[3px] [&_.chip]:whitespace-nowrap [&_.chip_em]:text-ink-3 [&_.chip_em]:text-micro [&_.chip_em]:not-italic [&_.chip_em]:tabular-nums items-center flex flex-none gap-1.5 [-ms-overflow-style:none] overflow-x-auto overflow-y-hidden [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+          <div className="dims">
             {DIMS.map((d) => (
               <button
                 key={d.id}
