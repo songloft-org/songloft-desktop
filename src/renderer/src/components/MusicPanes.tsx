@@ -882,12 +882,22 @@ export function LibraryPane({ active = true }: { active?: boolean }) {
       notify('选择要加入的歌单…')
       return
     }
-    if (k === 'artist') {
-      notify('查看歌手：' + o.r)
-      return
-    }
-    if (k === 'album') {
-      notify('查看专辑：' + o.b)
+    if (k === 'artist' || k === 'album') {
+      /* 跳到分面浏览的对应维度并按名称筛出该条目的歌：DimBrowseView 按
+         dimKey(s, dim) === entry 过滤，entry 就是行上的歌手 / 专辑原串 —— 菜单里
+         解析出的名字直接当筛选条件生效，与条目列表同一把键（dimKey），必然命中。
+         fold 视图没有分面浏览：程序性改显回列表（show 不落盘，保住 fold 记忆）。
+         本地 / 电台源没有分面浏览，维持原 toast 口径 */
+      const name = k === 'artist' ? o.r : o.b
+      if (src === 'server' && name) {
+        if (view === 'fold') showView('list')
+        setDimBrowse(true)
+        setDim(k)
+        setDimLast(k)
+        setEntry(name)
+      } else {
+        notify((k === 'artist' ? '查看歌手：' : '查看专辑：') + name)
+      }
       return
     }
   }
@@ -2274,12 +2284,19 @@ export function LikedPane({ active = true }: { active?: boolean }) {
       notify('选择要加入的歌单…')
       return
     }
-    if (k === 'artist') {
-      notify('查看歌手：' + o.r)
-      return
-    }
-    if (k === 'album') {
-      notify('查看专辑：' + o.b)
+    if (k === 'artist' || k === 'album') {
+      /* 跳到分面浏览的对应维度并按名称筛出该条目的歌（与曲库页同一套接线）：
+         entry 用行上的歌手 / 专辑原串，与 dimKey 同一把键，必然命中；
+         电台页签没有分面浏览，维持原 toast 口径 */
+      const name = k === 'artist' ? o.r : o.b
+      if (tab === 'server' && name) {
+        setDimBrowse(true)
+        setDim(k)
+        setDimLast(k)
+        setEntry(name)
+      } else {
+        notify((k === 'artist' ? '查看歌手：' : '查看专辑：') + name)
+      }
       return
     }
   }
