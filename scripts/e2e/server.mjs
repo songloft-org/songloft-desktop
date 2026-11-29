@@ -302,7 +302,7 @@ const PLUGIN_WIRE = [
     icon: '',
     update_url: '',
     download_url: '',
-    render_engine: '',
+    render_engine: 'lynx',
     file_path: '/var/lib/songloft/plugins/lyric-plus',
     created_at: '2026-08-01T02:00:00Z',
     updated_at: '2026-09-20T02:00:00Z'
