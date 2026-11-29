@@ -101,6 +101,8 @@ export function PlaylistDetail({
   const [delOpen, setDelOpen] = useState(false)
   const delCancelRef = useRef<HTMLButtonElement>(null)
   const paneRef = useRef<HTMLDivElement>(null)
+  // 滚动层已上移到 page-keep；paneRef 只当内容列锚点，回顶要滚外层
+  const scrollTop = () => paneRef.current?.closest('.page-keep')?.scrollTo(0, 0)
   const bodyRef = useRef<HTMLDivElement>(null)
   const menuRef = useRef<HTMLDivElement>(null)
   /*
@@ -152,8 +154,8 @@ export function PlaylistDetail({
     setDim('')
     setShowHidden(false)
     setPlayId('')
-    // 滚动层=详情根（paneRef）：列表根已切 flow 外滚形态，不再自身可滚
-    paneRef.current?.scrollTo(0, 0)
+    // 滚动层=page-keep：列表根已切 flow 外滚形态，不再自身可滚
+    scrollTop()
     clearSel() // 重新读取后行集可能整个换掉，选中集一并作废
     loadSongs() // 真数据源：重新拉一遍歌单歌曲
     notify('已重新读取「' + playlist.name + '」')
@@ -420,7 +422,7 @@ export function PlaylistDetail({
     }
     setPlayId(visible[0].id)
     void usePlayer.getState().playSongs(rawSorted, 0, playCtx)
-    paneRef.current?.scrollTo(0, 0)
+    scrollTop()
     notify(
       '播放「' + playlist.name + '」全部 ' + visible.length + ' 首 · 从「' + visible[0].t + '」开始'
     )
@@ -440,13 +442,12 @@ export function PlaylistDetail({
   }
 
   return (
-    /* 滚动层=详情根（与曲库同款外滚形态）：根撑满 page-keep，右缘即内容列右缘
-         （宽窗时随 1280px 护栏列居中），挂 .lib-outer 复用同款滚动条样式组；
-         内容（头部/工具栏/列表/页脚）自然长高，由本层统一滚——列表根用 flow 形态
-         不再自带滚动（见 LibraryList 的 flow 注释）。 */
+    /* 滚动层=App.tsx 的 page-keep.lib-outer（全宽顶到视口右缘，滚动条贴窗缘）；
+         本根只做 1280px 内容列 + min-h-full，内容（头部/工具栏/列表/页脚）自然长高，
+         由外层统一滚——列表根用 flow 形态不再自带滚动（见 LibraryList 的 flow 注释）。 */
     <div
       ref={paneRef}
-      className="content on lib-outer flex-1 overflow-x-hidden overflow-y-auto relative px-7.5 py-6.5"
+      className="content on min-h-full relative px-7.5 py-6.5"
       data-pane="pl-detail"
     >
       <div className="pd-head items-start flex flex-none gap-3.5">
@@ -665,7 +666,7 @@ export function PlaylistDetail({
       </div>
 
       {/* 多选操作条：≥2 首才出现（单项时行上的按钮 / 右键菜单都够用）；
-          sticky 在滚动层（详情根）底部，滚到哪都钉在窗底 */}
+          sticky 在滚动层（page-keep）底部，滚到哪都钉在窗底 */}
       {pickedSongs.length > 1 ? (
         <SelectionBar
           count={pickedSongs.length}
