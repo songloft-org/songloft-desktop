@@ -126,7 +126,7 @@ export function PlayerBar({
   const expandable = Boolean(track.coverUrl) && !track.radio
   const thumb = (
     <div
-      className={`thumb relative flex-none h-8.5 w-8.5 overflow-hidden rounded-[5px]${expandable ? ' cursor-pointer' : ''}`}
+      className={`thumb relative flex-none h-8.5 w-8.5 overflow-hidden rounded-ctl${expandable ? ' cursor-pointer' : ''}`}
       onClick={expandable ? onGotoBig : undefined}
     >
       {track.radio ? (

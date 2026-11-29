@@ -517,7 +517,7 @@ export function SubtitleApp() {
             type="text"
             inputMode="decimal"
             title="歌词偏移量（秒），可手动填写，回车或失焦生效，Esc 取消"
-            className="h-5.5 w-11 bg-transparent text-center text-[10px] font-semibold text-accent outline-none shadow-[inset_0_-1px_0_transparent] transition-shadow focus:shadow-[inset_0_-1px_0_var(--color-accent)]"
+            className="h-5.5 w-11 bg-transparent text-center text-label font-semibold text-accent outline-none shadow-[inset_0_-1px_0_transparent] transition-shadow focus:shadow-[inset_0_-1px_0_var(--color-accent)]"
             value={offsetDraft ?? fmtOffset(settings.subtitleLyricOffset)}
             onFocus={(e) => {
               setOffsetDraft(fmtOffset(settings.subtitleLyricOffset))
@@ -762,7 +762,7 @@ function LyricLine(props: {
    圆角 5px、hover 变主题色。字幕菜单里的控件逐像素对齐设置页，不再用菜单自己的
    accent-soft 实心块旧样式。 */
 const SEGMENT =
-  '[&_button.active]:bg-surface [&_button.active]:text-accent [&_button.active]:font-semibold [&_button.active]:shadow-[0_1px_3px_rgba(0,0,0,.08)] [&_button:not(.active):hover]:text-accent [&_button]:text-ink-3 [&_button]:text-ui [&_button]:px-2.5 [&_button]:py-[3px] [&_button]:rounded-[5px] [&_button]:whitespace-nowrap [&_button]:cursor-pointer items-center bg-surface-2 border-line border-solid border flex gap-0.5 p-0.5 rounded-[7px]'
+  '[&_button.active]:bg-surface [&_button.active]:text-accent [&_button.active]:font-semibold [&_button.active]:shadow-[0_1px_3px_rgba(0,0,0,.08)] [&_button:not(.active):hover]:text-accent [&_button]:text-ink-3 [&_button]:text-ui [&_button]:px-2.5 [&_button]:py-[3px] [&_button]:rounded-ctl [&_button]:whitespace-nowrap [&_button]:cursor-pointer items-center bg-surface-2 border-line border-solid border flex gap-0.5 p-0.5 rounded-ctl'
 
 /** 「跟随主题 / 自定义」一行：两档切换 + 自定义时的拾色器 */
 function FollowRow(props: {
@@ -788,7 +788,7 @@ function FollowRow(props: {
         {!follow ? (
           <input
             type="color"
-            className="color-pick h-5.5 w-5.5 cursor-pointer overflow-hidden rounded-[5px] border border-line bg-none p-0 [&::-webkit-color-swatch]:rounded-[3px] [&::-webkit-color-swatch]:border-0 [&::-webkit-color-swatch-wrapper]:p-0.5"
+            className="color-pick h-5.5 w-5.5 cursor-pointer overflow-hidden rounded-ctl border border-line bg-none p-0 [&::-webkit-color-swatch]:rounded-ctl [&::-webkit-color-swatch]:border-0 [&::-webkit-color-swatch-wrapper]:p-0.5"
             value={color || COLOR_FALLBACK}
             onChange={(e) => onColor(e.target.value)}
           />
@@ -831,7 +831,7 @@ function SubtitleSettings(props: {
             className="h-[3px] w-[110px] cursor-pointer accent-accent [&::-webkit-slider-thumb]:cursor-pointer"
             onChange={(e) => onPatch({ subtitleFontSize: Number(e.target.value) })}
           />
-          <span className="w-6.5 text-right text-[10px] font-semibold text-accent">{fs}</span>
+          <span className="w-6.5 text-right text-label font-semibold text-accent">{fs}</span>
         </div>
       </div>
 
@@ -867,7 +867,7 @@ function SubtitleSettings(props: {
             className="h-[3px] w-[110px] cursor-pointer accent-accent [&::-webkit-slider-thumb]:cursor-pointer"
             onChange={(e) => onPatch({ subtitleBgOpacity: Number(e.target.value) })}
           />
-          <span className="w-6.5 text-right text-[10px] font-semibold text-accent">{bg}</span>
+          <span className="w-6.5 text-right text-label font-semibold text-accent">{bg}</span>
         </div>
       </div>
 
@@ -891,7 +891,7 @@ function SubtitleSettings(props: {
         <span className="text-ui text-ink-2">进度微调</span>
         <div className="flex items-center gap-1.5">
           <button
-            className="grid h-5.5 w-5.5 cursor-pointer place-items-center rounded-[5px] border border-solid border-line bg-surface-2 text-ink-2 hover:border-accent hover:text-accent"
+            className="grid h-5.5 w-5.5 cursor-pointer place-items-center rounded-ctl border border-solid border-line bg-surface-2 text-ink-2 hover:border-accent hover:text-accent"
             title="歌词提前 0.5 秒"
             onClick={() =>
               onPatch({
@@ -909,7 +909,7 @@ function SubtitleSettings(props: {
             type="text"
             inputMode="decimal"
             title="歌词偏移量（秒），可手动填写，回车或失焦生效，Esc 取消，填 0 归零"
-            className="h-5.5 w-9 bg-transparent text-center text-[10px] font-semibold text-accent outline-none shadow-[inset_0_-1px_0_transparent] transition-shadow focus:shadow-[inset_0_-1px_0_var(--color-accent)]"
+            className="h-5.5 w-9 bg-transparent text-center text-label font-semibold text-accent outline-none shadow-[inset_0_-1px_0_transparent] transition-shadow focus:shadow-[inset_0_-1px_0_var(--color-accent)]"
             value={offsetDraft ?? fmtOffset(settings.subtitleLyricOffset)}
             onFocus={(e) => {
               setOffsetDraft(fmtOffset(settings.subtitleLyricOffset))
@@ -935,7 +935,7 @@ function SubtitleSettings(props: {
             }}
           />
           <button
-            className="grid h-5.5 w-5.5 cursor-pointer place-items-center rounded-[5px] border border-solid border-line bg-surface-2 text-ink-2 hover:border-accent hover:text-accent"
+            className="grid h-5.5 w-5.5 cursor-pointer place-items-center rounded-ctl border border-solid border-line bg-surface-2 text-ink-2 hover:border-accent hover:text-accent"
             title="歌词延后 0.5 秒"
             onClick={() =>
               onPatch({

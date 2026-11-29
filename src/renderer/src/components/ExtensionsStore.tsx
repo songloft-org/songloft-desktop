@@ -670,36 +670,36 @@ export function ExtensionsStore({ onBack }: { onBack: () => void }) {
       </div>
 
       {warnings.length ? (
-        <div className="text-danger text-[10px]" role="status">
+        <div className="text-danger text-label" role="status">
           {warnings.join('；')}
         </div>
       ) : null}
       {githubNote ? (
-        <div className="text-ink-3 text-[10px]" role="status">
+        <div className="text-ink-3 text-label" role="status">
           {githubNote}
         </div>
       ) : null}
       {githubCount > 0 ? (
         <Tooltip content="按「入口 + 名称」与订阅源结果去重：重复的保留订阅源那条，其余接在列表末尾">
-          <div className="text-ink-3 w-fit text-[10px]" role="status">
+          <div className="text-ink-3 w-fit text-label" role="status">
             已合并 GitHub 发现 {githubCount} 个（已去重，列在末尾）
           </div>
         </Tooltip>
       ) : null}
       {isAll && sideLoading ? (
-        <div className="text-ink-3 text-[10px]" role="status">
+        <div className="text-ink-3 text-label" role="status">
           正在读取 GitHub 发现…
         </div>
       ) : null}
       {isAll && sideFailure ? (
-        <div className="text-ink-3 text-[10px]" role="status">
+        <div className="text-ink-3 text-label" role="status">
           GitHub 发现未能并入：{DISCOVERY_FAILURE_TEXT[sideFailure]}
         </div>
       ) : null}
       {error ? (
         <div className="text-ink-3 flex flex-1 flex-col items-center justify-center gap-1.5 text-center">
           <Icon name="i-alert" className="text-danger h-6 w-6" />
-          <div className="text-[11.5px]">商店加载失败</div>
+          <div className="text-ui">商店加载失败</div>
           <div className="text-label">{error}</div>
           <button className="ext-btn mt-1" onClick={reload}>
             重试
@@ -710,7 +710,7 @@ export function ExtensionsStore({ onBack }: { onBack: () => void }) {
           {SKELS.map((w, i) => (
             <div className="ext-card ext-skel" key={i}>
               <div className="ext-card-top">
-                <div className="ext-skel-b h-[30px] w-[30px] rounded-[7px]" />
+                <div className="ext-skel-b h-[30px] w-[30px] rounded-ctl" />
                 <div className="ext-card-title">
                   <div className="ext-skel-b h-[11px]" style={{ width: w.n }} />
                   <div className="ext-skel-b h-[10px] w-[30px]" />
@@ -732,7 +732,7 @@ export function ExtensionsStore({ onBack }: { onBack: () => void }) {
       ) : entries.length === 0 ? (
         <div className="text-ink-3 flex flex-1 flex-col items-center justify-center gap-1.5 text-center">
           <Icon name="i-store" className="text-ink-3 h-6 w-6" />
-          <div className="text-[11.5px]">
+          <div className="text-ui">
             {keyword
               ? isGithub
                 ? 'GitHub 上没有匹配的插件'

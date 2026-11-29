@@ -204,7 +204,7 @@ export function ExtensionsManage({
       {error ? (
         <div className="text-ink-3 flex flex-1 flex-col items-center justify-center gap-1.5 text-center">
           <Icon name="i-alert" className="text-danger h-6 w-6" />
-          <div className="text-[11.5px]">扩展列表加载失败</div>
+          <div className="text-ui">扩展列表加载失败</div>
           <div className="text-label">{error}</div>
           <button className="ext-btn mt-1" onClick={onRefresh}>
             重试
@@ -213,7 +213,7 @@ export function ExtensionsManage({
       ) : exts.length === 0 && !loading ? (
         <div className="text-ink-3 flex flex-1 flex-col items-center justify-center gap-1.5 text-center">
           <Icon name="i-puzzle" className="text-ink-3 h-6 w-6" />
-          <div className="text-[11.5px]">还没有安装扩展</div>
+          <div className="text-ui">还没有安装扩展</div>
           <div className="text-label">右上角「扩展商店」里能直接装，也可以上传本地插件包</div>
         </div>
       ) : (

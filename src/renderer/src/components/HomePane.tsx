@@ -21,7 +21,7 @@ import { Icon } from './ui/Icon'
 import { CoverImg } from './ui/CoverImg'
 
 const SECTION_HEAD =
-  'sec-head flex-none [&_.link:hover]:text-accent [&_.link]:text-ink-3 [&_.link]:text-[10px] [&_b]:text-ink [&_b]:text-[11.5px] [&_b]:font-semibold items-baseline flex justify-between mb-2'
+  'sec-head flex-none [&_.link:hover]:text-accent [&_.link]:text-ink-3 [&_.link]:text-label [&_b]:text-ink [&_b]:text-ui [&_b]:font-semibold items-baseline flex justify-between mb-2'
 const SEG_BTN =
   'sgb [&.on]:bg-surface [&.on]:text-ink [&.on]:font-semibold [&.on]:shadow-[0_1px_3px_rgba(40,35,80,.12)] [&:not(.on):hover]:text-accent cursor-pointer text-ink-3 text-micro px-2 py-[2.5px] rounded-menu transition-all'
 
@@ -288,7 +288,7 @@ export function HomePane({
       <div>
         <b>我的歌单</b>
         <span className="cnt">{sortedPls.length}</span>
-        <div className="ml-2.5 flex items-center gap-0.5 rounded-[12px] border border-line border-solid bg-surface-2 p-[1.5px]">
+        <div className="ml-2.5 flex items-center gap-0.5 rounded-pill border border-line border-solid bg-surface-2 p-[1.5px]">
           {PL_SORTS.map((s) => (
             <button
               key={s.id}
@@ -300,7 +300,7 @@ export function HomePane({
           ))}
         </div>
         <button
-          className="cursor-pointer rounded-[12px] bg-accent-soft px-2.5 py-[3px] text-[10px] text-accent transition-all hover:bg-accent hover:text-white"
+          className="cursor-pointer rounded-pill bg-accent-soft px-2.5 py-[3px] text-label text-accent transition-all hover:bg-accent hover:text-white"
           onClick={openCreate}
         >
           ＋ 新建
@@ -351,7 +351,7 @@ export function HomePane({
         </div>
       ))}
       {sortedPls.length === 0 ? (
-        <div className="self-center px-1 text-[10px] leading-[1.7] text-ink-3">
+        <div className="self-center px-1 text-label leading-[1.7] text-ink-3">
           {authStatus === 'authenticated'
             ? '还没有歌单。点「＋ 新建」建第一个歌单，把常听的歌归到一起。'
             : '连接服务器后可以创建歌单。'}
@@ -380,7 +380,7 @@ export function HomePane({
             {f.value.charAt(0).toUpperCase()}
           </span>
         )}
-        <span className="absolute bottom-0.5 right-0.5 grid h-4.5 min-w-4.5 place-items-center rounded-full border border-line bg-surface px-1 text-[9px] font-semibold tabular-nums text-ink-2">
+        <span className="absolute bottom-0.5 right-0.5 grid h-4.5 min-w-4.5 place-items-center rounded-full border border-line bg-surface px-1 text-micro font-semibold tabular-nums text-ink-2">
           {f.count}
         </span>
       </div>
@@ -419,7 +419,7 @@ export function HomePane({
         </div>
       ))}
       {songs.length === 0 ? (
-        <div className="px-1 py-2 text-[10px] text-ink-3">{emptyText}</div>
+        <div className="px-1 py-2 text-label text-ink-3">{emptyText}</div>
       ) : null}
     </div>
   )
@@ -466,7 +466,7 @@ export function HomePane({
         </div>
       ))}
       {recentAdded.length === 0 ? (
-        <div className="px-1 py-2 text-[10px] text-ink-3">
+        <div className="px-1 py-2 text-label text-ink-3">
           {authStatus === 'authenticated' ? '曲库还没有内容' : '连接服务器后这里会显示最新专辑'}
         </div>
       ) : null}
@@ -492,7 +492,7 @@ export function HomePane({
       ))}
     </div>
   ) : (
-    <div className="px-1 py-2 text-[10px] text-ink-3">正在读取曲库统计…</div>
+    <div className="px-1 py-2 text-label text-ink-3">正在读取曲库统计…</div>
   )
 
   return (
@@ -507,7 +507,7 @@ export function HomePane({
           各区块 flex-none 保持自然高度（不用 [&>*] 变体——Tailwind 扫描器不提取裸 >* 候选） ── */}
       <div className="home-head items-baseline flex flex-none gap-2.5 justify-between">
         <div className="flex min-w-0 items-baseline gap-2.5">
-          <b className="text-ink text-[17px] font-bold tracking-[.2px]">首页</b>
+          <b className="text-ink text-head font-bold tracking-[.2px]">首页</b>
           <span className="text-ink-3 truncate text-label">{statSub}</span>
         </div>
         <button
@@ -541,7 +541,7 @@ export function HomePane({
         <div data-artist-band className="flex flex-wrap items-start gap-3.5">
           {artists.slice(0, 10).map((f) => artistCell(f))}
           {artists.length === 0 ? (
-            <div className="px-1 py-2 text-[10px] text-ink-3">
+            <div className="px-1 py-2 text-label text-ink-3">
               {authStatus === 'authenticated'
                 ? '曲库里还没有歌手信息'
                 : '连接服务器后这里会显示常听歌手'}

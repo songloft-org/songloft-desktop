@@ -29,15 +29,15 @@ import { Tooltip } from './ui/Tooltip'
 
 /** 标题栏扩展 tab：API 图标（无图退 tone 字母头像）+ 名称；active 用 accent-soft 底 */
 const NAV_TAB =
-  '[&.active]:bg-accent-soft [&.active]:text-accent [&.active]:font-semibold [&:hover:not(.active)]:bg-surface-2 [&:hover:not(.active)]:text-ink flex flex-none items-center gap-1.5 h-7 whitespace-nowrap px-2 rounded-md text-ui text-ink-2 transition-all duration-[120ms]'
+  '[&.active]:bg-accent-soft [&.active]:text-accent [&.active]:font-semibold [&:hover:not(.active)]:bg-surface-2 [&:hover:not(.active)]:text-ink flex flex-none items-center gap-1.5 h-7 whitespace-nowrap px-2 rounded-md text-ui text-ink-2 transition-all duration-150'
 
 /** 折叠菜单里的扩展行：图标 + 名称（沿用原 plug-row 的间距语言） */
 const MENU_ROW =
-  '[&.active]:bg-accent-soft [&.active]:text-accent [&.active]:font-semibold items-center flex gap-2 text-ui text-ink-2 px-1.5 py-[7px] rounded-md hover:bg-surface-2 hover:text-ink transition-colors duration-[120ms] w-full text-left'
+  '[&.active]:bg-accent-soft [&.active]:text-accent [&.active]:font-semibold items-center flex gap-2 text-ui text-ink-2 px-1.5 py-[7px] rounded-md hover:bg-surface-2 hover:text-ink transition-colors duration-150 w-full text-left'
 
 /** 扩展侧栏导航项：与音乐模式 Sidebar 的 NAV 同款（accent-soft active + 同款 hover） */
 const SIDE_NAV =
-  '[&.active]:bg-accent-soft [&.active]:text-accent [&.active]:font-semibold [&:hover:not(.active)]:bg-[rgba(127,119,221,.07)] [&:hover:not(.active)]:text-ink [&_.icon]:h-[15px] [&_.icon]:w-[15px] cursor-pointer items-center text-ink-2 flex duration-[120ms] flex-none text-ui gap-[9px] px-[9px] py-[7px] rounded-md transition-all'
+  '[&.active]:bg-accent-soft [&.active]:text-accent [&.active]:font-semibold [&:hover:not(.active)]:bg-[rgba(127,119,221,.07)] [&:hover:not(.active)]:text-ink [&_.icon]:h-[15px] [&_.icon]:w-[15px] cursor-pointer items-center text-ink-2 flex duration-150 flex-none text-ui gap-[9px] px-[9px] py-[7px] rounded-md transition-all'
 
 /** 侧栏状态点：运行中绿 / 异常红 / 停用灰（取主题 token，换肤跟随） */
 const DOT_CLS: Record<InstalledExt['status'], string> = {
@@ -631,7 +631,7 @@ export function ExtendedMode({
           SONGLOFT
         </div>
         {/* 形态切换：标题栏左侧 */}
-        <div className="segment [&_button.active]:bg-surface [&_button.active]:text-accent [&_button.active]:font-semibold [&_button.active]:shadow-[0_1px_3px_rgba(0,0,0,.08)] [&_button:not(.active):hover]:text-accent [&_button]:text-ink-3 [&_button]:text-ui [&_button]:px-2.5 [&_button]:py-[3px] [&_button]:rounded-[5px] [&_button]:whitespace-nowrap items-center bg-surface-2 border-line border-solid border flex gap-0.5 p-0.5 rounded-[7px]">
+        <div className="segment [&_button.active]:bg-surface [&_button.active]:text-accent [&_button.active]:font-semibold [&_button.active]:shadow-[0_1px_3px_rgba(0,0,0,.08)] [&_button:not(.active):hover]:text-accent [&_button]:text-ink-3 [&_button]:text-ui [&_button]:px-2.5 [&_button]:py-[3px] [&_button]:rounded-ctl [&_button]:whitespace-nowrap items-center bg-surface-2 border-line border-solid border flex gap-0.5 p-0.5 rounded-ctl">
           <button onClick={() => onGotoNormal?.()}>← 音乐</button>
           <button className="active">扩展</button>
         </div>
@@ -648,7 +648,7 @@ export function ExtendedMode({
                 selectManage()
               }}
             >
-              <span className="bg-surface-2 flex-none grid h-[18px] w-[18px] place-items-center rounded-[5px] text-ink-2">
+              <span className="bg-surface-2 flex-none grid h-[18px] w-[18px] place-items-center rounded-ctl text-ink-2">
                 <Icon name="i-puzzle" className="h-[18px] w-[18px]" />
               </span>
               <span className="truncate">扩展管理</span>
@@ -699,7 +699,7 @@ export function ExtendedMode({
             className="overflow-menu bg-surface border-line border-solid border flex flex-col p-2.5 absolute rounded-menu right-0 shadow-[var(--shadow)] top-8.5 w-[250px] z-20"
             style={{ display: menuOpen ? undefined : 'none' }}
           >
-            <div className="plug-list flex flex-1 flex-col gap-0.5 min-h-0 overflow-x-hidden overflow-y-auto [&::-webkit-scrollbar-button]:hidden [&::-webkit-scrollbar-button]:h-0 [&::-webkit-scrollbar-button]:w-0 [&::-webkit-scrollbar-thumb]:bg-line [&::-webkit-scrollbar-thumb]:rounded-[3px] [&::-webkit-scrollbar]:w-[5px]">
+            <div className="plug-list flex flex-1 flex-col gap-0.5 min-h-0 overflow-x-hidden overflow-y-auto [&::-webkit-scrollbar-button]:hidden [&::-webkit-scrollbar-button]:h-0 [&::-webkit-scrollbar-button]:w-0 [&::-webkit-scrollbar-thumb]:bg-line [&::-webkit-scrollbar-thumb]:rounded-ctl [&::-webkit-scrollbar]:w-[5px]">
               {menuExts.map((e) => (
                 <Tooltip key={e.id} content={`${e.name} · v${e.version} · ${STATUS_TIP[e.status]}`}>
                   <button
@@ -727,7 +727,7 @@ export function ExtendedMode({
           </div>
         </div>
         {/* 扩展模式：搜索栏 / 换肤 / 设置 / 迷你播放器均不显示，顶栏只留扩展 tab 带 + 窗口按钮 */}
-        <div className="win-ctrls [&_.icon]:h-[13px] [&_.icon]:w-[13px] [&_button.close:hover]:bg-[#E5534B] [&_button.close:hover]:text-white [&_button:hover]:bg-surface-2 [&_button]:text-ink-2 [&_button]:grid [&_button]:h-6 [&_button]:place-items-center [&_button]:rounded-[5px] [&_button]:w-6 items-center flex gap-0.5 ml-0.5">
+        <div className="win-ctrls [&_.icon]:h-[13px] [&_.icon]:w-[13px] [&_button.close:hover]:bg-[#E5534B] [&_button.close:hover]:text-white [&_button:hover]:bg-surface-2 [&_button]:text-ink-2 [&_button]:grid [&_button]:h-6 [&_button]:place-items-center [&_button]:rounded-ctl [&_button]:w-6 items-center flex gap-0.5 ml-0.5">
           <Tooltip content="最小化">
             <button onClick={() => void window.songloft.window.minimize()}>
               <Icon name="i-min" />
@@ -762,11 +762,11 @@ export function ExtendedMode({
               扩展管理
             </button>
             <div className="bg-line flex-none h-[1px] mb-0 mt-2 mx-[9px]"></div>
-            <div className="side-group items-center text-ink-3 flex flex-none text-[10px] gap-1.5 justify-between tracking-[.5px] pb-[5px] pl-[9px] pr-1 pt-[11px]">
+            <div className="side-group items-center text-ink-3 flex flex-none text-label gap-1.5 justify-between tracking-[.5px] pb-[5px] pl-[9px] pr-1 pt-[11px]">
               <span>可打开扩展</span>
               <span className="text-ink-3 opacity-70">{navExts.length}</span>
             </div>
-            <div className="side-list [&::-webkit-scrollbar-button]:hidden [&::-webkit-scrollbar-button]:h-0 [&::-webkit-scrollbar-button]:w-0 [&::-webkit-scrollbar-thumb]:bg-clip-padding-box [&::-webkit-scrollbar-thumb]:bg-transparent [&::-webkit-scrollbar-thumb]:border-transparent [&::-webkit-scrollbar-thumb]:border-solid [&::-webkit-scrollbar-thumb]:border-0.5 [&::-webkit-scrollbar-thumb]:duration-[180ms] [&::-webkit-scrollbar-thumb]:rounded [&::-webkit-scrollbar-thumb]:transition-[background] [&::-webkit-scrollbar-track]:bg-transparent [&::-webkit-scrollbar]:w-[7px] flex flex-1 flex-col gap-0.5 hover:[&::-webkit-scrollbar-thumb]:bg-[rgba(120,115,140,.34)] hover:[&::-webkit-scrollbar-track]:bg-[rgba(120,115,140,.08)] -mr-2.5 min-h-0 overflow-x-hidden overflow-y-auto pr-0 [scrollbar-color:transparent_transparent] [scrollbar-width:thin]">
+            <div className="side-list [&::-webkit-scrollbar-button]:hidden [&::-webkit-scrollbar-button]:h-0 [&::-webkit-scrollbar-button]:w-0 [&::-webkit-scrollbar-thumb]:bg-clip-padding-box [&::-webkit-scrollbar-thumb]:bg-transparent [&::-webkit-scrollbar-thumb]:border-transparent [&::-webkit-scrollbar-thumb]:border-solid [&::-webkit-scrollbar-thumb]:border-0.5 [&::-webkit-scrollbar-thumb]:duration-200 [&::-webkit-scrollbar-thumb]:rounded [&::-webkit-scrollbar-thumb]:transition-[background] [&::-webkit-scrollbar-track]:bg-transparent [&::-webkit-scrollbar]:w-[7px] flex flex-1 flex-col gap-0.5 hover:[&::-webkit-scrollbar-thumb]:bg-[rgba(120,115,140,.34)] hover:[&::-webkit-scrollbar-track]:bg-[rgba(120,115,140,.08)] -mr-2.5 min-h-0 overflow-x-hidden overflow-y-auto pr-0 [scrollbar-color:transparent_transparent] [scrollbar-width:thin]">
               {navExts.map((e) => (
                 <Tooltip key={e.id} content={`${e.name} · v${e.version} · ${STATUS_TIP[e.status]}`}>
                   <button

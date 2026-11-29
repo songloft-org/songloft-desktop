@@ -67,7 +67,7 @@ export function ExtDetailModal({
           <span className="flex-1"></span>
           <Tooltip content="关闭">
             <button
-              className="grid h-5.5 w-5.5 place-items-center rounded-[5px] text-ink-3 duration-[120ms] transition-all hover:bg-surface-2 hover:text-ink [&_.icon]:h-[13px] [&_.icon]:w-[13px]"
+              className="grid h-5.5 w-5.5 place-items-center rounded-ctl text-ink-3 duration-150 transition-all hover:bg-surface-2 hover:text-ink [&_.icon]:h-[13px] [&_.icon]:w-[13px]"
               onClick={onClose}
             >
               <Icon name="i-close" />
@@ -126,7 +126,7 @@ export function ExtDetailModal({
               {ext.permissions.map((p) => (
                 <Tooltip key={p} content={permDesc[p] ?? p}>
                   <span
-                    className={`rounded-ctl border border-solid px-1.5 py-[2px] font-mono text-[10px] ${
+                    className={`rounded-ctl border border-solid px-1.5 py-[2px] font-mono text-label ${
                       sensitivePerms.has(p)
                         ? 'border-[#D9706B]/40 bg-[rgba(217,112,107,.08)] text-[#C8625C]'
                         : 'border-line bg-surface-2 text-ink-2'

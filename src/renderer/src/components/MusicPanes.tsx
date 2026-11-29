@@ -75,9 +75,9 @@ const VHEAD = 'vhead items-end flex flex-none gap-4 justify-between'
 const V_TITLE = 'vh-title text-ink text-head font-bold tracking-[.2px]'
 const V_SUB = 'vh-sub text-ink-3 text-label mt-[3px]'
 const LNK =
-  'lnk [&.icobtn.on]:bg-accent-soft [&.icobtn.on]:text-accent [&.icobtn.on_.icon]:text-accent [&.icobtn]:px-1.5 [&.icobtn]:py-[3px] [&.icobtn_.icon]:h-[13px] [&.icobtn_.icon]:w-[13px] [&:hover_.icon]:text-accent [&_.icon]:text-ink-3 [&_.icon]:duration-[120ms] [&_.icon]:h-3 [&_.icon]:transition-all [&_.icon]:w-3 items-center text-ink-2 flex duration-[120ms] text-[10px] gap-[5px] hover:bg-surface-2 hover:text-ink px-[7px] py-[3px] rounded-[5px] transition-all whitespace-nowrap'
+  'lnk [&.icobtn.on]:bg-accent-soft [&.icobtn.on]:text-accent [&.icobtn.on_.icon]:text-accent [&.icobtn]:px-1.5 [&.icobtn]:py-[3px] [&.icobtn_.icon]:h-[13px] [&.icobtn_.icon]:w-[13px] [&:hover_.icon]:text-accent [&_.icon]:text-ink-3 [&_.icon]:duration-150 [&_.icon]:h-3 [&_.icon]:transition-all [&_.icon]:w-3 items-center text-ink-2 flex duration-150 text-label gap-[5px] hover:bg-surface-2 hover:text-ink px-[7px] py-[3px] rounded-ctl transition-all whitespace-nowrap'
 const SEG =
-  'segment [&_button.active]:bg-surface [&_button.active]:text-accent [&_button.active]:font-semibold [&_button.active]:shadow-[0_1px_3px_rgba(0,0,0,.08)] [&_button:not(.active):hover]:text-accent [&_button]:text-ink-3 [&_button]:text-ui [&_button]:px-[13px] [&_button]:py-[3px] [&_button]:rounded-[5px] [&_button]:whitespace-nowrap items-center bg-surface-2 border-line border-solid border flex gap-0.5 p-0.5 rounded-[7px]'
+  'segment [&_button.active]:bg-surface [&_button.active]:text-accent [&_button.active]:font-semibold [&_button.active]:shadow-[0_1px_3px_rgba(0,0,0,.08)] [&_button:not(.active):hover]:text-accent [&_button]:text-ink-3 [&_button]:text-ui [&_button]:px-[13px] [&_button]:py-[3px] [&_button]:rounded-ctl [&_button]:whitespace-nowrap items-center bg-surface-2 border-line border-solid border flex gap-0.5 p-0.5 rounded-ctl'
 
 function useSelection() {
   const [current, setCurrent] = useState<string | null>(null)
@@ -97,15 +97,15 @@ function queueSong(song: ServerSong, position: 'next' | 'end'): void {
 }
 
 const LIB_LNK =
-  'lnk [&.icobtn.on]:bg-accent-soft [&.icobtn.on]:text-accent [&.icobtn.on_.icon]:text-accent [&.icobtn]:px-1.5 [&.icobtn]:py-[3px] [&.icobtn_.icon]:h-[13px] [&.icobtn_.icon]:w-[13px] [&:hover_.icon]:text-accent [&_.icon]:text-ink-3 [&_.icon]:duration-[120ms] [&_.icon]:h-3 [&_.icon]:transition-all [&_.icon]:w-3 items-center text-ink-2 flex duration-[120ms] text-[10px] gap-[5px] hover:bg-surface-2 hover:text-ink px-[7px] py-[3px] rounded-[5px] transition-all whitespace-nowrap'
+  'lnk [&.icobtn.on]:bg-accent-soft [&.icobtn.on]:text-accent [&.icobtn.on_.icon]:text-accent [&.icobtn]:px-1.5 [&.icobtn]:py-[3px] [&.icobtn_.icon]:h-[13px] [&.icobtn_.icon]:w-[13px] [&:hover_.icon]:text-accent [&_.icon]:text-ink-3 [&_.icon]:duration-150 [&_.icon]:h-3 [&_.icon]:transition-all [&_.icon]:w-3 items-center text-ink-2 flex duration-150 text-label gap-[5px] hover:bg-surface-2 hover:text-ink px-[7px] py-[3px] rounded-ctl transition-all whitespace-nowrap'
 const LIB_VSW =
-  'vsw [&_button.on]:bg-surface [&_button.on]:text-accent [&_button.on]:shadow-[0_1px_2px_rgba(0,0,0,.07)] [&_button:not(.on):hover]:text-accent [&_button]:text-ink-3 [&_button]:grid [&_button]:duration-[120ms] [&_button]:h-4.5 [&_button]:place-items-center [&_button]:rounded [&_button]:transition-all [&_button]:w-5.5 [&_button_.icon]:h-[11px] [&_button_.icon]:w-[11px] items-center bg-surface-2 border-line border-solid border flex flex-none gap-[1px] ml-1 p-[1px] rounded-md'
+  'vsw [&_button.on]:bg-surface [&_button.on]:text-accent [&_button.on]:shadow-[0_1px_2px_rgba(0,0,0,.07)] [&_button:not(.on):hover]:text-accent [&_button]:text-ink-3 [&_button]:grid [&_button]:duration-150 [&_button]:h-4.5 [&_button]:place-items-center [&_button]:rounded [&_button]:transition-all [&_button]:w-5.5 [&_button_.icon]:h-[11px] [&_button_.icon]:w-[11px] items-center bg-surface-2 border-line border-solid border flex flex-none gap-[1px] ml-1 p-[1px] rounded-md'
 const LIB_SUB =
-  'lib-sub [&_button.on]:bg-surface [&_button.on]:text-accent [&_button.on]:shadow-[0_1px_2px_rgba(0,0,0,.08)] [&_button.on_b]:opacity-75 [&_button:not(.on):hover]:text-accent [&_button]:text-ink-3 [&_button]:duration-[120ms] [&_button]:text-[10px] [&_button]:px-[9px] [&_button]:py-0.5 [&_button]:rounded-[5px] [&_button]:transition-all [&_button]:whitespace-nowrap [&_button_b]:font-semibold [&_button_b]:tabular-nums [&_button_b]:ml-[3px] [&_button_b]:opacity-50 items-center bg-surface-2 border-line border-solid border flex flex-none gap-0.5 p-0.5 rounded-[7px]'
+  'lib-sub [&_button.on]:bg-surface [&_button.on]:text-accent [&_button.on]:shadow-[0_1px_2px_rgba(0,0,0,.08)] [&_button.on_b]:opacity-75 [&_button:not(.on):hover]:text-accent [&_button]:text-ink-3 [&_button]:duration-150 [&_button]:text-label [&_button]:px-[9px] [&_button]:py-0.5 [&_button]:rounded-ctl [&_button]:transition-all [&_button]:whitespace-nowrap [&_button_b]:font-semibold [&_button_b]:tabular-nums [&_button_b]:ml-[3px] [&_button_b]:opacity-50 items-center bg-surface-2 border-line border-solid border flex flex-none gap-0.5 p-0.5 rounded-ctl'
 const DD_MENU =
   'dd-menu bg-surface border-line border-solid border min-w-[170px] opacity-0 origin-top-right p-1 pointer-events-none absolute rounded-card right-0 shadow-[var(--shadow)] scale-.98 top-[calc(100%_+_6px)] transition-[opacity_.12s,transform_.12s,visibility_.12s] invisible z-[60]'
 const CHIP =
-  'chip [&.on]:bg-accent-soft [&.on]:border-transparent [&.on]:text-accent [&.on]:font-semibold [&:hover:not(.on)]:border-accent [&:hover:not(.on)]:text-accent bg-surface border-line border-solid border text-ink-2 duration-[120ms] text-[10px] px-2.5 py-1 rounded-xl transition-all'
+  'chip [&.on]:bg-accent-soft [&.on]:border-transparent [&.on]:text-accent [&.on]:font-semibold [&:hover:not(.on)]:border-accent [&:hover:not(.on)]:text-accent bg-surface border-line border-solid border text-ink-2 duration-150 text-label px-2.5 py-1 rounded-xl transition-all'
 
 // 歌单卡 ⋯ 菜单头部的「名字 | 一句话描述」（原稿 PDESC）
 
@@ -123,7 +123,7 @@ function radFmt(u: string) {
 
 const RC_L = 'rc-l text-ink-2 text-label font-semibold'
 const RC_IN =
-  'rc-in [&.err]:border-[#D9706B] [&.err]:shadow-[0_0_0_2px_rgba(217,112,107,.13)] bg-surface-2 border-line border-solid border text-ink duration-[120ms] focus:bg-surface focus:border-accent focus:outline-none focus:shadow-[0_0_0_2px_rgba(127,119,221,.13)] text-label h-7 placeholder:text-ink-3 px-[9px] py-0 rounded-[7px] transition-all'
+  'rc-in [&.err]:border-[#D9706B] [&.err]:shadow-[0_0_0_2px_rgba(217,112,107,.13)] bg-surface-2 border-line border-solid border text-ink duration-150 focus:bg-surface focus:border-accent focus:outline-none focus:shadow-[0_0_0_2px_rgba(127,119,221,.13)] text-label h-7 placeholder:text-ink-3 px-[9px] py-0 rounded-ctl transition-all'
 const RC_HINT = 'rc-hint [&.err]:text-[#C8625C] text-ink-3 text-micro leading-[1.45]'
 
 function AddRadioModal({
@@ -195,7 +195,7 @@ function AddRadioModal({
           <b id="rc-title">添加电台</b>
           <Tooltip content="关闭">
             <button
-              className="rc-x [&_.icon]:h-[13px] [&_.icon]:w-[13px] text-ink-3 grid duration-[120ms] h-5.5 hover:bg-surface-2 hover:text-ink place-items-center rounded-[5px] transition-all w-5.5"
+              className="rc-x [&_.icon]:h-[13px] [&_.icon]:w-[13px] text-ink-3 grid duration-150 h-5.5 hover:bg-surface-2 hover:text-ink place-items-center rounded-ctl transition-all w-5.5"
               onClick={onClose}
             >
               <Icon name="i-close" />
@@ -312,9 +312,9 @@ const SERVER_SORTS: { field: SongSortField; order: 'asc' | 'desc' }[] = [
 
 /** 空态块（本地列表为空 / 未连接服务器 / 服务器曲库为空共用同一套版式） */
 const LIB_EMPTY =
-  'lib-empty [&_.btn-solid]:mt-[5px] [&_.icon]:h-7 [&_.icon]:opacity-42 [&_.icon]:w-7 [&_b]:text-ink-2 [&_b]:text-body [&_b]:font-semibold [&_span]:text-ink-3 [&_span]:text-[10px] items-center text-ink-3 flex flex-1 flex-col gap-[7px] justify-center'
+  'lib-empty [&_.btn-solid]:mt-[5px] [&_.icon]:h-7 [&_.icon]:opacity-42 [&_.icon]:w-7 [&_b]:text-ink-2 [&_b]:text-body [&_b]:font-semibold [&_span]:text-ink-3 [&_span]:text-label items-center text-ink-3 flex flex-1 flex-col gap-[7px] justify-center'
 const DD_ITEM =
-  'dd-item [&.on]:bg-accent-soft [&.on]:font-semibold [&.on]:text-accent [&.on_.ck]:opacity-100 [&.on_.hint]:opacity-72 [&.on_.hint]:text-accent [&_.ck]:flex-none [&_.ck]:h-[11px] [&_.ck]:opacity-0 [&_.ck]:text-accent [&_.ck]:w-[11px] [&_.hint]:flex-none [&_.hint]:tabular-nums [&_.hint]:text-[9px] [&_.hint]:text-ink-3 [&_.nm]:flex-1 [&_.nm]:min-w-0 [&_.nm]:overflow-hidden [&_.nm]:text-ellipsis [&_.nm]:whitespace-nowrap duration-[100ms] flex gap-1.5 hover:bg-surface-2 hover:text-ink items-center pb-[5px] pl-1.5 pr-2 pt-[5px] rounded-md text-label text-ink-2 text-left transition-all w-full'
+  'dd-item [&.on]:bg-accent-soft [&.on]:font-semibold [&.on]:text-accent [&.on_.ck]:opacity-100 [&.on_.hint]:opacity-72 [&.on_.hint]:text-accent [&_.ck]:flex-none [&_.ck]:h-[11px] [&_.ck]:opacity-0 [&_.ck]:text-accent [&_.ck]:w-[11px] [&_.hint]:flex-none [&_.hint]:tabular-nums [&_.hint]:text-micro [&_.hint]:text-ink-3 [&_.nm]:flex-1 [&_.nm]:min-w-0 [&_.nm]:overflow-hidden [&_.nm]:text-ellipsis [&_.nm]:whitespace-nowrap duration-100 flex gap-1.5 hover:bg-surface-2 hover:text-ink items-center pb-[5px] pl-1.5 pr-2 pt-[5px] rounded-md text-label text-ink-2 text-left transition-all w-full'
 const DIMS = [
   { id: 'artist', label: '歌手' },
   { id: 'album', label: '专辑' },
@@ -1116,7 +1116,7 @@ export function LibraryPane({ active = true }: { active?: boolean }) {
         </div>
 
         {dimBrowse && src === 'server' && view !== 'fold' ? (
-          <div className="dims [&_.chip.on_em]:text-accent [&_.chip.on_em]:opacity-62 [&_.chip]:items-center [&_.chip]:flex [&_.chip]:text-[10px] [&_.chip]:gap-1 [&_.chip]:px-[9px] [&_.chip]:py-[3px] [&_.chip]:whitespace-nowrap [&_.chip_em]:text-ink-3 [&_.chip_em]:text-[9px] [&_.chip_em]:not-italic [&_.chip_em]:tabular-nums items-center flex flex-none gap-1.5 [-ms-overflow-style:none] overflow-x-auto overflow-y-hidden [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+          <div className="dims [&_.chip.on_em]:text-accent [&_.chip.on_em]:opacity-62 [&_.chip]:items-center [&_.chip]:flex [&_.chip]:text-label [&_.chip]:gap-1 [&_.chip]:px-[9px] [&_.chip]:py-[3px] [&_.chip]:whitespace-nowrap [&_.chip_em]:text-ink-3 [&_.chip_em]:text-micro [&_.chip_em]:not-italic [&_.chip_em]:tabular-nums items-center flex flex-none gap-1.5 [-ms-overflow-style:none] overflow-x-auto overflow-y-hidden [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
             {DIMS.map((d) => (
               <button
                 key={d.id}
@@ -1366,7 +1366,7 @@ export function LibraryPane({ active = true }: { active?: boolean }) {
               <b>从曲库移除？</b>
               <Tooltip content="关闭">
                 <button
-                  className="rc-x [&_.icon]:h-[13px] [&_.icon]:w-[13px] text-ink-3 grid duration-[120ms] h-5.5 hover:bg-surface-2 hover:text-ink place-items-center rounded-[5px] transition-all w-5.5"
+                  className="rc-x [&_.icon]:h-[13px] [&_.icon]:w-[13px] text-ink-3 grid duration-150 h-5.5 hover:bg-surface-2 hover:text-ink place-items-center rounded-ctl transition-all w-5.5"
                   onClick={() => setDelCtx(null)}
                 >
                   <Icon name="i-close" />
@@ -1376,9 +1376,9 @@ export function LibraryPane({ active = true }: { active?: boolean }) {
 
             <div className="cf-song items-center bg-surface-2 flex gap-[9px] min-w-0 px-2 py-[7px] rounded-card">
               <span
-                className={`cf-cv ${delSong.cv || 'g1'} bg-[linear-gradient(135deg,#F6D365,#F9A03F)] flex-none h-8.5 rounded-[7px] shadow-[inset_0_0_0_1px_rgba(255,255,255,.16)] w-8.5`}
+                className={`cf-cv ${delSong.cv || 'g1'} bg-[linear-gradient(135deg,#F6D365,#F9A03F)] flex-none h-8.5 rounded-ctl shadow-[inset_0_0_0_1px_rgba(255,255,255,.16)] w-8.5`}
               ></span>
-              <span className="cf-info [&_.cf-path]:text-ink-3 [&_.cf-path]:text-[9px] [&_b]:text-ink [&_b]:text-[11.5px] [&_b]:font-semibold [&_b]:overflow-hidden [&_b]:text-ellipsis [&_b]:whitespace-nowrap [&_span]:text-ink-2 [&_span]:text-micro [&_span]:overflow-hidden [&_span]:text-ellipsis [&_span]:whitespace-nowrap flex flex-1 flex-col gap-[1px] min-w-0">
+              <span className="cf-info [&_.cf-path]:text-ink-3 [&_.cf-path]:text-micro [&_b]:text-ink [&_b]:text-ui [&_b]:font-semibold [&_b]:overflow-hidden [&_b]:text-ellipsis [&_b]:whitespace-nowrap [&_span]:text-ink-2 [&_span]:text-micro [&_span]:overflow-hidden [&_span]:text-ellipsis [&_span]:whitespace-nowrap flex flex-1 flex-col gap-[1px] min-w-0">
                 <b>{delSong.t}</b>
                 <span>
                   {delSong.r}
@@ -1388,7 +1388,7 @@ export function LibraryPane({ active = true }: { active?: boolean }) {
               </span>
             </div>
 
-            <div className="cf-note text-ink-2 text-[9.8px] leading-[1.5]">
+            <div className="cf-note text-ink-2 text-micro leading-[1.5]">
               {delWipeable
                 ? '只把这首歌从曲库拿掉，硬盘上的文件默认保留。'
                 : '只从曲库索引里移除，服务器上的文件不动。'}
@@ -1396,7 +1396,7 @@ export function LibraryPane({ active = true }: { active?: boolean }) {
 
             {delWipeable ? (
               <div
-                className="cf-opt [&_.rc-hint]:text-[9px] [&_.rc-l]:text-ink [&_.rc-l]:text-label [&_.rc-rowline]:gap-[9px] bg-surface-2 border-line border-solid border cursor-pointer flex flex-col gap-[5px] px-[9px] py-2 rounded-lg"
+                className="cf-opt [&_.rc-hint]:text-micro [&_.rc-l]:text-ink [&_.rc-l]:text-label [&_.rc-rowline]:gap-[9px] bg-surface-2 border-line border-solid border cursor-pointer flex flex-col gap-[5px] px-[9px] py-2 rounded-lg"
                 onClick={() => setWipe((v) => !v)}
               >
                 <div className="rc-rowline [&_.switch]:border-0 [&_.switch]:cursor-pointer [&_.switch]:flex-none [&_.switch]:p-0 items-center flex gap-2.5 justify-between">
@@ -1726,7 +1726,7 @@ export function PlaylistsPane({
                 已选 <b className="text-accent tabular-nums">{selected.size}</b> 项
               </span>
               <button
-                className="lnk [&:hover_.icon]:text-ink items-center text-ink-3 flex duration-[120ms] text-label hover:text-ink px-1.5 py-[3px] rounded-[5px] transition-all"
+                className="lnk [&:hover_.icon]:text-ink items-center text-ink-3 flex duration-150 text-label hover:text-ink px-1.5 py-[3px] rounded-ctl transition-all"
                 onClick={() => setSelected(new Set())}
               >
                 取消选择
@@ -1793,7 +1793,7 @@ export function PlaylistsPane({
                 <Icon name="i-list-music" />
                 <Tooltip content="更多操作">
                   <button
-                    className="pl-m [&:active]:bg-[rgba(255,255,255,.94)] duration-[160ms] absolute flex-none grid h-[21px] opacity-0 place-items-center right-[2px] rounded-full text-[rgba(255,255,255,.95)] top-[2px] transition-all w-[21px] z-3"
+                    className="pl-m [&:active]:bg-[rgba(255,255,255,.94)] duration-150 absolute flex-none grid h-[21px] opacity-0 place-items-center right-[2px] rounded-full text-[rgba(255,255,255,.95)] top-[2px] transition-all w-[21px] z-3"
                     data-plmenu={p.key}
                     aria-haspopup="menu"
                     aria-expanded={plMenu?.key === p.key ? 'true' : 'false'}
@@ -1819,7 +1819,7 @@ export function PlaylistsPane({
                 {isDeletablePlaylist(p.pl) ? (
                   <Tooltip content="选择">
                     <button
-                      className={`pl-ck [&.on]:bg-accent [&.on]:border-accent [&.on]:text-white absolute bg-[rgba(12,10,24,.42)] border border-solid border-[rgba(255,255,255,.85)] duration-[120ms] flex-none grid h-[15px] left-1 opacity-0 place-items-center rounded-[4px] text-transparent top-1 transition-all w-[15px] z-3${selected.has(p.pl.id) ? ' on' : ''}`}
+                      className={`pl-ck [&.on]:bg-accent [&.on]:border-accent [&.on]:text-white absolute bg-[rgba(12,10,24,.42)] border border-solid border-[rgba(255,255,255,.85)] duration-150 flex-none grid h-[15px] left-1 opacity-0 place-items-center rounded-ctl text-transparent top-1 transition-all w-[15px] z-3${selected.has(p.pl.id) ? ' on' : ''}`}
                       data-plck={p.key}
                       aria-pressed={selected.has(p.pl.id) ? 'true' : 'false'}
                       onClick={(e) => {
@@ -1834,12 +1834,12 @@ export function PlaylistsPane({
                   </Tooltip>
                 ) : null}
                 {p.hid ? (
-                  <i className="pl-hidbadge absolute bg-[rgba(12,10,24,.55)] bottom-1 leading-[1.5] not-italic px-1 right-1 rounded-[3px] text-[8px] text-[rgba(255,255,255,.95)] z-1">
+                  <i className="pl-hidbadge absolute bg-[rgba(12,10,24,.55)] bottom-1 leading-[1.5] not-italic px-1 right-1 rounded-ctl text-[8px] text-[rgba(255,255,255,.95)] z-1">
                     已隐藏
                   </i>
                 ) : null}
                 {p.pinned ? (
-                  <span className="absolute bg-[rgba(12,10,24,.55)] flex-none h-[15px] items-center justify-center left-1 flex rounded-[4px] text-[rgba(255,255,255,.95)] text-white top-1 w-[15px] z-1">
+                  <span className="absolute bg-[rgba(12,10,24,.55)] flex-none h-[15px] items-center justify-center left-1 flex rounded-ctl text-[rgba(255,255,255,.95)] text-white top-1 w-[15px] z-1">
                     <Icon name="i-pin" className="h-[9px] w-[9px]" />
                   </span>
                 ) : null}
@@ -1940,7 +1940,7 @@ export function PlaylistsPane({
               <b>重命名歌单</b>
               <Tooltip content="关闭">
                 <button
-                  className="rc-x [&_.icon]:h-[13px] [&_.icon]:w-[13px] text-ink-3 grid duration-[120ms] h-5.5 hover:bg-surface-2 hover:text-ink place-items-center rounded-[5px] transition-all w-5.5"
+                  className="rc-x [&_.icon]:h-[13px] [&_.icon]:w-[13px] text-ink-3 grid duration-150 h-5.5 hover:bg-surface-2 hover:text-ink place-items-center rounded-ctl transition-all w-5.5"
                   onClick={() => setRenaming(null)}
                 >
                   <Icon name="i-close" />
@@ -1949,7 +1949,7 @@ export function PlaylistsPane({
             </div>
             <input
               ref={renamingInputRef}
-              className="bg-surface-2 border-line border-solid border text-ink h-8 placeholder:text-ink-3 px-2.5 rounded-[8px] text-ui w-full"
+              className="bg-surface-2 border-line border-solid border text-ink h-8 placeholder:text-ink-3 px-2.5 rounded-card text-ui w-full"
               placeholder="歌单名称"
               value={renameDraft}
               onChange={(e) => setRenameDraft(e.target.value)}
@@ -1959,7 +1959,7 @@ export function PlaylistsPane({
               }}
             />
             <input
-              className="bg-surface-2 border-line border-solid border text-ink h-8 placeholder:text-ink-3 px-2.5 rounded-[8px] text-ui w-full"
+              className="bg-surface-2 border-line border-solid border text-ink h-8 placeholder:text-ink-3 px-2.5 rounded-card text-ui w-full"
               placeholder="一句话描述（可选）"
               value={renameDesc}
               onChange={(e) => setRenameDesc(e.target.value)}
@@ -2009,7 +2009,7 @@ export function PlaylistsPane({
                     <b>{many ? '删除 ' + delReq.length + ' 个歌单？' : '删除歌单？'}</b>
                     <Tooltip content="关闭">
                       <button
-                        className="rc-x [&_.icon]:h-[13px] [&_.icon]:w-[13px] text-ink-3 grid duration-[120ms] h-5.5 hover:bg-surface-2 hover:text-ink place-items-center rounded-[5px] transition-all w-5.5"
+                        className="rc-x [&_.icon]:h-[13px] [&_.icon]:w-[13px] text-ink-3 grid duration-150 h-5.5 hover:bg-surface-2 hover:text-ink place-items-center rounded-ctl transition-all w-5.5"
                         onClick={() => setDelReq(null)}
                       >
                         <Icon name="i-close" />
@@ -2019,17 +2019,17 @@ export function PlaylistsPane({
 
                   <div className="cf-song items-center bg-surface-2 flex gap-[9px] min-w-0 px-2 py-[7px] rounded-card">
                     <span
-                      className={`cf-cv ${first ? first.grad : 'g1'} bg-[linear-gradient(135deg,#F6D365,#F9A03F)] flex-none h-8.5 rounded-[7px] shadow-[inset_0_0_0_1px_rgba(255,255,255,.16)] w-8.5${many ? ' grid place-items-center text-title font-semibold text-white' : ''}`}
+                      className={`cf-cv ${first ? first.grad : 'g1'} bg-[linear-gradient(135deg,#F6D365,#F9A03F)] flex-none h-8.5 rounded-ctl shadow-[inset_0_0_0_1px_rgba(255,255,255,.16)] w-8.5${many ? ' grid place-items-center text-title font-semibold text-white' : ''}`}
                     >
                       {many ? delReq.length : ''}
                     </span>
-                    <span className="cf-info [&_b]:text-ink [&_b]:text-[11.5px] [&_b]:font-semibold [&_b]:overflow-hidden [&_b]:text-ellipsis [&_b]:whitespace-nowrap [&_span]:text-ink-2 [&_span]:text-micro [&_span]:overflow-hidden [&_span]:text-ellipsis [&_span]:whitespace-nowrap flex flex-1 flex-col gap-[1px] min-w-0">
+                    <span className="cf-info [&_b]:text-ink [&_b]:text-ui [&_b]:font-semibold [&_b]:overflow-hidden [&_b]:text-ellipsis [&_b]:whitespace-nowrap [&_span]:text-ink-2 [&_span]:text-micro [&_span]:overflow-hidden [&_span]:text-ellipsis [&_span]:whitespace-nowrap flex flex-1 flex-col gap-[1px] min-w-0">
                       <b>{many ? '已选 ' + delReq.length + ' 个歌单' : first ? first.name : ''}</b>
                       <span>{many ? '按勾选顺序一起删掉' : first ? first.meta : ''}</span>
                     </span>
                   </div>
 
-                  <div className="cf-note text-ink-2 text-[9.8px] leading-[1.5]">
+                  <div className="cf-note text-ink-2 text-micro leading-[1.5]">
                     只删除歌单本身，歌单里的歌曲和本地文件不受影响。
                   </div>
 
@@ -2531,7 +2531,7 @@ export function LikedPane({ active = true }: { active?: boolean }) {
         </div>
 
         {tab === 'server' && dimBrowse ? (
-          <div className="dims [&_.chip]:flex [&_.chip]:text-[10px] [&_.chip]:items-center [&_.chip]:gap-1 [&_.chip]:px-[9px] [&_.chip]:py-[3px] [&_.chip]:whitespace-nowrap [&_.chip_em]:text-ink-3 [&_.chip_em]:text-[9px] [&_.chip_em]:not-italic [&_.chip_em]:tabular-nums items-center flex flex-none gap-1.5 [-ms-overflow-style:none] overflow-x-auto overflow-y-hidden [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+          <div className="dims [&_.chip]:flex [&_.chip]:text-label [&_.chip]:items-center [&_.chip]:gap-1 [&_.chip]:px-[9px] [&_.chip]:py-[3px] [&_.chip]:whitespace-nowrap [&_.chip_em]:text-ink-3 [&_.chip_em]:text-micro [&_.chip_em]:not-italic [&_.chip_em]:tabular-nums items-center flex flex-none gap-1.5 [-ms-overflow-style:none] overflow-x-auto overflow-y-hidden [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
             {DIMS.map((d) => (
               <button
                 key={d.id}
@@ -2702,7 +2702,7 @@ export function LikedPane({ active = true }: { active?: boolean }) {
               <b>移除这首歌？</b>
               <Tooltip content="关闭">
                 <button
-                  className="rc-x [&_.icon]:h-[13px] [&_.icon]:w-[13px] text-ink-3 grid duration-[120ms] h-5.5 hover:bg-surface-2 hover:text-ink place-items-center rounded-[5px] transition-all w-5.5"
+                  className="rc-x [&_.icon]:h-[13px] [&_.icon]:w-[13px] text-ink-3 grid duration-150 h-5.5 hover:bg-surface-2 hover:text-ink place-items-center rounded-ctl transition-all w-5.5"
                   onClick={() => setDelCtx(null)}
                 >
                   <Icon name="i-close" />
@@ -2712,9 +2712,9 @@ export function LikedPane({ active = true }: { active?: boolean }) {
 
             <div className="cf-song items-center bg-surface-2 flex gap-[9px] min-w-0 px-2 py-[7px] rounded-card">
               <span
-                className={`cf-cv ${delSong.cv || 'g1'} bg-[linear-gradient(135deg,#F6D365,#F9A03F)] flex-none h-8.5 rounded-[7px] shadow-[inset_0_0_0_1px_rgba(255,255,255,.16)] w-8.5`}
+                className={`cf-cv ${delSong.cv || 'g1'} bg-[linear-gradient(135deg,#F6D365,#F9A03F)] flex-none h-8.5 rounded-ctl shadow-[inset_0_0_0_1px_rgba(255,255,255,.16)] w-8.5`}
               ></span>
-              <span className="cf-info [&_.cf-path]:text-ink-3 [&_.cf-path]:text-[9px] [&_b]:text-ink [&_b]:text-[11.5px] [&_b]:font-semibold [&_b]:overflow-hidden [&_b]:text-ellipsis [&_b]:whitespace-nowrap [&_span]:text-ink-2 [&_span]:text-micro [&_span]:overflow-hidden [&_span]:text-ellipsis [&_span]:whitespace-nowrap flex flex-1 flex-col gap-[1px] min-w-0">
+              <span className="cf-info [&_.cf-path]:text-ink-3 [&_.cf-path]:text-micro [&_b]:text-ink [&_b]:text-ui [&_b]:font-semibold [&_b]:overflow-hidden [&_b]:text-ellipsis [&_b]:whitespace-nowrap [&_span]:text-ink-2 [&_span]:text-micro [&_span]:overflow-hidden [&_span]:text-ellipsis [&_span]:whitespace-nowrap flex flex-1 flex-col gap-[1px] min-w-0">
                 <b>{delSong.t}</b>
                 <span>
                   {delSong.r}
@@ -2724,7 +2724,7 @@ export function LikedPane({ active = true }: { active?: boolean }) {
               </span>
             </div>
 
-            <div className="cf-note text-ink-2 text-[9.8px] leading-[1.5]">
+            <div className="cf-note text-ink-2 text-micro leading-[1.5]">
               {delWipeable
                 ? '只把这首歌从收藏拿掉，硬盘上的文件默认保留。'
                 : '只从收藏索引里移除，服务器上的文件不动。'}
@@ -2732,7 +2732,7 @@ export function LikedPane({ active = true }: { active?: boolean }) {
 
             {delWipeable ? (
               <div
-                className="cf-opt [&_.rc-hint]:text-[9px] [&_.rc-l]:text-ink [&_.rc-l]:text-label [&_.rc-rowline]:gap-[9px] bg-surface-2 border-line border-solid border cursor-pointer flex flex-col gap-[5px] px-[9px] py-2 rounded-lg"
+                className="cf-opt [&_.rc-hint]:text-micro [&_.rc-l]:text-ink [&_.rc-l]:text-label [&_.rc-rowline]:gap-[9px] bg-surface-2 border-line border-solid border cursor-pointer flex flex-col gap-[5px] px-[9px] py-2 rounded-lg"
                 onClick={() => setWipe((v) => !v)}
               >
                 <div className="rc-rowline [&_.switch]:border-0 [&_.switch]:cursor-pointer [&_.switch]:flex-none [&_.switch]:p-0 items-center flex gap-2.5 justify-between">
@@ -2976,7 +2976,7 @@ export function RecentPane({ active = true }: { active?: boolean }) {
         </div>
         <div className="lib-body flex grow shrink-0 flex-col">
           {empty ? (
-            <div className="lib-empty [&_.icon]:h-7 [&_.icon]:opacity-42 [&_.icon]:w-7 [&_b]:text-ink-2 [&_b]:text-body [&_b]:font-semibold [&_span]:text-ink-3 [&_span]:text-[10px] items-center text-ink-3 flex flex-1 flex-col gap-[7px] justify-center">
+            <div className="lib-empty [&_.icon]:h-7 [&_.icon]:opacity-42 [&_.icon]:w-7 [&_b]:text-ink-2 [&_b]:text-body [&_b]:font-semibold [&_span]:text-ink-3 [&_span]:text-label items-center text-ink-3 flex flex-1 flex-col gap-[7px] justify-center">
               <Icon name="i-clock" />
               <b>还没有播放记录</b>
               <span>听过的歌会自动出现在这里，只保留最近 7 天</span>

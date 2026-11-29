@@ -10,7 +10,7 @@ import { Tooltip } from './Tooltip'
  */
 
 const IN_CLS =
-  'rc-in [&.err]:border-[#D9706B] [&.err]:shadow-[0_0_0_2px_rgba(217,112,107,.13)] bg-surface-2 border-line border-solid border text-ink duration-[120ms] focus:bg-surface focus:border-accent focus:outline-none focus:shadow-[0_0_0_2px_rgba(127,119,221,.13)] text-label h-7 placeholder:text-ink-3 px-[9px] py-0 rounded-[7px] transition-all'
+  'rc-in [&.err]:border-[#D9706B] [&.err]:shadow-[0_0_0_2px_rgba(217,112,107,.13)] bg-surface-2 border-line border-solid border text-ink duration-150 focus:bg-surface focus:border-accent focus:outline-none focus:shadow-[0_0_0_2px_rgba(127,119,221,.13)] text-label h-7 placeholder:text-ink-3 px-[9px] py-0 rounded-ctl transition-all'
 
 const HINT_CLS = 'rc-hint [&.err]:text-[#C8625C] text-ink-3 text-micro leading-[1.45]'
 
@@ -92,7 +92,7 @@ export function PlaylistMetaModal({
           <b id="pl-meta-title">{isEdit ? '编辑歌单信息' : '新建歌单'}</b>
           <Tooltip content="关闭">
             <button
-              className="rc-x [&_.icon]:h-[13px] [&_.icon]:w-[13px] text-ink-3 grid duration-[120ms] h-5.5 hover:bg-surface-2 hover:text-ink place-items-center rounded-[5px] transition-all w-5.5"
+              className="rc-x [&_.icon]:h-[13px] [&_.icon]:w-[13px] text-ink-3 grid duration-150 h-5.5 hover:bg-surface-2 hover:text-ink place-items-center rounded-ctl transition-all w-5.5"
               aria-label="关闭"
               onClick={onClose}
             >

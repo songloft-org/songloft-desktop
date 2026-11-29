@@ -44,16 +44,16 @@ const SORTS: [string, string][] = [
 ]
 // 与 wbui / MusicPanes 的 DD_ITEM 同一份串（原稿 pdBuildSort 的 dd-item 结构）
 const DD_ITEM =
-  'dd-item [&.on]:bg-accent-soft [&.on]:font-semibold [&.on]:text-accent [&.on_.ck]:opacity-100 [&.on_.hint]:opacity-72 [&.on_.hint]:text-accent [&_.ck]:flex-none [&_.ck]:h-[11px] [&_.ck]:opacity-0 [&_.ck]:text-accent [&_.ck]:w-[11px] [&_.hint]:flex-none [&_.hint]:tabular-nums [&_.hint]:text-[9px] [&_.hint]:text-ink-3 [&_.nm]:flex-1 [&_.nm]:min-w-0 [&_.nm]:overflow-hidden [&_.nm]:text-ellipsis [&_.nm]:whitespace-nowrap duration-[100ms] flex gap-1.5 hover:bg-surface-2 hover:text-ink items-center pb-[5px] pl-1.5 pr-2 pt-[5px] rounded-md text-label text-ink-2 text-left transition-all w-full'
+  'dd-item [&.on]:bg-accent-soft [&.on]:font-semibold [&.on]:text-accent [&.on_.ck]:opacity-100 [&.on_.hint]:opacity-72 [&.on_.hint]:text-accent [&_.ck]:flex-none [&_.ck]:h-[11px] [&_.ck]:opacity-0 [&_.ck]:text-accent [&_.ck]:w-[11px] [&_.hint]:flex-none [&_.hint]:tabular-nums [&_.hint]:text-micro [&_.hint]:text-ink-3 [&_.nm]:flex-1 [&_.nm]:min-w-0 [&_.nm]:overflow-hidden [&_.nm]:text-ellipsis [&_.nm]:whitespace-nowrap duration-100 flex gap-1.5 hover:bg-surface-2 hover:text-ink items-center pb-[5px] pl-1.5 pr-2 pt-[5px] rounded-md text-label text-ink-2 text-left transition-all w-full'
 
 const BTN_SOLID = 'btn-solid'
 const BTN_SOFT = 'btn-soft bg-surface-2'
 const LNK =
-  'lnk [&.icobtn.on]:bg-accent-soft [&.icobtn.on]:text-accent [&.icobtn.on_.icon]:text-accent [&.icobtn]:px-1.5 [&.icobtn]:py-[3px] [&.icobtn_.icon]:h-[13px] [&.icobtn_.icon]:w-[13px] [&:hover_.icon]:text-accent [&_.icon]:duration-[120ms] [&_.icon]:h-3 [&_.icon]:text-ink-3 [&_.icon]:transition-all [&_.icon]:w-3 items-center flex duration-[120ms] gap-[5px] hover:bg-surface-2 hover:text-ink px-[7px] py-[3px] rounded-[5px] text-[10px] text-ink-2 transition-all whitespace-nowrap'
+  'lnk [&.icobtn.on]:bg-accent-soft [&.icobtn.on]:text-accent [&.icobtn.on_.icon]:text-accent [&.icobtn]:px-1.5 [&.icobtn]:py-[3px] [&.icobtn_.icon]:h-[13px] [&.icobtn_.icon]:w-[13px] [&:hover_.icon]:text-accent [&_.icon]:duration-150 [&_.icon]:h-3 [&_.icon]:text-ink-3 [&_.icon]:transition-all [&_.icon]:w-3 items-center flex duration-150 gap-[5px] hover:bg-surface-2 hover:text-ink px-[7px] py-[3px] rounded-ctl text-label text-ink-2 transition-all whitespace-nowrap'
 const VSW =
-  'vsw [&_button.on]:bg-surface [&_button.on]:shadow-[0_1px_2px_rgba(0,0,0,.07)] [&_button.on]:text-accent [&_button:not(.on):hover]:text-accent [&_button]:duration-[120ms] [&_button]:grid [&_button]:h-4.5 [&_button]:place-items-center [&_button]:rounded [&_button]:text-ink-3 [&_button]:transition-all [&_button]:w-5.5 [&_button_.icon]:h-[11px] [&_button_.icon]:w-[11px] items-center bg-surface-2 border-line border-solid border flex flex-none gap-[1px] ml-1 p-[1px] rounded-md'
+  'vsw [&_button.on]:bg-surface [&_button.on]:shadow-[0_1px_2px_rgba(0,0,0,.07)] [&_button.on]:text-accent [&_button:not(.on):hover]:text-accent [&_button]:duration-150 [&_button]:grid [&_button]:h-4.5 [&_button]:place-items-center [&_button]:rounded [&_button]:text-ink-3 [&_button]:transition-all [&_button]:w-5.5 [&_button_.icon]:h-[11px] [&_button_.icon]:w-[11px] items-center bg-surface-2 border-line border-solid border flex flex-none gap-[1px] ml-1 p-[1px] rounded-md'
 const CHIP =
-  'chip [&.on]:bg-accent-soft [&.on]:border-transparent [&.on]:font-semibold [&.on]:text-accent [&:hover:not(.on)]:border-accent [&:hover:not(.on)]:text-accent bg-surface border-line border-solid border duration-[120ms] px-2.5 py-1 rounded-xl text-[10px] text-ink-2 transition-all'
+  'chip [&.on]:bg-accent-soft [&.on]:border-transparent [&.on]:font-semibold [&.on]:text-accent [&:hover:not(.on)]:border-accent [&:hover:not(.on)]:text-accent bg-surface border-line border-solid border duration-150 px-2.5 py-1 rounded-xl text-label text-ink-2 transition-all'
 const DD_MENU =
   'dd-menu bg-surface border-line border-solid border invisible min-w-[170px] opacity-0 origin-top-right p-1 pointer-events-none absolute right-0 rounded-card scale-.98 shadow-[var(--shadow)] top-[calc(100%_+_6px)] transition-[opacity_.12s,transform_.12s,visibility_.12s] z-[60]'
 
@@ -460,7 +460,7 @@ export function PlaylistDetail({
             <span className={`pd-cvbg block h-full relative w-full g${(playlist.cv % 4) + 1}`}>
               <CoverImg raw={playlist.coverUrl} width={256} />
             </span>
-            <span className="pd-cvov [&_.icon]:h-[15px] [&_.icon]:w-[15px] absolute bg-[rgba(12,10,24,.56)] duration-[160ms] flex flex-col font-normal gap-[3px] inset-0 items-center justify-center opacity-0 text-[9px] text-white tracking-[.2px] transition-opacity">
+            <span className="pd-cvov [&_.icon]:h-[15px] [&_.icon]:w-[15px] absolute bg-[rgba(12,10,24,.56)] duration-150 flex flex-col font-normal gap-[3px] inset-0 items-center justify-center opacity-0 text-micro text-white tracking-[.2px] transition-opacity">
               <Icon name="i-camera" />
               更换封面
             </span>
@@ -469,14 +469,14 @@ export function PlaylistDetail({
         <div className="flex flex-1 flex-col min-w-0">
           <Tooltip content="返回歌单列表">
             <button
-              className="-ml-1 [&:hover_.icon]:text-accent [&_.icon]:h-[13px] [&_.icon]:text-ink-3 [&_.icon]:w-[13px] [&_.icon]:duration-[120ms] [&_.icon]:transition-all items-center text-ink-3 flex duration-[120ms] gap-1 hover:text-accent px-1 py-[1px] rounded-[4px] self-start text-label transition-all"
+              className="-ml-1 [&:hover_.icon]:text-accent [&_.icon]:h-[13px] [&_.icon]:text-ink-3 [&_.icon]:w-[13px] [&_.icon]:duration-150 [&_.icon]:transition-all items-center text-ink-3 flex duration-150 gap-1 hover:text-accent px-1 py-[1px] rounded-ctl self-start text-label transition-all"
               onClick={onBack}
             >
               <Icon name="i-back" />
               全部歌单
             </button>
           </Tooltip>
-          <div className="pd-title font-bold leading-[1.25] mt-[1px] text-[17px] text-ink tracking-[.2px] truncate">
+          <div className="pd-title font-bold leading-[1.25] mt-[1px] text-head text-ink tracking-[.2px] truncate">
             {playlist.name}
           </div>
           <div className="pd-sub mt-[3px] text-label text-ink-3">{sub}</div>
@@ -519,7 +519,7 @@ export function PlaylistDetail({
             </Tooltip>
             <Tooltip content="删除这个歌单（不动歌曲文件）">
               <button
-                className="lnk [&_.icon]:h-3 [&_.icon]:w-3 [&_.icon]:text-ink-3 [&:hover_.icon]:text-[#C8625C] items-center flex duration-[120ms] gap-[5px] hover:bg-[rgba(217,112,107,.11)] hover:text-[#C8625C] px-[7px] py-[3px] rounded-[5px] text-[10px] text-ink-2 transition-all whitespace-nowrap"
+                className="lnk [&_.icon]:h-3 [&_.icon]:w-3 [&_.icon]:text-ink-3 [&:hover_.icon]:text-[#C8625C] items-center flex duration-150 gap-[5px] hover:bg-[rgba(217,112,107,.11)] hover:text-[#C8625C] px-[7px] py-[3px] rounded-ctl text-label text-ink-2 transition-all whitespace-nowrap"
                 onClick={() => setDelOpen(true)}
               >
                 <Icon name="i-trash" />
@@ -531,7 +531,7 @@ export function PlaylistDetail({
       </div>
 
       <div className="pd-bar h-6 items-center flex flex-none gap-2">
-        <label className="[&:focus-within]:bg-surface [&:focus-within]:border-accent items-center bg-surface-2 border-line border-solid border flex flex-none gap-1.5 h-6 px-2 rounded-[7px] transition-all w-[172px]">
+        <label className="[&:focus-within]:bg-surface [&:focus-within]:border-accent items-center bg-surface-2 border-line border-solid border flex flex-none gap-1.5 h-6 px-2 rounded-ctl transition-all w-[172px]">
           <Icon name="i-search" className="h-[13px] w-[13px] text-ink-3" />
           <input
             className="bg-transparent border-0 flex-1 min-w-0 outline-none p-0 text-label text-ink"
@@ -617,7 +617,7 @@ export function PlaylistDetail({
               onClick={() => setDim(d.id)}
             >
               {d.label}
-              <em className="not-italic tabular-nums text-[9px] text-ink-3">{d.count}</em>
+              <em className="not-italic tabular-nums text-micro text-ink-3">{d.count}</em>
             </button>
           ))}
         </div>
@@ -653,7 +653,7 @@ export function PlaylistDetail({
             onMore={openMenu}
           />
         ) : (
-          <div className="[&_.icon]:h-7 [&_.icon]:opacity-42 [&_.icon]:w-7 [&_b]:font-semibold [&_b]:text-body [&_b]:text-ink-2 [&_span]:text-[10px] [&_span]:text-ink-3 flex flex-1 flex-col gap-[7px] items-center justify-center text-ink-3">
+          <div className="[&_.icon]:h-7 [&_.icon]:opacity-42 [&_.icon]:w-7 [&_b]:font-semibold [&_b]:text-body [&_b]:text-ink-2 [&_span]:text-label [&_span]:text-ink-3 flex flex-1 flex-col gap-[7px] items-center justify-center text-ink-3">
             <Icon name={q ? 'i-search' : 'i-list-add'} />
             <b>
               {loadFailed ? '读取失败，点「刷新」重试' : q ? '没有匹配的歌曲' : '这个歌单还没有歌'}
@@ -781,7 +781,7 @@ export function PlaylistDetail({
               <b>删除歌单？</b>
               <Tooltip content="关闭">
                 <button
-                  className="rc-x [&_.icon]:h-[13px] [&_.icon]:w-[13px] text-ink-3 grid duration-[120ms] h-5.5 hover:bg-surface-2 hover:text-ink place-items-center rounded-[5px] transition-all w-5.5"
+                  className="rc-x [&_.icon]:h-[13px] [&_.icon]:w-[13px] text-ink-3 grid duration-150 h-5.5 hover:bg-surface-2 hover:text-ink place-items-center rounded-ctl transition-all w-5.5"
                   onClick={() => setDelOpen(false)}
                 >
                   <Icon name="i-close" />
@@ -791,15 +791,15 @@ export function PlaylistDetail({
 
             <div className="cf-song items-center bg-surface-2 flex gap-[9px] min-w-0 px-2 py-[7px] rounded-card">
               <span
-                className={`cf-cv g${(playlist.cv % 4) + 1} bg-[linear-gradient(135deg,#F6D365,#F9A03F)] flex-none h-8.5 rounded-[7px] shadow-[inset_0_0_0_1px_rgba(255,255,255,.16)] w-8.5`}
+                className={`cf-cv g${(playlist.cv % 4) + 1} bg-[linear-gradient(135deg,#F6D365,#F9A03F)] flex-none h-8.5 rounded-ctl shadow-[inset_0_0_0_1px_rgba(255,255,255,.16)] w-8.5`}
               ></span>
-              <span className="cf-info [&_b]:text-ink [&_b]:text-[11.5px] [&_b]:font-semibold [&_b]:overflow-hidden [&_b]:text-ellipsis [&_b]:whitespace-nowrap [&_span]:text-ink-2 [&_span]:text-micro [&_span]:overflow-hidden [&_span]:text-ellipsis [&_span]:whitespace-nowrap flex flex-1 flex-col gap-[1px] min-w-0">
+              <span className="cf-info [&_b]:text-ink [&_b]:text-ui [&_b]:font-semibold [&_b]:overflow-hidden [&_b]:text-ellipsis [&_b]:whitespace-nowrap [&_span]:text-ink-2 [&_span]:text-micro [&_span]:overflow-hidden [&_span]:text-ellipsis [&_span]:whitespace-nowrap flex flex-1 flex-col gap-[1px] min-w-0">
                 <b>{playlist.name}</b>
                 <span>{sub}</span>
               </span>
             </div>
 
-            <div className="cf-note text-ink-2 text-[9.8px] leading-[1.5]">
+            <div className="cf-note text-ink-2 text-micro leading-[1.5]">
               只删除歌单本身，歌单里的歌曲和本地文件不受影响。
             </div>
 

@@ -32,6 +32,7 @@
     "shots:baseline": "bash scripts/e2e/baseline.sh",
     "shots:diff": "bash scripts/e2e/diff-shots.sh",
     "lint": "eslint .",
+    "lint:class": "node scripts/lint-classnames.mjs",
     "audit": "pnpm audit --audit-level=high",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
@@ -44,7 +45,7 @@
     "pack:win": "pnpm run build && electron-builder --win --publish never",
     "pack:mac": "pnpm run build && electron-builder --mac --publish never",
     "verify:package": "bash scripts/verify-package.sh",
-    "check": "pnpm run typecheck && pnpm run lint && pnpm run format:check && pnpm run test",
+    "check": "pnpm run typecheck && pnpm run lint && pnpm run lint:class && pnpm run format:check && pnpm run test",
     "release": "bumpp"
   },
   "dependencies": {

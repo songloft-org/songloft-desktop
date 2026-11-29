@@ -51,7 +51,7 @@ export function ToastHost() {
               <Icon name={style.icon} className="h-3.5 w-3.5" />
             </span>
             <div className="min-w-0 flex-1 py-px">
-              <div className="text-[12.5px] leading-[1.5] text-ink">{t.message}</div>
+              <div className="text-body leading-[1.5] text-ink">{t.message}</div>
               {t.detail ? (
                 <div className="mt-0.5 break-words text-ui leading-[1.5] text-ink-3">
                   {t.detail}

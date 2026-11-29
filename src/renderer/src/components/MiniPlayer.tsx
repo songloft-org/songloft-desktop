@@ -35,9 +35,9 @@ const M_INFO =
 /* 信息层内容（歌曲 + 时间）：opacity 由 base.css 的 .m-body:has(.m-h:hover) 判据压到 0（元素常驻，不是 display 切换） */
 const M_D = 'm-d items-center flex gap-[3px] h-full w-full'
 const M_SONG =
-  'm-song [&_b]:text-ink [&_b]:text-ui [&_b]:font-semibold [&_b]:overflow-hidden [&_b]:text-ellipsis [&_b]:whitespace-nowrap [&_span]:text-ink-3 [&_span]:text-[9px] [&_span]:overflow-hidden [&_span]:text-ellipsis [&_span]:whitespace-nowrap flex flex-1 flex-col justify-center leading-[1.25] min-w-0'
+  'm-song [&_b]:text-ink [&_b]:text-ui [&_b]:font-semibold [&_b]:overflow-hidden [&_b]:text-ellipsis [&_b]:whitespace-nowrap [&_span]:text-ink-3 [&_span]:text-micro [&_span]:overflow-hidden [&_span]:text-ellipsis [&_span]:whitespace-nowrap flex flex-1 flex-col justify-center leading-[1.25] min-w-0'
 const M_TIME =
-  'm-time [&_b]:text-ink-2 [&_b]:font-semibold min-w-0 overflow-hidden text-ellipsis text-ink-3 text-[10px] whitespace-nowrap'
+  'm-time [&_b]:text-ink-2 [&_b]:font-semibold min-w-0 overflow-hidden text-ellipsis text-ink-3 text-label whitespace-nowrap'
 /*
  * 控制层（.m-h）：一行九颗按钮 —— 收藏 / 音量 / 播放顺序 / DLNA / 上一首 /
  * 播放暂停 / 下一首 / 歌词 / 播放列表。绝对定位右锚、整幅覆盖信息层之上，整层

@@ -754,7 +754,7 @@ export function BigScreen({
           </Tooltip>
           {/* 窗口控制：与 WinTopBar 同一颗 class 串、同三个动作 —— 大屏盖住了顶栏，
               这三颗是全窗唯一能最小化 / 最大化 / 关闭的入口，缺了点击就没人响应 */}
-          <div className="win-ctrls [&_.icon]:h-[13px] [&_.icon]:w-[13px] [&_button.close:hover]:bg-[#E5534B] [&_button.close:hover]:text-white [&_button:hover]:bg-surface-2 [&_button]:text-ink-2 [&_button]:grid [&_button]:h-6 [&_button]:place-items-center [&_button]:rounded-[5px] [&_button]:w-6 items-center flex gap-0.5 ml-0.5">
+          <div className="win-ctrls [&_.icon]:h-[13px] [&_.icon]:w-[13px] [&_button.close:hover]:bg-[#E5534B] [&_button.close:hover]:text-white [&_button:hover]:bg-surface-2 [&_button]:text-ink-2 [&_button]:grid [&_button]:h-6 [&_button]:place-items-center [&_button]:rounded-ctl [&_button]:w-6 items-center flex gap-0.5 ml-0.5">
             <Tooltip content="最小化">
               <button onClick={() => void window.songloft.window.minimize()}>
                 <Icon name="i-min" />
@@ -813,7 +813,7 @@ export function BigScreen({
                   role="button"
                   aria-label={playing ? '暂停' : '播放'}
                   tabIndex={0}
-                  className="big-cover-wrap animate-track-in group relative flex-none cursor-pointer rounded-[16px] outline-none focus-visible:ring-2 focus-visible:ring-accent/70"
+                  className="big-cover-wrap animate-track-in group relative flex-none cursor-pointer rounded-pill outline-none focus-visible:ring-2 focus-visible:ring-accent/70"
                   onClick={() => {
                     if (!swipedRef.current) onToggle()
                   }}
@@ -837,7 +837,7 @@ export function BigScreen({
                       信息块挪到封面下方后，左列整列都归封面 + 说明文字，
                       高度给到 44vh（比原来还大一档）仍能保证 810×495 矮窗放得下；
                       非方封面由 CoverImg 的 object-cover 居中裁切。 */}
-                  <div className="big-cover [&_svg]:h-full [&_svg]:w-full aspect-square h-[clamp(150px,min(44vh,30vw),420px)] w-auto overflow-hidden rounded-[16px] ring-1 ring-white/20 shadow-[0_24px_60px_rgba(40,35,80,.28)] relative transition-[transform,box-shadow] duration-300 ease-out group-hover:scale-[1.015] group-hover:shadow-[0_30px_72px_rgba(40,35,80,.34)] group-active:scale-[0.985]">
+                  <div className="big-cover [&_svg]:h-full [&_svg]:w-full aspect-square h-[clamp(150px,min(44vh,30vw),420px)] w-auto overflow-hidden rounded-pill ring-1 ring-white/20 shadow-[0_24px_60px_rgba(40,35,80,.28)] relative transition-[transform,box-shadow] duration-300 ease-out group-hover:scale-[1.015] group-hover:shadow-[0_30px_72px_rgba(40,35,80,.34)] group-active:scale-[0.985]">
                     <CoverArt />
                     {/* 服务端封面（coverUrl 原始路径 → CoverImg 拼 access_token）；失败回退品牌占位。
                         封面现在能到 ~420px，原图宽度提到 512（旧版满窗口径：大封面要原图级） */}

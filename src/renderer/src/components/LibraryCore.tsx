@@ -7,7 +7,7 @@ import { Icon } from './ui/Icon'
 import { Tooltip } from './ui/Tooltip'
 
 const HID_TAG =
-  'hid-tag items-center bg-surface-2 border-line border-solid border text-ink-3 inline-flex text-[8.5px] not-italic font-medium h-3 leading-[1] ml-[5px] px-1 py-0 rounded-[3px] align-[1px]'
+  'hid-tag items-center bg-surface-2 border-line border-solid border text-ink-3 inline-flex text-micro not-italic font-medium h-3 leading-[1] ml-[5px] px-1 py-0 rounded-ctl align-[1px]'
 
 export function ListHead({
   withSrc = false,
@@ -19,7 +19,7 @@ export function ListHead({
   withTime?: boolean
 }) {
   return (
-    <div className="lt-head [&_.c-a]:h-0 [&_.c-act]:h-0 [&_.c-bd]:h-0 [&_span]:text-ink-3 [&_span]:text-[9px] [&_span]:tracking-[.4px] [&_span]:whitespace-nowrap items-center flex flex-none gap-[var(--row-gap)] h-4 mb-0.5 px-1.5 py-0">
+    <div className="lt-head [&_.c-a]:h-0 [&_.c-act]:h-0 [&_.c-bd]:h-0 [&_span]:text-ink-3 [&_span]:text-micro [&_span]:tracking-[.4px] [&_span]:whitespace-nowrap items-center flex flex-none gap-[var(--row-gap)] h-4 mb-0.5 px-1.5 py-0">
       <span className="c-n">#</span>
       <span className="c-a"></span>
       <span className="c-t">歌曲</span>
@@ -98,7 +98,7 @@ export function TrackRow({
       {withSrc ? (
         <span className="c-bd">
           <span
-            className={`badge [&.loc]:bg-[rgba(127,119,221,.13)] [&.loc]:text-accent [&.net]:bg-[rgba(63,158,128,.15)] [&.net]:text-[#3F9E80] items-center inline-flex flex-none text-[8.5px] font-semibold h-[13px] justify-center tracking-[.2px] px-[5px] py-0 rounded-[3px] ${song.src}`}
+            className={`badge [&.loc]:bg-[rgba(127,119,221,.13)] [&.loc]:text-accent [&.net]:bg-[rgba(63,158,128,.15)] [&.net]:text-[#3F9E80] items-center inline-flex flex-none text-micro font-semibold h-[13px] justify-center tracking-[.2px] px-[5px] py-0 rounded-ctl ${song.src}`}
           >
             {song.src === 'loc' ? locLabel || '本地' : '网络'}
           </span>
@@ -193,7 +193,7 @@ export function TrackCard({
       >
         {song.hid ? (
           <Tooltip content="服务器把这个文件标记为隐藏，默认不显示">
-            <i className="hid-tag items-center bg-[rgba(12,10,24,.55)] border-transparent border-solid border inline-flex h-3 not-italic font-medium left-1 leading-[1] m-0 px-1 py-0 rounded-[3px] absolute text-[8.5px] text-white top-[26px] z-3">
+            <i className="hid-tag items-center bg-[rgba(12,10,24,.55)] border-transparent border-solid border inline-flex h-3 not-italic font-medium left-1 leading-[1] m-0 px-1 py-0 rounded-ctl absolute text-micro text-white top-[26px] z-3">
               已隐藏
             </i>
           </Tooltip>
@@ -202,7 +202,7 @@ export function TrackCard({
           {song.cvUrl ? <CoverImg raw={song.cvUrl} width={256} /> : null}
           <span className="gs-dim"></span>
           <Icon name="i-play" className="pl-ic" />
-          <span className="bottom-[4px] font-medium leading-[1.5] right-[5px] absolute tabular-nums text-[8.5px] text-[rgba(255,255,255,.97)] z-2 [text-shadow:0_1px_3px_rgba(4,2,12,.72)]">
+          <span className="bottom-[4px] font-medium leading-[1.5] right-[5px] absolute tabular-nums text-micro text-[rgba(255,255,255,.97)] z-2 [text-shadow:0_1px_3px_rgba(4,2,12,.72)]">
             {song.d}
           </span>
           <Tooltip content={favOn ? '取消收藏' : '收藏'}>

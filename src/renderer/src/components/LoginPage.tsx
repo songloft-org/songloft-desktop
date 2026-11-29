@@ -50,16 +50,16 @@ const FEATURES = [
 /** 带图标的字段框：底/边/聚焦态在容器上，input 本体透明。
     非禁用一律白底（surface），禁用（has-[:disabled]）才转灰（surface-2）；聚焦 accent 边 */
 const ICON_FIELD =
-  'bg-surface border-line border border-solid duration-[120ms] flex h-9 items-center gap-2 px-3 rounded-md text-[12.5px] transition-[border-color,background] w-full focus-within:border-accent has-[:disabled]:bg-surface-2'
+  'bg-surface border-line border border-solid duration-150 flex h-9 items-center gap-2 px-3 rounded-md text-body transition-[border-color,background] w-full focus-within:border-accent has-[:disabled]:bg-surface-2'
 
 /** ICON_FIELD 里的裸 input：无边无底，尺寸交给容器 */
 const FIELD_INPUT =
-  'border-0 bg-transparent flex-1 min-w-0 outline-none p-0 text-[12.5px] text-ink placeholder:text-ink-3 disabled:cursor-default disabled:opacity-60'
+  'border-0 bg-transparent flex-1 min-w-0 outline-none p-0 text-body text-ink placeholder:text-ink-3 disabled:cursor-default disabled:opacity-60'
 
-const FIELD_LABEL = 'text-[12.5px] font-medium text-ink-2'
+const FIELD_LABEL = 'text-body font-medium text-ink-2'
 /** 字段标签的英文注脚（Server URL / Username / Password） */
 const FIELD_LABEL_EN = 'text-ui font-normal text-ink-3'
-const FIELD_HINT = 'text-[11.5px] text-ink-3 leading-[1.6]'
+const FIELD_HINT = 'text-ui text-ink-3 leading-[1.6]'
 /** label 行右侧的文字动作（测试连接） */
 const BTN_LINK =
   'text-body text-accent bg-transparent border-0 cursor-pointer flex flex-none items-center gap-1 p-0 hover:brightness-[1.1] transition-all disabled:cursor-default disabled:opacity-60'
@@ -68,10 +68,10 @@ const BTN_PRIMARY =
   'bg-accent border-0 cursor-pointer duration-150 h-9 hover:brightness-[1.07] items-center disabled:cursor-default disabled:opacity-60 text-white inline-flex justify-center text-title gap-1.5 px-4 rounded-menu shadow-accent transition-all w-full'
 /** 触发器/面板里的备注名 pill（浅 accent 底） */
 const SEL_PILL =
-  'bg-accent-soft flex-none max-w-[120px] px-1.5 py-[2px] rounded text-[10px] text-accent truncate'
+  'bg-accent-soft flex-none max-w-[120px] px-1.5 py-[2px] rounded text-label text-accent truncate'
 /** 面板条目的 × 钮：透明底小方钮，随条目高亮显形 */
 const SEL_ACT =
-  'bg-transparent border-0 cursor-pointer duration-[120ms] flex h-6 w-6 flex-none hover:bg-surface-2 items-center justify-center p-1 rounded transition-opacity [&_.icon]:h-[13px] [&_.icon]:w-[13px]'
+  'bg-transparent border-0 cursor-pointer duration-150 flex h-6 w-6 flex-none hover:bg-surface-2 items-center justify-center p-1 rounded transition-opacity [&_.icon]:h-[13px] [&_.icon]:w-[13px]'
 
 /*
  * 服务器 combobox（登录页专用）。
@@ -289,7 +289,7 @@ function ServerSelect({
                       setOpen(false)
                     }}
                   >
-                    <span className="flex w-full items-center min-w-0 text-[12.5px] text-ink">
+                    <span className="flex w-full items-center min-w-0 text-body text-ink">
                       <span className="min-w-0 truncate">{server.name}</span>
                     </span>
                     <span className="w-full truncate text-ui text-ink-3">
@@ -575,7 +575,7 @@ export function LoginPage() {
         <button
           type="button"
           aria-label="本地使用"
-          className="[&_.icon]:h-[15px] [&_.icon]:w-[15px] absolute cursor-pointer duration-[120ms] flex-none flex gap-[5px] hover:bg-surface-2 hover:text-ink items-center left-[18px] px-[7px] py-[3px] rounded-[5px] text-[10px] text-ink-2 top-2.5 transition-all"
+          className="[&_.icon]:h-[15px] [&_.icon]:w-[15px] absolute cursor-pointer duration-150 flex-none flex gap-[5px] hover:bg-surface-2 hover:text-ink items-center left-[18px] px-[7px] py-[3px] rounded-ctl text-label text-ink-2 top-2.5 transition-all"
           onClick={closeLogin}
         >
           <Icon name="i-back" />
@@ -585,7 +585,7 @@ export function LoginPage() {
         {/* 窗口控制：登录页盖掉了主界面的窗控；最大化按钮不设 —— 登录态窗口已锁死
             尺寸（window:set-locked），放一颗点了没反应的钮只会让人困惑。
             位置对齐 WinTopBar（钮 h-6 垂直居中于 44px 条；右缘 14px） */}
-        <div className="[&_.icon]:h-[13px] [&_.icon]:w-[13px] [&_button.close:hover]:bg-[#E5534B] [&_button.close:hover]:text-white [&_button:hover]:bg-surface-2 [&_button]:text-ink-2 [&_button]:grid [&_button]:h-6 [&_button]:place-items-center [&_button]:rounded-[5px] [&_button]:w-6 absolute flex gap-0.5 right-3.5 top-2.5">
+        <div className="[&_.icon]:h-[13px] [&_.icon]:w-[13px] [&_button.close:hover]:bg-[#E5534B] [&_button.close:hover]:text-white [&_button:hover]:bg-surface-2 [&_button]:text-ink-2 [&_button]:grid [&_button]:h-6 [&_button]:place-items-center [&_button]:rounded-ctl [&_button]:w-6 absolute flex gap-0.5 right-3.5 top-2.5">
           <button aria-label="最小化" onClick={() => void window.songloft.window.minimize()}>
             <Icon name="i-min" />
           </button>
@@ -610,14 +610,14 @@ export function LoginPage() {
         />
         <div>
           <h1 className="font-bold m-0 text-[36px] text-ink tracking-[-0.03em]">Songloft</h1>
-          <p className="m-0 max-w-[40ch] leading-[1.85] mt-2 text-[13.5px] text-ink-2">
+          <p className="m-0 max-w-[40ch] leading-[1.85] mt-2 text-title text-ink-2">
             自托管音乐库的桌面客户端。连上你自己的 songloft
             后端，本地文件、网络歌曲与电台都在一个曲库里管。
           </p>
         </div>
         <div className="flex flex-col gap-[9px] mt-2 [@media(max-height:620px)]:hidden">
           {FEATURES.map((feature) => (
-            <div key={feature} className="items-center flex gap-[9px] text-[12.5px] text-ink-3">
+            <div key={feature} className="items-center flex gap-[9px] text-body text-ink-3">
               <Icon name="i-sparkles" className="text-accent" />
               <span>{feature}</span>
             </div>
@@ -628,7 +628,7 @@ export function LoginPage() {
       {/* 表单这一列自己纵向滚；滚动条平时不显形（见上）。
           scrollbar-gutter: stable both-edges 让滚动槽一直留着，居中的表单不被它推偏 */}
       <div
-        className="flex overflow-y-auto p-8 [scrollbar-gutter:stable_both-edges] [&::-webkit-scrollbar-thumb]:bg-clip-padding-box [&::-webkit-scrollbar-thumb]:bg-transparent [&::-webkit-scrollbar-thumb]:border-transparent [&::-webkit-scrollbar-thumb]:border-solid [&::-webkit-scrollbar-thumb]:border-0.5 [&::-webkit-scrollbar-thumb]:duration-[120ms] [&::-webkit-scrollbar-thumb]:rounded [&::-webkit-scrollbar-thumb]:transition-[background-color] data-[scrollbar=true]:hover:[&::-webkit-scrollbar-thumb]:bg-[rgba(120,115,140,.5)] data-[scrollbar=true]:[&::-webkit-scrollbar-thumb]:bg-[rgba(120,115,140,.34)]"
+        className="flex overflow-y-auto p-8 [scrollbar-gutter:stable_both-edges] [&::-webkit-scrollbar-thumb]:bg-clip-padding-box [&::-webkit-scrollbar-thumb]:bg-transparent [&::-webkit-scrollbar-thumb]:border-transparent [&::-webkit-scrollbar-thumb]:border-solid [&::-webkit-scrollbar-thumb]:border-0.5 [&::-webkit-scrollbar-thumb]:duration-150 [&::-webkit-scrollbar-thumb]:rounded [&::-webkit-scrollbar-thumb]:transition-[background-color] data-[scrollbar=true]:hover:[&::-webkit-scrollbar-thumb]:bg-[rgba(120,115,140,.5)] data-[scrollbar=true]:[&::-webkit-scrollbar-thumb]:bg-[rgba(120,115,140,.34)]"
         data-scrollbar={atEdge || scrolling ? 'true' : undefined}
         onMouseMove={trackEdge}
         onMouseLeave={() => setAtEdge(false)}
@@ -641,7 +641,7 @@ export function LoginPage() {
           <h2 className="font-semibold m-0 text-display text-ink tracking-[-0.02em]">
             连接到服务器
           </h2>
-          <div className="mb-1 mt-[-6px] text-[12.5px] text-ink-3">
+          <div className="mb-1 mt-[-6px] text-body text-ink-3">
             选择已保存的服务器账号即可免密登录，或输入账号密码登录。
           </div>
 
@@ -707,7 +707,7 @@ export function LoginPage() {
           {/* 状态行：探测结果 > 登录错误 > 免密提示 > 手动输入 hint，行高恒定不跳版 */}
           {probeResult ? (
             <div
-              className={`flex items-center gap-1.5 text-[11.5px] leading-[1.5] ${
+              className={`flex items-center gap-1.5 text-ui leading-[1.5] ${
                 probeResult.ok ? 'text-[#35c88c]' : 'text-danger'
               }`}
             >
@@ -724,12 +724,12 @@ export function LoginPage() {
               </span>
             </div>
           ) : message ? (
-            <div className="flex items-center gap-1.5 text-[11.5px] leading-[1.5] text-danger">
+            <div className="flex items-center gap-1.5 text-ui leading-[1.5] text-danger">
               <Icon name="i-alert" className="h-3.5 w-3.5 flex-none" />
               <span className="min-w-0 truncate">{message}</span>
             </div>
           ) : hasCreds ? (
-            <div className="flex items-center gap-1.5 text-[11.5px] leading-[1.5] text-[#35c88c]">
+            <div className="flex items-center gap-1.5 text-ui leading-[1.5] text-[#35c88c]">
               <Icon name="i-check" className="h-3.5 w-3.5 flex-none" />
               <span className="min-w-0 truncate">
                 已载入「
@@ -811,9 +811,9 @@ export function LoginPage() {
             </span>
             <div className="min-w-0 flex-1">
               <div className="flex items-center gap-1.5">
-                <span className="text-[12.5px] font-medium text-ink">允许无效 TLS 证书</span>
+                <span className="text-body font-medium text-ink">允许无效 TLS 证书</span>
                 {tlsOn ? (
-                  <span className="bg-[rgba(255,193,7,.2)] flex-none px-1.5 py-[1px] rounded text-[10px] text-[#b7791f]">
+                  <span className="bg-[rgba(255,193,7,.2)] flex-none px-1.5 py-[1px] rounded text-label text-[#b7791f]">
                     不校验
                   </span>
                 ) : null}

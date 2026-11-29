@@ -461,7 +461,7 @@
      @media (hover: hover) 里，无头环境恒为 false，测不出也调不准。
      层级压在与 scrim 同一个 z-1（DOM 在其后，故覆盖 scrim），按钮 z-2/z-3 仍在它之上。 */
   .gs-dim {
-    @apply absolute inset-0 z-1 opacity-0 pointer-events-none transition-all duration-[160ms] bg-[rgba(8,6,18,.07)];
+    @apply absolute inset-0 z-1 opacity-0 pointer-events-none transition-all duration-150 bg-[rgba(8,6,18,.07)];
   }
   .gs-cv:hover .gs-dim {
     @apply opacity-100;

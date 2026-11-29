@@ -81,7 +81,7 @@ const MODE_OPTS = [
 
 // 与标题栏「音乐/扩展」形态切换 segment 同款（WinTopBar/ExtendedMode 的 .segment 类串）
 const MODE_SEG =
-  '[&_button.active]:bg-surface [&_button.active]:text-accent [&_button.active]:font-semibold [&_button.active]:shadow-[0_1px_3px_rgba(0,0,0,.08)] [&_button:not(.active):hover]:text-accent [&_button]:text-ink-3 [&_button]:text-ui [&_button]:px-2.5 [&_button]:py-[3px] [&_button]:rounded-[5px] [&_button]:whitespace-nowrap [&_button]:cursor-pointer items-center bg-surface-2 border-line border-solid border flex gap-0.5 p-0.5 rounded-[7px]'
+  '[&_button.active]:bg-surface [&_button.active]:text-accent [&_button.active]:font-semibold [&_button.active]:shadow-[0_1px_3px_rgba(0,0,0,.08)] [&_button:not(.active):hover]:text-accent [&_button]:text-ink-3 [&_button]:text-ui [&_button]:px-2.5 [&_button]:py-[3px] [&_button]:rounded-ctl [&_button]:whitespace-nowrap [&_button]:cursor-pointer items-center bg-surface-2 border-line border-solid border flex gap-0.5 p-0.5 rounded-ctl'
 
 /** 读当前生效的主题 token 色（<html> 上的皮肤块 / inline 值），带皮肤与明暗语义；取不到回落空串 */
 function cssVar(name: string): string {
@@ -464,7 +464,7 @@ function DuplicatesModal({ result, onClose }: { result: DuplicatesResult; onClos
             <div className="mt-0 max-h-[46vh] overflow-y-auto pr-1">
               {result.groups.map((group, groupIndex) => (
                 <div key={group.fingerprint || groupIndex} className="mb-4">
-                  <div className="mb-1.5 text-[11.5px] font-semibold text-ink-2">
+                  <div className="mb-1.5 text-ui font-semibold text-ink-2">
                     第 {groupIndex + 1} 组 · {group.songs.length} 个副本
                   </div>
                   {group.songs.map((song) => (
@@ -474,7 +474,7 @@ function DuplicatesModal({ result, onClose }: { result: DuplicatesResult; onClos
                       style={{ opacity: removed.includes(song.id) ? 0.4 : 1 }}
                     >
                       <div className="min-w-0">
-                        <div className="truncate text-[12.5px] text-ink">
+                        <div className="truncate text-body text-ink">
                           {song.title}
                           {song.artist ? (
                             <span className="text-ink-3"> — {song.artist}</span>
@@ -574,7 +574,7 @@ function FailedFingerprintsModal({
                 /* 三行一组的行距：标题自带 1.5 行高，元数据两行各自加 3px 上距 ——
                    原来全走 body 的 1.4 且零间隔，三行糊成一团（2026-11-28 反馈） */
                 <div key={item.id} className="mb-3 last:mb-0">
-                  <div className="truncate text-[12.5px] leading-[1.5] text-ink">
+                  <div className="truncate text-body leading-[1.5] text-ink">
                     {item.title}
                     {item.artist ? <span className="text-ink-3"> — {item.artist}</span> : null}
                   </div>
@@ -707,7 +707,7 @@ function ClientUpdateModal({
           ) : null}
         </div>
         <div
-          className={`flex items-center gap-1.5 rounded-md px-2 py-1.5 text-[11.5px] leading-[1.5] ${
+          className={`flex items-center gap-1.5 rounded-md px-2 py-1.5 text-ui leading-[1.5] ${
             error || downloadError
               ? 'bg-[rgba(229,83,75,.08)] text-danger'
               : 'bg-surface-2 text-ink-2'
@@ -762,7 +762,7 @@ function ClientUpdateModal({
         ) : null}
         {file ? (
           <>
-            <div className="mt-2.5 flex items-center gap-1.5 rounded-md bg-surface-2 px-2 py-1.5 text-[11.5px] text-ink-2">
+            <div className="mt-2.5 flex items-center gap-1.5 rounded-md bg-surface-2 px-2 py-1.5 text-ui text-ink-2">
               <Icon name="i-check" className="text-[#35c88c] h-3.5 w-3.5 flex-none" />
               <span className="min-w-0 truncate">安装包已保存到 {file.path}</span>
             </div>
@@ -1010,7 +1010,7 @@ function UpgradeModal({ onClose }: { onClose: () => void }) {
         </div>
 
         {error ? (
-          <div className="mb-2.5 flex items-center gap-1.5 rounded-md bg-[rgba(229,83,75,.08)] px-2 py-1.5 text-[11.5px] leading-[1.5] text-danger">
+          <div className="mb-2.5 flex items-center gap-1.5 rounded-md bg-[rgba(229,83,75,.08)] px-2 py-1.5 text-ui leading-[1.5] text-danger">
             <Icon name="i-alert" className="h-3.5 w-3.5 flex-none" />
             <span className="min-w-0 flex-1">{error}</span>
           </div>
@@ -1019,7 +1019,7 @@ function UpgradeModal({ onClose }: { onClose: () => void }) {
         {uploaded ? (
           <>
             <div
-              className={`flex items-center gap-1.5 rounded-md px-2 py-1.5 text-[11.5px] leading-[1.5] ${
+              className={`flex items-center gap-1.5 rounded-md px-2 py-1.5 text-ui leading-[1.5] ${
                 uploaded.channel_mismatch
                   ? 'bg-[rgba(229,83,75,.08)] text-danger'
                   : 'bg-surface-2 text-ink-2'
@@ -1074,7 +1074,7 @@ function UpgradeModal({ onClose }: { onClose: () => void }) {
             ) : null}
           </>
         ) : checking ? (
-          <div className="flex items-center gap-1.5 rounded-md bg-surface-2 px-2 py-1.5 text-[11.5px] text-ink-2">
+          <div className="flex items-center gap-1.5 rounded-md bg-surface-2 px-2 py-1.5 text-ui text-ink-2">
             <Icon name="i-refresh" className="h-3.5 w-3.5 flex-none animate-spin" />
             <span>正在检查服务端版本…</span>
           </div>
@@ -1105,7 +1105,7 @@ function UpgradeModal({ onClose }: { onClose: () => void }) {
                   ))}
                 </div>
                 {target?.release_notes ? (
-                  <div className="max-h-[30vh] overflow-y-auto whitespace-pre-wrap rounded-md bg-surface-2 p-2 text-[11.5px] leading-[1.6] text-ink-2">
+                  <div className="max-h-[30vh] overflow-y-auto whitespace-pre-wrap rounded-md bg-surface-2 p-2 text-ui leading-[1.6] text-ink-2">
                     {target.release_notes}
                   </div>
                 ) : null}
@@ -2060,7 +2060,7 @@ export function SettingsPane({
       <div id="page-settings" className="set-page relative flex flex-1">
         {/* 轻量导航：不再复刻播放器侧边栏的底色和边框（那根是它的），只在右栏画分隔线；
             主项 11px/中粗 + 图标，子项 10px/常规 + 树形引导线，层级一眼可分 */}
-        <div className="set-nav [&_.n.sub]:font-normal [&_.n.sub]:text-[10px] [&_.n.sub]:text-ink-2 [&_.n.active]:bg-accent-soft [&_.n.active]:text-accent [&_.n.active]:font-semibold [&_.n:not(.active):hover]:bg-surface-2 [&_.n:not(.active):hover]:text-ink [&_.n]:font-medium [&_.n]:transition-colors [&_.n]:duration-[120ms] [&_.n]:items-center [&_.n]:text-ink [&_.n]:flex [&_.n]:text-ui [&_.n]:gap-2 [&_.n]:px-2.5 [&_.n]:py-[7px] [&_.n]:rounded-md [&_.n_.icon]:h-3.5 [&_.n_.icon]:w-3.5 flex flex-col flex-none pr-2 sticky top-0 self-start w-[124px]">
+        <div className="set-nav [&_.n.sub]:font-normal [&_.n.sub]:text-label [&_.n.sub]:text-ink-2 [&_.n.active]:bg-accent-soft [&_.n.active]:text-accent [&_.n.active]:font-semibold [&_.n:not(.active):hover]:bg-surface-2 [&_.n:not(.active):hover]:text-ink [&_.n]:font-medium [&_.n]:transition-colors [&_.n]:duration-150 [&_.n]:items-center [&_.n]:text-ink [&_.n]:flex [&_.n]:text-ui [&_.n]:gap-2 [&_.n]:px-2.5 [&_.n]:py-[7px] [&_.n]:rounded-md [&_.n_.icon]:h-3.5 [&_.n_.icon]:w-3.5 flex flex-col flex-none pr-2 sticky top-0 self-start w-[124px]">
           {/* 子锚点变多后导航可能超高：锚点列表自己滚（细滚动条） */}
           <nav
             className="mt-1 flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto [scrollbar-width:thin]"
@@ -2105,7 +2105,7 @@ export function SettingsPane({
             标题本身不再 sticky，滚动时跟着内容滚走 */}
         <div
           ref={mainRef}
-          className="set-main border-line border-l [&_h4]:text-ink [&_h4]:text-[14px] [&_h4]:font-bold [&_h4]:tracking-[.2px] min-w-0 flex-1 pl-4 pr-1.5 pb-0.5"
+          className="set-main border-line border-l [&_h4]:text-ink [&_h4]:text-title [&_h4]:font-bold [&_h4]:tracking-[.2px] min-w-0 flex-1 pl-4 pr-1.5 pb-0.5"
         >
           {/* 吸顶面包屑放进滚动内容顶部，sticky top-0 对 page-keep 生效；
               aria-hidden：分区与子分类信息左栏导航高亮已有，读屏不必念两遍 */}
@@ -2360,7 +2360,7 @@ export function SettingsPane({
                       const isCustom = !settings.accentFromCover && settings.accent !== ''
                       return (
                         <label
-                          className="relative flex h-[26px] w-[26px] flex-none cursor-pointer items-center justify-center overflow-hidden rounded-[8px] shadow-[0_0_0_1px_rgba(0,0,0,.06),0_2px_6px_rgba(0,0,0,.28)]"
+                          className="relative flex h-[26px] w-[26px] flex-none cursor-pointer items-center justify-center overflow-hidden rounded-card shadow-[0_0_0_1px_rgba(0,0,0,.06),0_2px_6px_rgba(0,0,0,.28)]"
                           title="自定义主题色"
                         >
                           {/* 常显最近一次自定义的色（settings.lastAccent，持久化）：切到
@@ -2437,7 +2437,7 @@ export function SettingsPane({
                             </button>
                           </div>
                           <label
-                            className="relative flex h-[26px] w-[26px] flex-none cursor-pointer items-center justify-center overflow-hidden rounded-[8px] shadow-[0_0_0_1px_rgba(0,0,0,.06),0_2px_6px_rgba(0,0,0,.28)]"
+                            className="relative flex h-[26px] w-[26px] flex-none cursor-pointer items-center justify-center overflow-hidden rounded-card shadow-[0_0_0_1px_rgba(0,0,0,.06),0_2px_6px_rgba(0,0,0,.28)]"
                             title="自定义底色"
                           >
                             <span
@@ -2507,7 +2507,7 @@ export function SettingsPane({
                             </button>
                           </div>
                           <label
-                            className="relative flex h-[26px] w-[26px] flex-none cursor-pointer items-center justify-center overflow-hidden rounded-[8px] shadow-[0_0_0_1px_rgba(0,0,0,.06),0_2px_6px_rgba(0,0,0,.28)]"
+                            className="relative flex h-[26px] w-[26px] flex-none cursor-pointer items-center justify-center overflow-hidden rounded-card shadow-[0_0_0_1px_rgba(0,0,0,.06),0_2px_6px_rgba(0,0,0,.28)]"
                             title="自定义文字色"
                           >
                             <span
@@ -3639,7 +3639,7 @@ export function SettingsPane({
                   {proxyEdit === 'allow' ? (
                     /* 白名单是一串「每行一条」的值：textarea 才放得下 */
                     <textarea
-                      className="border-line focus:border-accent m-0 w-full rounded-md border border-solid bg-surface p-2 text-[12.5px] text-ink outline-none"
+                      className="border-line focus:border-accent m-0 w-full rounded-md border border-solid bg-surface p-2 text-body text-ink outline-none"
                       rows={6}
                       placeholder={'192.168.1.0/24\n10.0.0.8'}
                       autoComplete="off"

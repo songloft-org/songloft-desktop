@@ -39,7 +39,7 @@ export function ExtIcon({
   const showImage = Boolean(src) && !failed
   const small = size === 18
   const shape = small
-    ? 'grid h-[18px] w-[18px] place-items-center rounded-[5px] text-[9px]'
+    ? 'grid h-[18px] w-[18px] place-items-center rounded-ctl text-micro'
     : 'ext-av'
   return (
     <span

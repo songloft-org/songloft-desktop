@@ -14,11 +14,11 @@ const LIB_SCROLL =
   'lib-scroll [&.gs]:grid [&.gs]:gap-x-2 [&.gs]:gap-y-2.5 flex flex-1 flex-col gap-[1px] pr-0.5 '
 
 const FNAV_UP =
-  'fnav-up [&.is-root]:opacity-30 [&.is-root]:pointer-events-none [&_.icon]:h-[11px] [&_.icon]:w-[11px] bg-surface border-line border-solid border text-ink-3 grid duration-[120ms] flex-none h-[19px] hover:border-accent hover:text-accent place-items-center rounded-[5px] transition-all w-[19px]'
+  'fnav-up [&.is-root]:opacity-30 [&.is-root]:pointer-events-none [&_.icon]:h-[11px] [&_.icon]:w-[11px] bg-surface border-line border-solid border text-ink-3 grid duration-150 flex-none h-[19px] hover:border-accent hover:text-accent place-items-center rounded-ctl transition-all w-[19px]'
 const CRUMBS =
   'crumbs [&::-webkit-scrollbar]:hidden [&_.crs]:text-ink-3 [&_.crs]:flex-none [&_.crs]:h-[9px] [&_.crs]:opacity-55 [&_.crs]:[transform:rotate(-90deg)] [&_.crs]:w-[9px] items-center flex flex-1 gap-[1px] min-w-0 [-ms-overflow-style:none] overflow-x-auto overflow-y-hidden [scrollbar-width:none]'
 const CRUMB =
-  'crumb [&.cur]:text-ink [&.cur]:font-semibold text-ink-3 flex-none text-[10px] hover:bg-accent-soft hover:text-accent max-w-[170px] overflow-hidden px-1 py-[1px] rounded text-ellipsis whitespace-nowrap'
+  'crumb [&.cur]:text-ink [&.cur]:font-semibold text-ink-3 flex-none text-label hover:bg-accent-soft hover:text-accent max-w-[170px] overflow-hidden px-1 py-[1px] rounded text-ellipsis whitespace-nowrap'
 
 export function footHTML(text: string) {
   return <div className={FOOT}>{text}</div>
@@ -114,7 +114,7 @@ function NavBar({
           </span>
         ))}
       </div>
-      <span className="fnav-meta text-ink-3 flex-none text-[9px] tabular-nums mr-3">{meta}</span>
+      <span className="fnav-meta text-ink-3 flex-none text-micro tabular-nums mr-3">{meta}</span>
     </div>
   )
 }
@@ -198,7 +198,7 @@ function treeStat(node: TreeNode): { songs: number; dirs: number } {
 }
 
 const FS_SONGS =
-  'lt fs-songs [&_.c-a]:flex-none [&_.c-a]:h-6 [&_.c-a]:rounded [&_.c-a]:w-6 [&_.c-act]:items-center [&_.c-act]:flex [&_.c-act]:flex-none [&_.c-act]:gap-0.5 [&_.c-act]:justify-end [&_.c-act]:w-11 [&_.c-b]:text-ink-3 [&_.c-b]:flex-[1.5] [&_.c-b]:text-[10px] [&_.c-b]:min-w-0 [&_.c-b]:overflow-hidden [&_.c-b]:text-ellipsis [&_.c-b]:whitespace-nowrap [&_.c-bd]:items-center [&_.c-bd]:flex [&_.c-bd]:flex-none [&_.c-bd]:w-10 [&_.c-d]:text-ink-3 [&_.c-d]:flex-none [&_.c-d]:text-micro [&_.c-d]:tabular-nums [&_.c-d]:text-right [&_.c-d]:w-8.5 [&_.c-n]:text-ink-3 [&_.c-n]:flex-none [&_.c-n]:text-[9px] [&_.c-n]:tabular-nums [&_.c-n]:text-right [&_.c-n]:w-4 [&_.c-r]:text-ink-3 [&_.c-r]:flex-none [&_.c-r]:text-[10px] [&_.c-r]:overflow-hidden [&_.c-r]:text-ellipsis [&_.c-r]:whitespace-nowrap [&_.c-r]:w-[118px] [&_.c-t]:items-center [&_.c-t]:text-ink [&_.c-t]:flex [&_.c-t]:flex-[1.3] [&_.c-t]:text-ui [&_.c-t]:gap-1.5 [&_.c-t]:min-w-0 [&_.c-t]:overflow-hidden [&_.c-t_.hid-tag]:flex-none [&_.c-t_.tt]:min-w-0 [&_.c-t_.tt]:overflow-hidden [&_.c-t_.tt]:text-ellipsis [&_.c-t_.tt]:whitespace-nowrap [&_.c-x]:text-ink-3 [&_.c-x]:flex-none [&_.c-x]:text-micro [&_.c-x]:overflow-hidden [&_.c-x]:text-ellipsis [&_.c-x]:whitespace-nowrap [&_.c-x]:w-23.5 flex flex-col gap-[1px] min-h-0 overflow-hidden [&_.lt-row]:h-6.5 mb-[5px] min-w-0 mt-[3px] mx-0'
+  'lt fs-songs [&_.c-a]:flex-none [&_.c-a]:h-6 [&_.c-a]:rounded [&_.c-a]:w-6 [&_.c-act]:items-center [&_.c-act]:flex [&_.c-act]:flex-none [&_.c-act]:gap-0.5 [&_.c-act]:justify-end [&_.c-act]:w-11 [&_.c-b]:text-ink-3 [&_.c-b]:flex-[1.5] [&_.c-b]:text-label [&_.c-b]:min-w-0 [&_.c-b]:overflow-hidden [&_.c-b]:text-ellipsis [&_.c-b]:whitespace-nowrap [&_.c-bd]:items-center [&_.c-bd]:flex [&_.c-bd]:flex-none [&_.c-bd]:w-10 [&_.c-d]:text-ink-3 [&_.c-d]:flex-none [&_.c-d]:text-micro [&_.c-d]:tabular-nums [&_.c-d]:text-right [&_.c-d]:w-8.5 [&_.c-n]:text-ink-3 [&_.c-n]:flex-none [&_.c-n]:text-micro [&_.c-n]:tabular-nums [&_.c-n]:text-right [&_.c-n]:w-4 [&_.c-r]:text-ink-3 [&_.c-r]:flex-none [&_.c-r]:text-label [&_.c-r]:overflow-hidden [&_.c-r]:text-ellipsis [&_.c-r]:whitespace-nowrap [&_.c-r]:w-[118px] [&_.c-t]:items-center [&_.c-t]:text-ink [&_.c-t]:flex [&_.c-t]:flex-[1.3] [&_.c-t]:text-ui [&_.c-t]:gap-1.5 [&_.c-t]:min-w-0 [&_.c-t]:overflow-hidden [&_.c-t_.hid-tag]:flex-none [&_.c-t_.tt]:min-w-0 [&_.c-t_.tt]:overflow-hidden [&_.c-t_.tt]:text-ellipsis [&_.c-t_.tt]:whitespace-nowrap [&_.c-x]:text-ink-3 [&_.c-x]:flex-none [&_.c-x]:text-micro [&_.c-x]:overflow-hidden [&_.c-x]:text-ellipsis [&_.c-x]:whitespace-nowrap [&_.c-x]:w-23.5 flex flex-col gap-[1px] min-h-0 overflow-hidden [&_.lt-row]:h-6.5 mb-[5px] min-w-0 mt-[3px] mx-0'
 
 function FolderSongs({
   songs,
@@ -238,7 +238,7 @@ function FolderSongs({
 }
 
 const FROW =
-  'frow dir [&.dir:hover_.fgo]:opacity-85 [&.dir]:cursor-pointer [&_.fcvt:hover]:bg-surface [&_.fcvt:hover]:text-accent [&_.fcvt]:text-ink-2 [&_.fcvt]:grid [&_.fcvt]:flex-none [&_.fcvt]:h-[13px] [&_.fcvt]:place-items-center [&_.fcvt]:rounded-[3px] [&_.fcvt]:w-[13px] [&_.fcvt_.icon]:duration-[140ms] [&_.fcvt_.icon]:h-2.5 [&_.fcvt_.icon]:[transform:rotate(-90deg)] [&_.fcvt_.icon]:transition-[transform] [&_.fcvt_.icon]:w-2.5 [&_.fdot]:flex-1 [&_.fdot]:min-w-1.5 [&_.fgo]:items-center [&_.fgo]:text-accent [&_.fgo]:flex [&_.fgo]:duration-[120ms] [&_.fgo]:flex-none [&_.fgo]:text-[9px] [&_.fgo]:gap-[1px] [&_.fgo]:justify-end [&_.fgo]:opacity-0 [&_.fgo]:transition-all [&_.fgo]:whitespace-nowrap [&_.fgo]:w-8 [&_.fgo_.icon]:h-[9px] [&_.fgo_.icon]:[transform:rotate(-90deg)] [&_.fgo_.icon]:w-[9px] [&_.fico]:text-accent [&_.fico]:flex-none [&_.fico]:h-[13px] [&_.fico]:opacity-80 [&_.fico]:w-[13px] [&_.fmeta]:text-ink-3 [&_.fmeta]:flex-none [&_.fmeta]:text-[9px] [&_.fmeta]:tabular-nums [&_.fnm]:text-ink-2 [&_.fnm]:flex-[0_1_auto] [&_.fnm]:text-[10px] [&_.fnm]:min-w-0 [&_.fnm]:overflow-hidden [&_.fnm]:text-ellipsis [&_.fnm]:whitespace-nowrap items-center flex duration-[120ms] gap-1.5 h-[23px] hover:bg-surface-2 px-1.5 py-0 rounded-[5px] transition-all'
+  'frow dir [&.dir:hover_.fgo]:opacity-85 [&.dir]:cursor-pointer [&_.fcvt:hover]:bg-surface [&_.fcvt:hover]:text-accent [&_.fcvt]:text-ink-2 [&_.fcvt]:grid [&_.fcvt]:flex-none [&_.fcvt]:h-[13px] [&_.fcvt]:place-items-center [&_.fcvt]:rounded-ctl [&_.fcvt]:w-[13px] [&_.fcvt_.icon]:duration-150 [&_.fcvt_.icon]:h-2.5 [&_.fcvt_.icon]:[transform:rotate(-90deg)] [&_.fcvt_.icon]:transition-[transform] [&_.fcvt_.icon]:w-2.5 [&_.fdot]:flex-1 [&_.fdot]:min-w-1.5 [&_.fgo]:items-center [&_.fgo]:text-accent [&_.fgo]:flex [&_.fgo]:duration-150 [&_.fgo]:flex-none [&_.fgo]:text-micro [&_.fgo]:gap-[1px] [&_.fgo]:justify-end [&_.fgo]:opacity-0 [&_.fgo]:transition-all [&_.fgo]:whitespace-nowrap [&_.fgo]:w-8 [&_.fgo_.icon]:h-[9px] [&_.fgo_.icon]:[transform:rotate(-90deg)] [&_.fgo_.icon]:w-[9px] [&_.fico]:text-accent [&_.fico]:flex-none [&_.fico]:h-[13px] [&_.fico]:opacity-80 [&_.fico]:w-[13px] [&_.fmeta]:text-ink-3 [&_.fmeta]:flex-none [&_.fmeta]:text-micro [&_.fmeta]:tabular-nums [&_.fnm]:text-ink-2 [&_.fnm]:flex-[0_1_auto] [&_.fnm]:text-label [&_.fnm]:min-w-0 [&_.fnm]:overflow-hidden [&_.fnm]:text-ellipsis [&_.fnm]:whitespace-nowrap items-center flex duration-150 gap-1.5 h-[23px] hover:bg-surface-2 px-1.5 py-0 rounded-ctl transition-all'
 
 function FolderNode({
   node,
@@ -416,13 +416,13 @@ export function FolderTreeView({
 const RAD =
   'rad [&.off:hover]:border-line [&.off:hover]:shadow-[none] [&.off]:bg-surface-2 [&.off]:border-dashed [&.off_.rad-logo]:grayscale-[.6] [&.off_.rad-logo]:opacity-62 [&.off_.rad-meta_b]:text-ink-3 [&.off_.rad-play]:bg-line [&.off_.rad-play]:text-ink-3 [&.off_.rad-play]:shadow-[none] [&.on]:border-accent [&.on]:shadow-[0_3px_10px_rgba(127,119,221,.14)] [&.on_.rad-meta_b]:text-accent [&:hover_.rowbtn]:opacity-100 bg-surface border-line border-solid border duration-150 flex-none hover:border-accent hover:shadow-[0_3px_10px_rgba(40,35,80,.07)] rounded-lg transition-all'
 const RAD_LOGO =
-  'rad-logo [&_.icon]:h-[15px] [&_.icon]:relative [&_.icon]:w-[15px] text-[rgba(255,255,255,.92)] grid flex-none h-7.5 overflow-hidden place-items-center relative rounded-[7px] w-7.5 '
+  'rad-logo [&_.icon]:h-[15px] [&_.icon]:relative [&_.icon]:w-[15px] text-[rgba(255,255,255,.92)] grid flex-none h-7.5 overflow-hidden place-items-center relative rounded-ctl w-7.5 '
 const RAD_META =
-  'rad-meta [&_b]:text-ink [&_b]:block [&_b]:text-[11.5px] [&_b]:font-semibold [&_b]:overflow-hidden [&_b]:text-ellipsis [&_b]:whitespace-nowrap flex-1 min-w-0'
+  'rad-meta [&_b]:text-ink [&_b]:block [&_b]:text-ui [&_b]:font-semibold [&_b]:overflow-hidden [&_b]:text-ellipsis [&_b]:whitespace-nowrap flex-1 min-w-0'
 const RAD_URL =
-  'rad-url [&.done_.cp]:[display:inline] [&.done_code]:text-ink-3 [&.done_code]:no-underline [&:hover_code]:text-accent [&:hover_code]:underline [&:hover_code]:underline-offset-0.5 [&_.cp]:text-accent [&_.cp]:hidden [&_.cp]:flex-none [&_.cp]:text-[9px] [&_.cp]:font-semibold [&_.cp]:whitespace-nowrap [&_.icon]:text-ink-3 [&_.icon]:flex-none [&_.icon]:h-[9px] [&_.icon]:opacity-70 [&_.icon]:w-[9px] [&_code]:text-ink-3 [&_code]:font-sans [&_code]:text-[9px] [&_code]:-tracking-[.1px] [&_code]:min-w-0 [&_code]:overflow-hidden [&_code]:text-ellipsis [&_code]:whitespace-nowrap items-center cursor-copy inline-flex gap-1 mt-[3px] max-w-full min-w-0 rounded'
+  'rad-url [&.done_.cp]:[display:inline] [&.done_code]:text-ink-3 [&.done_code]:no-underline [&:hover_code]:text-accent [&:hover_code]:underline [&:hover_code]:underline-offset-0.5 [&_.cp]:text-accent [&_.cp]:hidden [&_.cp]:flex-none [&_.cp]:text-micro [&_.cp]:font-semibold [&_.cp]:whitespace-nowrap [&_.icon]:text-ink-3 [&_.icon]:flex-none [&_.icon]:h-[9px] [&_.icon]:opacity-70 [&_.icon]:w-[9px] [&_code]:text-ink-3 [&_code]:font-sans [&_code]:text-micro [&_code]:-tracking-[.1px] [&_code]:min-w-0 [&_code]:overflow-hidden [&_code]:text-ellipsis [&_code]:whitespace-nowrap items-center cursor-copy inline-flex gap-1 mt-[3px] max-w-full min-w-0 rounded'
 const RAD_TAG =
-  "rad-tag [&.live::before]:bg-current [&.live::before]:content-[''] [&.live::before]:h-1 [&.live::before]:rounded-full [&.live::before]:w-1 [&.live]:bg-[rgba(217,112,107,.13)] [&.live]:text-[#C8625C] [&.live]:font-semibold [&.off]:bg-transparent [&.off]:border-line [&.off]:border-dashed [&.off]:border [&.off]:text-ink-3 [&.vid]:bg-[rgba(127,119,221,.13)] [&.vid]:text-accent [&.vid]:font-semibold items-center bg-surface-2 text-ink-3 inline-flex flex-none text-[9px] tabular-nums gap-1 px-1.5 py-0.5 rounded whitespace-nowrap"
+  "rad-tag [&.live::before]:bg-current [&.live::before]:content-[''] [&.live::before]:h-1 [&.live::before]:rounded-full [&.live::before]:w-1 [&.live]:bg-[rgba(217,112,107,.13)] [&.live]:text-[#C8625C] [&.live]:font-semibold [&.off]:bg-transparent [&.off]:border-line [&.off]:border-dashed [&.off]:border [&.off]:text-ink-3 [&.vid]:bg-[rgba(127,119,221,.13)] [&.vid]:text-accent [&.vid]:font-semibold items-center bg-surface-2 text-ink-3 inline-flex flex-none text-micro tabular-nums gap-1 px-1.5 py-0.5 rounded whitespace-nowrap"
 const RAD_PLAY =
   'rad-play [&_.icon]:fill-current [&_.icon]:h-[9px] [&_.icon]:stroke-none [&_.icon]:w-[9px] bg-accent text-white grid flex-none h-5.5 place-items-center rounded-full shadow-[0_2px_6px_rgba(127,119,221,.32)] w-5.5'
 
@@ -504,7 +504,7 @@ export function RadioList({
                   </Tooltip>
                 </div>
                 {r.now ? (
-                  <span className="rad-now [&_b]:text-ink-2 [&_b]:font-semibold text-ink-3 flex-none text-[9px] tabular-nums max-w-[30%] overflow-hidden text-ellipsis whitespace-nowrap">
+                  <span className="rad-now [&_b]:text-ink-2 [&_b]:font-semibold text-ink-3 flex-none text-micro tabular-nums max-w-[30%] overflow-hidden text-ellipsis whitespace-nowrap">
                     正在播 <b>{r.now}</b>
                   </span>
                 ) : null}
@@ -632,17 +632,17 @@ function cardSub(e: DimEntry, dim: string) {
 }
 
 const DCOLS =
-  ' [&_.d-a]:flex-none [&_.d-a]:grid [&_.d-a]:h-6.5 [&_.d-a]:place-items-center [&_.d-a]:rounded [&_.d-a]:w-6.5 [&_.d-a]:font-semibold [&_.d-a]:text-[10px] [&_.d-a]:text-[rgba(255,255,255,.96)] [&_.d-a]:[text-shadow:0_1px_2px_rgba(4,2,12,.28)]' +
+  ' [&_.d-a]:flex-none [&_.d-a]:grid [&_.d-a]:h-6.5 [&_.d-a]:place-items-center [&_.d-a]:rounded [&_.d-a]:w-6.5 [&_.d-a]:font-semibold [&_.d-a]:text-label [&_.d-a]:text-[rgba(255,255,255,.96)] [&_.d-a]:[text-shadow:0_1px_2px_rgba(4,2,12,.28)]' +
   ' [&_.d-t]:flex-1 [&_.d-t]:text-ink [&_.d-t]:text-ui [&_.d-t]:min-w-0 [&_.d-t]:overflow-hidden [&_.d-t]:text-ellipsis [&_.d-t]:whitespace-nowrap' +
-  ' [&_.d-m]:flex-none [&_.d-m]:w-28 [&_.d-m]:text-[10px] [&_.d-m]:text-ink-3 [&_.d-m]:min-w-0 [&_.d-m]:overflow-hidden [&_.d-m]:text-ellipsis [&_.d-m]:whitespace-nowrap' +
-  ' [&_.d-n]:flex-none [&_.d-n]:w-12 [&_.d-n]:text-[10px] [&_.d-n]:text-ink-3 [&_.d-n]:tabular-nums [&_.d-n]:text-right' +
+  ' [&_.d-m]:flex-none [&_.d-m]:w-28 [&_.d-m]:text-label [&_.d-m]:text-ink-3 [&_.d-m]:min-w-0 [&_.d-m]:overflow-hidden [&_.d-m]:text-ellipsis [&_.d-m]:whitespace-nowrap' +
+  ' [&_.d-n]:flex-none [&_.d-n]:w-12 [&_.d-n]:text-label [&_.d-n]:text-ink-3 [&_.d-n]:tabular-nums [&_.d-n]:text-right' +
   ' [&_.d-u]:flex-none [&_.d-u]:w-15 [&_.d-u]:text-micro [&_.d-u]:text-ink-3 [&_.d-u]:tabular-nums [&_.d-u]:text-right [&_.d-u]:overflow-hidden [&_.d-u]:text-ellipsis [&_.d-u]:whitespace-nowrap' +
   ' [&_.d-go]:flex [&_.d-go]:flex-none [&_.d-go]:items-center [&_.d-go]:justify-end [&_.d-go]:w-11 [&_.d-go]:text-ink-3 [&_.d-go]:opacity-60 [&_.d-go_.icon]:h-3 [&_.d-go_.icon]:w-3'
 const DROW = ROW + ' [&:hover_.d-go]:opacity-100 [&:hover_.d-go]:text-accent'
 
 function DimHead({ dim }: { dim: string }) {
   return (
-    <div className="lt-head [&_.d-a]:h-0 [&_.d-go]:h-0 [&_span]:text-ink-3 [&_span]:text-[9px] [&_span]:tracking-[.4px] [&_span]:whitespace-nowrap items-center flex flex-none gap-2.5 h-4 mb-0.5 px-1.5 py-0">
+    <div className="lt-head [&_.d-a]:h-0 [&_.d-go]:h-0 [&_span]:text-ink-3 [&_span]:text-micro [&_span]:tracking-[.4px] [&_span]:whitespace-nowrap items-center flex flex-none gap-2.5 h-4 mb-0.5 px-1.5 py-0">
       <span className="d-a"></span>
       <span className="d-t">{DIM_NAMES[dim] || '歌手'}</span>
       <span className="d-m">{subLabel(dim)}</span>
@@ -682,7 +682,7 @@ function DimEntryRow({
 }
 
 const DIM_INI =
-  'dim-ini absolute grid inset-0 place-items-center text-[20px] font-semibold text-[rgba(255,255,255,.92)] [text-shadow:0_1px_4px_rgba(4,2,12,.34)]'
+  'dim-ini absolute grid inset-0 place-items-center text-display font-semibold text-[rgba(255,255,255,.92)] [text-shadow:0_1px_4px_rgba(4,2,12,.34)]'
 
 function DimEntryCard({
   e,

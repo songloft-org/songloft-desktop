@@ -28,7 +28,7 @@ import { useDlna } from '@/state/dlna'
 
 /** 列表里每一行（本机 / 每台设备）共用的排版：两行字 + 右侧的当前出口标记 */
 const ROW =
-  'flex h-[52px] w-full flex-none items-center gap-2.5 rounded-md px-1.5 text-left transition-colors duration-[120ms]'
+  'flex h-[52px] w-full flex-none items-center gap-2.5 rounded-md px-1.5 text-left transition-colors duration-150'
 
 /*
  * 框体两种形态的容器类（内容结构完全共用）：
@@ -118,7 +118,7 @@ export function DlnaDialog({ inline = false }: { inline?: boolean }): React.JSX.
           投送到音箱
         </b>
         <button
-          className="grid h-5.5 w-5.5 place-items-center rounded-[5px] text-ink-3 duration-[120ms] transition-all hover:bg-surface-2 hover:text-ink [&_.icon]:h-[13px] [&_.icon]:w-[13px]"
+          className="grid h-5.5 w-5.5 place-items-center rounded-ctl text-ink-3 duration-150 transition-all hover:bg-surface-2 hover:text-ink [&_.icon]:h-[13px] [&_.icon]:w-[13px]"
           title="关闭"
           onClick={close}
         >
@@ -166,7 +166,7 @@ export function DlnaDialog({ inline = false }: { inline?: boolean }): React.JSX.
           {ordered.length === 0 ? (
             <div className="flex h-full flex-col items-center justify-center gap-1.5 px-5 text-center">
               <Icon name="i-cast" className="text-ink-3 h-6 w-6" />
-              <div className="text-[12.5px] font-semibold text-ink-2">
+              <div className="text-body font-semibold text-ink-2">
                 {error
                   ? '拿不到设备列表'
                   : discovering
@@ -224,7 +224,7 @@ export function DlnaDialog({ inline = false }: { inline?: boolean }): React.JSX.
                           走的是 DLNA」说清楚，也给将来别的投送协议（AirPlay / Chromecast）
                           留位置。跟在名字后面而不是塞进副标题：当前出口那行的副标题被状态占着。
                         */}
-                      <span className="border-line text-ink-3 flex-none rounded-[4px] border px-1 py-px text-[9px] leading-none">
+                      <span className="border-line text-ink-3 flex-none rounded-ctl border px-1 py-px text-micro leading-none">
                         DLNA
                       </span>
                     </span>
