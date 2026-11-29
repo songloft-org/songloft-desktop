@@ -554,14 +554,15 @@ export function LibraryPane({ active = true }: { active?: boolean }) {
     setSelIds(new Set(ids))
   }, [])
   /*
-   * 选中范围的「身份」：数据源 / 子标签 / 隐藏 / 视图 / 会话。任一变化，行与选中集的
-   * 对应关系作废，整体清空 —— 视图切换（list ↔ grid ↔ fold）口径不同，尤其 fold 的
-   * 全选范围是「当前文件夹」（目录路径进 key），不存在跨口径的脏选中。
-   * 服务器源的排序是服务端重查（行整个换掉）要清；本地排序是纯重排，id 语义仍成立，不清。
+   * 选中范围的「身份」：数据源 / 子标签 / 隐藏 / 视图口径 / 会话。任一变化，行与选中集
+   * 的对应关系作废，整体清空。视图只分两种口径：flat（列表 ↔ 缩略图，同一份行，选中
+   * 直接沿用——三种视图选中一致就靠这条）与 fold（范围是「当前文件夹」，目录路径进 key，
+   * 进出 fold / 切目录都清）。服务器源的排序是服务端重查（行整个换掉）要清；
+   * 本地排序是纯重排，id 语义仍成立，不清。
    */
-  const selScopeKey = `${src}:${sub}:${showHidden}:${view}:${
-    src === 'server' ? (view === 'fold' ? path.join('/') + ':' + sortIdx : sortIdx) : ''
-  }:${auth.status}:${auth.baseUrl ?? ''}`
+  const selScopeKey = `${src}:${sub}:${showHidden}:${
+    view === 'fold' ? 'fold:' + path.join('/') : 'flat'
+  }:${src === 'server' ? sortIdx : ''}:${auth.status}:${auth.baseUrl ?? ''}`
   useEffect(clearSel, [selScopeKey, clearSel])
 
   // fold 视图的选择范围 = 当前目录自己的歌（不含子目录，与目录树里可见的歌行同源；

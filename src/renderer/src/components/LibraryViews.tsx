@@ -130,9 +130,15 @@ type TreeNode = {
 function buildTree(rows: Song[]): TreeNode {
   const root: TreeNode = { name: '', path: '', dirs: {}, order: [], songs: [] }
   rows.forEach((s) => {
+    /*
+     * ★ 末段是文件名，不是目录：歌归属**它所在的文件夹**（原 renderer 按.dirname 分组）。
+     *   不 pop 的话每首歌都套进一个以文件名命名的假目录里，进到专辑一层看到的全是
+     *   「01 - track.flac」目录、一首歌都看不见。p 为空（网络源无文件路径）→ 根目录的歌。
+     */
     const segs = String(s.p || '')
       .split('/')
       .filter(Boolean)
+    segs.pop()
     let node = root
     let acc = ''
     segs.forEach((seg) => {
