@@ -825,6 +825,47 @@ export const DEFAULT_UI_SETTINGS: ClientUiSettings = {
   excludedDirs: [['@eaDir', 'tmp'], ['music/#recycle', 'music/@eaDir', 'music/故事'], ['downloads']]
 }
 
+/*
+ * 内容页视图档：哪一页能有哪些视图、缓存坏了回哪一档，权威都在这一小块。
+ *
+ * ★ 键是**页面**不是实例：歌单详情不管打开哪一个歌单都读 playlist 一份 ——
+ *   「每个页面分别保存」指的是页面种类；按歌单实例存会让键空间跟着歌单数量涨，没有收益。
+ * ★ fold（文件夹视图）只有曲库有：它按目录树浏览「服务器曲库」，收藏 / 最近播放 / 歌单
+ *   都没有目录结构可折。
+ */
+export const PANE_VIEW_KEYS = ['library', 'liked', 'recent', 'playlist'] as const
+export type PaneViewKey = (typeof PANE_VIEW_KEYS)[number]
+export type PaneViewMode = 'list' | 'grid' | 'fold'
+export type PaneViewModes = Partial<Record<PaneViewKey, PaneViewMode>>
+
+/** 各页允许的视图档位（归一与 hook 的白名单共用这一份，别处不要再抄字面量） */
+export const PANE_VIEW_MODES: Record<PaneViewKey, readonly PaneViewMode[]> = {
+  library: ['list', 'grid', 'fold'],
+  liked: ['list', 'grid'],
+  recent: ['list', 'grid'],
+  playlist: ['list', 'grid']
+}
+
+/** 缓存缺失 / 读取失败时的默认视图（四页当前都是列表起步） */
+export const PANE_VIEW_DEFAULT: PaneViewMode = 'list'
+
+/**
+ * 把盘上读回来的 viewModes 归一成合法记录：坏类型整份丢弃、未知键与非法档位逐键剔除。
+ * 归一放在主进程读盘这一层（与 playMode 同策略），不让每个消费者各自兜底。
+ */
+export function normalizePaneViewModes(value: unknown): PaneViewModes {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return {}
+  const raw = value as Record<string, unknown>
+  const out: PaneViewModes = {}
+  for (const key of PANE_VIEW_KEYS) {
+    const mode = raw[key]
+    if (mode !== undefined && PANE_VIEW_MODES[key].includes(mode as PaneViewMode)) {
+      out[key] = mode as PaneViewMode
+    }
+  }
+  return out
+}
+
 /** 桌面端偏好设置（纯本地，不属于后端 configs） */
 export interface AppSettings {
   /** 上次使用的服务器（按 URL 定位） */
@@ -1024,12 +1065,13 @@ export interface AppSettings {
    */
   extensionSidebarState: ExtensionSidebarState
   /**
-   * 歌单页的呈现形式：封面网格 / 紧凑列表。
+   * 各内容页记住的视图类型：`页键 → 档位`。
    *
-   * 做成设置而不是页面内 state：桌面端换了形式就该一直记着，下次打开还是这个样子
-   * （与 sidebarCollapsed 同一类「界面偏好」，不是临时值）。
+   * 与 playlistView 那个死字段的差别在**分页**：曲库 / 收藏 / 最近播放 / 歌单详情各自一份，
+   * 在哪页切过视图就只记住哪页的（页与页互不影响）。缺页 / 非法档位由 normalizePaneViewModes
+   * 与 resolvePaneView 双层兜底回默认档 —— 配置是用户数据，永远不能信。
    */
-  playlistView: 'grid' | 'list'
+  viewModes: PaneViewModes
   /** 记住的播放队列（会话恢复） */
   lastQueue: number[]
   lastQueueIndex: number
@@ -1143,8 +1185,8 @@ export const DEFAULT_SETTINGS: AppSettings = {
   updateMode: 'check',
   sidebarCollapsed: false,
   extensionSidebarState: 'expanded',
-  // 默认网格：封面是歌单最主要的识别信息（见 PlaylistsPage 的说明）
-  playlistView: 'grid',
+  // 各页视图默认都空：缺失即回 PANE_VIEW_DEFAULT（list），不预填假记忆
+  viewModes: {},
   lastQueue: [],
   lastQueueIndex: -1,
   lastQueueContext: null,
