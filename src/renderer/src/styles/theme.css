@@ -794,14 +794,15 @@
      .set-pane 显隐规则保留（section 永远带 .on），select/range 等后代选择器仍挂在它下面。 */
 
   /* ---- 整页宽度护栏 ----
-     上限罩住整页（页头的「设置」标题一起）：
-     819 = 页面自身左右内边距 52 + 导航 124 + set-main 边框与内边距 23 + 内容列 620，
-     内容列上限由此自然得出，不再单独设 max。下限不下放到整页：窄窗时整页
-     min-width 会把内容挤出 win 的 overflow-hidden 被裁掉；窄窗兜底由
-     内容列自己的 min-width + set-main 横向滚动承担（页头只是标题+头像块，不需要护）。 */
+     与音乐模式其它内容页统一 1280px（居中由外层 .page-keep 负责）。
+     ⚠️ 不要在这里加 margin-inline:auto：.page-keep 是 flex 列容器，交叉轴上的
+     auto 外边距会取代 stretch，让这一列收缩成 fit-content（实测只有 637px），
+     1280px 上限就永远碰不到。下限也不下放到整页：窄窗时整页 min-width 会把
+     内容挤出 win 的 overflow-hidden 被裁掉；窄窗兜底由内容列自己的 min-width
+     + set-main 横向滚动承担（页头只是标题+头像块，不需要护）。 */
   .content[data-pane='settings'] {
-    max-width: 819px;
-    margin-inline: auto; /* 超宽窗时在侧边栏右侧的剩余空间内居中 */
+    width: 100%;
+    max-width: 1280px;
   }
 
   .set-pane {
@@ -1130,12 +1131,11 @@
   }
 
   /* ---- 分类标题与吸顶面包屑 ----
-     大标题回归普通文档流（不再自带 sticky）：右栏滚动时标题跟着滚走，吸顶交给
+     大标题回归普通文档流（不再自带 sticky）：页面滚动时标题跟着滚走，吸顶交给
      .set-bar 面包屑条——分区顶越过内容区顶才渲染（SettingsPanel 的 stuckId）。
-     absolute 不占文档流，条高度怎么调都不会让大标题和行内容跳位置；
-     高度也从原来 sticky 标题的 ~36px 收紧到 30px。内容是「主分类 › 当前子分类」
-     （子分类取 spy 的 activeSub，仅当确实属于吸住的分区时显示）；底色不透明
-     （surface）盖住滚过的行，底部细线与行分隔线同一根。
+     面包屑是 .set-main 顶部的 sticky 元素（sticky 对 page-keep 的整页滚动生效）；
+     高度 30px。内容是「主分类 › 当前子分类」（子分类取 spy 的 activeSub，仅当确实
+     属于吸住的分区时显示）；底色不透明（surface）盖住滚过的行，底部细线与行分隔线同一根。
      注：sec-head（子分类标题）不做吸顶——子分区矮时没粘滞空间，行为不可靠。 */
   .set-main h4 {
     padding-bottom: 16px;
@@ -1147,18 +1147,19 @@
     font-weight: 400;
     letter-spacing: 0;
   }
-  /* left: 124px = 左导航 w-[124px]；padding-left 16 对齐 set-main 的 pl-4；高度 30px 收紧吸顶 */
+  /* 放进 .set-main 顶部当 sticky（对 page-keep 生效）：负外边距抵消 set-main 的
+     pl-4/pr-1.5，让面包屑盖满内容列宽度；不占文档流的做法已随内滚一起作废。 */
   .set-bar {
     align-items: center;
     background: var(--color-surface);
     border-bottom: 1px solid var(--color-line);
     display: flex;
     height: 30px;
-    left: 124px;
+    margin: 0 -16px 0 -16px;
     padding: 0 16px;
-    position: absolute;
-    right: 0;
+    position: sticky;
     top: 0;
+    width: calc(100% + 32px);
     z-index: 30;
   }
   .set-bar .crumb {
@@ -1211,19 +1212,20 @@
     display: none;
   }
 
-  /* ---- 长内容页（音乐库）需要滚动 ----
-     设置已迁入主内容区：面板高度由内容区 flex 拉伸决定（不再受视口 max-height 约束），
-     .set-main 必须 min-height:0 才会收缩并滚动；flex item 默认 min-height:auto，
-     少了这条它会把面板一路撑到内容高度，容器高度形同虚设。
-     左栏不滚：导航与账号块始终整条可见，跟着面板高度 stretch。 */
+  /* ---- 长内容页（设置）滚动 ----
+     滚动层已上移到 App.tsx 的 page-keep（滚动条贴视口右缘）；.set-main 只做
+     内容列锚点，不能再声明 overflow —— 否则它会变成滚动容器，sticky 面包屑
+     和 page-keep 的滚动联动都会失效。窄窗才给横向滚动兜底（内容列 380px 下限）。 */
   .set-main {
-    /* overflow-x 用 auto 而不是 hidden：内容列有 380px 下限，窄窗低于下限时
-       出横向滚动条，而不是无声裁掉行右侧的控件 */
     min-height: 0;
-    overflow-x: auto;
-    overflow-y: auto;
-    scrollbar-color: transparent transparent;
-    scrollbar-width: thin;
+  }
+  @media (max-width: 900px) {
+    .set-main {
+      /* 窄窗低于下限时出横向滚动条，而不是无声裁掉行右侧的控件 */
+      overflow-x: auto;
+      scrollbar-color: transparent transparent;
+      scrollbar-width: thin;
+    }
   }
   .set-main::-webkit-scrollbar {
     width: 7px;
@@ -1471,9 +1473,9 @@
     border-radius: 10px;
     padding: 2px;
   }
-  /* 窗缘滚动条（扩展 pane 的 .ext-scroll + 音乐页外滚容器 .lib-outer +
-     订阅源弹窗滚动区 .rsm-body + 首页整页滚动容器 .home-scroll 共用，
-     四处样式必须一致）：
+  /* 内容列滚动条（扩展 pane 的 .ext-scroll + 音乐页外滚容器 .lib-outer +
+     订阅源弹窗滚动区 .rsm-body + 首页整页滚动容器 .home-outer 共用，
+     四处样式必须一致；音乐模式各页滚动层均顶到视口右缘，滚动条贴窗缘）：
      - 两档透明度：常态 20%，拇指 :hover 加宽加深到 80%（border 收窄实现，无布局抖动），
        轨道 :hover 显底色；transition 让 hover 明暗切换平滑
      - min-height 保底拇指长度：无限滚动形式下列表可以很长，原生比例拇指会短到点不中
@@ -1482,19 +1484,19 @@
   .ext-scroll::-webkit-scrollbar,
   .lib-outer::-webkit-scrollbar,
   .rsm-body::-webkit-scrollbar,
-  .home-scroll::-webkit-scrollbar {
+  .home-outer::-webkit-scrollbar {
     width: 10px;
   }
   .ext-scroll::-webkit-scrollbar-track:hover,
   .lib-outer::-webkit-scrollbar-track:hover,
   .rsm-body::-webkit-scrollbar-track:hover,
-  .home-scroll::-webkit-scrollbar-track:hover {
+  .home-outer::-webkit-scrollbar-track:hover {
     background: var(--color-surface-2);
   }
   .ext-scroll::-webkit-scrollbar-thumb,
   .lib-outer::-webkit-scrollbar-thumb,
   .rsm-body::-webkit-scrollbar-thumb,
-  .home-scroll::-webkit-scrollbar-thumb {
+  .home-outer::-webkit-scrollbar-thumb {
     background-color: color-mix(in srgb, var(--color-ink-3) 20%, transparent);
     background-clip: padding-box;
     border-radius: 10px;
@@ -1509,7 +1511,7 @@
   .ext-scroll::-webkit-scrollbar-thumb:hover,
   .lib-outer::-webkit-scrollbar-thumb:hover,
   .rsm-body::-webkit-scrollbar-thumb:hover,
-  .home-scroll::-webkit-scrollbar-thumb:hover {
+  .home-outer::-webkit-scrollbar-thumb:hover {
     background-color: color-mix(in srgb, var(--color-ink-3) 80%, transparent);
     border-width: 0 1.5px;
   }

@@ -383,7 +383,19 @@ html[data-form='mini'] body {
  * 不参与布局，无限滚动的 IO 哨兵在隐藏期间也不会误触发。
  */
 .page-keep {
+  /* 滚动层全宽顶到视口右缘：滚动条贴窗缘，不被 1280px 内容护栏的留白挡住。
+     1280px 护栏下放到内容列（见下方规则），窄窗仍随 flex-1 自适应。 */
   min-width: 0;
+  width: 100%;
+}
+
+/* 音乐模式内容列统一 1280px 居中；滚动层（page-keep）保持全宽。
+   width:100% 不能省：flex 列容器交叉轴上的 auto 外边距会取代 stretch，
+   没有显式宽度时会把内容列压成 fit-content（设置页曾因此只有 637px）。 */
+.normal-body > .page-keep > .content {
+  width: 100%;
+  max-width: 1280px;
+  margin-inline: auto;
 }
 
 .page-keep[data-hidden='true'] {

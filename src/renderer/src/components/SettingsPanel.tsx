@@ -1269,6 +1269,8 @@ export function SettingsPane({
   const [dupMenu, setDupMenu] = useState<{ x: number; y: number } | null>(null)
   const dupCaretRef = useRef<HTMLButtonElement | null>(null)
   const mainRef = useRef<HTMLDivElement | null>(null)
+  // 滚动层已上移到 App.tsx 的 page-keep（滚动条贴视口右缘）；.set-main 只当内容列锚点
+  const scrollEl = () => mainRef.current?.closest('.page-keep') as HTMLElement | null
   // 吸顶面包屑：分区顶越过内容区顶时记录该分区 id（null = 没有分区被吸住）
   const [stuckId, setStuckId] = useState<string | null>(null)
   // 点击锚点后的平滑滚动途中不跑 spy，否则高亮会跟着滚动位置闪一路
@@ -1954,11 +1956,11 @@ export function SettingsPane({
     lockTimer.current = window.setTimeout(() => {
       spyLock.current = false
     }, 800)
-    const main = mainRef.current
+    const sc = scrollEl()
     const el = document.getElementById(id)
-    if (main && el) {
-      main.scrollTo({
-        top: main.scrollTop + el.getBoundingClientRect().top - main.getBoundingClientRect().top,
+    if (sc && el) {
+      sc.scrollTo({
+        top: sc.scrollTop + el.getBoundingClientRect().top - sc.getBoundingClientRect().top,
         behavior: 'smooth'
       })
     }
@@ -1969,9 +1971,9 @@ export function SettingsPane({
   // 往下 72px 处，取最后一个已越线的 section 得出高亮；命中的分区若挂了子锚点，
   // 再对子块求一遍，得出子锚点高亮
   const spy = () => {
-    const main = mainRef.current
-    if (!main) return
-    const mainTop = main.getBoundingClientRect().top
+    const sc = scrollEl()
+    if (!sc) return
+    const mainTop = sc.getBoundingClientRect().top
     let stuck: string | null = null
     for (const n of NAV) {
       const el = document.getElementById(n.id)
@@ -1996,6 +1998,19 @@ export function SettingsPane({
     setActive(cur)
     setActiveSub(sub)
   }
+
+  // 滚动层在 page-keep 上（不在 .set-main 上），原生监听它才收得到滚动事件。
+  // 用 ref 转发到最新 spy，避免每次 render 都重挂监听。
+  const spyRef = useRef(spy)
+  spyRef.current = spy
+  useEffect(() => {
+    const sc = scrollEl()
+    if (!sc) return
+    const handler = () => spyRef.current()
+    sc.addEventListener('scroll', handler, { passive: true })
+    handler()
+    return () => sc.removeEventListener('scroll', handler)
+  }, [])
 
   /** 目录树的一层：根或任一展开节点的子目录（children 在展开时才拉，勾选与手动输入共用同一份路径列表） */
   const renderTreeNodes = (entries: DirEntry[], depth: number): ReactNode =>
@@ -2035,20 +2050,17 @@ export function SettingsPane({
     ))
 
   return (
-    <div
-      className="content on flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden relative"
-      data-pane="settings"
-    >
+    <div className="content on flex min-h-full min-w-0 relative" data-pane="settings">
       {/* 设置页嵌入内容区：与首页同一套「页头 + 内容体」结构（外层 .content 包装类提供内边距与段距）；
           左导航不滚、右栏内部滚动（.set-main 规则见 theme.css）。
           登录状态已移到顶栏头像菜单（WinTopBar），页头只剩标题 */}
       <div className="set-head flex flex-none items-center">
         <div className="text-ink text-[16px] font-bold tracking-[.2px]">设置</div>
       </div>
-      <div id="page-settings" className="set-page relative flex min-h-0 flex-1 overflow-hidden">
+      <div id="page-settings" className="set-page relative flex flex-1">
         {/* 轻量导航：不再复刻播放器侧边栏的底色和边框（那根是它的），只在右栏画分隔线；
             主项 11px/中粗 + 图标，子项 10px/常规 + 树形引导线，层级一眼可分 */}
-        <div className="set-nav [&_.n.sub]:font-normal [&_.n.sub]:text-[10px] [&_.n.sub]:text-ink-2 [&_.n.active]:bg-accent-soft [&_.n.active]:text-accent [&_.n.active]:font-semibold [&_.n:not(.active):hover]:bg-surface-2 [&_.n:not(.active):hover]:text-ink [&_.n]:font-medium [&_.n]:transition-colors [&_.n]:duration-[120ms] [&_.n]:items-center [&_.n]:text-ink [&_.n]:flex [&_.n]:text-[11px] [&_.n]:gap-2 [&_.n]:px-2.5 [&_.n]:py-[7px] [&_.n]:rounded-md [&_.n_.icon]:h-3.5 [&_.n_.icon]:w-3.5 flex flex-col flex-none pr-2 w-[124px]">
+        <div className="set-nav [&_.n.sub]:font-normal [&_.n.sub]:text-[10px] [&_.n.sub]:text-ink-2 [&_.n.active]:bg-accent-soft [&_.n.active]:text-accent [&_.n.active]:font-semibold [&_.n:not(.active):hover]:bg-surface-2 [&_.n:not(.active):hover]:text-ink [&_.n]:font-medium [&_.n]:transition-colors [&_.n]:duration-[120ms] [&_.n]:items-center [&_.n]:text-ink [&_.n]:flex [&_.n]:text-[11px] [&_.n]:gap-2 [&_.n]:px-2.5 [&_.n]:py-[7px] [&_.n]:rounded-md [&_.n_.icon]:h-3.5 [&_.n_.icon]:w-3.5 flex flex-col flex-none pr-2 sticky top-0 self-start w-[124px]">
           {/* 子锚点变多后导航可能超高：锚点列表自己滚（细滚动条） */}
           <nav
             className="mt-1 flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto [scrollbar-width:thin]"
@@ -2093,9 +2105,22 @@ export function SettingsPane({
             标题本身不再 sticky，滚动时跟着内容滚走 */}
         <div
           ref={mainRef}
-          onScroll={spy}
           className="set-main border-line border-l [&_h4]:text-ink [&_h4]:text-[14px] [&_h4]:font-bold [&_h4]:tracking-[.2px] min-w-0 flex-1 pl-4 pr-1.5 pb-0.5"
         >
+          {/* 吸顶面包屑放进滚动内容顶部，sticky top-0 对 page-keep 生效；
+              aria-hidden：分区与子分类信息左栏导航高亮已有，读屏不必念两遍 */}
+          {stuckNav ? (
+            <div className="set-bar" aria-hidden="true">
+              <span className="crumb">{stuckNav.label}</span>
+              {crumbSub ? (
+                <>
+                  <span className="crumb-sep">›</span>
+                  <span className="crumb-cur">{crumbSub}</span>
+                </>
+              ) : null}
+            </div>
+          ) : null}
+
           <section id="sec-general" className="set-pane on mb-8" aria-label="常规">
             <SecTitle label="常规" />
             {/* 登录状态（常规第一项）：身份信息在左、账号操作在右；
@@ -3427,20 +3452,6 @@ export function SettingsPane({
           </section>
         </div>
 
-        {/* 滚动吸顶面包屑（.set-bar）：分区标题滚过内容区顶才出现；absolute 不占文档流。
-            aria-hidden：分区与子分类信息左栏导航高亮已有，读屏不必念两遍 */}
-        {stuckNav ? (
-          <div className="set-bar" aria-hidden="true">
-            <span className="crumb">{stuckNav.label}</span>
-            {crumbSub ? (
-              <>
-                <span className="crumb-sep">›</span>
-                <span className="crumb-cur">{crumbSub}</span>
-              </>
-            ) : null}
-          </div>
-        ) : null}
-
         {/* 恢复默认确认：全局弹窗（portal 到 body + fixed 全屏遮罩，见 .set-mask 注释） */}
         {resetOpen
           ? createPortal(
@@ -3478,7 +3489,7 @@ export function SettingsPane({
                         setExInput('')
                         setActive('sec-general')
                         setActiveSub('')
-                        mainRef.current?.scrollTo({ top: 0 })
+                        scrollEl()?.scrollTo({ top: 0 })
                         void onReset()
                           .then(() => notify('已恢复默认设置 · 主题回到暮紫'))
                           .catch((error: unknown) => notify('恢复默认失败：' + errText(error)))
