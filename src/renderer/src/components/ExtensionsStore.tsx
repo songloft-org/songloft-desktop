@@ -246,6 +246,8 @@ export function ExtensionsStore({ onBack }: { onBack: () => void }) {
     update: e.hasUpdate ? e.version : undefined
   })
   const detail = entries.find((e) => e.id === detailId) ?? null
+  // 详情弹窗复用卡片那套动作口径（冲突 > 更新 > 已装 > 安装），避免两处按钮行为分叉
+  const detailAction = detail ? actionOf(detail) : null
 
   /** 保存订阅源：整表 PUT，URL 变化即删除旧源 + 新增新源 */
   const saveSources = async (next: RegistrySource[]) => {
@@ -463,7 +465,22 @@ export function ExtensionsStore({ onBack }: { onBack: () => void }) {
         </div>
       )}
 
-      {detail ? <ExtDetailModal ext={toDetail(detail)} onClose={() => setDetailId(null)} /> : null}
+      {detail && detailAction ? (
+        <ExtDetailModal
+          ext={toDetail(detail)}
+          onClose={() => setDetailId(null)}
+          actions={
+            <button
+              className={detailAction.cls}
+              disabled={installingId === detail.id}
+              onClick={() => void doInstall(detail)}
+            >
+              <Icon name={detailAction.icon} />
+              {installingId === detail.id ? '安装中…' : detailAction.label}
+            </button>
+          }
+        />
+      ) : null}
       {srcModal ? (
         <RegistrySourcesModal
           sources={sources}
