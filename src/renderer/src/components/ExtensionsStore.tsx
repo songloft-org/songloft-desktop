@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Icon } from './ui/Icon'
 import { Select, type SelectOption } from './ui/Select'
 import { ExtDetailModal } from './ExtDetailModal'
@@ -12,7 +12,15 @@ import {
   type StoreActionKind,
   type StoreExt
 } from '@/lib/extensions'
-import { registryToStoreExt } from '@/lib/plugin-view'
+import { discoveryToStoreExt, registryToStoreExt } from '@/lib/plugin-view'
+import { discoveryNote } from '@/lib/github-view'
+import { GITHUB_DISCOVERY_NAME } from '@shared/ipc'
+import {
+  discoveryInstallState,
+  matchesDiscoveryCardKeyword,
+  rankDiscoveryPlugins,
+  type GithubDiscoveryPage
+} from '@shared/github-discovery'
 import {
   getPluginRegistries,
   installFromRegistry,
@@ -27,6 +35,7 @@ import {
   setGithubProxy
 } from '@/api/endpoints'
 import { useAuth } from '@/state/useAuth'
+import { useGithubDiscovery } from '@/state/useGithubDiscovery'
 import { usePlugins } from '@/state/usePlugins'
 import { useSettings } from '@/state/useSettings'
 import { toast } from '@/state/useToasts'
@@ -35,8 +44,9 @@ import { confirmDialog } from '@/state/useConfirm'
 const SEARCH =
   'ext-search [&_.icon]:h-3 [&_.icon]:w-3 bg-surface border-line border-solid border flex h-[26px] items-center gap-1.5 outline-none px-2.5 rounded-md text-[11px] transition-all'
 
-/** 服务端分页大小（与 refreshRegistry 的 pageSize 对齐） */
+/** 服务端分页大小（与 refreshRegistry / GitHub 每页核对数对齐） */
 const PAGE_SIZE = 20
+const GITHUB_SOURCE_ID = 'github'
 
 /** 骨架屏占位卡宽度预设：名称/描述行逐卡抖动，避免整屏占位一模一样 */
 const SKELS = [
@@ -61,13 +71,24 @@ const ALL_SOURCES: RegistrySource = {
   enabled: true
 }
 
-/** 动作按钮状态：冲突 > 更新 > 已装 > 安装，顺序不可反 */
+/** GitHub 发现是来源下拉里的第三类东西：不是订阅源，不发往 /jsplugins/registry/* */
+const GITHUB_SOURCE: RegistrySource = {
+  id: GITHUB_SOURCE_ID,
+  name: GITHUB_DISCOVERY_NAME,
+  desc: '按 topic 搜 GitHub 上的社区插件',
+  enabled: true,
+  special: 'github'
+}
+
+/** 动作按钮状态：不兼容 > 冲突 > 更新 > 已装 > 安装，顺序不可反 */
 function actionOf(e: StoreExt): {
   kind: StoreActionKind
   label: string
   icon: string
   cls: string
 } {
+  if (e.incompatible)
+    return { kind: 'blocked', label: '版本不兼容', icon: 'i-alert', cls: 'ext-btn' }
   if (e.conflict)
     return { kind: 'conflict', label: '覆盖安装', icon: 'i-download', cls: 'ext-btn danger' }
   if (e.hasUpdate)
@@ -75,6 +96,113 @@ function actionOf(e: StoreExt): {
   if (e.installed)
     return { kind: 'installed', label: '重新安装', icon: 'i-refresh', cls: 'ext-btn' }
   return { kind: 'install', label: '安装', icon: 'i-download', cls: 'ext-btn primary' }
+}
+
+/**
+ * 统一卡片：订阅源条目与 GitHub 发现条目走同一份 JSX，只有专有字段条件渲染。
+ * 详情页与安装也从这一层共用同一个 StoreExt，保证两种来源的操作口径不漂移。
+ */
+function StoreCard({
+  e,
+  installing,
+  onInstall,
+  onOpen
+}: {
+  e: StoreExt
+  installing: boolean
+  onInstall: (e: StoreExt) => void
+  onOpen: (id: string) => void
+}) {
+  const act = actionOf(e)
+  return (
+    <div
+      className="ext-card"
+      onClick={(ev) => {
+        if ((ev.target as HTMLElement).closest('button, a')) return
+        onOpen(e.id)
+      }}
+    >
+      <div className="ext-card-top">
+        <span className={`ext-av ${e.tone ?? toneOf(e.entryPath)}`}>
+          {e.name.slice(0, 1)}
+          {e.icon ? (
+            <img
+              alt=""
+              className="absolute inset-0 h-full w-full rounded-[inherit] object-cover"
+              src={e.icon}
+              onError={(ev) => {
+                ev.currentTarget.style.display = 'none'
+              }}
+            />
+          ) : null}
+        </span>
+        <Tooltip content={e.name}>
+          <span className="ext-card-name">{e.name}</span>
+        </Tooltip>
+        <span className="ext-card-ver">v{e.version}</span>
+        <button
+          className={act.cls}
+          disabled={installing || act.kind === 'blocked'}
+          onClick={() => onInstall(e)}
+        >
+          <Icon name={act.icon} />
+          {installing ? '安装中…' : act.label}
+        </button>
+      </div>
+      <p className="ext-card-desc">{e.desc || '暂无描述'}</p>
+      <div className="ext-card-tags">
+        <span className={`ext-badge${e.sourceKind === 'github' ? ' accent' : ''}`}>{e.source}</span>
+        {e.stars != null ? (
+          <Tooltip content="GitHub Stars">
+            <span className="ext-badge star">
+              <Icon name="i-star" className="h-[9px] w-[9px]" />
+              {e.stars}
+            </span>
+          </Tooltip>
+        ) : null}
+        {e.permissions?.length ? (
+          <Tooltip
+            content={e.permissions
+              .map((p) => (permDesc[p] ? `${p}（${permDesc[p]}）` : p))
+              .join('\n')}
+          >
+            <span className="ext-badge perm">权限 {e.permissions.length}</span>
+          </Tooltip>
+        ) : null}
+        {e.hasUpdate ? <span className="ext-badge accent">有新版本</span> : null}
+        {e.conflict ? <span className="ext-badge danger">入口冲突</span> : null}
+        {e.incompatible ? <span className="ext-badge danger">宿主版本过低</span> : null}
+      </div>
+      {e.conflict && e.conflictWith ? (
+        <div className="text-danger text-[9.5px]">已被 {e.conflictWith} 占用</div>
+      ) : null}
+      <div className="ext-card-foot">
+        <span className="truncate">{[e.author, e.repository].filter(Boolean).join(' · ')}</span>
+        {e.homepage && e.homepage !== e.releaseUrl ? (
+          <a
+            className="link"
+            href={e.homepage}
+            target="_blank"
+            rel="noreferrer"
+            onClick={(ev) => ev.stopPropagation()}
+          >
+            主页
+          </a>
+        ) : null}
+        {e.releaseUrl ? (
+          <a
+            className="link"
+            href={e.releaseUrl}
+            target="_blank"
+            rel="noreferrer"
+            onClick={(ev) => ev.stopPropagation()}
+          >
+            发布
+          </a>
+        ) : null}
+      </div>
+    </div>
+  )
 }
 
 function toUiSource(source: ApiRegistrySource): RegistrySource {
@@ -91,23 +219,35 @@ function toUiSource(source: ApiRegistrySource): RegistrySource {
 }
 
 /**
- * 扩展商店：列表走 `/jsplugins/registry/refresh` 真分页，订阅源走
- * `/settings/plugin-registries`，安装走 `/jsplugins/registry/install`（冲突需确认后覆盖）。
- * 不再有本地 mock 数组与假延时：加载态由真实请求驱动，warnings 也照实展示。
+ * 扩展商店：订阅源走 `/jsplugins/registry/refresh`，GitHub 发现走主进程
+ * `github:discover`（逐仓库核对清单与 release），两条共用同一份卡片、详情与安装。
+ * 安装统一走 `/jsplugins/registry/install`（冲突需确认后覆盖），没有本地 mock。
  */
 export function ExtensionsStore({ onBack }: { onBack: () => void }) {
   const client = useAuth((s) => s.client)
+  const backendVersion = useAuth((s) => s.backendVersion)
+  const installed = usePlugins((s) => s.plugins)
   const patchSettings = useSettings((s) => s.patch)
   const githubEnabled = useSettings((s) => s.settings.githubDiscovery.enabled)
+  const githubInstalls = useSettings((s) => s.settings.githubInstalls)
+  const { discover: discoverGithub } = useGithubDiscovery()
+  const { discover: discoverGithubSide, loading: sideLoading } = useGithubDiscovery()
+
   const [githubToken, setGithubToken] = useState('')
   const [githubProxy, setGithubProxyValue] = useState('')
+  const [githubNote, setGithubNote] = useState('')
+  const [githubMatches, setGithubMatches] = useState<StoreExt[]>([])
   const [entries, setEntries] = useState<StoreExt[]>([])
+  /** entries 的镜像：分页追加时用它算 hasMore，避免把 entries.length 塞进 loadPage 依赖
+   *  造成「加载 → 回调变 → 回到第一页重拉」的死循环 */
+  const entriesRef = useRef<StoreExt[]>([])
   const [total, setTotal] = useState(0)
   const [page, setPage] = useState(1)
+  const [hasMore, setHasMore] = useState(false)
   const [warnings, setWarnings] = useState<string[]>([])
   const [keyword, setKeyword] = useState('')
   const [search, setSearch] = useState('')
-  const [source, setSource] = useState(0)
+  const [sourceId, setSourceId] = useState('all')
   const [sources, setSources] = useState<RegistrySource[]>([ALL_SOURCES])
   const [loading, setLoading] = useState(true)
   const [loadingMore, setLoadingMore] = useState(false)
@@ -117,14 +257,44 @@ export function ExtensionsStore({ onBack }: { onBack: () => void }) {
   const [srcModal, setSrcModal] = useState(false)
   const reqRef = useRef(0)
 
-  const activeSource = sources[Math.min(source, sources.length - 1)] ?? ALL_SOURCES
-  const sourceOpts: SelectOption[] = sources.map((s) => ({
-    value: sources.indexOf(s),
-    label: s.enabled ? s.name : `${s.name}（已停用）`,
+  const sourceList = useMemo(
+    () => [ALL_SOURCES, GITHUB_SOURCE, ...sources.filter((s) => s.id !== 'all')],
+    [sources]
+  )
+  const activeSource = sourceList.find((s) => s.id === sourceId) ?? ALL_SOURCES
+  const sourceOpts: SelectOption<string>[] = sourceList.map((s) => ({
+    value: s.id,
+    label:
+      s.id === GITHUB_SOURCE_ID && !githubEnabled
+        ? `${s.name}（已停用）`
+        : s.enabled
+          ? s.name
+          : `${s.name}（已停用）`,
     desc: s.desc
   }))
-  const sourceUrl = activeSource.id === 'all' ? '' : (activeSource.url ?? '')
-  const sourceToken = activeSource.token ?? ''
+  const isGithub = sourceId === GITHUB_SOURCE_ID
+  const isAll = sourceId === 'all'
+  const sourceUrl = isGithub || isAll ? '' : (activeSource.url ?? '')
+  const sourceToken = isGithub || isAll ? '' : (activeSource.token ?? '')
+
+  /** 核对过的发现结果：本地再按卡片上写着的字段比一遍，并按名字命中 / stars / 更新排序 */
+  const discoveryRows = useCallback(
+    (result: GithubDiscoveryPage, term: string): StoreExt[] =>
+      rankDiscoveryPlugins(result.plugins, term)
+        .filter((plugin) => !term || matchesDiscoveryCardKeyword(plugin, term))
+        .map((plugin) =>
+          discoveryToStoreExt(
+            plugin,
+            discoveryInstallState({
+              plugin,
+              installed,
+              hostVersion: backendVersion ?? '',
+              installs: githubInstalls
+            })
+          )
+        ),
+    [installed, backendVersion, githubInstalls]
+  )
 
   /** 拉取一页。append=false 先清空（搜索/换源/刷新），append=true 追加下一页 */
   const loadPage = useCallback(
@@ -135,36 +305,79 @@ export function ExtensionsStore({ onBack }: { onBack: () => void }) {
         setLoading(false)
         return
       }
-      const token = ++reqRef.current
+      const req = ++reqRef.current
       if (append) setLoadingMore(true)
       else setLoading(true)
       setError(null)
       try {
-        const res = await refreshRegistry(api, {
-          page: target,
-          pageSize: PAGE_SIZE,
-          search,
-          sourceUrl,
-          sourceToken,
-          force
-        })
-        if (token !== reqRef.current) return
-        const mapped = res.plugins.map(registryToStoreExt)
-        setEntries((prev) => (append ? [...prev, ...mapped] : mapped))
-        setTotal(res.total)
-        setPage(res.page)
-        setWarnings(res.warnings)
+        if (isGithub) {
+          const res = await discoverGithub({
+            page: target,
+            search,
+            proxy: githubProxy,
+            token: githubToken,
+            force
+          })
+          if (req !== reqRef.current) return
+          if (!res.ok) {
+            setError(res.message)
+            setEntries([])
+            entriesRef.current = []
+            setTotal(0)
+            setHasMore(false)
+            setGithubNote('')
+            return
+          }
+          const rows = discoveryRows(res.page, search)
+          const next = append ? [...entriesRef.current, ...rows] : rows
+          entriesRef.current = next
+          setEntries(next)
+          setTotal(res.page.total)
+          setPage(target)
+          // GitHub 一页可能被校验过滤成空；这时不自动翻下一页，免得连翻几页空结果
+          setHasMore(res.page.nextPage != null && rows.length > 0)
+          setWarnings([])
+          setGithubNote(discoveryNote(res.page))
+        } else {
+          const res = await refreshRegistry(api, {
+            page: target,
+            pageSize: PAGE_SIZE,
+            search,
+            sourceUrl,
+            sourceToken,
+            force
+          })
+          if (req !== reqRef.current) return
+          const mapped = res.plugins.map(registryToStoreExt)
+          const next = append ? [...entriesRef.current, ...mapped] : mapped
+          entriesRef.current = next
+          setEntries(next)
+          setTotal(res.total)
+          setPage(res.page)
+          setHasMore(next.length < res.total)
+          setWarnings(res.warnings)
+          setGithubNote('')
+        }
       } catch (e: unknown) {
-        if (token !== reqRef.current) return
+        if (req !== reqRef.current) return
         setError(e instanceof Error ? e.message : '商店列表加载失败')
       } finally {
-        if (token === reqRef.current) {
+        if (req === reqRef.current) {
           setLoading(false)
           setLoadingMore(false)
         }
       }
     },
-    [search, sourceUrl, sourceToken]
+    [
+      search,
+      sourceUrl,
+      sourceToken,
+      isGithub,
+      githubProxy,
+      githubToken,
+      discoverGithub,
+      discoveryRows
+    ]
   )
 
   // GitHub 发现的凭据在服务端、开关在本机设置：Token 不回填到界面，只留末尾四位给弹窗显示
@@ -207,7 +420,7 @@ export function ExtensionsStore({ onBack }: { onBack: () => void }) {
     }
   }, [client])
 
-  // 输入防抖：后端接收 search 参数，不再前端过滤本地数组
+  // 输入防抖：订阅源那一半由后端按 search 过滤，发现那一半再本地复核卡片上的字
   useEffect(() => {
     const t = setTimeout(() => setSearch(keyword.trim()), 300)
     return () => clearTimeout(t)
@@ -216,9 +429,39 @@ export function ExtensionsStore({ onBack }: { onBack: () => void }) {
   // 关键词 / 订阅源变化 → 回到第一页重拉
   useEffect(() => {
     void loadPage(1)
-  }, [client, source, search, loadPage])
+  }, [client, sourceId, search, loadPage])
 
-  const hasMore = entries.length < total
+  // 「全部订阅源」带关键词时也要问 GitHub：命中的卡片单独列在订阅源结果下面，
+  // 否则「搜得到所有可装插件」只对恰好选中 GitHub 那一格的人成立。
+  useEffect(() => {
+    if (!isAll || !search || !client || !githubEnabled) {
+      setGithubMatches([])
+      return
+    }
+    let alive = true
+    discoverGithubSide({
+      page: 1,
+      search,
+      proxy: githubProxy,
+      token: githubToken,
+      force: false
+    }).then((res) => {
+      if (alive && res.ok) setGithubMatches(discoveryRows(res.page, search))
+    })
+    return () => {
+      alive = false
+    }
+  }, [
+    isAll,
+    search,
+    client,
+    githubEnabled,
+    githubProxy,
+    githubToken,
+    discoverGithubSide,
+    discoveryRows
+  ])
+
   const sentinelRef = useRef<HTMLDivElement>(null)
   useEffect(() => {
     const el = sentinelRef.current
@@ -245,13 +488,25 @@ export function ExtensionsStore({ onBack }: { onBack: () => void }) {
       })
       if (!ok) return
     }
+    const fromGithub = e.sourceKind === 'github'
     setInstallingId(e.id)
     try {
       await installFromRegistry(api, {
         downloadUrl: e.downloadUrl ?? '',
-        sourceUrl: e.sourceUrl || sourceUrl,
+        // GitHub release 是公开资产：source_url 必须留空，否则后端会按私有源去查 token
+        sourceUrl: fromGithub ? '' : e.sourceUrl || sourceUrl,
+        githubProxy: fromGithub ? githubProxy : undefined,
         overwrite: e.conflict
       })
+      if (fromGithub && e.githubRepoId != null) {
+        // 装上的包里多半没有 download_url / updateUrl，这条记录是下次认出同源的唯一凭据
+        await patchSettings({
+          githubInstalls: {
+            ...githubInstalls,
+            [e.entryPath]: { repositoryId: e.githubRepoId, version: e.version }
+          }
+        })
+      }
       toast(`已安装「${e.name}」`, 'success')
       await usePlugins.getState().load()
       await loadPage(1, false, true)
@@ -272,13 +527,15 @@ export function ExtensionsStore({ onBack }: { onBack: () => void }) {
     entryPath: e.entryPath,
     status: 'active',
     tone: e.tone ?? toneOf(e.entryPath),
-    source: e.source,
-    homepage: e.homepage,
-    permissions: [],
+    source: e.repository ? `${e.source} · ${e.repository}` : e.source,
+    homepage: e.homepage || e.releaseUrl,
+    permissions: e.permissions ?? [],
+    minHostVersion: e.minHostVersion,
     update: e.hasUpdate ? e.version : undefined
   })
-  const detail = entries.find((e) => e.id === detailId) ?? null
-  // 详情弹窗复用卡片那套动作口径（冲突 > 更新 > 已装 > 安装），避免两处按钮行为分叉
+  const detail =
+    entries.find((e) => e.id === detailId) ?? githubMatches.find((e) => e.id === detailId) ?? null
+  // 详情弹窗复用卡片那套动作口径（不兼容 > 冲突 > 更新 > 已装 > 安装），避免两处按钮行为分叉
   const detailAction = detail ? actionOf(detail) : null
 
   /** 保存订阅源：URL 源整表 PUT（URL 变化即换源），GitHub 发现另写本地开关 + 服务端凭据 */
@@ -288,7 +545,7 @@ export function ExtensionsStore({ onBack }: { onBack: () => void }) {
   ): Promise<boolean> => {
     const api = useAuth.getState().client
     if (!api) return false
-    const prevUrl = activeSource.id === 'all' ? '' : activeSource.url
+    const prevId = sourceId
     try {
       const saved = await updatePluginRegistries(
         api,
@@ -313,8 +570,9 @@ export function ExtensionsStore({ onBack }: { onBack: () => void }) {
       }
       const ui = [ALL_SOURCES, ...saved.map(toUiSource)]
       setSources(ui)
-      const idx = ui.findIndex((s) => (s.id === 'all' ? !prevUrl : s.url === prevUrl))
-      setSource(idx >= 0 ? idx : 0)
+      const stillThere =
+        prevId === 'all' || prevId === GITHUB_SOURCE_ID || ui.some((s) => s.id === prevId)
+      setSourceId(stillThere ? prevId : 'all')
       toast('订阅源已保存', 'success')
       return true
     } catch (err: unknown) {
@@ -324,6 +582,15 @@ export function ExtensionsStore({ onBack }: { onBack: () => void }) {
   }
 
   const reload = () => void loadPage(1, false, true)
+  const card = (e: StoreExt) => (
+    <StoreCard
+      key={e.id}
+      e={e}
+      installing={installingId === e.id}
+      onInstall={(item) => void doInstall(item)}
+      onOpen={setDetailId}
+    />
+  )
 
   return (
     <div className="flex flex-1 flex-col gap-3 mt-3">
@@ -373,17 +640,22 @@ export function ExtensionsStore({ onBack }: { onBack: () => void }) {
             onChange={(ev) => setKeyword(ev.target.value)}
           />
         </div>
-        <Select
-          value={source}
-          options={sourceOpts}
-          onChange={(v) => setSource(v)}
-          label="筛选订阅源"
-        />
+        <Select value={sourceId} options={sourceOpts} onChange={setSourceId} label="筛选订阅源" />
       </div>
 
       {warnings.length ? (
         <div className="text-danger text-[10px]" role="status">
           {warnings.join('；')}
+        </div>
+      ) : null}
+      {githubNote ? (
+        <div className="text-ink-3 text-[10px]" role="status">
+          {githubNote}
+        </div>
+      ) : null}
+      {isAll && search && sideLoading ? (
+        <div className="text-ink-3 text-[10px]" role="status">
+          正在搜索 GitHub 社区…
         </div>
       ) : null}
       {error ? (
@@ -420,82 +692,24 @@ export function ExtensionsStore({ onBack }: { onBack: () => void }) {
       ) : entries.length === 0 ? (
         <div className="text-ink-3 flex flex-1 flex-col items-center justify-center gap-1.5 text-center">
           <Icon name="i-store" className="text-ink-3 h-6 w-6" />
-          <div className="text-[11.5px]">{keyword ? '没有匹配的扩展' : '商店里还没有扩展'}</div>
+          <div className="text-[11.5px]">
+            {keyword
+              ? isGithub
+                ? 'GitHub 上没有匹配的插件'
+                : '没有匹配的扩展'
+              : '商店里还没有扩展'}
+          </div>
           <div className="text-[10.5px]">
             {keyword
-              ? '换个关键词试试，也可以按入口名搜（如 miot）'
+              ? isGithub
+                ? '换个关键词，或在「订阅源」里检查 Token / 代理'
+                : '换个关键词试试，也可以按入口名搜（如 miot）'
               : '点右上角「订阅源」添加一个源'}
           </div>
         </div>
       ) : (
         <div className="ext-grid flex-1 content-start pb-1">
-          {entries.map((e) => {
-            const act = actionOf(e)
-            return (
-              <div
-                className="ext-card"
-                key={e.id}
-                onClick={(ev) => {
-                  if ((ev.target as HTMLElement).closest('button, a')) return
-                  setDetailId(e.id)
-                }}
-              >
-                <div className="ext-card-top">
-                  <span className={`ext-av ${e.tone ?? toneOf(e.entryPath)}`}>
-                    {e.name.slice(0, 1)}
-                    {e.icon ? (
-                      <img
-                        alt=""
-                        className="absolute inset-0 h-full w-full rounded-[inherit] object-cover"
-                        src={e.icon}
-                        onError={(ev) => {
-                          ev.currentTarget.style.display = 'none'
-                        }}
-                      />
-                    ) : null}
-                  </span>
-                  <Tooltip content={e.name}>
-                    <span className="ext-card-name">{e.name}</span>
-                  </Tooltip>
-                  <span className="ext-card-ver">v{e.version}</span>
-                  <button
-                    className={act.cls}
-                    disabled={installingId === e.id}
-                    onClick={() => void doInstall(e)}
-                  >
-                    <Icon name={act.icon} />
-                    {installingId === e.id ? '安装中…' : act.label}
-                  </button>
-                </div>
-                <p className="ext-card-desc">{e.desc || '暂无描述'}</p>
-                <div className="ext-card-tags">
-                  <span className="ext-badge">{e.source}</span>
-                  {e.permissions?.length ? (
-                    <Tooltip
-                      content={e.permissions
-                        .map((p) => (permDesc[p] ? `${p}（${permDesc[p]}）` : p))
-                        .join('\n')}
-                    >
-                      <span className="ext-badge perm">权限 {e.permissions.length}</span>
-                    </Tooltip>
-                  ) : null}
-                  {e.hasUpdate ? <span className="ext-badge accent">有新版本</span> : null}
-                  {e.conflict ? <span className="ext-badge danger">入口冲突</span> : null}
-                </div>
-                {e.conflict && e.conflictWith ? (
-                  <div className="text-danger text-[9.5px]">已被 {e.conflictWith} 占用</div>
-                ) : null}
-                <div className="ext-card-foot">
-                  <span className="truncate">{e.author}</span>
-                  {e.homepage ? (
-                    <a className="link" href={e.homepage} target="_blank" rel="noreferrer">
-                      主页
-                    </a>
-                  ) : null}
-                </div>
-              </div>
-            )
-          })}
+          {entries.map(card)}
           {hasMore ? (
             <div ref={sentinelRef} className="col-span-full h-px" />
           ) : entries.length > PAGE_SIZE ? (
@@ -511,6 +725,16 @@ export function ExtensionsStore({ onBack }: { onBack: () => void }) {
         </div>
       )}
 
+      {/* 聚合搜索的 GitHub 旁路：不计入订阅源分页的 total，单独成组展示 */}
+      {isAll && search && githubMatches.length > 0 ? (
+        <div className="flex flex-none flex-col gap-1.5">
+          <div className="text-ink-3 text-[10.5px]">
+            GitHub 社区里还匹配到 {githubMatches.length} 个
+          </div>
+          <div className="ext-grid content-start pb-1">{githubMatches.map(card)}</div>
+        </div>
+      ) : null}
+
       {detail && detailAction ? (
         <ExtDetailModal
           ext={toDetail(detail)}
@@ -518,7 +742,7 @@ export function ExtensionsStore({ onBack }: { onBack: () => void }) {
           actions={
             <button
               className={detailAction.cls}
-              disabled={installingId === detail.id}
+              disabled={installingId === detail.id || detailAction.kind === 'blocked'}
               onClick={() => void doInstall(detail)}
             >
               <Icon name={detailAction.icon} />
