@@ -1,6 +1,18 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { ExtensionsPane, type ExtView } from './ExtensionsPane'
-import { installedExts, type InstalledExt } from '@/lib/extensions'
+import type { InstalledExt } from '@/lib/extensions'
+import { pluginToInstalledExt } from '@/lib/plugin-view'
+import { togglePlugin } from '@/lib/plugin-actions'
+import { useOrderedPlugins, usePlugins } from '@/state/usePlugins'
+import { useAuth } from '@/state/useAuth'
+import { toast } from '@/state/useToasts'
+import {
+  checkPluginUpdate,
+  cleanupPluginStorage,
+  updateAllPlugins,
+  updatePlugin,
+  uploadPlugin
+} from '@/api/plugins'
 import { Icon } from './ui/Icon'
 import { Tooltip } from './ui/Tooltip'
 
@@ -50,10 +62,13 @@ const STATUS_TIP: Record<InstalledExt['status'], string> = {
 const navRank = (e: InstalledExt) => (e.pinned ? 0 : e.status === 'active' ? 1 : 2)
 
 export function ExtendedMode({
+  active = false,
   onGotoNormal,
   view,
   onView
 }: {
+  /** 扩展面当前是否可见：只有可见时才拉插件列表（登录前/音乐模式不发请求） */
+  active?: boolean
   onGotoNormal?: () => void
   /** 扩展页视图记忆：由调用方持有，跨屏切换后仍落在上次打开的管理/商店 */
   view?: ExtView
@@ -81,9 +96,163 @@ export function ExtendedMode({
     setSelFrom('manage')
     onView?.('manage')
   }
-  // 已装扩展列表（受控）：管理页与标题栏 tab/折叠菜单共用一份数据——「显示在导航栏」
-  // 开关在管理页行尾菜单里改，标题栏 tab 随之增减；拷贝初始数据避免污染模块常量
-  const [exts, setExts] = useState<InstalledExt[]>(() => installedExts.map((e) => ({ ...e })))
+  // ── 已装扩展：唯一事实源是 usePlugins（/jsplugins + plugin-order + keep-alive）。
+  // 这里只派生 UI 需要的三份本地状态：导航栏显示偏好、更新检查结果、以及适配后的展示行。
+  const plugins = useOrderedPlugins()
+  const keepAlive = usePlugins((s) => s.keepAlive)
+  const storeLoading = usePlugins((s) => s.loading)
+  const storeError = usePlugins((s) => s.error)
+  const [hiddenNav, setHiddenNav] = useState<ReadonlySet<string>>(() => new Set())
+  const [updates, setUpdates] = useState<Record<number, string>>({})
+  const client = useAuth((s) => s.client)
+  const authStatus = useAuth((s) => s.status)
+  const loading = storeLoading || (authStatus === 'booting' && active)
+  const error = authStatus === 'unauthenticated' && !client ? '尚未连接服务器' : storeError
+
+  const load = useCallback(async () => {
+    if (!useAuth.getState().client) return
+    try {
+      await usePlugins.getState().load()
+    } catch {
+      // store 已保存 error，界面据此渲染重试入口
+    }
+  }, [])
+  useEffect(() => {
+    if (active && client) void load()
+  }, [active, client, load])
+
+  const exts = useMemo(
+    () =>
+      plugins.map((p) =>
+        pluginToInstalledExt(p, {
+          pinned: keepAlive.includes(p.entryPath),
+          showInNav: !hiddenNav.has(p.entryPath),
+          update: updates[p.id]
+        })
+      ),
+    [plugins, keepAlive, hiddenNav, updates]
+  )
+
+  const pluginById = (id: string) => plugins.find((p) => String(p.id) === id) ?? null
+  const onToggle = (id: string, enabled: boolean) => {
+    const p = pluginById(id)
+    if (p) togglePlugin(p, enabled)
+  }
+  const onToggleNav = (id: string) => {
+    const p = pluginById(id)
+    if (!p) return
+    setHiddenNav((prev) => {
+      const next = new Set(prev)
+      if (next.has(p.entryPath)) next.delete(p.entryPath)
+      else next.add(p.entryPath)
+      return next
+    })
+  }
+  const onTogglePin = (id: string) => {
+    const p = pluginById(id)
+    if (!p) return
+    void usePlugins
+      .getState()
+      .setKeepAlive(p.entryPath, !keepAlive.includes(p.entryPath))
+      .catch((e: unknown) =>
+        toast('常驻设置失败', 'error', e instanceof Error ? e.message : undefined)
+      )
+  }
+  const onMove = (from: number, to: number) => {
+    const next = plugins.map((p) => p.entryPath)
+    const [moved] = next.splice(from, 1)
+    if (!moved) return
+    next.splice(to, 0, moved)
+    void usePlugins
+      .getState()
+      .setOrder(next)
+      .catch((e: unknown) =>
+        toast('排序保存失败', 'error', e instanceof Error ? e.message : undefined)
+      )
+  }
+  const onCheckUpdate = (id: string) => {
+    const p = pluginById(id)
+    const api = useAuth.getState().client
+    if (!p || !api) return
+    void checkPluginUpdate(api, p.id)
+      .then((res) => {
+        if (res.hasUpdate) {
+          setUpdates((prev) => ({ ...prev, [p.id]: res.remoteVersion }))
+          toast(`「${p.name}」有新版 v${res.remoteVersion}`)
+        } else {
+          toast(`「${p.name}」已是最新版`)
+        }
+      })
+      .catch((e: unknown) =>
+        toast('检查更新失败', 'error', e instanceof Error ? e.message : undefined)
+      )
+  }
+  const onUpdate = (id: string) => {
+    const p = pluginById(id)
+    const api = useAuth.getState().client
+    if (!p || !api) return
+    void updatePlugin(api, p.id)
+      .then((updated) => {
+        usePlugins.getState().applyUpdated(updated)
+        setUpdates((prev) => {
+          const next = { ...prev }
+          delete next[p.id]
+          return next
+        })
+        toast(`「${p.name}」已更新至 v${updated.version}`, 'success')
+      })
+      .catch((e: unknown) => toast('更新失败', 'error', e instanceof Error ? e.message : undefined))
+  }
+  const onUpdateAll = () => {
+    const api = useAuth.getState().client
+    if (!api) return
+    void updateAllPlugins(api)
+      .then((res) => {
+        toast(`已更新 ${res.updated} 个扩展，跳过 ${res.skipped} 个`, 'success')
+        setUpdates({})
+        return load()
+      })
+      .catch((e: unknown) =>
+        toast('批量更新失败', 'error', e instanceof Error ? e.message : undefined)
+      )
+  }
+  const onUninstall = (id: string) => {
+    const p = pluginById(id)
+    if (!p) return
+    // 确认已在 ExtensionsManage 里问过，这里直接执行（plugin-actions.uninstallPlugin
+    // 自带一次确认，不能再用，否则用户被问两遍）
+    void usePlugins
+      .getState()
+      .remove(p.id)
+      .then(
+        () => toast(`已卸载「${p.name}」`, 'success'),
+        (e: unknown) => toast('卸载失败', 'error', e instanceof Error ? e.message : undefined)
+      )
+  }
+  const onUpload = (file: File) => {
+    const api = useAuth.getState().client
+    if (!api) return
+    void uploadPlugin(api, file)
+      .then((res) => {
+        if (res.success > 0) toast(`已安装 ${res.success} 个扩展包`, 'success')
+        if (res.failed > 0)
+          toast(
+            `${res.failed} 个扩展包安装失败`,
+            'error',
+            res.results.find((r) => !r.success)?.error
+          )
+        return load()
+      })
+      .catch((e: unknown) => toast('上传失败', 'error', e instanceof Error ? e.message : undefined))
+  }
+  const onCleanup = () => {
+    const api = useAuth.getState().client
+    if (!api) return
+    void cleanupPluginStorage(api)
+      .then((res) => toast(res.message || `已清理 ${res.cleaned} 个残留`, 'success'))
+      .catch((e: unknown) => toast('清理失败', 'error', e instanceof Error ? e.message : undefined))
+  }
+
   // 标题栏能放下几个 tab：null = 尚未量测（layout effect 里量，首帧不闪）；
   // tab 全量渲染、超出 fitCount 的只 visibility 藏显——宽度不随 fitCount 变化，量测不震荡
   const [fitCount, setFitCount] = useState<number | null>(null)
@@ -349,7 +518,19 @@ export function ExtendedMode({
               view={view ?? 'manage'}
               onView={onView ?? (() => {})}
               exts={exts}
-              onExts={setExts}
+              loading={loading}
+              error={error}
+              onToggle={onToggle}
+              onToggleNav={onToggleNav}
+              onTogglePin={onTogglePin}
+              onMove={onMove}
+              onCheckUpdate={onCheckUpdate}
+              onUpdate={onUpdate}
+              onUpdateAll={onUpdateAll}
+              onUninstall={onUninstall}
+              onUpload={onUpload}
+              onRefresh={() => void load()}
+              onCleanup={onCleanup}
             />
           </div>
         ) : (

@@ -757,6 +757,7 @@ export function App() {
                 inert={surface !== 'extensions'}
               >
                 <ExtendedMode
+                  active={surface === 'extensions'}
                   onGotoNormal={() => showSurface('native')}
                   view={extensionView}
                   onView={setExtensionView}

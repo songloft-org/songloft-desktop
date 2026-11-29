@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { Icon } from './ui/Icon'
-import { installedExts, permDesc, type InstalledExt } from '@/lib/extensions'
+import { permDesc, type InstalledExt } from '@/lib/extensions'
 import { ExtDetailModal } from './ExtDetailModal'
 import { ConfirmDialog } from './ConfirmDialog'
 import { Tooltip } from './ui/Tooltip'
@@ -17,11 +17,35 @@ import { Tooltip } from './ui/Tooltip'
  */
 export function ExtensionsManage({
   exts,
-  onExts,
+  loading,
+  error,
+  onToggle,
+  onToggleNav,
+  onTogglePin,
+  onMove,
+  onCheckUpdate,
+  onUpdate,
+  onUpdateAll,
+  onUninstall,
+  onUpload,
+  onRefresh,
+  onCleanup,
   onOpenStore
 }: {
   exts: InstalledExt[]
-  onExts: (update: (prev: InstalledExt[]) => InstalledExt[]) => void
+  loading: boolean
+  error: string | null
+  onToggle: (id: string, enabled: boolean) => void
+  onToggleNav: (id: string) => void
+  onTogglePin: (id: string) => void
+  onMove: (from: number, to: number) => void
+  onCheckUpdate: (id: string) => void
+  onUpdate: (id: string) => void
+  onUpdateAll: () => void
+  onUninstall: (id: string) => void
+  onUpload: (file: File) => void
+  onRefresh: () => void
+  onCleanup: () => void
   onOpenStore: () => void
 }) {
   // 拖拽排序：拖起下标 + 悬停落点下标（纯交互瞬时态，不进数据层）
@@ -49,56 +73,31 @@ export function ExtensionsManage({
   const enabledCount = exts.filter((e) => e.status === 'active').length
   const pendingUpdates = exts.filter((e) => e.update).length
 
-  /** 拖拽落位：写回全量序列（停用的也带着，否则重新启用时它会莫名跳到末尾） */
+  /** 拖拽落位：写回全量 entryPath 序列（停用的也带着，否则重新启用时它会跳到末尾） */
   const dropAt = (to: number) => {
     const from = dragIdx
     setDragIdx(null)
     setOverIdx(null)
     if (from === null || from === to) return
-    onExts((prev) => {
-      const next = [...prev]
-      const [moved] = next.splice(from, 1)
-      next.splice(to, 0, moved)
-      return next
-    })
+    onMove(from, to)
   }
 
-  /** 启用开关：运行异常的行关掉即归为停用（mock 不模拟重试恢复） */
-  const toggle = (id: string) =>
-    onExts((prev) =>
-      prev.map((e) =>
-        e.id === id ? { ...e, status: e.status === 'active' ? 'disabled' : 'active' } : e
-      )
-    )
-  const togglePin = (id: string) =>
-    onExts((prev) => prev.map((e) => (e.id === id ? { ...e, pinned: !e.pinned } : e)))
+  /** 启用开关：真状态来自后端，界面只把意图交给调用方（store 里乐观翻） */
+  const toggle = (id: string) => {
+    const e = exts.find((item) => item.id === id)
+    if (e) onToggle(id, e.status !== 'active')
+  }
+  const togglePin = (id: string) => onTogglePin(id)
   /** 显示在扩展模式标题栏（tab 形态）：缺省显示，勾掉即收进 ⋯ 折叠菜单 */
-  const toggleNav = (id: string) =>
-    onExts((prev) =>
-      prev.map((e) => (e.id === id ? { ...e, showInNav: e.showInNav === false } : e))
-    )
+  const toggleNav = (id: string) => onToggleNav(id)
   /** 卸载是不可逆动作：菜单只负责打开确认弹窗，真删在弹窗的确认回调里 */
   const uninstall = (e: InstalledExt) => setConfirmUninstall(e)
 
-  /** 行内更新钮，双态：没查过 = 检查更新（mock 出一个 minor 新版）；查到了 = 就地升级 */
-  const checkUpdate = (id: string) =>
-    onExts((prev) =>
-      prev.map((e) => {
-        if (e.id !== id) return e
-        if (e.update) return { ...e, version: e.update, update: undefined }
-        const [major, minor] = e.version.split('.').map(Number)
-        return { ...e, update: `${major}.${minor + 1}.0` }
-      })
-    )
-  /** 全部更新：所有带新版的行就地升级；升完 pendingUpdates 归零，按钮自己灰回去 */
-  const updateAll = () =>
-    onExts((prev) =>
-      prev.map((e) => (e.update ? { ...e, version: e.update, update: undefined } : e))
-    )
-  /** 刷新 = 重新读取已安装列表：回到初始快照（拖拽/开关/卸载/检查结果一并还原） */
-  const reload = () => {
-    setOpenMenu(null)
-    onExts(() => installedExts.map((e) => ({ ...e })))
+  /** 行内更新钮双态：没查过 = 调后端检查；查到了 = 就地升级 */
+  const checkUpdate = (id: string) => {
+    const e = exts.find((item) => item.id === id)
+    if (e?.update) onUpdate(id)
+    else onCheckUpdate(id)
   }
 
   // ⋯ 菜单开着时：点菜单/按钮以外或按 Esc 收起
@@ -138,9 +137,11 @@ export function ExtensionsManage({
         <div>
           <div className="text-ink text-[16px] font-bold tracking-[.2px]">扩展管理</div>
           <div className="text-ink-3 mt-0.5 text-[11px]">
-            {exts.length > 0
-              ? `${exts.length} 个已安装 · ${enabledCount} 个启用中 · 拖动可调整顺序`
-              : '还没有安装扩展'}
+            {loading
+              ? '正在读取已安装扩展…'
+              : exts.length > 0
+                ? `${exts.length} 个已安装 · ${enabledCount} 个启用中 · 拖动可调整顺序`
+                : '还没有安装扩展'}
           </div>
         </div>
         <button className="ext-btn primary" onClick={onOpenStore}>
@@ -159,14 +160,14 @@ export function ExtensionsManage({
         </button>
         {/* 没有待更新就灰着：按钮亮不亮本身就是「有没有更新」的状态指示 */}
         <Tooltip content={pendingUpdates ? `${pendingUpdates} 个扩展有可用更新` : '没有可用的更新'}>
-          <button className="ext-btn" disabled={pendingUpdates === 0} onClick={updateAll}>
+          <button className="ext-btn" disabled={pendingUpdates === 0} onClick={onUpdateAll}>
             <Icon name="i-refresh" />
             全部更新
           </button>
         </Tooltip>
         <span className="flex-1"></span>
         <Tooltip content="重新读取已安装列表">
-          <button className="ext-btn" onClick={reload}>
+          <button className="ext-btn" disabled={loading} onClick={onRefresh}>
             <Icon name="i-refresh" />
             刷新
           </button>
@@ -184,12 +185,23 @@ export function ExtensionsManage({
           hidden
           accept=".zip"
           onChange={(ev) => {
-            ev.target.value = ''
+            const file = ev.target.files?.[0]
+            ev.target.value = '' // 同一文件可重选
+            if (file) onUpload(file)
           }}
         />
       </div>
 
-      {exts.length === 0 ? (
+      {error ? (
+        <div className="text-ink-3 flex flex-1 flex-col items-center justify-center gap-1.5 text-center">
+          <Icon name="i-alert" className="text-danger h-6 w-6" />
+          <div className="text-[11.5px]">扩展列表加载失败</div>
+          <div className="text-[10.5px]">{error}</div>
+          <button className="ext-btn mt-1" onClick={onRefresh}>
+            重试
+          </button>
+        </div>
+      ) : exts.length === 0 && !loading ? (
         <div className="text-ink-3 flex flex-1 flex-col items-center justify-center gap-1.5 text-center">
           <Icon name="i-puzzle" className="text-ink-3 h-6 w-6" />
           <div className="text-[11.5px]">还没有安装扩展</div>
@@ -391,7 +403,7 @@ export function ExtensionsManage({
           confirmLabel="卸载"
           danger
           onConfirm={() => {
-            onExts((prev) => prev.filter((x) => x.id !== confirmUninstall.id))
+            onUninstall(confirmUninstall.id)
             setConfirmUninstall(null)
           }}
           onClose={() => setConfirmUninstall(null)}
@@ -404,7 +416,7 @@ export function ExtensionsManage({
           confirmLabel="清理"
           danger
           onConfirm={() => {
-            // mock 没有独立的残留数据层：真实实现应调后端清理接口后刷新列表
+            onCleanup()
             setConfirmCleanup(false)
           }}
           onClose={() => setConfirmCleanup(false)}

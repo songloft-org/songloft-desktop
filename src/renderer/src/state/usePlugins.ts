@@ -15,9 +15,11 @@ import { create } from 'zustand'
 import { applyPluginOrder, entryPathsOf, isDisplayable, type JSPlugin } from '@shared/plugin'
 import {
   deletePlugin,
+  getPluginKeepAlive,
   getPluginOrder,
   listPlugins,
   setPluginEnabled,
+  setPluginKeepAlive,
   updatePluginOrder
 } from '@/api/plugins'
 import { requireClient } from './useAuth'
@@ -53,6 +55,8 @@ interface PluginsState {
   plugins: JSPlugin[]
   /** 用户排出来的 entryPath 序列（可能包含已卸载的残留，排序时会被跳过） */
   order: string[]
+  /** 常驻运行白名单（entryPath）；后端设置项，不是插件字段 */
+  keepAlive: string[]
   runtime: Record<string, ExtensionRuntime>
   loaded: boolean
   loading: boolean
@@ -61,6 +65,10 @@ interface PluginsState {
   load: () => Promise<void>
   /** 用一份完整顺序覆盖（插件管理页拖拽排序走它） */
   setOrder: (order: string[]) => Promise<void>
+  /** 切换常驻运行白名单（整表读改写，避免覆盖别处的改动） */
+  setKeepAlive: (entryPath: string, enabled: boolean) => Promise<void>
+  /** 单个插件升级成功后的就地替换（icon 沿用本机解析过的那份） */
+  applyUpdated: (plugin: JSPlugin) => void
   /**
    * 启用 / 停用。**乐观**：界面立刻跟着意图翻，不成功后端往返；失败则整条回退成操作前
    * 那一个并把错误**抛给调用方**（提示是界面的事，store 不弹 toast）。
@@ -77,6 +85,7 @@ interface PluginsState {
 export const usePlugins = create<PluginsState>((set, get) => ({
   plugins: [],
   order: [],
+  keepAlive: [],
   runtime: {},
   loaded: false,
   loading: false,
@@ -86,9 +95,13 @@ export const usePlugins = create<PluginsState>((set, get) => ({
     const client = requireClient()
     set({ loading: true })
     try {
-      // 两个请求互不依赖，并行发；任一失败都当作整体失败（少一个都会让界面不自洽）
-      const [plugins, order] = await Promise.all([listPlugins(client), getPluginOrder(client)])
-      set({ plugins, order, loaded: true, loading: false, error: null })
+      // 三个请求互不依赖，并行发；任一失败都当作整体失败（少一个都会让界面不自洽）
+      const [plugins, order, keepAlive] = await Promise.all([
+        listPlugins(client),
+        getPluginOrder(client),
+        getPluginKeepAlive(client)
+      ])
+      set({ plugins, order, keepAlive, loaded: true, loading: false, error: null })
     } catch (error) {
       set({
         loading: false,
@@ -109,6 +122,30 @@ export const usePlugins = create<PluginsState>((set, get) => ({
       set({ order: previous })
       throw error
     }
+  },
+
+  setKeepAlive: async (entryPath, enabled) => {
+    const client = requireClient()
+    const previous = get().keepAlive
+    const next = enabled
+      ? Array.from(new Set([...previous, entryPath]))
+      : previous.filter((item) => item !== entryPath)
+    set({ keepAlive: next }) // 乐观
+    try {
+      const saved = await setPluginKeepAlive(client, next)
+      set({ keepAlive: saved })
+    } catch (error) {
+      set({ keepAlive: previous })
+      throw error
+    }
+  },
+
+  applyUpdated: (updated) => {
+    set((state) => ({
+      plugins: state.plugins.map((plugin) =>
+        plugin.id === updated.id ? { ...updated, icon: plugin.icon || updated.icon } : plugin
+      )
+    }))
   },
 
   setEnabled: async (id, enabled) => {
@@ -215,7 +252,8 @@ export const usePlugins = create<PluginsState>((set, get) => ({
     })
   },
 
-  reset: () => set({ plugins: [], order: [], runtime: {}, loaded: false, error: null })
+  reset: () =>
+    set({ plugins: [], order: [], keepAlive: [], runtime: {}, loaded: false, error: null })
 }))
 
 /** 单个扩展的运行时状态（没有记录时给一份常量，避免每次渲染生成新对象） */
