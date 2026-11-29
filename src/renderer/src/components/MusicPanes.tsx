@@ -5,7 +5,7 @@ import type { Song } from '@/lib/data'
 import type { RadioRow } from '@/lib/dataset'
 import { radioToRow, songToRow } from '@/lib/song-row'
 import { formatBytes } from '@/lib/format'
-import { mapLimit } from '@/lib/concurrency'
+import { resolveRecentSongs } from '@/lib/recent'
 import { pickLocalFiles, playLocalFileAt, useLocalFiles } from '@/state/useLocalFiles'
 import { PLC, PLART, RMI, RMH } from '@/lib/wbui'
 import { gradOf } from '@/lib/grad-of'
@@ -2650,13 +2650,20 @@ export function RecentPane({ active = true }: { active?: boolean }) {
     const token = ++recentReqRef.current
     setLoadingRec(true)
     const api = client
-    // 规模有界（≤200）：并发限 8 反查详情；后端已删掉的歌静默丢弃
-    mapLimit(recentIds, 8, (id) => api.request<ServerSong>(`/songs/${id}`).catch(() => null)).then(
-      (songs) => {
+    // 规模有界（≤200）：并发限 8 反查详情。404 的记录一并返回（missing），
+    // 反查完顺手从本机偏好里清掉 —— 留着只会让页头计数与列表永远对不上
+    resolveRecentSongs(recentIds, (id) => api.request<ServerSong>(`/songs/${id}`)).then(
+      ({ songs, missing }) => {
         if (token !== recentReqRef.current) return
         markFresh('recent:songs')
-        setRecRaw(songs.filter((s): s is ServerSong => s !== null))
+        setRecRaw(songs)
         setLoadingRec(false)
+        if (missing.length > 0) {
+          // 读 getState 里的最新记录再过滤：反查期间可能有新播放写进来，不能用闭包里那份
+          const current = useSettings.getState().settings.recentSongIds
+          const dead = new Set(missing)
+          void useSettings.getState().patch({ recentSongIds: current.filter((x) => !dead.has(x)) })
+        }
       }
     )
     // eslint-disable-next-line react-hooks/exhaustive-deps -- 语义就是「可见 id 集合变了才重拉」
