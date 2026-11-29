@@ -41,7 +41,14 @@ import { Tooltip } from './ui/Tooltip'
 import { PlaylistMetaModal } from './ui/PlaylistMetaModal'
 import { LibraryList } from './LibraryCore'
 import { PlaylistDetail } from './PlaylistDetail'
-import { DimBrowseView, FolderTreeView, RadioList, dimCount, sortSongs } from './LibraryViews'
+import {
+  DimBrowseView,
+  FolderTreeView,
+  RadioList,
+  dimCount,
+  folderSongsAt,
+  sortSongs
+} from './LibraryViews'
 import { InfiniteFoot, useInfinite, useInfiniteRemote } from '@/lib/infinite'
 import { useSelectAllShortcut } from '@/lib/use-select-all-shortcut'
 import { useDismissOnOutside } from '@/lib/use-dismiss-on-outside'
@@ -557,15 +564,22 @@ export function LibraryPane({ active = true }: { active?: boolean }) {
   }:${auth.status}:${auth.baseUrl ?? ''}`
   useEffect(clearSel, [selScopeKey, clearSel])
 
+  // fold 视图的选择范围 = 当前目录自己的歌（不含子目录，与目录树里可见的歌行同源；
+  // 目录不存在时按根目录算，与 FolderTreeView 的兜底同款）
+  const foldScoped = src === 'server' && view === 'fold'
+  const folderRows = useMemo(
+    () => (foldScoped ? folderSongsAt(subFiltered, path, showHidden, sortIdx) : []),
+    [foldScoped, subFiltered, path, showHidden, sortIdx]
+  )
   const pickedIds = useMemo(
-    () => (allPicked ? new Set(listRows.map((s) => s.id)) : selIds),
-    [allPicked, listRows, selIds]
+    () => (allPicked ? new Set((foldScoped ? folderRows : listRows).map((s) => s.id)) : selIds),
+    [allPicked, foldScoped, folderRows, listRows, selIds]
   )
   /** 选中集的歌（按可见行序）——播放 / 入队的顺序就是列表顺序 */
-  const pickedRows = useMemo(
-    () => listRows.filter((s) => pickedIds.has(s.id)),
-    [listRows, pickedIds]
-  )
+  const pickedRows = useMemo(() => {
+    const pool = foldScoped ? folderRows : listRows
+    return pool.filter((s) => pickedIds.has(s.id))
+  }, [foldScoped, folderRows, listRows, pickedIds])
   /** 选中集的原始歌（ServerSong 本体）：播放 / 入队要的是歌本身 */
   const pickedRaw = useMemo(() => {
     const byId = new Map<string, ServerSong>()
@@ -582,24 +596,30 @@ export function LibraryPane({ active = true }: { active?: boolean }) {
   /*
    * Ctrl/⌘+A 两段式全选（lib/use-select-all-shortcut，歌单详情同款）：第一击选已加载的
    * 行，第二击扩到整份筛选（含未加载）—— allPicked 一开，之后分页加载进来的新行自动
-   * 处于选中态。fold 视图的全选范围是当前文件夹（任务在 FolderTreeView 侧接线）。
+   * 处于选中态。fold 视图的「整份」= 当前文件夹（范围口径，含子树没加载出来的歌：
+   * 先把余下分页拉完，推导再从完整数据里圈当前文件夹）。
    */
   useSelectAllShortcut({
-    active:
-      active &&
-      view !== 'fold' &&
-      (src === 'local' || (src === 'server' && !!client && !(dimBrowse && dim))),
-    loaded: inf.loaded,
-    total: src === 'server' ? serverInf.total : sortedMock.length,
-    hasMore: !inf.done,
+    active: active && (src === 'local' || (src === 'server' && !!client && !(dimBrowse && dim))),
+    loaded: foldScoped ? folderRows.length : inf.loaded,
+    // fold 的 total 也给目录歌数：全加载完（serverInf.done）时 loaded >= total 成立，
+    // 不会多问一次「再按一次」；还有页没拉完时靠 hasMore 走两段式
+    total: foldScoped ? folderRows.length : src === 'server' ? serverInf.total : sortedMock.length,
+    hasMore: foldScoped ? !serverInf.done : !inf.done,
     onSelectAllRows: () => {
       setAllPicked(false)
-      setSelIds(new Set(listRows.map((s) => s.id)))
+      setSelIds(new Set((foldScoped ? folderRows : listRows).map((s) => s.id)))
     },
     onSelectAllIds: () => {
-      // 本地曲库整份在内存：mock 分页只是切片，一下就能圈到全部
-      setAllPicked(true)
+      if (!foldScoped) {
+        // 本地曲库整份在内存：mock 分页只是切片，一下就能圈到全部
+        setAllPicked(true)
+        return
+      }
+      return void loadAllServer().then(() => setAllPicked(true))
     },
+    moreTip: foldScoped ? '再按一次 Ctrl + A 选中当前文件夹的全部歌曲' : undefined,
+    doneTip: foldScoped ? '已选中当前文件夹的全部歌曲' : undefined,
     tip: (message) => pushToast(message)
   })
 
@@ -1123,6 +1143,10 @@ export function LibraryPane({ active = true }: { active?: boolean }) {
               openMap={openFolders}
               showHidden={showHidden}
               current={current}
+              /* 多选与列表/缩略图共用同一份选中集；Ctrl+A 的范围口径是当前文件夹，
+                 目录切换的清空由 selScopeKey 把关（path 在 key 里） */
+              selection={pickedIds}
+              onSelectionChange={handleSelectionChange}
               onPath={setPath}
               onToggle={(p) => setOpenFolders((m) => ({ ...m, [p]: !m[p] }))}
               onSelect={select}

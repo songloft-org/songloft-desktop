@@ -119,8 +119,14 @@ export function useSelectAllShortcut(options: SelectAllShortcutOptions): void {
       // 还有没加载的。已经问过一次 → 这一下是「是」：把范围扩到整份筛选
       if (armed.current) {
         disarm()
-        void onSelectAllIds()
-        tip(doneTip ?? `已选中全部 ${total} 首`)
+        /*
+         * 完成提示等 onSelectAllIds 收尾再报：曲库文件夹视图的「全选（含未加载）」
+         * 要先 loadAll 再推导，同步报的话 toast 抢在选中真正扩出去之前。
+         * 同步回调走微任务，时序上仍是立即。
+         */
+        void Promise.resolve(onSelectAllIds()).then(() => {
+          tip(doneTip ?? `已选中全部 ${total} 首`)
+        })
         return
       }
 
