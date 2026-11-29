@@ -500,24 +500,25 @@ export function HomePane({
       className="content home on [&.home]:flex-col gap-3.5 [&[data-gview='grid']_.lt]:hidden [&[data-gview='grid']_.sgv]:flex [&_.sgv]:hidden flex-1 min-h-0 overflow-hidden relative"
       data-pane="home"
     >
-      <div className="home-head items-baseline flex flex-none gap-2.5 justify-between">
-        <div className="flex min-w-0 items-baseline gap-2.5">
-          <b className="text-ink text-[17px] font-bold tracking-[.2px]">首页</b>
-          <span className="text-ink-3 truncate text-[10.5px]">{statSub}</span>
-        </div>
-        <button
-          className="btn-soft [&_.icon]:h-3 [&_.icon]:w-3 bg-accent items-center flex duration-[150ms] flex-none text-[10.5px] gap-1.5 text-white px-3 py-[5px] rounded-[14px] transition-all hover:bg-accent-strong border border-solid border-transparent shadow-[0_2px_6px_rgba(127,119,221,.3)]"
-          onClick={onRandom}
-        >
-          <Icon name="i-shuffle" />
-          随机播放
-        </button>
-      </div>
-
-      {/* ── 单列上下结构：曲库概览 → 我的歌单 → 常听歌手 → 随便听听 → 收藏 → 最近播放 → 最近加入
+      {/* ── 单列上下结构：页头随内容一起滚动（不固定）
+          曲库概览 → 我的歌单 → 常听歌手 → 随便听听 → 收藏 → 最近播放 → 最近加入
           整页一个纵向滚动容器，各区块 flex-none 保持自然高度（不用 [&>*] 变体——
           Tailwind 扫描器不提取裸 >* 候选） ── */}
       <div className="home-scroll flex min-h-0 flex-1 flex-col gap-[18px] overflow-y-auto overflow-x-hidden pr-0.5">
+        <div className="home-head items-baseline flex flex-none gap-2.5 justify-between">
+          <div className="flex min-w-0 items-baseline gap-2.5">
+            <b className="text-ink text-[17px] font-bold tracking-[.2px]">首页</b>
+            <span className="text-ink-3 truncate text-[10.5px]">{statSub}</span>
+          </div>
+          <button
+            className="btn-soft [&_.icon]:h-3 [&_.icon]:w-3 bg-accent items-center flex duration-[150ms] flex-none text-[10.5px] gap-1.5 text-white px-3 py-[5px] rounded-[14px] transition-all hover:bg-accent-strong border border-solid border-transparent shadow-[0_2px_6px_rgba(127,119,221,.3)]"
+            onClick={onRandom}
+          >
+            <Icon name="i-shuffle" />
+            随机播放
+          </button>
+        </div>
+
         <section data-sec="stats" className="flex min-w-0 flex-none flex-col">
           {statTiles}
         </section>
