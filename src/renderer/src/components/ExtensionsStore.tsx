@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { Icon } from './ui/Icon'
 import { Select, type SelectOption } from './ui/Select'
 import { ExtDetailModal } from './ExtDetailModal'
-import { RegistrySourcesModal } from './RegistrySourcesModal'
+import { RegistrySourcesModal, type GithubSourceDraft } from './RegistrySourcesModal'
 import { Tooltip } from './ui/Tooltip'
 import {
   permDesc,
@@ -20,8 +20,15 @@ import {
   updatePluginRegistries,
   type RegistrySource as ApiRegistrySource
 } from '@/api/plugins'
+import {
+  getGithubDiscoveryToken,
+  getGithubProxy,
+  setGithubDiscoveryToken,
+  setGithubProxy
+} from '@/api/endpoints'
 import { useAuth } from '@/state/useAuth'
 import { usePlugins } from '@/state/usePlugins'
+import { useSettings } from '@/state/useSettings'
 import { toast } from '@/state/useToasts'
 import { confirmDialog } from '@/state/useConfirm'
 
@@ -90,6 +97,10 @@ function toUiSource(source: ApiRegistrySource): RegistrySource {
  */
 export function ExtensionsStore({ onBack }: { onBack: () => void }) {
   const client = useAuth((s) => s.client)
+  const patchSettings = useSettings((s) => s.patch)
+  const githubEnabled = useSettings((s) => s.settings.githubDiscovery.enabled)
+  const [githubToken, setGithubToken] = useState('')
+  const [githubProxy, setGithubProxyValue] = useState('')
   const [entries, setEntries] = useState<StoreExt[]>([])
   const [total, setTotal] = useState(0)
   const [page, setPage] = useState(1)
@@ -155,6 +166,27 @@ export function ExtensionsStore({ onBack }: { onBack: () => void }) {
     },
     [search, sourceUrl, sourceToken]
   )
+
+  // GitHub 发现的凭据在服务端、开关在本机设置：Token 不回填到界面，只留末尾四位给弹窗显示
+  useEffect(() => {
+    if (!client) {
+      setGithubToken('')
+      setGithubProxyValue('')
+      return
+    }
+    let alive = true
+    Promise.all([getGithubDiscoveryToken(client), getGithubProxy(client)])
+      .then(([token, proxy]) => {
+        if (alive) {
+          setGithubToken(token)
+          setGithubProxyValue(proxy)
+        }
+      })
+      .catch(() => {})
+    return () => {
+      alive = false
+    }
+  }, [client])
 
   // 订阅源（真设置项）。切换账号时重读，URL 本身就是身份
   useEffect(() => {
@@ -249,16 +281,19 @@ export function ExtensionsStore({ onBack }: { onBack: () => void }) {
   // 详情弹窗复用卡片那套动作口径（冲突 > 更新 > 已装 > 安装），避免两处按钮行为分叉
   const detailAction = detail ? actionOf(detail) : null
 
-  /** 保存订阅源：整表 PUT，URL 变化即删除旧源 + 新增新源 */
-  const saveSources = async (next: RegistrySource[]) => {
+  /** 保存订阅源：URL 源整表 PUT（URL 变化即换源），GitHub 发现另写本地开关 + 服务端凭据 */
+  const saveSources = async (
+    next: RegistrySource[],
+    github: GithubSourceDraft
+  ): Promise<boolean> => {
     const api = useAuth.getState().client
-    if (!api) return
+    if (!api) return false
     const prevUrl = activeSource.id === 'all' ? '' : activeSource.url
     try {
       const saved = await updatePluginRegistries(
         api,
         next
-          .filter((s) => s.id !== 'all')
+          .filter((s) => s.id !== 'all' && !s.special)
           .map((s) => ({
             url: s.url ?? '',
             name: s.name,
@@ -266,15 +301,26 @@ export function ExtensionsStore({ onBack }: { onBack: () => void }) {
             token: s.token ?? ''
           }))
       )
+      if (github.enabled !== githubEnabled) {
+        await patchSettings({ githubDiscovery: { enabled: github.enabled } })
+      }
+      if (github.clearToken || github.token) {
+        setGithubToken(await setGithubDiscoveryToken(api, github.token))
+      }
+      if (github.proxy != null && github.proxy !== githubProxy) {
+        await setGithubProxy(api, github.proxy)
+        setGithubProxyValue(github.proxy)
+      }
       const ui = [ALL_SOURCES, ...saved.map(toUiSource)]
       setSources(ui)
       const idx = ui.findIndex((s) => (s.id === 'all' ? !prevUrl : s.url === prevUrl))
       setSource(idx >= 0 ? idx : 0)
       toast('订阅源已保存', 'success')
+      return true
     } catch (err: unknown) {
       toast('订阅源保存失败', 'error', err instanceof Error ? err.message : undefined)
+      return false
     }
-    setSrcModal(false)
   }
 
   const reload = () => void loadPage(1, false, true)
@@ -484,7 +530,12 @@ export function ExtensionsStore({ onBack }: { onBack: () => void }) {
       {srcModal ? (
         <RegistrySourcesModal
           sources={sources}
-          onSave={(next) => void saveSources(next)}
+          github={{
+            enabled: githubEnabled,
+            tokenTail: githubToken ? githubToken.slice(-4) : undefined,
+            proxy: githubProxy
+          }}
+          onSave={saveSources}
           onClose={() => setSrcModal(false)}
         />
       ) : null}
