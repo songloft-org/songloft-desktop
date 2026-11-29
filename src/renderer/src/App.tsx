@@ -16,6 +16,7 @@ import { MiniBar } from './components/MiniPlayer'
 import { QueuePanel, type QueueRow } from './components/QueuePanel'
 import { LibraryPane, LikedPane, PlaylistsPane, RecentPane } from './components/MusicPanes'
 import { PlayerBar } from './components/PlayerBar'
+import { SearchPane } from './components/SearchPane'
 import { SettingsPane } from './components/SettingsPanel'
 import { Sidebar } from './components/Sidebar'
 import { PlaylistMetaModal } from './components/ui/PlaylistMetaModal'
@@ -475,6 +476,9 @@ export function App() {
       setPane('settings')
     }
   }
+  // 搜索结果页同理：顶栏提交关键词后从当前页切过去，结果页「返回」回原页
+  const searchFrom = useRef<PaneId>('home')
+  const closeSearch = () => setPane(searchFrom.current)
 
   // 皮肤 = data-theme（6 款）；明暗 = data-mode（auto 时由系统偏好解析）
   useEffect(() => {
@@ -695,6 +699,18 @@ export function App() {
                       data-hidden={pane !== 'recent' ? 'true' : undefined}
                     >
                       <RecentPane active={pane === 'recent'} />
+                    </div>
+                  ) : null}
+                  {visitedPanes.has('search') ? (
+                    <div
+                      className="page-keep lib-outer flex min-h-0 flex-1 flex-col overflow-x-hidden overflow-y-auto"
+                      data-hidden={pane !== 'search' ? 'true' : undefined}
+                    >
+                      <SearchPane
+                        active={pane === 'search'}
+                        onBack={closeSearch}
+                        onOpenPlaylist={openPlaylist}
+                      />
                     </div>
                   ) : null}
                   {visitedPanes.has('settings') ? (
