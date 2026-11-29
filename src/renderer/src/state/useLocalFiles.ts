@@ -31,7 +31,7 @@ import { useUi } from './useUi'
  * 不用英文标识符是因为它会**直接显示出来**（见 Panel 的 NowPlaying），而这里没有第二个
  * 消费方需要拿它做判断。
  */
-const LOCAL_CONTEXT = { type: '本地文件', key: 'local' }
+export const LOCAL_CONTEXT = { type: '本地文件', key: 'local' }
 
 interface LocalFilesState {
   /** 这次会话里打开过的本地文件（按打开顺序，已去重） */

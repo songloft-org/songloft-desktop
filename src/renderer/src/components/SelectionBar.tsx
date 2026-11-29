@@ -41,8 +41,10 @@ export function SelectionBar({
   favAll?: boolean
   onPlay: () => void
   onQueue: () => void
-  onFav: () => void
-  onRemove: () => void
+  /** 收藏动作：不传就不摆这颗按钮（本地收件箱的歌没有服务器收藏态） */
+  onFav?: () => void
+  /** 移除/删除动作：不传就不摆这颗按钮（曲库页的批量删除另走确认框，暂未接） */
+  onRemove?: () => void
   onClear: () => void
 }) {
   return (
@@ -66,14 +68,18 @@ export function SelectionBar({
           <Icon name="i-queue" />
           加入队列
         </button>
-        <button type="button" className={ACT} onClick={onFav}>
-          <Icon name="i-heart" />
-          {favAll ? '取消收藏' : '收藏'}
-        </button>
-        <button type="button" className={ACT_DANGER} onClick={onRemove}>
-          <Icon name="i-trash" />
-          从歌单移除
-        </button>
+        {onFav ? (
+          <button type="button" className={ACT} onClick={onFav}>
+            <Icon name="i-heart" />
+            {favAll ? '取消收藏' : '收藏'}
+          </button>
+        ) : null}
+        {onRemove ? (
+          <button type="button" className={ACT_DANGER} onClick={onRemove}>
+            <Icon name="i-trash" />
+            从歌单移除
+          </button>
+        ) : null}
       </div>
     </div>
   )
