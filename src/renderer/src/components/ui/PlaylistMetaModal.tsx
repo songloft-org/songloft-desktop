@@ -10,15 +10,15 @@ import { Tooltip } from './Tooltip'
  */
 
 const IN_CLS =
-  'rc-in [&.err]:border-[#D9706B] [&.err]:shadow-[0_0_0_2px_rgba(217,112,107,.13)] bg-surface-2 border-line border-solid border text-ink duration-[120ms] focus:bg-surface focus:border-accent focus:outline-none focus:shadow-[0_0_0_2px_rgba(127,119,221,.13)] text-[10.5px] h-7 placeholder:text-ink-3 px-[9px] py-0 rounded-[7px] transition-all'
+  'rc-in [&.err]:border-[#D9706B] [&.err]:shadow-[0_0_0_2px_rgba(217,112,107,.13)] bg-surface-2 border-line border-solid border text-ink duration-[120ms] focus:bg-surface focus:border-accent focus:outline-none focus:shadow-[0_0_0_2px_rgba(127,119,221,.13)] text-label h-7 placeholder:text-ink-3 px-[9px] py-0 rounded-[7px] transition-all'
 
-const HINT_CLS = 'rc-hint [&.err]:text-[#C8625C] text-ink-3 text-[9.5px] leading-[1.45]'
+const HINT_CLS = 'rc-hint [&.err]:text-[#C8625C] text-ink-3 text-micro leading-[1.45]'
 
 const BTN_SOFT_CLS =
-  'btn-soft [&_.icon]:h-3 [&_.icon]:w-3 items-center bg-surface border-line border-solid border text-ink-2 flex duration-[150ms] flex-none text-[10.5px] gap-1.5 hover:bg-accent-soft hover:border-accent hover:text-accent px-3 py-[5px] rounded-[14px] transition-all'
+  'btn-soft [&_.icon]:h-3 [&_.icon]:w-3 items-center bg-surface border-line border-solid border text-ink-2 flex duration-150 flex-none text-label gap-1.5 hover:bg-accent-soft hover:border-accent hover:text-accent px-3 py-[5px] rounded-pill transition-all'
 
 const BTN_SOLID_CLS =
-  'btn-solid [&_.icon]:h-3 [&_.icon]:w-3 items-center bg-accent border-transparent border-solid border text-white flex duration-[150ms] flex-none text-[10.5px] gap-1.5 hover:brightness-[1.07] px-3 py-[5px] rounded-[14px] shadow-[0_2px_6px_rgba(127,119,221,.3)] transition-all'
+  'btn-solid [&_.icon]:h-3 [&_.icon]:w-3 items-center bg-accent border-transparent border-solid border text-white flex duration-150 flex-none text-label gap-1.5 hover:brightness-[1.07] px-3 py-[5px] rounded-pill shadow-accent transition-all'
 
 export type PlaylistMetaModalProps = {
   /** create = 新建歌单；edit = 编辑歌单信息（标题与保存按钮文案、初始值跟随切换） */
@@ -85,12 +85,12 @@ export function PlaylistMetaModal({
       }}
     >
       <div
-        className="rc-dialog bg-surface border-line border-solid border flex flex-col gap-[9px] max-w-full pb-[13px] pt-[15px] px-[17px] rounded-xl shadow-[0_20px_48px_rgba(20,18,40,.26)] w-[358px]"
+        className="rc-dialog bg-surface border-line border-solid border flex flex-col gap-[9px] max-w-full pb-[13px] pt-[15px] px-[17px] rounded-xl shadow-pop w-[358px]"
         role="dialog"
         aria-modal="true"
         aria-labelledby="pl-meta-title"
       >
-        <div className="rc-h [&_b]:text-ink [&_b]:text-[13px] [&_b]:font-bold [&_b]:tracking-[.2px] items-center flex justify-between mb-[1px]">
+        <div className="rc-h [&_b]:text-ink [&_b]:text-title [&_b]:font-bold [&_b]:tracking-[.2px] items-center flex justify-between mb-[1px]">
           <b id="pl-meta-title">{isEdit ? '编辑歌单信息' : '新建歌单'}</b>
           <Tooltip content="关闭">
             <button
@@ -104,7 +104,7 @@ export function PlaylistMetaModal({
         </div>
 
         <div className="rc-field flex flex-col gap-1">
-          <label className="rc-l text-ink-2 text-[10.5px] font-semibold" htmlFor="pl-meta-name">
+          <label className="rc-l text-ink-2 text-label font-semibold" htmlFor="pl-meta-name">
             歌单名
           </label>
           <input
@@ -125,7 +125,7 @@ export function PlaylistMetaModal({
         </div>
 
         <div className="rc-field flex flex-col gap-1">
-          <label className="rc-l text-ink-2 text-[10.5px] font-semibold" htmlFor="pl-meta-desc">
+          <label className="rc-l text-ink-2 text-label font-semibold" htmlFor="pl-meta-desc">
             描述
           </label>
           <input

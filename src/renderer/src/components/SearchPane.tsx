@@ -15,13 +15,13 @@ import { toast } from '@/state/useToasts'
 const LIST_CONTENT = 'content on gap-3.5 min-h-full relative'
 const PAGE_SCROLL = 'flex-1 flex flex-col gap-3.5 relative'
 const VHEAD = 'vhead items-end flex flex-none gap-4 justify-between'
-const V_TITLE = 'vh-title text-ink text-[16px] font-bold tracking-[.2px]'
-const V_SUB = 'vh-sub text-ink-3 text-[10.5px] mt-[3px]'
+const V_TITLE = 'vh-title text-ink text-head font-bold tracking-[.2px]'
+const V_SUB = 'vh-sub text-ink-3 text-label mt-[3px]'
 const LNK =
-  'lnk [&_.icon]:h-3 items-center text-ink-2 flex duration-[120ms] text-[10.5px] gap-[5px] hover:bg-surface-2 hover:text-ink px-[7px] py-[3px] rounded-[5px] transition-all whitespace-nowrap'
+  'lnk [&_.icon]:h-3 items-center text-ink-2 flex duration-[120ms] text-label gap-[5px] hover:bg-surface-2 hover:text-ink px-[7px] py-[3px] rounded-[5px] transition-all whitespace-nowrap'
 const STATE_BOX =
-  'search-state [&_.icon]:h-7 [&_.icon]:w-7 [&_b]:text-ink-2 [&_b]:text-[12px] [&_b]:font-semibold [&_span]:text-ink-3 [&_span]:text-[10px] items-center text-ink-3 flex flex-1 flex-col gap-[7px] justify-center py-16'
-const SECTION_TITLE = 'text-ink text-[12px] font-semibold tracking-[.2px]'
+  'search-state [&_.icon]:h-7 [&_.icon]:w-7 [&_b]:text-ink-2 [&_b]:text-body [&_b]:font-semibold [&_span]:text-ink-3 [&_span]:text-[10px] items-center text-ink-3 flex flex-1 flex-col gap-[7px] justify-center py-16'
+const SECTION_TITLE = 'text-ink text-body font-semibold tracking-[.2px]'
 
 type LoadState = 'idle' | 'loading' | 'done' | 'error'
 
@@ -171,7 +171,7 @@ export function SearchPane({
                   {matchedPlaylists.map((p) => (
                     <button
                       key={p.id}
-                      className="items-center bg-surface-2 text-ink-2 flex gap-2 px-2 py-2 rounded-lg text-left text-[11px] transition-colors hover:bg-accent-soft hover:text-accent"
+                      className="items-center bg-surface-2 text-ink-2 flex gap-2 px-2 py-2 rounded-lg text-left text-ui transition-colors hover:bg-accent-soft hover:text-accent"
                       onClick={() => onOpenPlaylist(p.id)}
                       title={p.description || p.name}
                     >

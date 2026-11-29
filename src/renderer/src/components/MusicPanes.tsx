@@ -72,12 +72,12 @@ const LIST_CONTENT = 'content on gap-3.5 min-h-full relative'
  *  列表模式表头吸顶由 .lt 的 lt-head sticky top-0 对 page-keep 生效。 */
 const PAGE_SCROLL = 'flex-1 flex flex-col gap-3.5 relative'
 const VHEAD = 'vhead items-end flex flex-none gap-4 justify-between'
-const V_TITLE = 'vh-title text-ink text-[16px] font-bold tracking-[.2px]'
-const V_SUB = 'vh-sub text-ink-3 text-[10.5px] mt-[3px]'
+const V_TITLE = 'vh-title text-ink text-head font-bold tracking-[.2px]'
+const V_SUB = 'vh-sub text-ink-3 text-label mt-[3px]'
 const LNK =
   'lnk [&.icobtn.on]:bg-accent-soft [&.icobtn.on]:text-accent [&.icobtn.on_.icon]:text-accent [&.icobtn]:px-1.5 [&.icobtn]:py-[3px] [&.icobtn_.icon]:h-[13px] [&.icobtn_.icon]:w-[13px] [&:hover_.icon]:text-accent [&_.icon]:text-ink-3 [&_.icon]:duration-[120ms] [&_.icon]:h-3 [&_.icon]:transition-all [&_.icon]:w-3 items-center text-ink-2 flex duration-[120ms] text-[10px] gap-[5px] hover:bg-surface-2 hover:text-ink px-[7px] py-[3px] rounded-[5px] transition-all whitespace-nowrap'
 const SEG =
-  'segment [&_button.active]:bg-surface [&_button.active]:text-accent [&_button.active]:font-semibold [&_button.active]:shadow-[0_1px_3px_rgba(0,0,0,.08)] [&_button:not(.active):hover]:text-accent [&_button]:text-ink-3 [&_button]:text-[11px] [&_button]:px-[13px] [&_button]:py-[3px] [&_button]:rounded-[5px] [&_button]:whitespace-nowrap items-center bg-surface-2 border-line border-solid border flex gap-0.5 p-0.5 rounded-[7px]'
+  'segment [&_button.active]:bg-surface [&_button.active]:text-accent [&_button.active]:font-semibold [&_button.active]:shadow-[0_1px_3px_rgba(0,0,0,.08)] [&_button:not(.active):hover]:text-accent [&_button]:text-ink-3 [&_button]:text-ui [&_button]:px-[13px] [&_button]:py-[3px] [&_button]:rounded-[5px] [&_button]:whitespace-nowrap items-center bg-surface-2 border-line border-solid border flex gap-0.5 p-0.5 rounded-[7px]'
 
 function useSelection() {
   const [current, setCurrent] = useState<string | null>(null)
@@ -103,7 +103,7 @@ const LIB_VSW =
 const LIB_SUB =
   'lib-sub [&_button.on]:bg-surface [&_button.on]:text-accent [&_button.on]:shadow-[0_1px_2px_rgba(0,0,0,.08)] [&_button.on_b]:opacity-75 [&_button:not(.on):hover]:text-accent [&_button]:text-ink-3 [&_button]:duration-[120ms] [&_button]:text-[10px] [&_button]:px-[9px] [&_button]:py-0.5 [&_button]:rounded-[5px] [&_button]:transition-all [&_button]:whitespace-nowrap [&_button_b]:font-semibold [&_button_b]:tabular-nums [&_button_b]:ml-[3px] [&_button_b]:opacity-50 items-center bg-surface-2 border-line border-solid border flex flex-none gap-0.5 p-0.5 rounded-[7px]'
 const DD_MENU =
-  'dd-menu bg-surface border-line border-solid border min-w-[170px] opacity-0 origin-top-right p-1 pointer-events-none absolute rounded-[9px] right-0 shadow-[var(--shadow)] scale-.98 top-[calc(100%_+_6px)] transition-[opacity_.12s,transform_.12s,visibility_.12s] invisible z-[60]'
+  'dd-menu bg-surface border-line border-solid border min-w-[170px] opacity-0 origin-top-right p-1 pointer-events-none absolute rounded-card right-0 shadow-[var(--shadow)] scale-.98 top-[calc(100%_+_6px)] transition-[opacity_.12s,transform_.12s,visibility_.12s] invisible z-[60]'
 const CHIP =
   'chip [&.on]:bg-accent-soft [&.on]:border-transparent [&.on]:text-accent [&.on]:font-semibold [&:hover:not(.on)]:border-accent [&:hover:not(.on)]:text-accent bg-surface border-line border-solid border text-ink-2 duration-[120ms] text-[10px] px-2.5 py-1 rounded-xl transition-all'
 
@@ -121,10 +121,10 @@ function radFmt(u: string) {
   return 'HLS'
 }
 
-const RC_L = 'rc-l text-ink-2 text-[10.5px] font-semibold'
+const RC_L = 'rc-l text-ink-2 text-label font-semibold'
 const RC_IN =
-  'rc-in [&.err]:border-[#D9706B] [&.err]:shadow-[0_0_0_2px_rgba(217,112,107,.13)] bg-surface-2 border-line border-solid border text-ink duration-[120ms] focus:bg-surface focus:border-accent focus:outline-none focus:shadow-[0_0_0_2px_rgba(127,119,221,.13)] text-[10.5px] h-7 placeholder:text-ink-3 px-[9px] py-0 rounded-[7px] transition-all'
-const RC_HINT = 'rc-hint [&.err]:text-[#C8625C] text-ink-3 text-[9.5px] leading-[1.45]'
+  'rc-in [&.err]:border-[#D9706B] [&.err]:shadow-[0_0_0_2px_rgba(217,112,107,.13)] bg-surface-2 border-line border-solid border text-ink duration-[120ms] focus:bg-surface focus:border-accent focus:outline-none focus:shadow-[0_0_0_2px_rgba(127,119,221,.13)] text-label h-7 placeholder:text-ink-3 px-[9px] py-0 rounded-[7px] transition-all'
+const RC_HINT = 'rc-hint [&.err]:text-[#C8625C] text-ink-3 text-micro leading-[1.45]'
 
 function AddRadioModal({
   stations,
@@ -186,12 +186,12 @@ function AddRadioModal({
       }}
     >
       <div
-        className="rc-dialog bg-surface border-line border-solid border flex flex-col gap-[9px] max-w-full pb-[13px] pt-[15px] px-[17px] rounded-xl shadow-[0_20px_48px_rgba(20,18,40,.26)] w-[358px]"
+        className="rc-dialog bg-surface border-line border-solid border flex flex-col gap-[9px] max-w-full pb-[13px] pt-[15px] px-[17px] rounded-xl shadow-pop w-[358px]"
         role="dialog"
         aria-modal="true"
         aria-labelledby="rc-title"
       >
-        <div className="rc-h [&_b]:text-ink [&_b]:text-[13px] [&_b]:font-bold [&_b]:tracking-[.2px] items-center flex justify-between mb-[1px]">
+        <div className="rc-h [&_b]:text-ink [&_b]:text-title [&_b]:font-bold [&_b]:tracking-[.2px] items-center flex justify-between mb-[1px]">
           <b id="rc-title">添加电台</b>
           <Tooltip content="关闭">
             <button
@@ -252,7 +252,7 @@ function AddRadioModal({
             <span className={RC_L}>视频内容</span>
             <Tooltip content="开启后按视频流渲染">
               <button
-                className={`switch [&.on::after]:left-[13px] [&.on]:bg-accent after:bg-white after:content-[''] after:duration-[150ms] after:h-[11px] after:left-0.5 after:absolute after:rounded-full after:top-0.5 after:transition-all after:w-[11px] bg-line duration-[150ms] flex-none h-[15px] relative rounded-[9px] transition-all w-6.5${vid ? ' on' : ''}`}
+                className={`switch [&.on::after]:left-[13px] [&.on]:bg-accent after:bg-white after:content-[''] after:duration-150 after:h-[11px] after:left-0.5 after:absolute after:rounded-full after:top-0.5 after:transition-all after:w-[11px] bg-line duration-150 flex-none h-[15px] relative rounded-card transition-all w-6.5${vid ? ' on' : ''}`}
                 role="switch"
                 aria-checked={vid ? 'true' : 'false'}
                 onClick={() => setVid((v) => !v)}
@@ -264,13 +264,13 @@ function AddRadioModal({
 
         <div className="rc-f [&_.btn-soft]:px-[13px] [&_.btn-soft]:py-[5px] [&_.btn-solid.is-off]:pointer-events-auto [&_.btn-solid]:px-[13px] [&_.btn-solid]:py-[5px] items-center flex gap-1.5 justify-end mt-[3px]">
           <button
-            className="btn-soft [&_.icon]:h-3 [&_.icon]:w-3 items-center bg-surface border-line border-solid border text-ink-2 flex duration-[150ms] flex-none text-[10.5px] gap-1.5 hover:bg-accent-soft hover:border-accent hover:text-accent px-3 py-[5px] rounded-[14px] transition-all"
+            className="btn-soft [&_.icon]:h-3 [&_.icon]:w-3 items-center bg-surface border-line border-solid border text-ink-2 flex duration-150 flex-none text-label gap-1.5 hover:bg-accent-soft hover:border-accent hover:text-accent px-3 py-[5px] rounded-pill transition-all"
             onClick={onClose}
           >
             取消
           </button>
           <button
-            className={`btn-solid [&.is-off]:opacity-42 [&.is-off]:pointer-events-none [&.is-off]:shadow-[none] [&_.icon]:h-3 [&_.icon]:w-3 items-center bg-accent border-transparent border-solid border text-white flex duration-[150ms] flex-none text-[10.5px] gap-1.5 hover:brightness-[1.07] px-3 py-[5px] rounded-[14px] shadow-[0_2px_6px_rgba(127,119,221,.3)] transition-all${url.trim() ? '' : ' is-off'}`}
+            className={`btn-solid [&.is-off]:opacity-42 [&.is-off]:pointer-events-none [&.is-off]:shadow-[none] [&_.icon]:h-3 [&_.icon]:w-3 items-center bg-accent border-transparent border-solid border text-white flex duration-150 flex-none text-label gap-1.5 hover:brightness-[1.07] px-3 py-[5px] rounded-pill shadow-accent transition-all${url.trim() ? '' : ' is-off'}`}
             onClick={submit}
           >
             <Icon name="i-plus" />
@@ -315,9 +315,9 @@ const SERVER_SORTS: { field: SongSortField; order: 'asc' | 'desc' }[] = [
 
 /** 空态块（本地列表为空 / 未连接服务器 / 服务器曲库为空共用同一套版式） */
 const LIB_EMPTY =
-  'lib-empty [&_.btn-solid]:mt-[5px] [&_.icon]:h-7 [&_.icon]:opacity-42 [&_.icon]:w-7 [&_b]:text-ink-2 [&_b]:text-[12px] [&_b]:font-semibold [&_span]:text-ink-3 [&_span]:text-[10px] items-center text-ink-3 flex flex-1 flex-col gap-[7px] justify-center'
+  'lib-empty [&_.btn-solid]:mt-[5px] [&_.icon]:h-7 [&_.icon]:opacity-42 [&_.icon]:w-7 [&_b]:text-ink-2 [&_b]:text-body [&_b]:font-semibold [&_span]:text-ink-3 [&_span]:text-[10px] items-center text-ink-3 flex flex-1 flex-col gap-[7px] justify-center'
 const DD_ITEM =
-  'dd-item [&.on]:bg-accent-soft [&.on]:font-semibold [&.on]:text-accent [&.on_.ck]:opacity-100 [&.on_.hint]:opacity-72 [&.on_.hint]:text-accent [&_.ck]:flex-none [&_.ck]:h-[11px] [&_.ck]:opacity-0 [&_.ck]:text-accent [&_.ck]:w-[11px] [&_.hint]:flex-none [&_.hint]:tabular-nums [&_.hint]:text-[9px] [&_.hint]:text-ink-3 [&_.nm]:flex-1 [&_.nm]:min-w-0 [&_.nm]:overflow-hidden [&_.nm]:text-ellipsis [&_.nm]:whitespace-nowrap duration-[100ms] flex gap-1.5 hover:bg-surface-2 hover:text-ink items-center pb-[5px] pl-1.5 pr-2 pt-[5px] rounded-md text-[10.5px] text-ink-2 text-left transition-all w-full'
+  'dd-item [&.on]:bg-accent-soft [&.on]:font-semibold [&.on]:text-accent [&.on_.ck]:opacity-100 [&.on_.hint]:opacity-72 [&.on_.hint]:text-accent [&_.ck]:flex-none [&_.ck]:h-[11px] [&_.ck]:opacity-0 [&_.ck]:text-accent [&_.ck]:w-[11px] [&_.hint]:flex-none [&_.hint]:tabular-nums [&_.hint]:text-[9px] [&_.hint]:text-ink-3 [&_.nm]:flex-1 [&_.nm]:min-w-0 [&_.nm]:overflow-hidden [&_.nm]:text-ellipsis [&_.nm]:whitespace-nowrap duration-[100ms] flex gap-1.5 hover:bg-surface-2 hover:text-ink items-center pb-[5px] pl-1.5 pr-2 pt-[5px] rounded-md text-label text-ink-2 text-left transition-all w-full'
 const DIMS = [
   { id: 'artist', label: '歌手' },
   { id: 'album', label: '专辑' },
@@ -953,8 +953,8 @@ export function LibraryPane({ active = true }: { active?: boolean }) {
                 key={a.text}
                 className={
                   (a.solid
-                    ? 'btn-solid [&.is-off]:opacity-42 [&.is-off]:pointer-events-none [&.is-off]:shadow-[none] [&_.icon]:h-3 [&_.icon]:w-3 items-center bg-accent border-transparent border-solid border text-white flex duration-[150ms] flex-none text-[10.5px] gap-1.5 hover:brightness-[1.07] px-3 py-[5px] rounded-[14px] shadow-[0_2px_6px_rgba(127,119,221,.3)] transition-all'
-                    : 'btn-soft [&_.icon]:h-3 [&_.icon]:w-3 items-center bg-surface border-line border-solid border text-ink-2 flex duration-[150ms] flex-none text-[10.5px] gap-1.5 hover:bg-accent-soft hover:border-accent hover:text-accent px-3 py-[5px] rounded-[14px] transition-all') +
+                    ? 'btn-solid [&.is-off]:opacity-42 [&.is-off]:pointer-events-none [&.is-off]:shadow-[none] [&_.icon]:h-3 [&_.icon]:w-3 items-center bg-accent border-transparent border-solid border text-white flex duration-150 flex-none text-label gap-1.5 hover:brightness-[1.07] px-3 py-[5px] rounded-pill shadow-accent transition-all'
+                    : 'btn-soft [&_.icon]:h-3 [&_.icon]:w-3 items-center bg-surface border-line border-solid border text-ink-2 flex duration-150 flex-none text-label gap-1.5 hover:bg-accent-soft hover:border-accent hover:text-accent px-3 py-[5px] rounded-pill transition-all') +
                   (a.solid && localEmpty ? ' is-off' : '')
                 }
                 onClick={() => actClick(a.text)}
@@ -1185,7 +1185,7 @@ export function LibraryPane({ active = true }: { active?: boolean }) {
               <b>列表是空的</b>
               <span>打开文件，或把文件夹直接拖进窗口</span>
               <button
-                className="btn-solid [&.is-off]:opacity-42 [&.is-off]:pointer-events-none [&.is-off]:shadow-[none] [&_.icon]:h-3 [&_.icon]:w-3 items-center bg-accent border-transparent border-solid border text-white flex duration-[150ms] flex-none text-[10.5px] gap-1.5 hover:brightness-[1.07] px-3 py-[5px] rounded-[14px] shadow-[0_2px_6px_rgba(127,119,221,.3)] transition-all"
+                className="btn-solid [&.is-off]:opacity-42 [&.is-off]:pointer-events-none [&.is-off]:shadow-[none] [&_.icon]:h-3 [&_.icon]:w-3 items-center bg-accent border-transparent border-solid border text-white flex duration-150 flex-none text-label gap-1.5 hover:brightness-[1.07] px-3 py-[5px] rounded-pill shadow-accent transition-all"
                 onClick={() => actClick('打开文件…')}
               >
                 <Icon name="i-folder" />
@@ -1210,7 +1210,7 @@ export function LibraryPane({ active = true }: { active?: boolean }) {
               <b>加载失败</b>
               <span>服务器没有按时响应（后端负载过高或网络不稳时会出现）</span>
               <button
-                className="btn-solid [&.is-off]:opacity-42 [&.is-off]:pointer-events-none [&.is-off]:shadow-[none] [&_.icon]:h-3 [&_.icon]:w-3 items-center bg-accent border-transparent border-solid border text-white flex duration-[150ms] flex-none text-[10.5px] gap-1.5 hover:brightness-[1.07] px-3 py-[5px] rounded-[14px] shadow-[0_2px_6px_rgba(127,119,221,.3)] transition-all"
+                className="btn-solid [&.is-off]:opacity-42 [&.is-off]:pointer-events-none [&.is-off]:shadow-[none] [&_.icon]:h-3 [&_.icon]:w-3 items-center bg-accent border-transparent border-solid border text-white flex duration-150 flex-none text-label gap-1.5 hover:brightness-[1.07] px-3 py-[5px] rounded-pill shadow-accent transition-all"
                 onClick={() => refreshServer()}
               >
                 <Icon name="i-refresh" />
@@ -1370,11 +1370,11 @@ export function LibraryPane({ active = true }: { active?: boolean }) {
           }}
         >
           <div
-            className={`rc-dialog cf-dialog bg-surface border-line border-solid border flex flex-col gap-2.5 max-w-full pb-[13px] pt-[15px] px-[17px] rounded-xl shadow-[0_20px_48px_rgba(20,18,40,.26)] w-[344px] [&.is-wipe_.cf-opt]:bg-[rgba(217,112,107,.07)] [&.is-wipe_.cf-opt]:border-[#D9706B]${wipe ? ' is-wipe' : ''}`}
+            className={`rc-dialog cf-dialog bg-surface border-line border-solid border flex flex-col gap-2.5 max-w-full pb-[13px] pt-[15px] px-[17px] rounded-xl shadow-pop w-[344px] [&.is-wipe_.cf-opt]:bg-[rgba(217,112,107,.07)] [&.is-wipe_.cf-opt]:border-[#D9706B]${wipe ? ' is-wipe' : ''}`}
             role="dialog"
             aria-modal="true"
           >
-            <div className="rc-h [&_b]:text-ink [&_b]:text-[13px] [&_b]:font-bold [&_b]:tracking-[.2px] items-center flex justify-between mb-[1px]">
+            <div className="rc-h [&_b]:text-ink [&_b]:text-title [&_b]:font-bold [&_b]:tracking-[.2px] items-center flex justify-between mb-[1px]">
               <b>从曲库移除？</b>
               <Tooltip content="关闭">
                 <button
@@ -1386,11 +1386,11 @@ export function LibraryPane({ active = true }: { active?: boolean }) {
               </Tooltip>
             </div>
 
-            <div className="cf-song items-center bg-surface-2 flex gap-[9px] min-w-0 px-2 py-[7px] rounded-[9px]">
+            <div className="cf-song items-center bg-surface-2 flex gap-[9px] min-w-0 px-2 py-[7px] rounded-card">
               <span
                 className={`cf-cv ${delSong.cv || 'g1'} bg-[linear-gradient(135deg,#F6D365,#F9A03F)] flex-none h-8.5 rounded-[7px] shadow-[inset_0_0_0_1px_rgba(255,255,255,.16)] w-8.5`}
               ></span>
-              <span className="cf-info [&_.cf-path]:text-ink-3 [&_.cf-path]:text-[9px] [&_b]:text-ink [&_b]:text-[11.5px] [&_b]:font-semibold [&_b]:overflow-hidden [&_b]:text-ellipsis [&_b]:whitespace-nowrap [&_span]:text-ink-2 [&_span]:text-[9.5px] [&_span]:overflow-hidden [&_span]:text-ellipsis [&_span]:whitespace-nowrap flex flex-1 flex-col gap-[1px] min-w-0">
+              <span className="cf-info [&_.cf-path]:text-ink-3 [&_.cf-path]:text-[9px] [&_b]:text-ink [&_b]:text-[11.5px] [&_b]:font-semibold [&_b]:overflow-hidden [&_b]:text-ellipsis [&_b]:whitespace-nowrap [&_span]:text-ink-2 [&_span]:text-micro [&_span]:overflow-hidden [&_span]:text-ellipsis [&_span]:whitespace-nowrap flex flex-1 flex-col gap-[1px] min-w-0">
                 <b>{delSong.t}</b>
                 <span>
                   {delSong.r}
@@ -1408,16 +1408,14 @@ export function LibraryPane({ active = true }: { active?: boolean }) {
 
             {delWipeable ? (
               <div
-                className="cf-opt [&_.rc-hint]:text-[9px] [&_.rc-l]:text-ink [&_.rc-l]:text-[10.5px] [&_.rc-rowline]:gap-[9px] bg-surface-2 border-line border-solid border cursor-pointer flex flex-col gap-[5px] px-[9px] py-2 rounded-lg"
+                className="cf-opt [&_.rc-hint]:text-[9px] [&_.rc-l]:text-ink [&_.rc-l]:text-label [&_.rc-rowline]:gap-[9px] bg-surface-2 border-line border-solid border cursor-pointer flex flex-col gap-[5px] px-[9px] py-2 rounded-lg"
                 onClick={() => setWipe((v) => !v)}
               >
                 <div className="rc-rowline [&_.switch]:border-0 [&_.switch]:cursor-pointer [&_.switch]:flex-none [&_.switch]:p-0 items-center flex gap-2.5 justify-between">
-                  <span className="rc-l text-ink-2 text-[10.5px] font-semibold">
-                    同时删除本地文件
-                  </span>
+                  <span className="rc-l text-ink-2 text-label font-semibold">同时删除本地文件</span>
                   <Tooltip content="连服务器硬盘上的文件一起删掉">
                     <button
-                      className={`switch [&.on::after]:left-[13px] [&.on]:bg-accent after:bg-white after:content-[''] after:duration-[150ms] after:h-[11px] after:left-0.5 after:absolute after:rounded-full after:top-0.5 after:transition-all after:w-[11px] bg-line duration-[150ms] flex-none h-[15px] relative rounded-[9px] transition-all w-6.5${wipe ? ' on' : ''}`}
+                      className={`switch [&.on::after]:left-[13px] [&.on]:bg-accent after:bg-white after:content-[''] after:duration-150 after:h-[11px] after:left-0.5 after:absolute after:rounded-full after:top-0.5 after:transition-all after:w-[11px] bg-line duration-150 flex-none h-[15px] relative rounded-card transition-all w-6.5${wipe ? ' on' : ''}`}
                       role="switch"
                       aria-checked={wipe ? 'true' : 'false'}
                       onClick={(e) => {
@@ -1427,7 +1425,7 @@ export function LibraryPane({ active = true }: { active?: boolean }) {
                     ></button>
                   </Tooltip>
                 </div>
-                <div className="rc-hint [&.err]:text-[#C8625C] text-ink-3 text-[9.5px] leading-[1.45]">
+                <div className="rc-hint [&.err]:text-[#C8625C] text-ink-3 text-micro leading-[1.45]">
                   文件存放在服务器本机，开启后连文件一起删掉，无法恢复
                 </div>
               </div>
@@ -1436,13 +1434,13 @@ export function LibraryPane({ active = true }: { active?: boolean }) {
             <div className="rc-f [&_.btn-soft]:px-[13px] [&_.btn-soft]:py-[5px] [&_.btn-solid.is-off]:pointer-events-auto [&_.btn-solid]:px-[13px] [&_.btn-solid]:py-[5px] items-center flex gap-1.5 justify-end mt-[3px]">
               <button
                 ref={delCancelRef}
-                className="btn-soft [&_.icon]:h-3 [&_.icon]:w-3 items-center bg-surface border-line border-solid border text-ink-2 flex duration-[150ms] flex-none text-[10.5px] gap-1.5 hover:bg-accent-soft hover:border-accent hover:text-accent px-3 py-[5px] rounded-[14px] transition-all"
+                className="btn-soft [&_.icon]:h-3 [&_.icon]:w-3 items-center bg-surface border-line border-solid border text-ink-2 flex duration-150 flex-none text-label gap-1.5 hover:bg-accent-soft hover:border-accent hover:text-accent px-3 py-[5px] rounded-pill transition-all"
                 onClick={() => setDelCtx(null)}
               >
                 取消
               </button>
               <button
-                className="btn-solid cf-ok [&.is-off]:opacity-42 [&.is-off]:pointer-events-none [&.is-off]:shadow-[none] [&_.icon]:h-3 [&_.icon]:w-3 items-center bg-[#C8625C] border-transparent border-solid border text-white flex duration-[150ms] flex-none text-[10.5px] gap-1.5 hover:brightness-[1.07] px-3 py-[5px] rounded-[14px] shadow-[0_2px_6px_rgba(200,98,92,.3)] transition-all"
+                className="btn-solid cf-ok [&.is-off]:opacity-42 [&.is-off]:pointer-events-none [&.is-off]:shadow-[none] [&_.icon]:h-3 [&_.icon]:w-3 items-center bg-[#C8625C] border-transparent border-solid border text-white flex duration-150 flex-none text-label gap-1.5 hover:brightness-[1.07] px-3 py-[5px] rounded-pill shadow-[0_2px_6px_rgba(200,98,92,.3)] transition-all"
                 onClick={() => {
                   const id = delSong.id
                   const w = wipe && delWipeable
@@ -1720,7 +1718,7 @@ export function PlaylistsPane({
           </div>
           <div className="vh-acts items-center flex flex-none gap-2">
             <button
-              className="btn-soft [&_.icon]:h-3 [&_.icon]:w-3 items-center bg-surface-2 border-line border-solid border text-ink-2 flex text-[10.5px] gap-1.5 px-3 py-[5px] rounded-[14px]"
+              className="btn-soft [&_.icon]:h-3 [&_.icon]:w-3 items-center bg-surface-2 border-line border-solid border text-ink-2 flex text-label gap-1.5 px-3 py-[5px] rounded-pill"
               onClick={refresh}
               disabled={authStatus !== 'authenticated'}
             >
@@ -1728,7 +1726,7 @@ export function PlaylistsPane({
               {loading ? '刷新中…' : '刷新'}
             </button>
             <button
-              className="btn-solid [&_.icon]:h-3 [&_.icon]:w-3 items-center bg-accent text-white flex text-[10.5px] gap-1.5 px-3 py-[5px] rounded-[14px]"
+              className="btn-solid [&_.icon]:h-3 [&_.icon]:w-3 items-center bg-accent text-white flex text-label gap-1.5 px-3 py-[5px] rounded-pill"
               onClick={() => setCreating(true)}
               disabled={authStatus !== 'authenticated'}
             >
@@ -1740,17 +1738,17 @@ export function PlaylistsPane({
         <div className="pl-bar h-[22px] items-center flex flex-none gap-1.5 justify-end">
           {selected.size ? (
             <div className="pl-selbar items-center flex flex-none gap-2 mr-auto">
-              <span className="text-ink-2 text-[10.5px] whitespace-nowrap">
+              <span className="text-ink-2 text-label whitespace-nowrap">
                 已选 <b className="text-accent tabular-nums">{selected.size}</b> 项
               </span>
               <button
-                className="lnk [&:hover_.icon]:text-ink items-center text-ink-3 flex duration-[120ms] text-[10.5px] hover:text-ink px-1.5 py-[3px] rounded-[5px] transition-all"
+                className="lnk [&:hover_.icon]:text-ink items-center text-ink-3 flex duration-[120ms] text-label hover:text-ink px-1.5 py-[3px] rounded-[5px] transition-all"
                 onClick={() => setSelected(new Set())}
               >
                 取消选择
               </button>
               <button
-                className="[&_.icon]:h-3 [&_.icon]:w-3 items-center bg-[#D9706B] border-transparent border-solid border text-white flex duration-[150ms] flex-none leading-[1.3] text-[10.5px] gap-1.5 hover:brightness-[1.07] px-3 py-[3px] rounded-[14px] shadow-[0_2px_6px_rgba(217,112,107,.3)] transition-all"
+                className="[&_.icon]:h-3 [&_.icon]:w-3 items-center bg-[#D9706B] border-transparent border-solid border text-white flex duration-150 flex-none leading-[1.3] text-label gap-1.5 hover:brightness-[1.07] px-3 py-[3px] rounded-pill shadow-[0_2px_6px_rgba(217,112,107,.3)] transition-all"
                 onClick={() => setDelReq([...selected])}
               >
                 <Icon name="i-trash" />
@@ -1950,11 +1948,11 @@ export function PlaylistsPane({
           }}
         >
           <div
-            className="rc-dialog cf-dialog bg-surface border-line border-solid border flex flex-col gap-2.5 max-w-full pb-[13px] pt-[15px] px-[17px] rounded-xl shadow-[0_20px_48px_rgba(20,18,40,.26)] w-[344px]"
+            className="rc-dialog cf-dialog bg-surface border-line border-solid border flex flex-col gap-2.5 max-w-full pb-[13px] pt-[15px] px-[17px] rounded-xl shadow-pop w-[344px]"
             role="dialog"
             aria-modal="true"
           >
-            <div className="rc-h [&_b]:text-ink [&_b]:text-[13px] [&_b]:font-bold [&_b]:tracking-[.2px] items-center flex justify-between mb-[1px]">
+            <div className="rc-h [&_b]:text-ink [&_b]:text-title [&_b]:font-bold [&_b]:tracking-[.2px] items-center flex justify-between mb-[1px]">
               <b>重命名歌单</b>
               <Tooltip content="关闭">
                 <button
@@ -1967,7 +1965,7 @@ export function PlaylistsPane({
             </div>
             <input
               ref={renamingInputRef}
-              className="bg-surface-2 border-line border-solid border text-ink h-8 placeholder:text-ink-3 px-2.5 rounded-[8px] text-[11px] w-full"
+              className="bg-surface-2 border-line border-solid border text-ink h-8 placeholder:text-ink-3 px-2.5 rounded-[8px] text-ui w-full"
               placeholder="歌单名称"
               value={renameDraft}
               onChange={(e) => setRenameDraft(e.target.value)}
@@ -1977,7 +1975,7 @@ export function PlaylistsPane({
               }}
             />
             <input
-              className="bg-surface-2 border-line border-solid border text-ink h-8 placeholder:text-ink-3 px-2.5 rounded-[8px] text-[11px] w-full"
+              className="bg-surface-2 border-line border-solid border text-ink h-8 placeholder:text-ink-3 px-2.5 rounded-[8px] text-ui w-full"
               placeholder="一句话描述（可选）"
               value={renameDesc}
               onChange={(e) => setRenameDesc(e.target.value)}
@@ -1987,13 +1985,13 @@ export function PlaylistsPane({
             />
             <div className="rc-f [&_.btn-soft]:px-[13px] [&_.btn-soft]:py-[5px] [&_.btn-solid]:px-[13px] [&_.btn-solid]:py-[5px] items-center flex gap-1.5 justify-end mt-[3px]">
               <button
-                className="btn-soft [&_.icon]:h-3 [&_.icon]:w-3 items-center bg-surface border-line border-solid border text-ink-2 flex duration-[150ms] flex-none text-[10.5px] gap-1.5 hover:bg-accent-soft hover:border-accent hover:text-accent px-3 py-[5px] rounded-[14px] transition-all"
+                className="btn-soft [&_.icon]:h-3 [&_.icon]:w-3 items-center bg-surface border-line border-solid border text-ink-2 flex duration-150 flex-none text-label gap-1.5 hover:bg-accent-soft hover:border-accent hover:text-accent px-3 py-[5px] rounded-pill transition-all"
                 onClick={() => setRenaming(null)}
               >
                 取消
               </button>
               <button
-                className="btn-solid [&_.icon]:h-3 [&_.icon]:w-3 items-center bg-accent text-white flex duration-[150ms] flex-none text-[10.5px] gap-1.5 px-3 py-[5px] rounded-[14px] transition-all disabled:opacity-40"
+                className="btn-solid [&_.icon]:h-3 [&_.icon]:w-3 items-center bg-accent text-white flex duration-150 flex-none text-label gap-1.5 px-3 py-[5px] rounded-pill transition-all disabled:opacity-40"
                 disabled={!renameDraft.trim()}
                 onClick={handleRename}
               >
@@ -2022,11 +2020,11 @@ export function PlaylistsPane({
                 }}
               >
                 <div
-                  className="rc-dialog cf-dialog bg-surface border-line border-solid border flex flex-col gap-2.5 max-w-full pb-[13px] pt-[15px] px-[17px] rounded-xl shadow-[0_20px_48px_rgba(20,18,40,.26)] w-[344px]"
+                  className="rc-dialog cf-dialog bg-surface border-line border-solid border flex flex-col gap-2.5 max-w-full pb-[13px] pt-[15px] px-[17px] rounded-xl shadow-pop w-[344px]"
                   role="dialog"
                   aria-modal="true"
                 >
-                  <div className="rc-h [&_b]:text-ink [&_b]:text-[13px] [&_b]:font-bold [&_b]:tracking-[.2px] items-center flex justify-between mb-[1px]">
+                  <div className="rc-h [&_b]:text-ink [&_b]:text-title [&_b]:font-bold [&_b]:tracking-[.2px] items-center flex justify-between mb-[1px]">
                     <b>{many ? '删除 ' + delReq.length + ' 个歌单？' : '删除歌单？'}</b>
                     <Tooltip content="关闭">
                       <button
@@ -2038,13 +2036,13 @@ export function PlaylistsPane({
                     </Tooltip>
                   </div>
 
-                  <div className="cf-song items-center bg-surface-2 flex gap-[9px] min-w-0 px-2 py-[7px] rounded-[9px]">
+                  <div className="cf-song items-center bg-surface-2 flex gap-[9px] min-w-0 px-2 py-[7px] rounded-card">
                     <span
-                      className={`cf-cv ${first ? first.grad : 'g1'} bg-[linear-gradient(135deg,#F6D365,#F9A03F)] flex-none h-8.5 rounded-[7px] shadow-[inset_0_0_0_1px_rgba(255,255,255,.16)] w-8.5${many ? ' grid place-items-center text-[13px] font-semibold text-white' : ''}`}
+                      className={`cf-cv ${first ? first.grad : 'g1'} bg-[linear-gradient(135deg,#F6D365,#F9A03F)] flex-none h-8.5 rounded-[7px] shadow-[inset_0_0_0_1px_rgba(255,255,255,.16)] w-8.5${many ? ' grid place-items-center text-title font-semibold text-white' : ''}`}
                     >
                       {many ? delReq.length : ''}
                     </span>
-                    <span className="cf-info [&_b]:text-ink [&_b]:text-[11.5px] [&_b]:font-semibold [&_b]:overflow-hidden [&_b]:text-ellipsis [&_b]:whitespace-nowrap [&_span]:text-ink-2 [&_span]:text-[9.5px] [&_span]:overflow-hidden [&_span]:text-ellipsis [&_span]:whitespace-nowrap flex flex-1 flex-col gap-[1px] min-w-0">
+                    <span className="cf-info [&_b]:text-ink [&_b]:text-[11.5px] [&_b]:font-semibold [&_b]:overflow-hidden [&_b]:text-ellipsis [&_b]:whitespace-nowrap [&_span]:text-ink-2 [&_span]:text-micro [&_span]:overflow-hidden [&_span]:text-ellipsis [&_span]:whitespace-nowrap flex flex-1 flex-col gap-[1px] min-w-0">
                       <b>{many ? '已选 ' + delReq.length + ' 个歌单' : first ? first.name : ''}</b>
                       <span>{many ? '按勾选顺序一起删掉' : first ? first.meta : ''}</span>
                     </span>
@@ -2057,13 +2055,13 @@ export function PlaylistsPane({
                   <div className="rc-f [&_.btn-soft]:px-[13px] [&_.btn-soft]:py-[5px] [&_.btn-solid]:px-[13px] [&_.btn-solid]:py-[5px] items-center flex gap-1.5 justify-end mt-[3px]">
                     <button
                       ref={plDelCancelRef}
-                      className="btn-soft [&_.icon]:h-3 [&_.icon]:w-3 items-center bg-surface border-line border-solid border text-ink-2 flex duration-[150ms] flex-none text-[10.5px] gap-1.5 hover:bg-accent-soft hover:border-accent hover:text-accent px-3 py-[5px] rounded-[14px] transition-all"
+                      className="btn-soft [&_.icon]:h-3 [&_.icon]:w-3 items-center bg-surface border-line border-solid border text-ink-2 flex duration-150 flex-none text-label gap-1.5 hover:bg-accent-soft hover:border-accent hover:text-accent px-3 py-[5px] rounded-pill transition-all"
                       onClick={() => setDelReq(null)}
                     >
                       取消
                     </button>
                     <button
-                      className="btn-solid cf-ok [&_.icon]:h-3 [&_.icon]:w-3 items-center bg-[#C8625C] border-transparent border-solid border text-white flex duration-[150ms] flex-none text-[10.5px] gap-1.5 hover:brightness-[1.07] px-3 py-[5px] rounded-[14px] shadow-[0_2px_6px_rgba(200,98,92,.3)] transition-all"
+                      className="btn-solid cf-ok [&_.icon]:h-3 [&_.icon]:w-3 items-center bg-[#C8625C] border-transparent border-solid border text-white flex duration-150 flex-none text-label gap-1.5 hover:brightness-[1.07] px-3 py-[5px] rounded-pill shadow-[0_2px_6px_rgba(200,98,92,.3)] transition-all"
                       onClick={() => doDeletePl(delReq)}
                     >
                       删除
@@ -2401,8 +2399,8 @@ export function LikedPane({ active = true }: { active?: boolean }) {
                 key={a.text}
                 className={
                   a.solid
-                    ? 'btn-solid [&_.icon]:h-3 [&_.icon]:w-3 items-center bg-accent border-transparent border-solid border text-white flex duration-[150ms] flex-none text-[10.5px] gap-1.5 hover:brightness-[1.07] px-3 py-[5px] rounded-[14px] shadow-[0_2px_6px_rgba(127,119,221,.3)] transition-all'
-                    : 'btn-soft [&_.icon]:h-3 [&_.icon]:w-3 items-center bg-surface border-line border-solid border text-ink-2 flex duration-[150ms] flex-none text-[10.5px] gap-1.5 hover:bg-accent-soft hover:border-accent hover:text-accent px-3 py-[5px] rounded-[14px] transition-all'
+                    ? 'btn-solid [&_.icon]:h-3 [&_.icon]:w-3 items-center bg-accent border-transparent border-solid border text-white flex duration-150 flex-none text-label gap-1.5 hover:brightness-[1.07] px-3 py-[5px] rounded-pill shadow-accent transition-all'
+                    : 'btn-soft [&_.icon]:h-3 [&_.icon]:w-3 items-center bg-surface border-line border-solid border text-ink-2 flex duration-150 flex-none text-label gap-1.5 hover:bg-accent-soft hover:border-accent hover:text-accent px-3 py-[5px] rounded-pill transition-all'
                 }
                 onClick={
                   a.text === '添加电台'
@@ -2719,11 +2717,11 @@ export function LikedPane({ active = true }: { active?: boolean }) {
           }}
         >
           <div
-            className="rc-dialog cf-dialog bg-surface border-line border-solid border flex flex-col gap-2.5 max-w-full pb-[13px] pt-[15px] px-[17px] rounded-xl shadow-[0_20px_48px_rgba(20,18,40,.26)] w-[344px]"
+            className="rc-dialog cf-dialog bg-surface border-line border-solid border flex flex-col gap-2.5 max-w-full pb-[13px] pt-[15px] px-[17px] rounded-xl shadow-pop w-[344px]"
             role="dialog"
             aria-modal="true"
           >
-            <div className="rc-h [&_b]:text-ink [&_b]:text-[13px] [&_b]:font-bold [&_b]:tracking-[.2px] items-center flex justify-between mb-[1px]">
+            <div className="rc-h [&_b]:text-ink [&_b]:text-title [&_b]:font-bold [&_b]:tracking-[.2px] items-center flex justify-between mb-[1px]">
               <b>移除这首歌？</b>
               <Tooltip content="关闭">
                 <button
@@ -2735,11 +2733,11 @@ export function LikedPane({ active = true }: { active?: boolean }) {
               </Tooltip>
             </div>
 
-            <div className="cf-song items-center bg-surface-2 flex gap-[9px] min-w-0 px-2 py-[7px] rounded-[9px]">
+            <div className="cf-song items-center bg-surface-2 flex gap-[9px] min-w-0 px-2 py-[7px] rounded-card">
               <span
                 className={`cf-cv ${delSong.cv || 'g1'} bg-[linear-gradient(135deg,#F6D365,#F9A03F)] flex-none h-8.5 rounded-[7px] shadow-[inset_0_0_0_1px_rgba(255,255,255,.16)] w-8.5`}
               ></span>
-              <span className="cf-info [&_.cf-path]:text-ink-3 [&_.cf-path]:text-[9px] [&_b]:text-ink [&_b]:text-[11.5px] [&_b]:font-semibold [&_b]:overflow-hidden [&_b]:text-ellipsis [&_b]:whitespace-nowrap [&_span]:text-ink-2 [&_span]:text-[9.5px] [&_span]:overflow-hidden [&_span]:text-ellipsis [&_span]:whitespace-nowrap flex flex-1 flex-col gap-[1px] min-w-0">
+              <span className="cf-info [&_.cf-path]:text-ink-3 [&_.cf-path]:text-[9px] [&_b]:text-ink [&_b]:text-[11.5px] [&_b]:font-semibold [&_b]:overflow-hidden [&_b]:text-ellipsis [&_b]:whitespace-nowrap [&_span]:text-ink-2 [&_span]:text-micro [&_span]:overflow-hidden [&_span]:text-ellipsis [&_span]:whitespace-nowrap flex flex-1 flex-col gap-[1px] min-w-0">
                 <b>{delSong.t}</b>
                 <span>
                   {delSong.r}
@@ -2757,16 +2755,14 @@ export function LikedPane({ active = true }: { active?: boolean }) {
 
             {delWipeable ? (
               <div
-                className="cf-opt [&_.rc-hint]:text-[9px] [&_.rc-l]:text-ink [&_.rc-l]:text-[10.5px] [&_.rc-rowline]:gap-[9px] bg-surface-2 border-line border-solid border cursor-pointer flex flex-col gap-[5px] px-[9px] py-2 rounded-lg"
+                className="cf-opt [&_.rc-hint]:text-[9px] [&_.rc-l]:text-ink [&_.rc-l]:text-label [&_.rc-rowline]:gap-[9px] bg-surface-2 border-line border-solid border cursor-pointer flex flex-col gap-[5px] px-[9px] py-2 rounded-lg"
                 onClick={() => setWipe((v) => !v)}
               >
                 <div className="rc-rowline [&_.switch]:border-0 [&_.switch]:cursor-pointer [&_.switch]:flex-none [&_.switch]:p-0 items-center flex gap-2.5 justify-between">
-                  <span className="rc-l text-ink-2 text-[10.5px] font-semibold">
-                    同时删除本地文件
-                  </span>
+                  <span className="rc-l text-ink-2 text-label font-semibold">同时删除本地文件</span>
                   <Tooltip content="连服务器硬盘上的文件一起删掉">
                     <button
-                      className={`switch [&.on::after]:left-[13px] [&.on]:bg-accent after:bg-white after:content-[''] after:duration-[150ms] after:h-[11px] after:left-0.5 after:absolute after:rounded-full after:top-0.5 after:transition-all after:w-[11px] bg-line duration-[150ms] flex-none h-[15px] relative rounded-[9px] transition-all w-6.5${wipe ? ' on' : ''}`}
+                      className={`switch [&.on::after]:left-[13px] [&.on]:bg-accent after:bg-white after:content-[''] after:duration-150 after:h-[11px] after:left-0.5 after:absolute after:rounded-full after:top-0.5 after:transition-all after:w-[11px] bg-line duration-150 flex-none h-[15px] relative rounded-card transition-all w-6.5${wipe ? ' on' : ''}`}
                       role="switch"
                       aria-checked={wipe ? 'true' : 'false'}
                       onClick={(e) => {
@@ -2776,7 +2772,7 @@ export function LikedPane({ active = true }: { active?: boolean }) {
                     ></button>
                   </Tooltip>
                 </div>
-                <div className="rc-hint [&.err]:text-[#C8625C] text-ink-3 text-[9.5px] leading-[1.45]">
+                <div className="rc-hint [&.err]:text-[#C8625C] text-ink-3 text-micro leading-[1.45]">
                   文件存放在服务器本机，开启后连文件一起删掉，无法恢复
                 </div>
               </div>
@@ -2785,13 +2781,13 @@ export function LikedPane({ active = true }: { active?: boolean }) {
             <div className="rc-f [&_.btn-soft]:px-[13px] [&_.btn-soft]:py-[5px] [&_.btn-solid.is-off]:pointer-events-auto [&_.btn-solid]:px-[13px] [&_.btn-solid]:py-[5px] items-center flex gap-1.5 justify-end mt-[3px]">
               <button
                 ref={delCancelRef}
-                className="btn-soft [&_.icon]:h-3 [&_.icon]:w-3 items-center bg-surface border-line border-solid border text-ink-2 flex duration-[150ms] flex-none text-[10.5px] gap-1.5 hover:bg-accent-soft hover:border-accent hover:text-accent px-3 py-[5px] rounded-[14px] transition-all"
+                className="btn-soft [&_.icon]:h-3 [&_.icon]:w-3 items-center bg-surface border-line border-solid border text-ink-2 flex duration-150 flex-none text-label gap-1.5 hover:bg-accent-soft hover:border-accent hover:text-accent px-3 py-[5px] rounded-pill transition-all"
                 onClick={() => setDelCtx(null)}
               >
                 取消
               </button>
               <button
-                className="btn-solid cf-ok [&.is-off]:opacity-42 [&.is-off]:pointer-events-none [&.is-off]:shadow-[none] [&_.icon]:h-3 [&_.icon]:w-3 items-center bg-[#C8625C] border-transparent border-solid border text-white flex duration-[150ms] flex-none text-[10.5px] gap-1.5 hover:brightness-[1.07] px-3 py-[5px] rounded-[14px] shadow-[0_2px_6px_rgba(200,98,92,.3)] transition-all"
+                className="btn-solid cf-ok [&.is-off]:opacity-42 [&.is-off]:pointer-events-none [&.is-off]:shadow-[none] [&_.icon]:h-3 [&_.icon]:w-3 items-center bg-[#C8625C] border-transparent border-solid border text-white flex duration-150 flex-none text-label gap-1.5 hover:brightness-[1.07] px-3 py-[5px] rounded-pill shadow-[0_2px_6px_rgba(200,98,92,.3)] transition-all"
                 onClick={() => {
                   const id = delSong.id
                   const w = wipe && delWipeable
@@ -3001,7 +2997,7 @@ export function RecentPane({ active = true }: { active?: boolean }) {
               </button>
             </Tooltip>
             <button
-              className="btn-soft [&_.icon]:h-3 [&_.icon]:w-3 items-center bg-surface border-line border-solid border text-ink-2 flex duration-[150ms] flex-none text-[10.5px] gap-1.5 hover:bg-accent-soft hover:border-accent hover:text-accent px-3 py-[5px] rounded-[14px] transition-all"
+              className="btn-soft [&_.icon]:h-3 [&_.icon]:w-3 items-center bg-surface border-line border-solid border text-ink-2 flex duration-150 flex-none text-label gap-1.5 hover:bg-accent-soft hover:border-accent hover:text-accent px-3 py-[5px] rounded-pill transition-all"
               onClick={clearRecent}
             >
               清空记录
@@ -3010,7 +3006,7 @@ export function RecentPane({ active = true }: { active?: boolean }) {
         </div>
         <div className="lib-body flex grow shrink-0 flex-col">
           {empty ? (
-            <div className="lib-empty [&_.icon]:h-7 [&_.icon]:opacity-42 [&_.icon]:w-7 [&_b]:text-ink-2 [&_b]:text-[12px] [&_b]:font-semibold [&_span]:text-ink-3 [&_span]:text-[10px] items-center text-ink-3 flex flex-1 flex-col gap-[7px] justify-center">
+            <div className="lib-empty [&_.icon]:h-7 [&_.icon]:opacity-42 [&_.icon]:w-7 [&_b]:text-ink-2 [&_b]:text-body [&_b]:font-semibold [&_span]:text-ink-3 [&_span]:text-[10px] items-center text-ink-3 flex flex-1 flex-col gap-[7px] justify-center">
               <Icon name="i-clock" />
               <b>还没有播放记录</b>
               <span>听过的歌会自动出现在这里，只保留最近 7 天</span>

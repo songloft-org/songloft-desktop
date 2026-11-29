@@ -27,13 +27,13 @@ import { usePlayer } from '@/state/usePlayer'
 import type { Track } from '@/lib/data'
 
 const ICON_BTN =
-  'icon-btn [&_.icon]:h-[15px] [&_.icon]:w-[15px] text-ink-2 grid duration-[150ms] h-6.5 hover:bg-surface-2 hover:text-ink place-items-center rounded-md transition-all w-6.5'
+  'icon-btn [&_.icon]:h-[15px] [&_.icon]:w-[15px] text-ink-2 grid duration-150 h-6.5 hover:bg-surface-2 hover:text-ink place-items-center rounded-md transition-all w-6.5'
 
 /** 「收起大屏」：左上角与左下角（收藏左侧）两处共用同一份外观 ——
     尺寸 / 悬停底 / 命中区（base.css 里 .exit-big::after 纵向扩到 40px）完全一致，
     位置不同、动作相同（退场动画 → onBack）。 */
 const EXIT_BTN =
-  'exit-big [&_.icon]:h-3.5 [&_.icon]:w-3.5 text-ink-3 grid duration-[150ms] h-6.5 hover:bg-[rgba(127,119,221,.1)] hover:text-accent place-items-center rounded-md transition-all w-6.5'
+  'exit-big [&_.icon]:h-3.5 [&_.icon]:w-3.5 text-ink-3 grid duration-150 h-6.5 hover:bg-[rgba(127,119,221,.1)] hover:text-accent place-items-center rounded-md transition-all w-6.5'
 
 /** 无障碍：系统开了「减少动态效果」时，退场与歌词滚动同步退化为即时完成 */
 const reducedMotion = (): boolean =>
@@ -48,7 +48,7 @@ const LYRIC_PILL =
 
 /** 译 / 音文字开关共用外观；选中态的后置类（bg/text/border）盖在它之上 */
 const LYRIC_TOGGLE =
-  'rounded-full border border-transparent min-w-6 px-2 py-0.5 text-center text-[11px] leading-4 font-medium transition-colors'
+  'rounded-full border border-transparent min-w-6 px-2 py-0.5 text-center text-ui leading-4 font-medium transition-colors'
 
 /** 滑动切歌阈值：横向位移超过它且横向主导（盖过纵向）才算一次滑动 */
 const SWIPE_MIN = 60
@@ -1067,7 +1067,7 @@ export function BigScreen({
                         <span className="text-ink-2 text-[clamp(14px,1.78vw,22px)] opacity-80">
                           暂无歌词
                         </span>
-                        <span className="text-ink-3 text-[12px]">当前曲目暂未提供歌词</span>
+                        <span className="text-ink-3 text-body">当前曲目暂未提供歌词</span>
                       </div>
                     )}
                     {lyricLines.length > 0 ? (
@@ -1077,7 +1077,7 @@ export function BigScreen({
                   {showBackToCurrent ? (
                     <button
                       type="button"
-                      className={`${LYRIC_PILL} hover:text-accent absolute bottom-1 right-1 z-2 flex items-center gap-1 px-2.5 py-1 text-[10.5px] transition-colors`}
+                      className={`${LYRIC_PILL} hover:text-accent absolute bottom-1 right-1 z-2 flex items-center gap-1 px-2.5 py-1 text-label transition-colors`}
                       onPointerDown={(e) => e.stopPropagation()}
                       onClick={backToCurrent}
                     >
@@ -1184,7 +1184,7 @@ export function BigScreen({
             <div className="ctrl-right items-end flex flex-col gap-[3px]">
               {/* 时间行：已播 b 加粗 ink-2；总时长 2026-11-28 用户定稿从 ink-3 提到 ink-2 ——
                   弱灰在深色背景（封面/环境）上几乎看不清 */}
-              <div className="time [&_b]:text-ink-2 [&_b]:font-semibold text-ink-2 text-[12px] tabular-nums whitespace-nowrap">
+              <div className="time [&_b]:text-ink-2 [&_b]:font-semibold text-ink-2 text-body tabular-nums whitespace-nowrap">
                 <b>{formatDuration(position)}</b> / {formatDuration(duration)}
               </div>
               <div className="ctrl-right-actions items-center flex gap-1">

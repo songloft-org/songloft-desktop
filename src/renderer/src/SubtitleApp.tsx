@@ -466,7 +466,7 @@ export function SubtitleApp() {
           标题栏藏起后边框一并淡出（borderColor 切透明 + 250ms 渐变，见 base.css）
           —— 否则全透的标题栏虽不可见、卡片轮廓还在它外面围一圈空框。 */}
       <div
-        className="subtitle-card relative flex select-none flex-col overflow-hidden rounded-[10px] border"
+        className="subtitle-card relative flex select-none flex-col overflow-hidden rounded-menu border"
         style={{
           borderColor: titlebarHidden ? 'transparent' : 'rgba(var(--lyr-brd-rgb), 0.08)'
         }}
@@ -667,7 +667,7 @@ export function SubtitleApp() {
       {settingsOpen ? (
         <div
           ref={menuRef}
-          className={`subtitle-menu rounded-[10px] border shadow-lg${menuCap != null ? ' overflow-y-auto overflow-x-hidden' : ' overflow-hidden'}`}
+          className={`subtitle-menu rounded-menu border shadow-lg${menuCap != null ? ' overflow-y-auto overflow-x-hidden' : ' overflow-hidden'}`}
           style={{
             marginLeft: menuPos.left,
             marginTop: menuPos.top,
@@ -762,7 +762,7 @@ function LyricLine(props: {
    圆角 5px、hover 变主题色。字幕菜单里的控件逐像素对齐设置页，不再用菜单自己的
    accent-soft 实心块旧样式。 */
 const SEGMENT =
-  '[&_button.active]:bg-surface [&_button.active]:text-accent [&_button.active]:font-semibold [&_button.active]:shadow-[0_1px_3px_rgba(0,0,0,.08)] [&_button:not(.active):hover]:text-accent [&_button]:text-ink-3 [&_button]:text-[11px] [&_button]:px-2.5 [&_button]:py-[3px] [&_button]:rounded-[5px] [&_button]:whitespace-nowrap [&_button]:cursor-pointer items-center bg-surface-2 border-line border-solid border flex gap-0.5 p-0.5 rounded-[7px]'
+  '[&_button.active]:bg-surface [&_button.active]:text-accent [&_button.active]:font-semibold [&_button.active]:shadow-[0_1px_3px_rgba(0,0,0,.08)] [&_button:not(.active):hover]:text-accent [&_button]:text-ink-3 [&_button]:text-ui [&_button]:px-2.5 [&_button]:py-[3px] [&_button]:rounded-[5px] [&_button]:whitespace-nowrap [&_button]:cursor-pointer items-center bg-surface-2 border-line border-solid border flex gap-0.5 p-0.5 rounded-[7px]'
 
 /** 「跟随主题 / 自定义」一行：两档切换 + 自定义时的拾色器 */
 function FollowRow(props: {
@@ -775,7 +775,7 @@ function FollowRow(props: {
   const { label, follow, color, onFollow, onColor } = props
   return (
     <div className="mb-3.5 flex items-center justify-between">
-      <span className="text-[11px] text-ink-2">{label}</span>
+      <span className="text-ui text-ink-2">{label}</span>
       <div className="flex items-center gap-2">
         <div className={SEGMENT} role="group">
           <button className={follow ? 'active' : ''} onClick={() => onFollow(true)}>
@@ -818,10 +818,10 @@ function SubtitleSettings(props: {
 
   return (
     <div className="p-4">
-      <h4 className="mb-3.5 text-[12px] text-ink">字幕设置</h4>
+      <h4 className="mb-3.5 text-body text-ink">字幕设置</h4>
 
       <div className="mb-3.5 flex items-center justify-between">
-        <span className="text-[11px] text-ink-2">字号</span>
+        <span className="text-ui text-ink-2">字号</span>
         <div className="flex flex-1 items-center justify-end gap-2">
           <input
             type="range"
@@ -839,7 +839,7 @@ function SubtitleSettings(props: {
           分段开关与下面两档颜色的「跟随主题 / 自定义」同一套（SEGMENT，即设置页
           「主题模式」那套轨道 / 滑块样式）。 */}
       <div className="mb-3.5 flex items-center justify-between">
-        <span className="text-[11px] text-ink-2">显示行数</span>
+        <span className="text-ui text-ink-2">显示行数</span>
         <div className={SEGMENT} role="group" aria-label="显示行数">
           {[1, 2, 3].map((n) => (
             <button
@@ -857,7 +857,7 @@ function SubtitleSettings(props: {
       </div>
 
       <div className="mb-3.5 flex items-center justify-between">
-        <span className="text-[11px] text-ink-2">背景透明度</span>
+        <span className="text-ui text-ink-2">背景透明度</span>
         <div className="flex flex-1 items-center justify-end gap-2">
           <input
             type="range"
@@ -888,7 +888,7 @@ function SubtitleSettings(props: {
 
       {/* 进度微调：亮起跟不上 / 抢跑了就 ±0.5s 地挪，直到跟得上嘴。点数值一键归零。 */}
       <div className="mb-0 flex items-center justify-between">
-        <span className="text-[11px] text-ink-2">进度微调</span>
+        <span className="text-ui text-ink-2">进度微调</span>
         <div className="flex items-center gap-1.5">
           <button
             className="grid h-5.5 w-5.5 cursor-pointer place-items-center rounded-[5px] border border-solid border-line bg-surface-2 text-ink-2 hover:border-accent hover:text-accent"

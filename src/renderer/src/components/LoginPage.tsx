@@ -58,14 +58,14 @@ const FIELD_INPUT =
 
 const FIELD_LABEL = 'text-[12.5px] font-medium text-ink-2'
 /** 字段标签的英文注脚（Server URL / Username / Password） */
-const FIELD_LABEL_EN = 'text-[11px] font-normal text-ink-3'
+const FIELD_LABEL_EN = 'text-ui font-normal text-ink-3'
 const FIELD_HINT = 'text-[11.5px] text-ink-3 leading-[1.6]'
 /** label 行右侧的文字动作（测试连接） */
 const BTN_LINK =
-  'text-[12px] text-accent bg-transparent border-0 cursor-pointer flex flex-none items-center gap-1 p-0 hover:brightness-[1.1] transition-all disabled:cursor-default disabled:opacity-60'
+  'text-body text-accent bg-transparent border-0 cursor-pointer flex flex-none items-center gap-1 p-0 hover:brightness-[1.1] transition-all disabled:cursor-default disabled:opacity-60'
 /** 登录主钮：全宽大钮（新设计稿口径） */
 const BTN_PRIMARY =
-  'bg-accent border-0 cursor-pointer duration-[150ms] h-9 hover:brightness-[1.07] items-center disabled:cursor-default disabled:opacity-60 text-white inline-flex justify-center text-[13px] gap-1.5 px-4 rounded-[10px] shadow-[0_2px_6px_rgba(127,119,221,.3)] transition-all w-full'
+  'bg-accent border-0 cursor-pointer duration-150 h-9 hover:brightness-[1.07] items-center disabled:cursor-default disabled:opacity-60 text-white inline-flex justify-center text-title gap-1.5 px-4 rounded-menu shadow-accent transition-all w-full'
 /** 触发器/面板里的备注名 pill（浅 accent 底） */
 const SEL_PILL =
   'bg-accent-soft flex-none max-w-[120px] px-1.5 py-[2px] rounded text-[10px] text-accent truncate'
@@ -253,10 +253,10 @@ function ServerSelect({
           >
             {servers.length > 0 ? (
               <div className="flex flex-none items-center justify-between px-2 pb-0.5 pt-1">
-                <span className="text-[11px] font-medium text-ink-2">已保存的登录</span>
+                <span className="text-ui font-medium text-ink-2">已保存的登录</span>
                 <button
                   type="button"
-                  className="bg-transparent border-0 cursor-pointer flex flex-none items-center gap-0.5 p-0 text-[10.5px] text-ink-3 transition-none hover:text-ink-2"
+                  className="bg-transparent border-0 cursor-pointer flex flex-none items-center gap-0.5 p-0 text-label text-ink-3 transition-none hover:text-ink-2"
                   onClick={() => setOpen(false)}
                 >
                   {servers.length}
@@ -275,7 +275,7 @@ function ServerSelect({
                   onMouseEnter={() => setHi(i)}
                 >
                   {/* 备注名首字母的圆头像（accent 底白字） */}
-                  <span className="bg-accent flex h-7 w-7 flex-none items-center justify-center rounded-full text-[11px] font-semibold text-white">
+                  <span className="bg-accent flex h-7 w-7 flex-none items-center justify-center rounded-full text-ui font-semibold text-white">
                     {(server.name || '?').charAt(0).toUpperCase()}
                   </span>
                   <button
@@ -292,7 +292,7 @@ function ServerSelect({
                     <span className="flex w-full items-center min-w-0 text-[12.5px] text-ink">
                       <span className="min-w-0 truncate">{server.name}</span>
                     </span>
-                    <span className="w-full truncate text-[11px] text-ink-3">
+                    <span className="w-full truncate text-ui text-ink-3">
                       {account ? `${account} · ${server.url}` : server.url}
                     </span>
                   </button>
@@ -321,7 +321,7 @@ function ServerSelect({
               role="option"
               aria-selected={!cur}
               disabled={busy}
-              className={`border-0 bg-transparent cursor-pointer disabled:cursor-default disabled:opacity-60 flex w-full flex-none gap-1.5 items-center justify-center px-2 py-2 text-[12px] text-accent transition-none${manualIdx === hi ? ' bg-surface-2' : ''}`}
+              className={`border-0 bg-transparent cursor-pointer disabled:cursor-default disabled:opacity-60 flex w-full flex-none gap-1.5 items-center justify-center px-2 py-2 text-body text-accent transition-none${manualIdx === hi ? ' bg-surface-2' : ''}`}
               onMouseEnter={() => setHi(manualIdx)}
               onClick={() => {
                 onManual()
@@ -638,7 +638,7 @@ export function LoginPage() {
           className="flex flex-col gap-3.5 mb-auto ml-auto mr-auto mt-auto w-[min(390px,100%)] rounded-xl border-line border border-solid bg-surface p-7 shadow-[var(--shadow)]"
           onSubmit={handleSubmit}
         >
-          <h2 className="font-semibold m-0 text-[21px] text-ink tracking-[-0.02em]">
+          <h2 className="font-semibold m-0 text-display text-ink tracking-[-0.02em]">
             连接到服务器
           </h2>
           <div className="mb-1 mt-[-6px] text-[12.5px] text-ink-3">
@@ -796,7 +796,7 @@ export function LoginPage() {
           {/* TLS 卡片：开启态整卡转暖黄 + 「不校验」徽标 + 描述切换。
               Switch 沿用全局 .switch 类，on 色按设计稿用内联覆写成黄 */}
           <div
-            className={`flex items-center gap-3 rounded-lg border border-solid px-3 py-2.5 transition-colors duration-[150ms] ${
+            className={`flex items-center gap-3 rounded-lg border border-solid px-3 py-2.5 transition-colors duration-150 ${
               tlsOn
                 ? 'border-[rgba(214,158,46,.45)] bg-[rgba(255,193,7,.08)]'
                 : 'border-line bg-surface-2'
@@ -818,7 +818,7 @@ export function LoginPage() {
                   </span>
                 ) : null}
               </div>
-              <div className="mt-[2px] text-[11px] leading-[1.5] text-ink-3">
+              <div className="mt-[2px] text-ui leading-[1.5] text-ink-3">
                 {tlsOn
                   ? '已跳过证书校验，可连接自签名或过期服务端'
                   : '自签名 / 过期证书也可登录，仅限内网使用'}

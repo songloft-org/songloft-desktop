@@ -81,7 +81,7 @@ const MODE_OPTS = [
 
 // 与标题栏「音乐/扩展」形态切换 segment 同款（WinTopBar/ExtendedMode 的 .segment 类串）
 const MODE_SEG =
-  '[&_button.active]:bg-surface [&_button.active]:text-accent [&_button.active]:font-semibold [&_button.active]:shadow-[0_1px_3px_rgba(0,0,0,.08)] [&_button:not(.active):hover]:text-accent [&_button]:text-ink-3 [&_button]:text-[11px] [&_button]:px-2.5 [&_button]:py-[3px] [&_button]:rounded-[5px] [&_button]:whitespace-nowrap [&_button]:cursor-pointer items-center bg-surface-2 border-line border-solid border flex gap-0.5 p-0.5 rounded-[7px]'
+  '[&_button.active]:bg-surface [&_button.active]:text-accent [&_button.active]:font-semibold [&_button.active]:shadow-[0_1px_3px_rgba(0,0,0,.08)] [&_button:not(.active):hover]:text-accent [&_button]:text-ink-3 [&_button]:text-ui [&_button]:px-2.5 [&_button]:py-[3px] [&_button]:rounded-[5px] [&_button]:whitespace-nowrap [&_button]:cursor-pointer items-center bg-surface-2 border-line border-solid border flex gap-0.5 p-0.5 rounded-[7px]'
 
 /** 读当前生效的主题 token 色（<html> 上的皮肤块 / inline 值），带皮肤与明暗语义；取不到回落空串 */
 function cssVar(name: string): string {
@@ -480,7 +480,7 @@ function DuplicatesModal({ result, onClose }: { result: DuplicatesResult; onClos
                             <span className="text-ink-3"> — {song.artist}</span>
                           ) : null}
                         </div>
-                        <div className="truncate text-[11px] text-ink-3">
+                        <div className="truncate text-ui text-ink-3">
                           {song.format ? song.format.toUpperCase() : '?'} ·{' '}
                           {Math.round(song.bit_rate / 1000)}kbps · {formatBytes(song.file_size)} ·{' '}
                           {song.file_path}
@@ -578,13 +578,13 @@ function FailedFingerprintsModal({
                     {item.title}
                     {item.artist ? <span className="text-ink-3"> — {item.artist}</span> : null}
                   </div>
-                  <div className="mt-[3px] truncate text-[11px] leading-[1.5] text-ink-3">
+                  <div className="mt-[3px] truncate text-ui leading-[1.5] text-ink-3">
                     {item.file_path}
                     {item.attempted_at > 0
                       ? ` · ${formatRelative(unixSecondsToIso(item.attempted_at))}`
                       : ''}
                   </div>
-                  <div className="mt-[3px] text-danger truncate text-[11px] leading-[1.5]">
+                  <div className="mt-[3px] text-danger truncate text-ui leading-[1.5]">
                     {item.error || '未知原因'}
                   </div>
                 </div>
@@ -627,7 +627,7 @@ function isInstallerFile(name: string): boolean {
 /** 弹窗里共用的「标题 + 值」统计行 */
 function StatRow({ label, value }: { label: string; value: ReactNode }) {
   return (
-    <div className="flex justify-between gap-3 border-b border-line py-1 text-[12px] text-ink-2 last:border-b-0">
+    <div className="flex justify-between gap-3 border-b border-line py-1 text-body text-ink-2 last:border-b-0">
       <span className="flex-none">{label}</span>
       <span className="min-w-0 truncate text-right text-ink">{value}</span>
     </div>
@@ -749,7 +749,7 @@ function ClientUpdateModal({
               <i style={{ width: `${percent ?? 0}%` }} />
             </div>
             <div className="mt-1.5 flex items-center justify-between gap-3">
-              <span className="text-[11px] text-ink-3">
+              <span className="text-ui text-ink-3">
                 {percent !== null ? `${percent}% · ` : ''}
                 {formatBytes(progress?.received ?? 0)}
                 {progress && progress.total > 0 ? ` / ${formatBytes(progress.total)}` : ''}
@@ -2055,12 +2055,12 @@ export function SettingsPane({
           左导航不滚、右栏内部滚动（.set-main 规则见 theme.css）。
           登录状态已移到顶栏头像菜单（WinTopBar），页头只剩标题 */}
       <div className="set-head flex flex-none items-center">
-        <div className="text-ink text-[16px] font-bold tracking-[.2px]">设置</div>
+        <div className="text-ink text-head font-bold tracking-[.2px]">设置</div>
       </div>
       <div id="page-settings" className="set-page relative flex flex-1">
         {/* 轻量导航：不再复刻播放器侧边栏的底色和边框（那根是它的），只在右栏画分隔线；
             主项 11px/中粗 + 图标，子项 10px/常规 + 树形引导线，层级一眼可分 */}
-        <div className="set-nav [&_.n.sub]:font-normal [&_.n.sub]:text-[10px] [&_.n.sub]:text-ink-2 [&_.n.active]:bg-accent-soft [&_.n.active]:text-accent [&_.n.active]:font-semibold [&_.n:not(.active):hover]:bg-surface-2 [&_.n:not(.active):hover]:text-ink [&_.n]:font-medium [&_.n]:transition-colors [&_.n]:duration-[120ms] [&_.n]:items-center [&_.n]:text-ink [&_.n]:flex [&_.n]:text-[11px] [&_.n]:gap-2 [&_.n]:px-2.5 [&_.n]:py-[7px] [&_.n]:rounded-md [&_.n_.icon]:h-3.5 [&_.n_.icon]:w-3.5 flex flex-col flex-none pr-2 sticky top-0 self-start w-[124px]">
+        <div className="set-nav [&_.n.sub]:font-normal [&_.n.sub]:text-[10px] [&_.n.sub]:text-ink-2 [&_.n.active]:bg-accent-soft [&_.n.active]:text-accent [&_.n.active]:font-semibold [&_.n:not(.active):hover]:bg-surface-2 [&_.n:not(.active):hover]:text-ink [&_.n]:font-medium [&_.n]:transition-colors [&_.n]:duration-[120ms] [&_.n]:items-center [&_.n]:text-ink [&_.n]:flex [&_.n]:text-ui [&_.n]:gap-2 [&_.n]:px-2.5 [&_.n]:py-[7px] [&_.n]:rounded-md [&_.n_.icon]:h-3.5 [&_.n_.icon]:w-3.5 flex flex-col flex-none pr-2 sticky top-0 self-start w-[124px]">
           {/* 子锚点变多后导航可能超高：锚点列表自己滚（细滚动条） */}
           <nav
             className="mt-1 flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto [scrollbar-width:thin]"
@@ -3570,7 +3570,7 @@ export function SettingsPane({
                   {/* 验证结论：可用给绿字（含是否新建了目录、磁盘余量），不可用给后端的原因 */}
                   {cacheCheck ? (
                     <p
-                      className={`m-0 text-[12px] leading-[1.5] ${
+                      className={`m-0 text-body leading-[1.5] ${
                         cacheCheck.valid ? 'text-[#35c88c]' : 'text-danger'
                       }`}
                     >

@@ -10,10 +10,10 @@ import { Icon } from './ui/Icon'
 import { Tooltip } from './ui/Tooltip'
 
 const NAV =
-  '[&.active]:bg-accent-soft [&.active]:text-accent [&.active]:font-semibold [&:hover:not(.active)]:bg-[rgba(127,119,221,.07)] [&:hover:not(.active)]:text-ink [&_.icon]:h-[15px] [&_.icon]:w-[15px] cursor-pointer items-center text-ink-2 flex duration-[120ms] flex-none text-[11px] gap-[9px] px-[9px] py-[7px] rounded-md transition-all'
+  '[&.active]:bg-accent-soft [&.active]:text-accent [&.active]:font-semibold [&:hover:not(.active)]:bg-[rgba(127,119,221,.07)] [&:hover:not(.active)]:text-ink [&_.icon]:h-[15px] [&_.icon]:w-[15px] cursor-pointer items-center text-ink-2 flex duration-[120ms] flex-none text-ui gap-[9px] px-[9px] py-[7px] rounded-md transition-all'
 
 const PLAYLIST_ITEM =
-  '[&_.swatch]:flex-none [&_.swatch]:h-3.5 [&_.swatch]:rounded-[3px] [&_.swatch]:w-3.5 cursor-pointer items-center text-ink-2 flex duration-[120ms] flex-none text-[11px] gap-2 hover:bg-[rgba(127,119,221,.07)] hover:text-ink px-[9px] py-1.5 rounded-md transition-all whitespace-nowrap'
+  '[&_.swatch]:flex-none [&_.swatch]:h-3.5 [&_.swatch]:rounded-[3px] [&_.swatch]:w-3.5 cursor-pointer items-center text-ink-2 flex duration-[120ms] flex-none text-ui gap-2 hover:bg-[rgba(127,119,221,.07)] hover:text-ink px-[9px] py-1.5 rounded-md transition-all whitespace-nowrap'
 
 export function Sidebar({
   active,

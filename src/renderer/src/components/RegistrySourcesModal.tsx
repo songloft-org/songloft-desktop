@@ -133,13 +133,13 @@ export function RegistrySourcesModal({
       {/* 本体 overflow-hidden 不滚：可滚的只有中段 .rsm-body（见 theme.css 注释），
           页头 / 添加行 / 按钮组固定常显 */}
       <div
-        className="exd-dialog rsm-dialog bg-surface border-line border-solid border flex flex-col gap-2.5 max-h-full max-w-full overflow-hidden pb-[13px] pt-[15px] px-[17px] rounded-xl shadow-[0_20px_48px_rgba(20,18,40,.26)] w-[537px]"
+        className="exd-dialog rsm-dialog bg-surface border-line border-solid border flex flex-col gap-2.5 max-h-full max-w-full overflow-hidden pb-[13px] pt-[15px] px-[17px] rounded-xl shadow-pop w-[537px]"
         role="dialog"
         aria-modal="true"
         aria-labelledby="rsm-title"
       >
         <div className="flex flex-none items-center gap-2 mb-[1px]">
-          <b id="rsm-title" className="flex-1 text-[13px] font-bold text-ink tracking-[.2px]">
+          <b id="rsm-title" className="flex-1 text-title font-bold text-ink tracking-[.2px]">
             管理订阅源
           </b>
           <Tooltip content="关闭">

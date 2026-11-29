@@ -22,6 +22,42 @@
   --color-danger: #c8625c;
   --color-danger-strong: #c24a42;
 
+  /* ---- 字号（8 档）----
+     界面是 11px 级的密集排版，内置的 text-xs(12)/sm(14) 用不上，于是此前散着
+     20 种 `text-[Npx]` 任意值（10.5px 一处就 73 个）。这几档是**原值**，所以把旧写法
+     换成令牌是零视觉变化；后续才会把 8.5/9/9.8/10 这类近邻值并进来。
+        micro 9.5   行内次字、标签、表头
+        label 10.5  界面正文（用得最多）
+        ui    11    列表主字
+        body  12    页面级正文 / 面板标题
+        title 13    区块标题
+        head  16    大标题
+        display 21  登录页 / 大屏的曲名
+        hero  28    页首数字与超大标题 */
+  --text-micro: 9.5px;
+  --text-label: 10.5px;
+  --text-ui: 11px;
+  --text-body: 12px;
+  --text-title: 13px;
+  --text-head: 16px;
+  --text-display: 21px;
+  --text-hero: 28px;
+
+  /* ---- 圆角（4 档）----
+     控件 6 / 卡片 9 / 浮层 10 / 胶囊 14。原先 5、7、8、12、13、16 混用，
+     收敛后各自并入最近的一档（±1px，肉眼只在圆角特写里看得出）。 */
+  --radius-ctl: 6px;
+  --radius-card: 9px;
+  --radius-menu: 10px;
+  --radius-pill: 14px;
+
+  /* ---- 阴影（3 档）----
+     卡片 / 品牌主键 / 浮层。原先同一档阴影的 rgba 在十几个文件里各写一遍，
+     调一次层次要全仓搜替换。 */
+  --shadow-card: 0 3px 10px rgba(40, 35, 80, 0.1);
+  --shadow-accent: 0 2px 6px rgba(127, 119, 221, 0.3);
+  --shadow-pop: 0 20px 48px rgba(20, 18, 40, 0.26);
+
   --animate-eq: eq 0.9s ease-in-out infinite;
   @keyframes eq {
     0%,
@@ -286,7 +322,7 @@
   /* 原稿把 body 当设计稿画布（灰底 + 底部留白）；真实窗口是透明无边框窗口，
      底色与边距由 .win 自己画（见 base.css），这里只留排版口径。 */
   body {
-    @apply m-0 font-sans text-[12px] leading-[1.4] text-ink antialiased;
+    @apply m-0 font-sans text-body leading-[1.4] text-ink antialiased;
   }
   svg {
     @apply block;
@@ -306,14 +342,14 @@
   /* 曲库工具栏按钮：renderActs() 用 b.cls 拼类名（btn-soft / btn-solid），
      静态扫不到，token 串直接对齐同类静态实例（如「随机播放」「新建歌单」）。 */
   .btn-soft {
-    @apply whitespace-nowrap [&_.icon]:h-3 [&_.icon]:w-3 items-center bg-surface border-line border-solid border text-ink-2 flex duration-[150ms] flex-none text-[10.5px] gap-1.5 hover:bg-accent-soft hover:border-accent hover:text-accent px-3 py-[5px] rounded-[14px] transition-all;
+    @apply whitespace-nowrap [&_.icon]:h-3 [&_.icon]:w-3 items-center bg-surface border-line border-solid border text-ink-2 flex duration-150 flex-none text-label gap-1.5 hover:bg-accent-soft hover:border-accent hover:text-accent px-3 py-[5px] rounded-pill transition-all;
   }
   /* 小号变体：度量对齐 lib-primary.sm，与并排的小主按钮同高同圆角 */
   .btn-soft.sm {
-    @apply px-[8px] py-[3px] rounded-[6px] text-[9.5px];
+    @apply px-[8px] py-[3px] rounded-ctl text-micro;
   }
   .btn-solid {
-    @apply [&.is-off]:opacity-42 [&.is-off]:pointer-events-none [&.is-off]:shadow-[none] [&_.icon]:h-3 [&_.icon]:w-3 items-center bg-accent border-transparent border-solid border text-white flex duration-[150ms] flex-none text-[10.5px] gap-1.5 hover:brightness-[1.07] px-3 py-[5px] rounded-[14px] shadow-[0_2px_6px_rgba(127,119,221,.3)] transition-all;
+    @apply [&.is-off]:opacity-42 [&.is-off]:pointer-events-none [&.is-off]:shadow-[none] [&_.icon]:h-3 [&_.icon]:w-3 items-center bg-accent border-transparent border-solid border text-white flex duration-150 flex-none text-label gap-1.5 hover:brightness-[1.07] px-3 py-[5px] rounded-pill shadow-accent transition-all;
   }
 
   /* 缺省封面样品色（2026-11-28 二次修正：对齐原型稿 music-player-designs.html 的
@@ -334,7 +370,7 @@
     @apply bg-[radial-gradient(circle_at_68%_18%,rgba(255,255,255,.3),transparent_62%),linear-gradient(135deg,#F2958E,#D9706B)];
   }
   .rmenu {
-    @apply fixed left-0 top-0 z-[200] w-[214px] p-[5px] flex flex-col gap-[1px] bg-surface border border-solid border-line rounded-[10px] shadow-[var(--shadow)];
+    @apply fixed left-0 top-0 z-[200] w-[214px] p-[5px] flex flex-col gap-[1px] bg-surface border border-solid border-line rounded-menu shadow-[var(--shadow)];
   }
 
   /* 播放条封面缩略图的「展开大屏」提示（PlayerBar .thumb）：hover 浮现半透明蒙版，

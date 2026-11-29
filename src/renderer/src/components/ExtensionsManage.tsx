@@ -144,8 +144,8 @@ export function ExtensionsManage({
           左上角的「扩展管理」互为原路返回（一进一出都在同一个角上） */}
       <div className="flex flex-none items-start justify-between gap-3">
         <div>
-          <div className="text-ink text-[16px] font-bold tracking-[.2px]">扩展管理</div>
-          <div className="text-ink-3 mt-0.5 text-[11px]">
+          <div className="text-ink text-head font-bold tracking-[.2px]">扩展管理</div>
+          <div className="text-ink-3 mt-0.5 text-ui">
             {loading
               ? '正在读取已安装扩展…'
               : exts.length > 0
@@ -205,7 +205,7 @@ export function ExtensionsManage({
         <div className="text-ink-3 flex flex-1 flex-col items-center justify-center gap-1.5 text-center">
           <Icon name="i-alert" className="text-danger h-6 w-6" />
           <div className="text-[11.5px]">扩展列表加载失败</div>
-          <div className="text-[10.5px]">{error}</div>
+          <div className="text-label">{error}</div>
           <button className="ext-btn mt-1" onClick={onRefresh}>
             重试
           </button>
@@ -214,7 +214,7 @@ export function ExtensionsManage({
         <div className="text-ink-3 flex flex-1 flex-col items-center justify-center gap-1.5 text-center">
           <Icon name="i-puzzle" className="text-ink-3 h-6 w-6" />
           <div className="text-[11.5px]">还没有安装扩展</div>
-          <div className="text-[10.5px]">右上角「扩展商店」里能直接装，也可以上传本地插件包</div>
+          <div className="text-label">右上角「扩展商店」里能直接装，也可以上传本地插件包</div>
         </div>
       ) : (
         <div className="ext-list flex-1">

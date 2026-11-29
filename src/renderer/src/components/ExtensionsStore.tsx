@@ -46,7 +46,7 @@ import { toast } from '@/state/useToasts'
 import { confirmDialog } from '@/state/useConfirm'
 
 const SEARCH =
-  'ext-search [&_.icon]:h-3 [&_.icon]:w-3 bg-surface border-line border-solid border flex h-[26px] items-center gap-1.5 outline-none px-2.5 rounded-md text-[11px] transition-all'
+  'ext-search [&_.icon]:h-3 [&_.icon]:w-3 bg-surface border-line border-solid border flex h-[26px] items-center gap-1.5 outline-none px-2.5 rounded-md text-ui transition-all'
 
 /** 服务端分页大小（与 refreshRegistry / GitHub 每页核对数对齐） */
 const PAGE_SIZE = 20
@@ -168,7 +168,7 @@ function StoreCard({
         {e.incompatible ? <span className="ext-badge danger">宿主版本过低</span> : null}
       </div>
       {e.conflict && e.conflictWith ? (
-        <div className="text-danger text-[9.5px]">已被 {e.conflictWith} 占用</div>
+        <div className="text-danger text-micro">已被 {e.conflictWith} 占用</div>
       ) : null}
       <div className="ext-card-foot">
         <span className="truncate">{[e.author, e.repository].filter(Boolean).join(' · ')}</span>
@@ -631,8 +631,8 @@ export function ExtensionsStore({ onBack }: { onBack: () => void }) {
             </button>
           </Tooltip>
           <div>
-            <div className="text-ink text-[16px] font-bold tracking-[.2px]">扩展商店</div>
-            <div className="text-ink-3 mt-0.5 text-[11px]">
+            <div className="text-ink text-head font-bold tracking-[.2px]">扩展商店</div>
+            <div className="text-ink-3 mt-0.5 text-ui">
               {loading
                 ? `正在从 ${activeSource.name} 读取扩展…`
                 : `安装与更新都在服务端完成 · ${activeSource.name} · 共 ${total} 个`}
@@ -700,7 +700,7 @@ export function ExtensionsStore({ onBack }: { onBack: () => void }) {
         <div className="text-ink-3 flex flex-1 flex-col items-center justify-center gap-1.5 text-center">
           <Icon name="i-alert" className="text-danger h-6 w-6" />
           <div className="text-[11.5px]">商店加载失败</div>
-          <div className="text-[10.5px]">{error}</div>
+          <div className="text-label">{error}</div>
           <button className="ext-btn mt-1" onClick={reload}>
             重试
           </button>
@@ -739,7 +739,7 @@ export function ExtensionsStore({ onBack }: { onBack: () => void }) {
                 : '没有匹配的扩展'
               : '商店里还没有扩展'}
           </div>
-          <div className="text-[10.5px]">
+          <div className="text-label">
             {keyword
               ? isGithub
                 ? '换个关键词，或在「订阅源」里检查 Token / 代理'
@@ -753,12 +753,12 @@ export function ExtensionsStore({ onBack }: { onBack: () => void }) {
           {hasMore ? (
             <div ref={sentinelRef} className="col-span-full h-px" />
           ) : entries.length > PAGE_SIZE ? (
-            <div className="text-ink-3 col-span-full pb-2.5 pt-1 text-center text-[10.5px]">
+            <div className="text-ink-3 col-span-full pb-2.5 pt-1 text-center text-label">
               已加载全部 {total} 个
             </div>
           ) : null}
           {loadingMore ? (
-            <div className="text-ink-3 col-span-full pb-2.5 pt-1 text-center text-[10.5px]">
+            <div className="text-ink-3 col-span-full pb-2.5 pt-1 text-center text-label">
               正在加载下一页…
             </div>
           ) : null}

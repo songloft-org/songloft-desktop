@@ -5,12 +5,12 @@ import { Tooltip } from './ui/Tooltip'
 import { useSearch } from '@/state/useSearch'
 
 const ICON_BTN =
-  'icon-btn [&_.icon]:h-[15px] [&_.icon]:w-[15px] text-ink-2 grid duration-[150ms] h-6.5 hover:bg-surface-2 hover:text-ink place-items-center rounded-md transition-all w-6.5'
+  'icon-btn [&_.icon]:h-[15px] [&_.icon]:w-[15px] text-ink-2 grid duration-150 h-6.5 hover:bg-surface-2 hover:text-ink place-items-center rounded-md transition-all w-6.5'
 
 /* 搜索收成的那颗图标钮：display 走容器查询（中段 < 200px 才出现）。
    不能直接复用 ICON_BTN —— 它里面写死的 grid 会和这里的 hidden 打架。 */
 const SEARCH_ICON_BTN =
-  'icon-btn [&_.icon]:h-[15px] [&_.icon]:w-[15px] text-ink-2 hidden duration-[150ms] h-6.5 hover:bg-surface-2 hover:text-ink place-items-center rounded-md transition-all w-6.5 @max-[200px]:grid'
+  'icon-btn [&_.icon]:h-[15px] [&_.icon]:w-[15px] text-ink-2 hidden duration-150 h-6.5 hover:bg-surface-2 hover:text-ink place-items-center rounded-md transition-all w-6.5 @max-[200px]:grid'
 
 const SEARCH_BOX =
   'topbar-search @max-[200px]:hidden [&_.icon]:h-[13px] [&_.icon]:w-[13px] items-center bg-surface-2 text-ink-3 flex gap-[7px] h-6.5 w-full px-2.5 rounded-md'
@@ -81,10 +81,10 @@ export function WinTopBar({
     <div className="win-topbar titlebar items-center bg-surface border-line border-b flex gap-3.5 h-11 relative px-3.5 py-0">
       <div className="items-center flex flex-none gap-3.5">
         <div className="brand-mark bg-[image:var(--logo-url)] bg-center bg-no-repeat bg-contain flex-none h-5 w-5"></div>
-        <div className="win-logo items-center flex text-[12px] font-semibold gap-2 whitespace-nowrap">
+        <div className="win-logo items-center flex text-body font-semibold gap-2 whitespace-nowrap">
           SONGLOFT
         </div>
-        <div className="segment [&_button.active]:bg-surface [&_button.active]:text-accent [&_button.active]:font-semibold [&_button.active]:shadow-[0_1px_3px_rgba(0,0,0,.08)] [&_button:not(.active):hover]:text-accent [&_button]:text-ink-3 [&_button]:text-[11px] [&_button]:px-2.5 [&_button]:py-[3px] [&_button]:rounded-[5px] [&_button]:whitespace-nowrap items-center bg-surface-2 border-line border-solid border flex gap-0.5 p-0.5 rounded-[7px]">
+        <div className="segment [&_button.active]:bg-surface [&_button.active]:text-accent [&_button.active]:font-semibold [&_button.active]:shadow-[0_1px_3px_rgba(0,0,0,.08)] [&_button:not(.active):hover]:text-accent [&_button]:text-ink-3 [&_button]:text-ui [&_button]:px-2.5 [&_button]:py-[3px] [&_button]:rounded-[5px] [&_button]:whitespace-nowrap items-center bg-surface-2 border-line border-solid border flex gap-0.5 p-0.5 rounded-[7px]">
           <button className="active">音乐</button>
           <button onClick={onGotoExtended}>扩展 →</button>
         </div>
@@ -112,7 +112,7 @@ export function WinTopBar({
             placeholder="搜索歌曲、歌手、歌单"
             aria-label="搜索歌曲、歌手、歌单"
             aria-invalid={empty}
-            className="bg-transparent min-w-0 text-ink text-[10.5px] outline-none placeholder:text-ink-3 w-full"
+            className="bg-transparent min-w-0 text-ink text-label outline-none placeholder:text-ink-3 w-full"
           />
           {draft ? (
             <Tooltip content="清空搜索">

@@ -35,7 +35,7 @@ const M_INFO =
 /* 信息层内容（歌曲 + 时间）：opacity 由 base.css 的 .m-body:has(.m-h:hover) 判据压到 0（元素常驻，不是 display 切换） */
 const M_D = 'm-d items-center flex gap-[3px] h-full w-full'
 const M_SONG =
-  'm-song [&_b]:text-ink [&_b]:text-[11px] [&_b]:font-semibold [&_b]:overflow-hidden [&_b]:text-ellipsis [&_b]:whitespace-nowrap [&_span]:text-ink-3 [&_span]:text-[9px] [&_span]:overflow-hidden [&_span]:text-ellipsis [&_span]:whitespace-nowrap flex flex-1 flex-col justify-center leading-[1.25] min-w-0'
+  'm-song [&_b]:text-ink [&_b]:text-ui [&_b]:font-semibold [&_b]:overflow-hidden [&_b]:text-ellipsis [&_b]:whitespace-nowrap [&_span]:text-ink-3 [&_span]:text-[9px] [&_span]:overflow-hidden [&_span]:text-ellipsis [&_span]:whitespace-nowrap flex flex-1 flex-col justify-center leading-[1.25] min-w-0'
 const M_TIME =
   'm-time [&_b]:text-ink-2 [&_b]:font-semibold min-w-0 overflow-hidden text-ellipsis text-ink-3 text-[10px] whitespace-nowrap'
 /*
@@ -67,7 +67,7 @@ const M_MUTE =
  *   投影交给系统（窗口 hasShadow，见 windows.ts / mini-window.ts / window-form.ts）。
  */
 const MINI_BODY =
-  'm-body mini-player titlebar bg-surface border-line border-solid border relative flex h-12 items-start overflow-hidden rounded-[9px] w-[300px]'
+  'm-body mini-player titlebar bg-surface border-line border-solid border relative flex h-12 items-start overflow-hidden rounded-card w-[300px]'
 /*
  * 进度条：贴在条底的 3px 细线（无轨道底色，只有 accent 填充线），填充 `i` 的宽度由**真实播放
  * 进度**决定（受控时）；`before` 是向上多出的隐形命中带（同旧版），拖拽 / 点击都在

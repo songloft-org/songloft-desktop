@@ -50,13 +50,13 @@ export function ConfirmDialog({
       }}
     >
       <div
-        className="bg-surface border-line border-solid border flex flex-col gap-3 max-h-full max-w-full overflow-y-auto pb-[13px] pt-[15px] px-[17px] rounded-xl shadow-[0_20px_48px_rgba(20,18,40,.26)] w-[288px]"
+        className="bg-surface border-line border-solid border flex flex-col gap-3 max-h-full max-w-full overflow-y-auto pb-[13px] pt-[15px] px-[17px] rounded-xl shadow-pop w-[288px]"
         role="dialog"
         aria-modal="true"
         aria-labelledby="cf-title"
       >
         <div className="items-center flex gap-2">
-          <b id="cf-title" className="flex-1 text-[13px] font-bold text-ink tracking-[.2px]">
+          <b id="cf-title" className="flex-1 text-title font-bold text-ink tracking-[.2px]">
             {title}
           </b>
           <button
@@ -68,7 +68,7 @@ export function ConfirmDialog({
           </button>
         </div>
 
-        <div className="text-[10.5px] leading-[1.55] text-ink-2 [overflow-wrap:anywhere]">
+        <div className="text-label leading-[1.55] text-ink-2 [overflow-wrap:anywhere]">
           {content}
         </div>
 

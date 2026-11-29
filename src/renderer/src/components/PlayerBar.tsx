@@ -17,7 +17,7 @@ export const MODES = [
 ] as const
 
 const ICON_BTN =
-  'icon-btn [&_.icon]:h-[15px] [&_.icon]:w-[15px] [&.on]:text-accent text-ink-2 grid duration-[150ms] h-6.5 hover:bg-surface-2 hover:text-ink place-items-center rounded-md transition-all w-6.5'
+  'icon-btn [&_.icon]:h-[15px] [&_.icon]:w-[15px] [&.on]:text-accent text-ink-2 grid duration-150 h-6.5 hover:bg-surface-2 hover:text-ink place-items-center rounded-md transition-all w-6.5'
 
 export function PlayerBar({
   mode,
@@ -159,7 +159,7 @@ export function PlayerBar({
       <div className="ctrl-row [&_.icon-btn]:h-6.5 [&_.icon-btn]:w-6.5 items-center grid gap-3 grid-cols-[1fr_auto_1fr] h-14 pb-0 pt-1.5 px-4">
         <div className="ctrl-left items-center flex gap-2.5 min-w-0">
           {expandable ? <Tooltip content="点击进入大屏">{thumb}</Tooltip> : thumb}
-          <div className="meta [&_.artist]:text-ink-3 [&_.artist]:text-[11px] [&_.artist]:overflow-hidden [&_.artist]:text-ellipsis [&_.artist]:whitespace-nowrap [&_.song]:text-ink [&_.song]:text-[12px] [&_.song]:font-semibold [&_.song]:overflow-hidden [&_.song]:text-ellipsis [&_.song]:whitespace-nowrap min-w-0">
+          <div className="meta [&_.artist]:text-ink-3 [&_.artist]:text-ui [&_.artist]:overflow-hidden [&_.artist]:text-ellipsis [&_.artist]:whitespace-nowrap [&_.song]:text-ink [&_.song]:text-body [&_.song]:font-semibold [&_.song]:overflow-hidden [&_.song]:text-ellipsis [&_.song]:whitespace-nowrap min-w-0">
             <div className="song">{track.title}</div>
             <div className="artist">{track.artist}</div>
           </div>
@@ -211,7 +211,7 @@ export function PlayerBar({
           </Tooltip>
         </div>
         <div className="ctrl-right items-end flex flex-col gap-[3px]">
-          <div className="time [&_b]:text-ink-2 [&_b]:font-semibold text-ink-3 text-[11px] whitespace-nowrap">
+          <div className="time [&_b]:text-ink-2 [&_b]:font-semibold text-ink-3 text-ui whitespace-nowrap">
             <b>{formatDuration(position)}</b> / {formatDuration(duration)}
           </div>
           <div className="ctrl-right-actions items-center flex gap-1">

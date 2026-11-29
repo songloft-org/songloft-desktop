@@ -28,7 +28,7 @@ export function flashTip(text: string, durationMs = FLASH_TIMEOUT): void {
 
   const element = document.createElement('div')
   element.className =
-    'fixed left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 z-[400] rounded-[9px] bg-[rgba(44,43,51,.93)] px-3.5 py-2 text-[10.5px] leading-[1.5] text-white shadow-[var(--shadow)] pointer-events-none animate-tip'
+    'fixed left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 z-[400] rounded-card bg-[rgba(44,43,51,.93)] px-3.5 py-2 text-label leading-[1.5] text-white shadow-[var(--shadow)] pointer-events-none animate-tip'
   element.setAttribute('role', 'status')
   element.textContent = text
   document.body.appendChild(element)
@@ -157,7 +157,7 @@ export function Tooltip({
       <div
         ref={tipRef}
         role="tooltip"
-        className="pointer-events-none absolute z-50 max-w-[240px] rounded-[9px] border-line border-solid bg-surface px-[10px] py-[7px] text-[10.5px] leading-[1.55] text-ink-2 whitespace-pre-line [overflow-wrap:anywhere] border shadow-[var(--tip-shadow)] animate-tip"
+        className="pointer-events-none absolute z-50 max-w-[240px] rounded-card border-line border-solid bg-surface px-[10px] py-[7px] text-label leading-[1.55] text-ink-2 whitespace-pre-line [overflow-wrap:anywhere] border shadow-[var(--tip-shadow)] animate-tip"
         style={
           placed
             ? { left: placed.left, top: placed.top, transformOrigin: placed.origin }

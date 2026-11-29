@@ -23,7 +23,7 @@ import { CoverImg } from './ui/CoverImg'
 const SECTION_HEAD =
   'sec-head flex-none [&_.link:hover]:text-accent [&_.link]:text-ink-3 [&_.link]:text-[10px] [&_b]:text-ink [&_b]:text-[11.5px] [&_b]:font-semibold items-baseline flex justify-between mb-2'
 const SEG_BTN =
-  'sgb [&.on]:bg-surface [&.on]:text-ink [&.on]:font-semibold [&.on]:shadow-[0_1px_3px_rgba(40,35,80,.12)] [&:not(.on):hover]:text-accent cursor-pointer text-ink-3 text-[9.5px] px-2 py-[2.5px] rounded-[10px] transition-all'
+  'sgb [&.on]:bg-surface [&.on]:text-ink [&.on]:font-semibold [&.on]:shadow-[0_1px_3px_rgba(40,35,80,.12)] [&:not(.on):hover]:text-accent cursor-pointer text-ink-3 text-micro px-2 py-[2.5px] rounded-menu transition-all'
 
 /** 歌单排序口径：记忆在 localStorage，跨会话沿用 */
 type PlSort = 'updated' | 'name' | 'count'
@@ -283,7 +283,7 @@ export function HomePane({
 
   const playlistHead = (
     <div
-      className={`${SECTION_HEAD} [&_.cnt]:ml-1 [&_.cnt]:text-[9.5px] [&_.cnt]:text-ink-3 [&>div]:flex [&>div]:items-center [&>div]:gap-1`}
+      className={`${SECTION_HEAD} [&_.cnt]:ml-1 [&_.cnt]:text-micro [&_.cnt]:text-ink-3 [&>div]:flex [&>div]:items-center [&>div]:gap-1`}
     >
       <div>
         <b>我的歌单</b>
@@ -322,7 +322,7 @@ export function HomePane({
           onClick={() => onOpenPlaylist?.(p.id)}
         >
           <div
-            className={`pl-cv relative aspect-square overflow-hidden rounded-[10px] shadow-[0_3px_10px_rgba(40,35,80,.1)] transition-all duration-150 group-hover:shadow-[0_6px_16px_rgba(40,35,80,.18)] ${
+            className={`pl-cv relative aspect-square overflow-hidden rounded-menu shadow-card transition-all duration-150 group-hover:shadow-[0_6px_16px_rgba(40,35,80,.18)] ${
               p.cover_url ? 'bg-surface-2' : gradOf(p.name)
             }`}
           >
@@ -344,8 +344,8 @@ export function HomePane({
               <Icon name="i-play" />
             </button>
           </div>
-          <b className="mt-1.5 block truncate text-[11px] font-semibold text-ink">{p.name}</b>
-          <span className="block truncate text-[9.5px] text-ink-3">
+          <b className="mt-1.5 block truncate text-ui font-semibold text-ink">{p.name}</b>
+          <span className="block truncate text-micro text-ink-3">
             {p.song_count} 首 · {formatRelative(p.updated_at)}
           </span>
         </div>
@@ -376,7 +376,7 @@ export function HomePane({
         {f.cover_url ? (
           <CoverImg raw={f.cover_url} width={256} />
         ) : (
-          <span className="font-semibold text-white text-[28px]">
+          <span className="font-semibold text-white text-hero">
             {f.value.charAt(0).toUpperCase()}
           </span>
         )}
@@ -384,7 +384,7 @@ export function HomePane({
           {f.count}
         </span>
       </div>
-      <span className="mt-1.5 block truncate text-[10.5px] text-ink-2">{f.value}</span>
+      <span className="mt-1.5 block truncate text-label text-ink-2">{f.value}</span>
     </div>
   )
 
@@ -399,7 +399,7 @@ export function HomePane({
           onClick={() => play(String(s.id))}
         >
           <div
-            className={`relative aspect-square overflow-hidden rounded-[10px] shadow-[0_3px_10px_rgba(40,35,80,.1)] transition-all duration-150 group-hover:shadow-[0_6px_16px_rgba(40,35,80,.18)] ${
+            className={`relative aspect-square overflow-hidden rounded-menu shadow-card transition-all duration-150 group-hover:shadow-[0_6px_16px_rgba(40,35,80,.18)] ${
               s.cover_url || s.source_cover_url ? 'bg-surface-2' : gradOf(s.title)
             }`}
           >
@@ -414,8 +414,8 @@ export function HomePane({
               <Icon name="i-play" />
             </span>
           </div>
-          <b className="mt-1.5 block truncate text-[10.5px] font-semibold text-ink">{s.title}</b>
-          <span className="block truncate text-[9.5px] text-ink-3">{s.artist || ''}</span>
+          <b className="mt-1.5 block truncate text-label font-semibold text-ink">{s.title}</b>
+          <span className="block truncate text-micro text-ink-3">{s.artist || ''}</span>
         </div>
       ))}
       {songs.length === 0 ? (
@@ -447,7 +447,7 @@ export function HomePane({
           onClick={() => onNavigate?.('library')}
         >
           <div
-            className={`relative aspect-square overflow-hidden rounded-[10px] shadow-[0_3px_10px_rgba(40,35,80,.1)] transition-all duration-150 group-hover:shadow-[0_6px_16px_rgba(40,35,80,.18)] ${
+            className={`relative aspect-square overflow-hidden rounded-menu shadow-card transition-all duration-150 group-hover:shadow-[0_6px_16px_rgba(40,35,80,.18)] ${
               s.cover_url || s.source_cover_url ? 'bg-surface-2' : gradOf(s.album || s.title)
             }`}
           >
@@ -459,10 +459,10 @@ export function HomePane({
               </span>
             )}
           </div>
-          <b className="mt-1.5 block truncate text-[10.5px] font-semibold text-ink">
+          <b className="mt-1.5 block truncate text-label font-semibold text-ink">
             {s.album || s.title}
           </b>
-          <span className="block truncate text-[9.5px] text-ink-3">{s.artist || ''}</span>
+          <span className="block truncate text-micro text-ink-3">{s.artist || ''}</span>
         </div>
       ))}
       {recentAdded.length === 0 ? (
@@ -484,10 +484,10 @@ export function HomePane({
       ].map((t) => (
         <div
           key={t.l}
-          className="rounded-[9px] border border-line border-solid bg-surface-2 px-3 pb-2 pt-2.5"
+          className="rounded-card border border-line border-solid bg-surface-2 px-3 pb-2 pt-2.5"
         >
-          <b className="block text-[16px] font-bold tabular-nums text-ink">{t.v}</b>
-          <span className="mt-0.5 block text-[9.5px] text-ink-3">{t.l}</span>
+          <b className="block text-head font-bold tabular-nums text-ink">{t.v}</b>
+          <span className="mt-0.5 block text-micro text-ink-3">{t.l}</span>
         </div>
       ))}
     </div>
@@ -508,10 +508,10 @@ export function HomePane({
       <div className="home-head items-baseline flex flex-none gap-2.5 justify-between">
         <div className="flex min-w-0 items-baseline gap-2.5">
           <b className="text-ink text-[17px] font-bold tracking-[.2px]">首页</b>
-          <span className="text-ink-3 truncate text-[10.5px]">{statSub}</span>
+          <span className="text-ink-3 truncate text-label">{statSub}</span>
         </div>
         <button
-          className="btn-soft [&_.icon]:h-3 [&_.icon]:w-3 bg-accent items-center flex duration-[150ms] flex-none text-[10.5px] gap-1.5 text-white px-3 py-[5px] rounded-[14px] transition-all hover:bg-accent-strong border border-solid border-transparent shadow-[0_2px_6px_rgba(127,119,221,.3)]"
+          className="btn-soft [&_.icon]:h-3 [&_.icon]:w-3 bg-accent items-center flex duration-150 flex-none text-label gap-1.5 text-white px-3 py-[5px] rounded-pill transition-all hover:bg-accent-strong border border-solid border-transparent shadow-accent"
           onClick={onRandom}
         >
           <Icon name="i-shuffle" />
@@ -533,7 +533,7 @@ export function HomePane({
       <section data-sec="artists" className="flex min-w-0 flex-none flex-col">
         <div className={SECTION_HEAD}>
           <b>常听歌手</b>
-          <span className="text-[9.5px] text-ink-3">按曲库曲目数排序</span>
+          <span className="text-micro text-ink-3">按曲库曲目数排序</span>
           <button className="link cursor-pointer" onClick={() => onNavigate?.('library')}>
             全部歌手
           </button>

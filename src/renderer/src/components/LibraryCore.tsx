@@ -232,10 +232,10 @@ export function TrackCard({
           </Tooltip>
         </div>
         <div className="gs-foot min-w-0 mt-0 pt-[5px]">
-          <b className="gs-t text-ink block text-[10.5px] overflow-hidden text-ellipsis whitespace-nowrap">
+          <b className="gs-t text-ink block text-label overflow-hidden text-ellipsis whitespace-nowrap">
             {song.t}
           </b>
-          <span className="gs-a text-ink-3 block text-[9.5px] leading-[1.35] mt-0 overflow-hidden text-ellipsis whitespace-nowrap">
+          <span className="gs-a text-ink-3 block text-micro leading-[1.35] mt-0 overflow-hidden text-ellipsis whitespace-nowrap">
             {song.r}
           </span>
         </div>

@@ -281,9 +281,9 @@ export function useInfinite<T>(
 }
 
 const FOOT_CLS =
-  'lt-foot border-line border-t col-span-full text-center text-ink-3 flex-none text-[9.5px] mt-1 pb-0 pt-1.5 px-1.5'
+  'lt-foot border-line border-t col-span-full text-center text-ink-3 flex-none text-micro mt-1 pb-0 pt-1.5 px-1.5'
 const FOOT_BTN =
-  'if-btn [&.if-btn:hover]:text-accent bg-surface-2 border-0 cursor-pointer duration-[120ms] flex-none font-medium hover:bg-accent-soft px-2 py-[2px] rounded-[5px] text-[9.5px] text-ink-2 transition-all'
+  'if-btn [&.if-btn:hover]:text-accent bg-surface-2 border-0 cursor-pointer duration-[120ms] flex-none font-medium hover:bg-accent-soft px-2 py-[2px] rounded-[5px] text-micro text-ink-2 transition-all'
 
 /**
  * 远端分页：数据在服务端，「加载下一页」= 真请求（offset 递增），接 API 的列表用这个。

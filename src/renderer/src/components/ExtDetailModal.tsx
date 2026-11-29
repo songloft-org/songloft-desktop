@@ -51,7 +51,7 @@ export function ExtDetailModal({
       }}
     >
       <div
-        className="exd-dialog bg-surface border-line border-solid border flex flex-col gap-2.5 max-h-full max-w-full overflow-y-auto pb-[13px] pt-[15px] px-[17px] rounded-xl shadow-[0_20px_48px_rgba(20,18,40,.26)] w-[358px]"
+        className="exd-dialog bg-surface border-line border-solid border flex flex-col gap-2.5 max-h-full max-w-full overflow-y-auto pb-[13px] pt-[15px] px-[17px] rounded-xl shadow-pop w-[358px]"
         role="dialog"
         aria-modal="true"
         aria-labelledby="exd-title"
@@ -60,7 +60,7 @@ export function ExtDetailModal({
           <span className={`ext-av ${ext.tone}`}>{ext.name.slice(0, 1)}</span>
           <b
             id="exd-title"
-            className="min-w-0 truncate text-[13px] font-bold text-ink tracking-[.2px]"
+            className="min-w-0 truncate text-title font-bold text-ink tracking-[.2px]"
           >
             {ext.name}
           </b>
@@ -86,7 +86,7 @@ export function ExtDetailModal({
         </div>
 
         {ext.desc ? (
-          <div className="text-[10.5px] leading-[1.55] text-ink-2 [overflow-wrap:anywhere]">
+          <div className="text-label leading-[1.55] text-ink-2 [overflow-wrap:anywhere]">
             {ext.desc}
           </div>
         ) : null}
@@ -94,7 +94,7 @@ export function ExtDetailModal({
         {/* meta 行：有值才渲染（真实数据里 license/作者/主页都可能缺） */}
         <div className="flex flex-col gap-[5px] border-line border-solid border-t pt-2.5">
           {ext.homepage ? (
-            <div className="flex items-baseline gap-2 text-[10.5px]">
+            <div className="flex items-baseline gap-2 text-label">
               <span className="w-[72px] flex-none font-semibold text-ink-3">主页</span>
               <a
                 className="text-accent [overflow-wrap:anywhere] hover:underline"
@@ -109,7 +109,7 @@ export function ExtDetailModal({
           {meta
             .filter(([, v]) => v !== null)
             .map(([k, v]) => (
-              <div key={k} className="flex items-baseline gap-2 text-[10.5px]">
+              <div key={k} className="flex items-baseline gap-2 text-label">
                 <span className="w-[72px] flex-none font-semibold text-ink-3">{k}</span>
                 <span className="min-w-0 text-ink-2 [overflow-wrap:anywhere]">{v}</span>
               </div>
@@ -119,14 +119,14 @@ export function ExtDetailModal({
         {/* 权限清单：敏感项警示色，chip 悬停看说明；未收录的权限名原样展示 */}
         {ext.permissions?.length ? (
           <div className="flex flex-col gap-1.5">
-            <span className="text-[10.5px] font-semibold text-ink-3">
+            <span className="text-label font-semibold text-ink-3">
               权限 · {ext.permissions.length} 项
             </span>
             <div className="flex flex-wrap gap-1">
               {ext.permissions.map((p) => (
                 <Tooltip key={p} content={permDesc[p] ?? p}>
                   <span
-                    className={`rounded-[6px] border border-solid px-1.5 py-[2px] font-mono text-[10px] ${
+                    className={`rounded-ctl border border-solid px-1.5 py-[2px] font-mono text-[10px] ${
                       sensitivePerms.has(p)
                         ? 'border-[#D9706B]/40 bg-[rgba(217,112,107,.08)] text-[#C8625C]'
                         : 'border-line bg-surface-2 text-ink-2'
@@ -137,7 +137,7 @@ export function ExtDetailModal({
                 </Tooltip>
               ))}
             </div>
-            <span className="text-[9.5px] leading-[1.45] text-ink-3">
+            <span className="text-micro leading-[1.45] text-ink-3">
               橙色为敏感权限：可触达扩展沙箱之外（网络 / 文件 / 命令执行）
             </span>
           </div>

@@ -53,7 +53,7 @@ export function ToastHost() {
             <div className="min-w-0 flex-1 py-px">
               <div className="text-[12.5px] leading-[1.5] text-ink">{t.message}</div>
               {t.detail ? (
-                <div className="mt-0.5 break-words text-[11px] leading-[1.5] text-ink-3">
+                <div className="mt-0.5 break-words text-ui leading-[1.5] text-ink-3">
                   {t.detail}
                 </div>
               ) : null}

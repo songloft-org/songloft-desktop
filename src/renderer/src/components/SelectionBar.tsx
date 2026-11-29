@@ -15,13 +15,13 @@
 import { Icon } from './ui/Icon'
 
 const ACT =
-  'btn-soft [&_.icon]:h-3 [&_.icon]:w-3 flex-none items-center bg-surface-2 border-line border-solid border flex h-6 gap-1.5 px-2.5 py-0 text-[10.5px] text-ink-2 transition-all hover:border-accent hover:text-accent rounded-[13px]'
+  'btn-soft [&_.icon]:h-3 [&_.icon]:w-3 flex-none items-center bg-surface-2 border-line border-solid border flex h-6 gap-1.5 px-2.5 py-0 text-label text-ink-2 transition-all hover:border-accent hover:text-accent rounded-[13px]'
 const ACT_DANGER =
-  'btn-soft [&_.icon]:h-3 [&_.icon]:w-3 flex-none items-center bg-surface-2 border-line border-solid border flex h-6 gap-1.5 px-2.5 py-0 text-[10.5px] text-ink-2 transition-all hover:border-[#C8625C] hover:bg-[rgba(217,112,107,.11)] hover:text-[#C8625C] rounded-[13px]'
+  'btn-soft [&_.icon]:h-3 [&_.icon]:w-3 flex-none items-center bg-surface-2 border-line border-solid border flex h-6 gap-1.5 px-2.5 py-0 text-label text-ink-2 transition-all hover:border-[#C8625C] hover:bg-[rgba(217,112,107,.11)] hover:text-[#C8625C] rounded-[13px]'
 const ACT_SOLID =
-  'btn-solid [&_.icon]:h-3 [&_.icon]:w-3 flex-none items-center bg-accent border-transparent border-solid border flex h-6 gap-1.5 px-2.5 py-0 text-[10.5px] text-white transition-all hover:brightness-[1.07] rounded-[13px] shadow-[0_2px_6px_rgba(127,119,221,.3)]'
+  'btn-solid [&_.icon]:h-3 [&_.icon]:w-3 flex-none items-center bg-accent border-transparent border-solid border flex h-6 gap-1.5 px-2.5 py-0 text-label text-white transition-all hover:brightness-[1.07] rounded-[13px] shadow-accent'
 const GHOST =
-  'flex-none cursor-pointer bg-transparent border-0 flex h-6 gap-1 items-center justify-center p-0 px-1.5 text-[10.5px] text-ink-3 transition-colors hover:bg-surface-2 hover:text-ink rounded-[5px]'
+  'flex-none cursor-pointer bg-transparent border-0 flex h-6 gap-1 items-center justify-center p-0 px-1.5 text-label text-ink-3 transition-colors hover:bg-surface-2 hover:text-ink rounded-[5px]'
 
 export function SelectionBar({
   count,
@@ -50,7 +50,7 @@ export function SelectionBar({
   return (
     <div className="sticky bottom-1.5 z-20 flex items-center justify-between gap-2 border-line border-solid bg-surface border rounded-[11px] px-2.5 py-1.5 shadow-[0_10px_28px_rgba(20,16,40,.2)]">
       <div className="flex min-w-0 items-center gap-1.5">
-        <span className="flex-none items-center bg-accent-soft text-accent font-semibold inline-flex h-[19px] gap-1 px-2 rounded-[9px] text-[10px]">
+        <span className="flex-none items-center bg-accent-soft text-accent font-semibold inline-flex h-[19px] gap-1 px-2 rounded-card text-[10px]">
           <Icon name="i-check" className="h-3 w-3" />
           {selectAll ? `已选中全部 ${count} 首` : `已选 ${count} 首`}
         </span>

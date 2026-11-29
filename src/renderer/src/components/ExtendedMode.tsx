@@ -29,15 +29,15 @@ import { Tooltip } from './ui/Tooltip'
 
 /** 标题栏扩展 tab：API 图标（无图退 tone 字母头像）+ 名称；active 用 accent-soft 底 */
 const NAV_TAB =
-  '[&.active]:bg-accent-soft [&.active]:text-accent [&.active]:font-semibold [&:hover:not(.active)]:bg-surface-2 [&:hover:not(.active)]:text-ink flex flex-none items-center gap-1.5 h-7 whitespace-nowrap px-2 rounded-md text-[11px] text-ink-2 transition-all duration-[120ms]'
+  '[&.active]:bg-accent-soft [&.active]:text-accent [&.active]:font-semibold [&:hover:not(.active)]:bg-surface-2 [&:hover:not(.active)]:text-ink flex flex-none items-center gap-1.5 h-7 whitespace-nowrap px-2 rounded-md text-ui text-ink-2 transition-all duration-[120ms]'
 
 /** 折叠菜单里的扩展行：图标 + 名称（沿用原 plug-row 的间距语言） */
 const MENU_ROW =
-  '[&.active]:bg-accent-soft [&.active]:text-accent [&.active]:font-semibold items-center flex gap-2 text-[11px] text-ink-2 px-1.5 py-[7px] rounded-md hover:bg-surface-2 hover:text-ink transition-colors duration-[120ms] w-full text-left'
+  '[&.active]:bg-accent-soft [&.active]:text-accent [&.active]:font-semibold items-center flex gap-2 text-ui text-ink-2 px-1.5 py-[7px] rounded-md hover:bg-surface-2 hover:text-ink transition-colors duration-[120ms] w-full text-left'
 
 /** 扩展侧栏导航项：与音乐模式 Sidebar 的 NAV 同款（accent-soft active + 同款 hover） */
 const SIDE_NAV =
-  '[&.active]:bg-accent-soft [&.active]:text-accent [&.active]:font-semibold [&:hover:not(.active)]:bg-[rgba(127,119,221,.07)] [&:hover:not(.active)]:text-ink [&_.icon]:h-[15px] [&_.icon]:w-[15px] cursor-pointer items-center text-ink-2 flex duration-[120ms] flex-none text-[11px] gap-[9px] px-[9px] py-[7px] rounded-md transition-all'
+  '[&.active]:bg-accent-soft [&.active]:text-accent [&.active]:font-semibold [&:hover:not(.active)]:bg-[rgba(127,119,221,.07)] [&:hover:not(.active)]:text-ink [&_.icon]:h-[15px] [&_.icon]:w-[15px] cursor-pointer items-center text-ink-2 flex duration-[120ms] flex-none text-ui gap-[9px] px-[9px] py-[7px] rounded-md transition-all'
 
 /** 侧栏状态点：运行中绿 / 异常红 / 停用灰（取主题 token，换肤跟随） */
 const DOT_CLS: Record<InstalledExt['status'], string> = {
@@ -273,7 +273,7 @@ function PluginWebView({ plugin }: { plugin: JSPlugin }) {
           className="plugin-view-overlay absolute inset-0 grid place-items-center"
           data-state="error"
         >
-          <div className="text-ink-3 text-[11px]">此插件没有可打开的页面</div>
+          <div className="text-ink-3 text-ui">此插件没有可打开的页面</div>
         </div>
       </div>
     )
@@ -302,12 +302,12 @@ function PluginWebView({ plugin }: { plugin: JSPlugin }) {
           data-state={state}
         >
           {state === 'loading' ? (
-            <div className="text-ink-3 flex flex-col items-center gap-2 text-[11px]">
+            <div className="text-ink-3 flex flex-col items-center gap-2 text-ui">
               <span className="border-line border-t-accent h-5 w-5 animate-spin rounded-full border-2" />
               正在加载插件页面…
             </div>
           ) : (
-            <div className="text-ink-3 flex flex-col items-center gap-2 text-[11px]">
+            <div className="text-ink-3 flex flex-col items-center gap-2 text-ui">
               <div>插件页面加载失败</div>
               <button className="ext-btn" onClick={() => setAttempt((n) => n + 1)}>
                 重试
@@ -627,11 +627,11 @@ export function ExtendedMode({
     <div className="bg-surface flex min-h-0 flex-1 flex-col overflow-hidden">
       <div className="win-topbar titlebar items-center bg-surface border-line border-b flex gap-3.5 h-11 relative px-3.5 py-0">
         <div className="brand-mark bg-[image:var(--logo-url)] bg-center bg-no-repeat bg-contain flex-none h-5 w-5"></div>
-        <div className="win-logo items-center flex text-[12px] font-semibold gap-2 whitespace-nowrap">
+        <div className="win-logo items-center flex text-body font-semibold gap-2 whitespace-nowrap">
           SONGLOFT
         </div>
         {/* 形态切换：标题栏左侧 */}
-        <div className="segment [&_button.active]:bg-surface [&_button.active]:text-accent [&_button.active]:font-semibold [&_button.active]:shadow-[0_1px_3px_rgba(0,0,0,.08)] [&_button:not(.active):hover]:text-accent [&_button]:text-ink-3 [&_button]:text-[11px] [&_button]:px-2.5 [&_button]:py-[3px] [&_button]:rounded-[5px] [&_button]:whitespace-nowrap items-center bg-surface-2 border-line border-solid border flex gap-0.5 p-0.5 rounded-[7px]">
+        <div className="segment [&_button.active]:bg-surface [&_button.active]:text-accent [&_button.active]:font-semibold [&_button.active]:shadow-[0_1px_3px_rgba(0,0,0,.08)] [&_button:not(.active):hover]:text-accent [&_button]:text-ink-3 [&_button]:text-ui [&_button]:px-2.5 [&_button]:py-[3px] [&_button]:rounded-[5px] [&_button]:whitespace-nowrap items-center bg-surface-2 border-line border-solid border flex gap-0.5 p-0.5 rounded-[7px]">
           <button onClick={() => onGotoNormal?.()}>← 音乐</button>
           <button className="active">扩展</button>
         </div>
@@ -696,7 +696,7 @@ export function ExtendedMode({
               segment 右侧的独立图标按钮 */}
           <div
             ref={menuRef}
-            className="overflow-menu bg-surface border-line border-solid border flex flex-col p-2.5 absolute rounded-[10px] right-0 shadow-[var(--shadow)] top-8.5 w-[250px] z-20"
+            className="overflow-menu bg-surface border-line border-solid border flex flex-col p-2.5 absolute rounded-menu right-0 shadow-[var(--shadow)] top-8.5 w-[250px] z-20"
             style={{ display: menuOpen ? undefined : 'none' }}
           >
             <div className="plug-list flex flex-1 flex-col gap-0.5 min-h-0 overflow-x-hidden overflow-y-auto [&::-webkit-scrollbar-button]:hidden [&::-webkit-scrollbar-button]:h-0 [&::-webkit-scrollbar-button]:w-0 [&::-webkit-scrollbar-thumb]:bg-line [&::-webkit-scrollbar-thumb]:rounded-[3px] [&::-webkit-scrollbar]:w-[5px]">
@@ -721,7 +721,7 @@ export function ExtendedMode({
                 </Tooltip>
               ))}
               {menuExts.length === 0 ? (
-                <div className="text-ink-3 px-1.5 py-2 text-[10.5px]">扩展都已显示在标题栏</div>
+                <div className="text-ink-3 px-1.5 py-2 text-label">扩展都已显示在标题栏</div>
               ) : null}
             </div>
           </div>
@@ -824,7 +824,7 @@ export function ExtendedMode({
             {selectedPlugin ? (
               <PluginWebView plugin={selectedPlugin} />
             ) : (
-              <div className="border-line text-ink-3 grid h-full min-h-[430px] place-items-center rounded-lg border border-dashed text-[11px]">
+              <div className="border-line text-ink-3 grid h-full min-h-[430px] place-items-center rounded-lg border border-dashed text-ui">
                 插件不可用，请回扩展管理重新安装
               </div>
             )}

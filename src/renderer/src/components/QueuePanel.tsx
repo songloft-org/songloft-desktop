@@ -20,11 +20,11 @@ export type QueueRow = {
    类串从 MiniPlayer.tsx 上移到此共享：主播放器队列浮层与迷你队列共用，
    改一处两处生效。面板 300 宽 / max-h 300 / 内部滚动。 */
 export const MQ_PANEL =
-  'mq-panel bg-surface border-line border-solid border flex flex-col max-h-[300px] overflow-hidden rounded-[10px] shadow-[0_14px_36px_rgba(40,35,80,.18)] w-[300px]'
+  'mq-panel bg-surface border-line border-solid border flex flex-col max-h-[300px] overflow-hidden rounded-menu shadow-[0_14px_36px_rgba(40,35,80,.18)] w-[300px]'
 export const MQ_PANEL_SM =
-  'mq-panel mq-panel-sm bg-surface border-line border-solid border flex flex-col max-h-[none] overflow-hidden rounded-[10px] shadow-[0_14px_36px_rgba(40,35,80,.18)] w-[300px]'
+  'mq-panel mq-panel-sm bg-surface border-line border-solid border flex flex-col max-h-[none] overflow-hidden rounded-menu shadow-[0_14px_36px_rgba(40,35,80,.18)] w-[300px]'
 export const MQ_HEAD =
-  'mq-head [&_.icon]:h-[11px] [&_.icon]:w-[11px] [&_b]:text-ink [&_b]:flex-1 [&_b]:text-[11px] [&_b]:font-semibold [&_button:hover]:text-ink [&_button]:text-ink-3 [&_button]:grid [&_button]:h-4 [&_button]:place-items-center [&_button]:w-4 [&_span]:text-ink-3 [&_span]:text-[10px] items-center border-line border-t flex flex-none gap-1.5 order-2 px-[9px] py-[7px]'
+  'mq-head [&_.icon]:h-[11px] [&_.icon]:w-[11px] [&_b]:text-ink [&_b]:flex-1 [&_b]:text-ui [&_b]:font-semibold [&_button:hover]:text-ink [&_button]:text-ink-3 [&_button]:grid [&_button]:h-4 [&_button]:place-items-center [&_button]:w-4 [&_span]:text-ink-3 [&_span]:text-[10px] items-center border-line border-t flex flex-none gap-1.5 order-2 px-[9px] py-[7px]'
 export const MQ_LIST =
   'mq-list [&::-webkit-scrollbar-button]:hidden [&::-webkit-scrollbar-button]:h-0 [&::-webkit-scrollbar-button]:w-0 [&::-webkit-scrollbar-corner]:bg-transparent [&::-webkit-scrollbar-thumb]:bg-clip-padding-box [&::-webkit-scrollbar-thumb]:bg-ink-3 [&::-webkit-scrollbar-thumb]:border-transparent [&::-webkit-scrollbar-thumb]:border-solid [&::-webkit-scrollbar-thumb]:border-[2.5px] [&::-webkit-scrollbar-thumb]:duration-[180ms] [&::-webkit-scrollbar-thumb]:opacity-14 [&::-webkit-scrollbar-thumb]:rounded [&::-webkit-scrollbar-thumb]:transition-[opacity] [&::-webkit-scrollbar-track]:bg-transparent [&::-webkit-scrollbar-track]:duration-[180ms] [&::-webkit-scrollbar-track]:rounded [&::-webkit-scrollbar-track]:transition-[background] [&::-webkit-scrollbar]:w-2 flex-1 hover:[&::-webkit-scrollbar-thumb]:opacity-100 hover:[&::-webkit-scrollbar-track]:bg-[rgba(120,115,140,.12)] hover:[scrollbar-color:rgba(120,115,140,.75)_rgba(120,115,140,.12)] min-h-0 order-1 overflow-x-hidden overflow-y-auto px-0 py-1 [scrollbar-color:rgba(120,115,140,.16)_transparent] [scrollbar-width:thin]'
 export const MQ_ROW =

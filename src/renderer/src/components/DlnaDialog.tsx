@@ -35,13 +35,13 @@ const ROW =
  * · 模态（主形态）：蒙版里居中的浮框，自带大投影 —— 盖在完整界面上，需要从
  *   背景里「浮」出来；
  * · 内联（迷你形态，用户定稿）：队列面板（MQ_PANEL）同款贴靠面板 —— 300 宽、
- *   border + rounded-[10px]，**无投影**（用户明令「无边缘阴影」）：它不是浮在
+ *   border + rounded-menu，**无投影**（用户明令「无边缘阴影」）：它不是浮在
  *   别的东西上面，而是排在迷你条正下方，窗口矩形就是它的边界。
  */
 const BOX_MODAL =
-  'bg-surface border-line border-solid border flex w-[300px] flex-col rounded-xl px-[17px] pb-[13px] pt-[15px] shadow-[0_20px_48px_rgba(20,18,40,.26)]'
+  'bg-surface border-line border-solid border flex w-[300px] flex-col rounded-xl px-[17px] pb-[13px] pt-[15px] shadow-pop'
 const BOX_INLINE =
-  'bg-surface border-line border-solid border flex w-[300px] flex-none flex-col rounded-[10px] px-[17px] pb-[13px] pt-[15px]'
+  'bg-surface border-line border-solid border flex w-[300px] flex-none flex-col rounded-menu px-[17px] pb-[13px] pt-[15px]'
 
 /**
  * @param inline 内联形态（迷你播放器用）：不 portal、无蒙版、无投影，直接渲染
@@ -103,7 +103,7 @@ export function DlnaDialog({ inline = false }: { inline?: boolean }): React.JSX.
   }
 
   /** 「本机播放」与设备行共用的右侧当前出口标记 */
-  const currentMark = <span className="text-[11px] text-accent flex-none">当前输出</span>
+  const currentMark = <span className="text-ui text-accent flex-none">当前输出</span>
 
   const panel = (
     <div
@@ -114,7 +114,7 @@ export function DlnaDialog({ inline = false }: { inline?: boolean }): React.JSX.
       aria-labelledby="dlna-title"
     >
       <div className="items-center flex gap-2">
-        <b id="dlna-title" className="flex-1 text-[13px] font-bold text-ink tracking-[.2px]">
+        <b id="dlna-title" className="flex-1 text-title font-bold text-ink tracking-[.2px]">
           投送到音箱
         </b>
         <button
@@ -132,7 +132,7 @@ export function DlnaDialog({ inline = false }: { inline?: boolean }): React.JSX.
             空态里说，否则会出现「红字 + 标题：没有找到可投送的音箱」自相矛盾的两条。
           */}
         {error && ordered.length > 0 ? (
-          <div className="text-danger text-[11px] leading-[1.4]" role="alert">
+          <div className="text-danger text-ui leading-[1.4]" role="alert">
             {error}
           </div>
         ) : null}
@@ -153,8 +153,8 @@ export function DlnaDialog({ inline = false }: { inline?: boolean }): React.JSX.
             className={`h-5 w-5 flex-none ${casting ? 'text-ink-3' : 'text-accent'}`}
           />
           <span className="min-w-0 flex-1">
-            <span className="block truncate text-[13px] text-ink">本机播放</span>
-            <span className="block text-[11px] text-ink-3">这台电脑的声音输出</span>
+            <span className="block truncate text-title text-ink">本机播放</span>
+            <span className="block text-ui text-ink-3">这台电脑的声音输出</span>
           </span>
           {casting ? null : currentMark}
         </button>
@@ -173,7 +173,7 @@ export function DlnaDialog({ inline = false }: { inline?: boolean }): React.JSX.
                     ? '正在搜索局域网…'
                     : '没有找到可投送的音箱'}
               </div>
-              <div className="text-[11px] leading-[1.5] text-ink-3">
+              <div className="text-ui leading-[1.5] text-ink-3">
                 {error ??
                   (discovering
                     ? '一轮 SSDP 大约 3 秒'
@@ -218,7 +218,7 @@ export function DlnaDialog({ inline = false }: { inline?: boolean }): React.JSX.
                   />
                   <span className="min-w-0 flex-1">
                     <span className="flex min-w-0 items-center gap-1.5">
-                      <span className="truncate text-[13px] text-ink">{device.name}</span>
+                      <span className="truncate text-title text-ink">{device.name}</span>
                       {/*
                           协议标识：设备行本身不说明它是怎么连上的，一枚小标识把「这是音箱、
                           走的是 DLNA」说清楚，也给将来别的投送协议（AirPlay / Chromecast）
@@ -228,7 +228,7 @@ export function DlnaDialog({ inline = false }: { inline?: boolean }): React.JSX.
                         DLNA
                       </span>
                     </span>
-                    <span className="block truncate text-[11px] text-ink-3">{subtitle}</span>
+                    <span className="block truncate text-ui text-ink-3">{subtitle}</span>
                   </span>
                   {current ? currentMark : null}
                 </button>
