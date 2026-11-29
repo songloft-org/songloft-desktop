@@ -24,9 +24,10 @@ import {
   uploadPlugin
 } from '@/api/plugins'
 import { Icon } from './ui/Icon'
+import { ExtIcon } from './ui/ExtIcon'
 import { Tooltip } from './ui/Tooltip'
 
-/** 标题栏扩展 tab：tone 字母头像 + 名称；active 用 accent-soft 底（与侧栏 nav-item 同语言） */
+/** 标题栏扩展 tab：API 图标（无图退 tone 字母头像）+ 名称；active 用 accent-soft 底 */
 const NAV_TAB =
   '[&.active]:bg-accent-soft [&.active]:text-accent [&.active]:font-semibold [&:hover:not(.active)]:bg-surface-2 [&:hover:not(.active)]:text-ink flex flex-none items-center gap-1.5 h-7 whitespace-nowrap px-2 rounded-md text-[11px] text-ink-2 transition-all duration-[120ms]'
 
@@ -669,11 +670,7 @@ export function ExtendedMode({
                   style={fitCount != null && i >= fitCount ? { visibility: 'hidden' } : undefined}
                   onClick={() => selectExt(e.id, 'topbar')}
                 >
-                  <span
-                    className={`${e.tone} flex-none grid h-[18px] w-[18px] place-items-center rounded-[5px] text-[9px] font-bold text-white`}
-                  >
-                    {e.name.slice(0, 1)}
-                  </span>
+                  <ExtIcon icon={e.icon} source="installed" name={e.name} tone={e.tone} size={18} />
                   <span className="truncate">{e.name}</span>
                 </button>
               </Tooltip>
@@ -712,11 +709,13 @@ export function ExtendedMode({
                       selectExt(e.id, 'topbar')
                     }}
                   >
-                    <span
-                      className={`${e.tone} flex-none grid h-[18px] w-[18px] place-items-center rounded-[5px] text-[9px] font-bold text-white`}
-                    >
-                      {e.name.slice(0, 1)}
-                    </span>
+                    <ExtIcon
+                      icon={e.icon}
+                      source="installed"
+                      name={e.name}
+                      tone={e.tone}
+                      size={18}
+                    />
                     <span className="min-w-0 flex-1 truncate">{e.name}</span>
                   </button>
                 </Tooltip>
@@ -775,11 +774,13 @@ export function ExtendedMode({
                     data-ext-pane={e.id}
                     onClick={() => selectExt(e.id, 'sidebar')}
                   >
-                    <span
-                      className={`${e.tone} flex-none grid h-[18px] w-[18px] place-items-center rounded-[5px] text-[9px] font-bold text-white`}
-                    >
-                      {e.name.slice(0, 1)}
-                    </span>
+                    <ExtIcon
+                      icon={e.icon}
+                      source="installed"
+                      name={e.name}
+                      tone={e.tone}
+                      size={18}
+                    />
                     <span className="min-w-0 flex-1 truncate">{e.name}</span>
                     <span
                       className={`${DOT_CLS[e.status]} h-[5px] w-[5px] flex-none rounded-full`}

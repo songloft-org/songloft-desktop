@@ -25,6 +25,8 @@ export type InstalledExt = {
   update?: string
   /** 图标底色：复用封面渐变 g1..g4 */
   tone: 'g1' | 'g2' | 'g3' | 'g4'
+  /** 已装插件图标在后端 static/ 下的相对路径（由 pluginIconPath 拼好），空 = 用首字母头像 */
+  icon?: string
   homepage?: string
   /** 装的来源（官方源 / 社区 / 本地上传）。后端暂无此字段，由 author/homepage 派生 */
   source?: string

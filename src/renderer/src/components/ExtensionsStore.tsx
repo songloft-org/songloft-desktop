@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Icon } from './ui/Icon'
+import { ExtIcon } from './ui/ExtIcon'
 import { Select, type SelectOption } from './ui/Select'
 import { ExtDetailModal } from './ExtDetailModal'
 import { RegistrySourcesModal, type GithubSourceDraft } from './RegistrySourcesModal'
@@ -126,19 +127,7 @@ function StoreCard({
       }}
     >
       <div className="ext-card-top">
-        <span className={`ext-av ${e.tone ?? toneOf(e.entryPath)}`}>
-          {e.name.slice(0, 1)}
-          {e.icon ? (
-            <img
-              alt=""
-              className="absolute inset-0 h-full w-full rounded-[inherit] object-cover"
-              src={e.icon}
-              onError={(ev) => {
-                ev.currentTarget.style.display = 'none'
-              }}
-            />
-          ) : null}
-        </span>
+        <ExtIcon icon={e.icon} source="store" name={e.name} tone={e.tone ?? toneOf(e.entryPath)} />
         <div className="ext-card-title">
           <Tooltip content={e.name}>
             <span className="ext-card-name">{e.name}</span>

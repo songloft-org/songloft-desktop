@@ -7,7 +7,7 @@
  */
 import { registryRowKey, type RegistryEntry } from '@/api/plugins'
 import { toneOf, type InstalledExt, type StoreExt } from './extensions'
-import type { JSPlugin } from '@shared/plugin'
+import { pluginIconPath, type JSPlugin } from '@shared/plugin'
 import { GITHUB_DISCOVERY_NAME } from '@shared/ipc'
 import {
   discoveryRowKey,
@@ -42,6 +42,7 @@ export function pluginToInstalledExt(
     showInNav: options.showInNav,
     update: options.update,
     tone: toneOf(plugin.entryPath || plugin.name),
+    icon: pluginIconPath(plugin),
     homepage: plugin.homepage,
     source: hostOf(plugin.homepage),
     renderEngine: plugin.renderEngine,

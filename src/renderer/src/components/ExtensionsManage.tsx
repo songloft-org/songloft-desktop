@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { Switch } from '@headlessui/react'
 import { Icon } from './ui/Icon'
+import { ExtIcon } from './ui/ExtIcon'
 import { permDesc, type InstalledExt } from '@/lib/extensions'
 import { ExtDetailModal } from './ExtDetailModal'
 import { ConfirmDialog } from './ConfirmDialog'
@@ -256,7 +257,7 @@ export function ExtensionsManage({
               >
                 {/* 抓手行首常隐、hover 显形：整行可拖，抓手只是提示 */}
                 <Icon name="i-grip" className="ext-grip" />
-                <span className={`ext-av ${e.tone}`}>{e.name.slice(0, 1)}</span>
+                <ExtIcon icon={e.icon} source="installed" name={e.name} tone={e.tone} />
                 <div className="min-w-0 flex-1">
                   <div className="flex items-center gap-1.5">
                     <Tooltip content={`${e.name} · ${e.entryPath}`}>
