@@ -1,5 +1,14 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { isLynxPlugin, PLUGIN_PARTITION, pluginPageUrl, type JSPlugin } from '@shared/plugin'
+import type { Song } from '@shared/types'
+import { getSong } from '@/api/endpoints'
+import {
+  handlePluginHostCall,
+  pluginPlayerState,
+  type PluginHostContext,
+  type PluginHostRequest
+} from '@/lib/plugin-host-bridge'
+import { usePlayer } from '@/state/usePlayer'
 import { ExtensionsPane, type ExtView } from './ExtensionsPane'
 import type { InstalledExt } from '@/lib/extensions'
 import { pluginToInstalledExt } from '@/lib/plugin-view'
@@ -47,6 +56,104 @@ const STATUS_TIP: Record<InstalledExt['status'], string> = {
   disabled: '已停用'
 }
 
+/** 宿主桥：guest → 宿主只走 console 通道（preload 被主进程移除，见 windows.ts） */
+const HOST_CALL_MARKER = '__SONGLOFT_PLUGIN_HOST_CALL__'
+
+/**
+ * 注入 guest 的桥接脚本。
+ *
+ * ★ 只读地包一层 `window.postMessage`：Lynx 回退页的 shim 把 hostCall 发到
+ *   `window.parent.postMessage`，而 webview 的 guest 是顶层文档（parent === window），
+ *   所以在这里就能截到，再借 console 送回宿主。
+ * ★ 回程**不用** postMessage：shim 只收来自 iframe parent 的消息（它判了 event.source），
+ *   guest 自己发的会被丢掉。直接对 `<lynx-view>` 调 `sendGlobalEvent` 才送得进去。
+ * ★ `<lynx-view>` 由 web-core 异步创建；先排队，等元素出现再 flush，超时就丢弃，
+ *   不让一个没渲染成功的插件把队列一直挂着。
+ */
+const BRIDGE_SCRIPT = `(() => {
+  if (window.__songloftHostBridge) return
+  var original = window.postMessage.bind(window)
+  window.postMessage = function (message, targetOrigin, transfer) {
+    if (message && typeof message === 'object' && message.type === 'songloft-host-call') {
+      try { console.log('${HOST_CALL_MARKER}' + JSON.stringify(message)) } catch (_) {}
+    }
+    return original(message, targetOrigin, transfer)
+  }
+  var pending = []
+  var timer = null
+  var view = function () { return document.getElementById('plugin-view') }
+  function enqueue(fn) {
+    pending.push(fn)
+    if (timer) return
+    timer = setInterval(function () {
+      var lv = view()
+      if (!lv) return
+      clearInterval(timer); timer = null
+      for (var i = 0; i < pending.length; i++) {
+        try { pending[i](lv) } catch (_) {}
+      }
+      pending = []
+    }, 120)
+    setTimeout(function () {
+      if (timer) { clearInterval(timer); timer = null; pending = [] }
+    }, 10000)
+  }
+  window.__songloftHostBridge = {
+    push: function (event, data) {
+      enqueue(function (lv) {
+        lv.sendGlobalEvent('SongloftPluginBridge.push', [{ event: event, data: JSON.stringify(data) }])
+      })
+    },
+    reply: function (callId, result) {
+      enqueue(function (lv) {
+        lv.sendGlobalEvent('SongloftPluginBridge.hostReply', [{ callId: callId, result: JSON.stringify(result) }])
+      })
+    },
+    theme: function (theme) {
+      enqueue(function (lv) {
+        lv.globalProps = Object.assign({}, lv.globalProps || {}, { theme: theme })
+      })
+    }
+  }
+})()`
+
+type WebviewEl = HTMLElement & {
+  executeJavaScript?: (script: string) => Promise<unknown>
+  isLoading?: () => boolean
+}
+
+/** 宿主桥的依赖接真 store：播放器取当前快照，歌曲按 id 从后端补 */
+const pluginHostContext: PluginHostContext = {
+  getPlayer: () => usePlayer.getState(),
+  resolveSongs: async (ids) => {
+    const client = useAuth.getState().client
+    if (!client) return []
+    const rows = await Promise.all(ids.map((id) => getSong(client, id).catch(() => null)))
+    return rows.filter((row): row is Song => row !== null)
+  }
+}
+
+/** 状态变更的节流键：与原 renderer 同款，不含 currentTime（进度有专门的订阅） */
+function playerSignature(state: ReturnType<typeof usePlayer.getState>): string {
+  const song = state.currentSong()
+  return [state.cursor, state.playing, song?.id ?? '', state.playMode, state.queue.length].join('|')
+}
+
+const runScript = (view: WebviewEl | null, script: string) => {
+  const promise = view?.executeJavaScript?.(script)
+  void promise?.catch(() => {})
+}
+
+const pushPlayerState = (view: WebviewEl | null) => {
+  const json = JSON.stringify(pluginPlayerState(usePlayer.getState()))
+  runScript(view, `window.__songloftHostBridge?.push('playerState', ${JSON.stringify(json)})`)
+}
+
+const pushTheme = (view: WebviewEl | null) => {
+  const theme = document.documentElement.dataset.mode === 'dark' ? 'dark' : 'light'
+  runScript(view, `window.__songloftHostBridge?.theme(${JSON.stringify(theme)})`)
+}
+
 /** tab 显示优先级：常驻(0) > 运行中(1) > 异常/停用(2)。数值越小越靠前，
  *  空间不足时从队尾（低优先级）开始收纳进折叠菜单 */
 const navRank = (e: InstalledExt) => (e.pinned ? 0 : e.status === 'active' ? 1 : 2)
@@ -88,30 +195,73 @@ function PluginWebView({ plugin }: { plugin: JSPlugin }) {
   }, [src, attempt])
 
   useEffect(() => {
-    const view = viewRef.current
-    if (!view || !src) return
-    const done = () => setState('ready')
+    const element = viewRef.current
+    if (!element || !src) return
+    const view = element as WebviewEl
+    const ready = () => runScript(view, BRIDGE_SCRIPT)
+    const done = () => {
+      setState('ready')
+      ready()
+      pushTheme(view)
+      pushPlayerState(view)
+    }
     const fail = (event: Event) => {
       // -3 = ERR_ABORTED：换页/重登导致的导航取消，不是真的失败
       if ((event as Event & { errorCode?: number }).errorCode === -3) return
       setState('error')
     }
     const gone = () => setState('error')
+    const onConsole = (event: Event) => {
+      const message = (event as Event & { message?: string }).message ?? ''
+      if (!message.startsWith(HOST_CALL_MARKER)) return
+      let req: PluginHostRequest
+      try {
+        req = JSON.parse(message.slice(HOST_CALL_MARKER.length)) as PluginHostRequest
+      } catch {
+        return
+      }
+      void handlePluginHostCall(req, pluginHostContext).then((reply) => {
+        const callId = JSON.stringify(req.id ?? null)
+        const result = JSON.stringify(JSON.stringify(reply))
+        runScript(view, `window.__songloftHostBridge?.reply(${callId}, ${result})`)
+      })
+    }
+    view.addEventListener('dom-ready', ready)
     view.addEventListener('did-finish-load', done)
     view.addEventListener('did-fail-load', fail)
     view.addEventListener('render-process-gone', gone)
+    view.addEventListener('console-message', onConsole)
     // 极快返回时事件可能早于 effect 挂上：兜底查一次（只把 loading 翻成 ready）
     const timer = window.setTimeout(() => {
-      const loading = (view as HTMLElement & { isLoading?: () => boolean }).isLoading?.()
-      if (loading === false) setState((prev) => (prev === 'loading' ? 'ready' : prev))
+      if (view.isLoading?.() === false) setState((prev) => (prev === 'loading' ? 'ready' : prev))
     }, 600)
     return () => {
       window.clearTimeout(timer)
+      view.removeEventListener('dom-ready', ready)
       view.removeEventListener('did-finish-load', done)
       view.removeEventListener('did-fail-load', fail)
       view.removeEventListener('render-process-gone', gone)
+      view.removeEventListener('console-message', onConsole)
     }
   }, [src, attempt])
+
+  // 播放状态变化才推，进度不进签名（原 renderer 同款节流）
+  useEffect(() => {
+    let previous = playerSignature(usePlayer.getState())
+    return usePlayer.subscribe((next) => {
+      const signature = playerSignature(next)
+      if (signature === previous) return
+      previous = signature
+      pushPlayerState(viewRef.current as WebviewEl | null)
+    })
+  }, [])
+
+  // 主题变化走 DOM 属性（换肤改的是 documentElement 上的 data-mode）
+  useEffect(() => {
+    const observer = new MutationObserver(() => pushTheme(viewRef.current as WebviewEl | null))
+    observer.observe(document.documentElement, { attributes: true, attributeFilter: ['data-mode'] })
+    return () => observer.disconnect()
+  }, [])
 
   const shell =
     'bg-surface border-line relative h-full min-h-[430px] overflow-hidden rounded-lg border'
@@ -130,6 +280,9 @@ function PluginWebView({ plugin }: { plugin: JSPlugin }) {
 
   return (
     <div className={shell}>
+      {/* allowpopups 必须落成 **attribute**：Electron 的 webview 在 attach 时读属性，
+          而 React 19 对 custom element 的布尔 prop 走 property 赋值，DOM 上不留痕迹。
+          传字符串（非空即开）才真正生效。 */}
       <webview
         key={`${src}#${attempt}`}
         ref={viewRef}
