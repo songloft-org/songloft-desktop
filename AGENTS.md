@@ -64,6 +64,26 @@ hls.js 只为「Chromium 桌面版不支持 `<audio>` 直接播 HLS」而存在�
 >   GitHub 发现页、加入歌单对话框、桌面悬浮歌词窗（后者在 ui2 没有窗口契约）。
 >   加这些之前先确认原型里有没有；原型没有的，不要加。
 
+### 2.1 样式的四层分工（改界面前必读 `docs/styling.md`）
+
+| 层 | 在哪 | 只许放什么 |
+|---|---|---|
+| L0 令牌 | `styles/theme.css` 的 `@theme` | 值：8 档字号、4 档圆角、3 档阴影、颜色 |
+| L1 语义类 | 同文件 `@layer components`（压不过 utilities 的放 `@layer utilities`） | 规则，含「子元素长什么样」 |
+| L2 原语 | `components/ui/*`（如 `Button.tsx`） | 结构：variant/size → 语义类的翻译 |
+| L3 布局 | 页面里的原子类 | flex/grid/gap 这类一次性编排，单串 ≤12 个原子 |
+
+三条硬规则：
+
+* **任意值不再是自由选项**：字号 / 圆角 / 阴影先查令牌表（`docs/styling.md` §4），
+  找不到再加一档，不许在 JSX 里写 `text-[10px]`。
+* **子元素样式写在 CSS 选择器里**，不写在 JSX 的父类串上（`[&_.icon]:h-3` 这类）。
+* **`@layer utilities` 压过 `@layer components`（层序优先于特异性）**：按钮内图标尺寸、
+  `.pl.hid` 这类必须压过 utilities 的规则要落在 utilities 层。
+
+`pnpm run lint:class` 是这两条的机器裁决（计数基线 `scripts/classnames-baseline.json`，
+只减不增，已串进 `pnpm run check`）。改完界面用 `pnpm run shots:diff` 逐页比对截图。
+
 ---
 
 ## 3. 命令
@@ -72,10 +92,12 @@ hls.js 只为「Chromium 桌面版不支持 `<audio>` 直接播 HLS」而存在�
 pnpm install              # postinstall 会拉 Electron 二进制
 pnpm dev                  # 开发（渲染层 HMR）
 
-pnpm run check            # ★ 提交前必跑：typecheck + lint + format:check + test
+pnpm run check            # ★ 提交前必跑：typecheck + lint + lint:class + format:check + test
 pnpm run build            # 产出 out/（main + preload + renderer）
 pnpm run e2e              # ⚠ 重建期间暂停：drive.mjs 仍绑旧 DOM，等界面稳定后重写
 pnpm run shots            # 把巡检截图整理成文档用图（docs/screenshots + docs/e2e-walkthrough.png）
+pnpm run shots:baseline   # ★ 重建视觉基线：按语义定位走主要界面，22 张图存 .e2e-baseline/
+pnpm run shots:diff       # ★ 逐页比对基线（TOL=6 放宽阈值；差异图落 .e2e-diff/<时间戳>/）
 pnpm run pack:linux       # 打 deb / AppImage / tar.gz 到 release/
 pnpm run pack:win         # 打 NSIS 安装包与免安装 zip（要在 Windows 上跑；Linux/macOS 上跑不动）
 pnpm run pack:mac         # 打 dmg / zip（要在 macOS 上跑）
@@ -90,7 +112,7 @@ pnpm run release          # ★ 发版：升版本 + 提交 + 打 v* 标签 + �
 | 想改的东西 | 至少跑这些 |
 |---|---|
 | `src/shared/` 的纯函数 | `pnpm run check` |
-| 渲染层组件 / 页面 | `pnpm run check` + `pnpm run e2e` |
+| 渲染层组件 / 页面 | `pnpm run check` + `pnpm run shots:diff`（纯重构要求 ≤0.5%） |
 | 主进程、preload、IPC | `pnpm run check` + `pnpm run e2e` |
 | `package.json` / `electron-builder.yml` / `build/` | 上面全部 + `pnpm run pack:linux` + `pnpm run verify:package` |
 | `.github/workflows/` | 上面全部；`release.yml` 只能在真实 runner 上验证（见下） |
