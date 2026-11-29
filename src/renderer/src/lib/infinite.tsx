@@ -221,6 +221,15 @@ export function useInfinite<T>(
     bump(Math.min(pageSize, allRef.current.length))
   }, [resetKey, bump, pageSize])
 
+  // 数据集异步到位 / 增长时收敛 count 基线：挂载那一刻 all 往往还是空数组（真数据在
+  // 请求回来后才有），count 就从 0 起步，之后只能靠「一页 +500ms」的链式补载往上爬，
+  // 用户拉到底看到的行数迟迟追不上页头计数。数据到位后先把基线补到至少一页；
+  // 链式补载进行中（loading）不插手，交给既有的链收尾。
+  useEffect(() => {
+    const base = Math.min(pageSize, allRef.current.length)
+    if (base > countRef.current && !loadingRef.current) bump(base)
+  }, [total, bump, pageSize])
+
   // 哨兵挂载 → 建观察器：root 取运行时滚动祖先，rootMargin 提前 240px 触发
   const sentinelRef = useCallback(
     (el: HTMLElement | null) => {
