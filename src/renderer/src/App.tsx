@@ -205,6 +205,8 @@ function MiniForm({
       subtitleOn={subtitleOn}
       onSubtitle={onSubtitle}
       coverUrl={track.coverUrl ?? null}
+      radio={track.radio}
+      coverGrad={track.cover}
       position={currentTime}
       duration={duration}
       onSeek={seek}
