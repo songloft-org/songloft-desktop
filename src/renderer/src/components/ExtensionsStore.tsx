@@ -13,7 +13,7 @@ import {
   type StoreExt
 } from '@/lib/extensions'
 import { discoveryToStoreExt, registryToStoreExt } from '@/lib/plugin-view'
-import { discoveryNote } from '@/lib/github-view'
+import { DISCOVERY_FAILURE_TEXT, discoveryNote } from '@/lib/github-view'
 import { mergeStoreEntries } from '@/lib/store-merge'
 import { GITHUB_DISCOVERY_NAME } from '@shared/ipc'
 import {
@@ -234,7 +234,11 @@ export function ExtensionsStore({ onBack }: { onBack: () => void }) {
   const githubEnabled = useSettings((s) => s.settings.githubDiscovery.enabled)
   const githubInstalls = useSettings((s) => s.settings.githubInstalls)
   const { discover: discoverGithub } = useGithubDiscovery()
-  const { discover: discoverGithubSide, loading: sideLoading } = useGithubDiscovery()
+  const {
+    discover: discoverGithubSide,
+    loading: sideLoading,
+    failure: sideFailure
+  } = useGithubDiscovery()
 
   const [githubToken, setGithubToken] = useState('')
   const [githubProxy, setGithubProxyValue] = useState('')
@@ -443,10 +447,11 @@ export function ExtensionsStore({ onBack }: { onBack: () => void }) {
     void loadPage(1)
   }, [client, sourceId, search, loadPage])
 
-  // 「全部订阅源」带关键词时也要问 GitHub：命中结果去重后并入同一列表的末尾，
-  // 否则「搜得到所有可装插件」只对恰好选中 GitHub 那一格的人成立。
+  // 「全部订阅源」无论有没有关键词都要包含 GitHub 发现：结果去重后并入同一列表末尾。
+  // 不带关键词时 discoverySearchQuery 就是 topic:songloft-plugin，等于浏览社区目录的第一页；
+  // 被订阅源开关关掉时这一档不参与聚合（单独选中「GitHub 发现」仍可看）。
   useEffect(() => {
-    if (!isAll || !search || !client || !githubEnabled) {
+    if (!isAll || !client || !githubEnabled) {
       setGithubMatches([])
       return
     }
@@ -458,7 +463,7 @@ export function ExtensionsStore({ onBack }: { onBack: () => void }) {
       token: githubToken,
       force: false
     }).then((res) => {
-      if (alive && res.ok) setGithubMatches(discoveryRows(res.page, search))
+      if (alive) setGithubMatches(res.ok ? discoveryRows(res.page, search) : [])
     })
     return () => {
       alive = false
@@ -667,13 +672,18 @@ export function ExtensionsStore({ onBack }: { onBack: () => void }) {
       {githubCount > 0 ? (
         <Tooltip content="按「入口 + 名称」与订阅源结果去重：重复的保留订阅源那条，其余接在列表末尾">
           <div className="text-ink-3 w-fit text-[10px]" role="status">
-            已合并 GitHub 社区匹配 {githubCount} 个（已去重，列在末尾）
+            已合并 GitHub 发现 {githubCount} 个（已去重，列在末尾）
           </div>
         </Tooltip>
       ) : null}
-      {isAll && search && sideLoading ? (
+      {isAll && sideLoading ? (
         <div className="text-ink-3 text-[10px]" role="status">
-          正在搜索 GitHub 社区…
+          正在读取 GitHub 发现…
+        </div>
+      ) : null}
+      {isAll && sideFailure ? (
+        <div className="text-ink-3 text-[10px]" role="status">
+          GitHub 发现未能并入：{DISCOVERY_FAILURE_TEXT[sideFailure]}
         </div>
       ) : null}
       {error ? (
