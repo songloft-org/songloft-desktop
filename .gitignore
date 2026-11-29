@@ -22,5 +22,6 @@ release-notes.md
 electron.vite.config.*.mjs
 
 # AI 相关
-.codebuddy/
-.Trash-1000/
+/.codebuddy/
+/.workbuddy/
+/.Trash-*/
