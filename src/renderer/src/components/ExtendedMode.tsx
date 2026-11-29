@@ -629,7 +629,7 @@ export function ExtendedMode({
               }}
             >
               <span className="bg-surface-2 flex-none grid h-[18px] w-[18px] place-items-center rounded-[5px] text-ink-2">
-                <Icon name="i-puzzle" className="h-[12px] w-[12px]" />
+                <Icon name="i-puzzle" className="h-[18px] w-[18px]" />
               </span>
               <span className="truncate">扩展管理</span>
             </button>
