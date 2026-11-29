@@ -5,6 +5,7 @@ import { CARD, CV, GS_FLOW, LT_FLOW, RB, ROW } from '@/lib/wbui'
 import { usePlayer } from '@/state/usePlayer'
 import { usePlaylists } from '@/state/usePlaylists'
 import { Icon } from './ui/Icon'
+import { CoverImg } from './ui/CoverImg'
 import { Tooltip } from './ui/Tooltip'
 import { LibraryList, TrackRow, useExplorerRowClick } from './LibraryCore'
 
@@ -581,6 +582,10 @@ type DimEntry = {
   loc: number
   sec: number
   cv: string
+  /** 成员歌里第一份非空的后端真实封面（cover_url / source_cover_url 原始路径，
+   *  经 CoverImg 解析成带 token 的地址）。后端没给 / 加载失败回退 cv 渐变 ——
+   *  歌手/专辑/流派/语种/风格五个维度同一规则（原 renderer facet.coverUrl 同口径） */
+  cvUrl?: string
 }
 
 function dimEntries(songs: Song[], dim: string): DimEntry[] {
@@ -593,6 +598,8 @@ function dimEntries(songs: Song[], dim: string): DimEntry[] {
       map.set(k, e)
     }
     e.vis.push(s)
+    // 封面用后端真实数据：收成员歌的第一份非空 cvUrl（不伪造、不按名字散列硬造）
+    if (!e.cvUrl && s.cvUrl) e.cvUrl = s.cvUrl
     if (s.src === 'loc') e.loc++
     e.sec += sec(s.d)
   })
@@ -659,7 +666,10 @@ function DimEntryRow({
   return (
     <Tooltip content={'进入 ' + e.k}>
       <div className={DROW} data-dentry={e.k} onClick={() => onEnter(e.k)}>
-        <span className={'d-a ' + e.cv}>{e.k.charAt(0)}</span>
+        <span className={'d-a ' + e.cv + (e.cvUrl ? ' relative overflow-hidden' : '')}>
+          {/* 后端真实封面优先；没给或加载失败（CoverImg 自隐）露出渐变 + 首字母缺省 */}
+          {e.cvUrl ? <CoverImg raw={e.cvUrl} width={96} /> : e.k.charAt(0)}
+        </span>
         <span className="d-t">{e.k}</span>
         <span className="d-m">{entrySub(e, dim)}</span>
         <span className="d-n">{e.vis.length} 首</span>
@@ -688,8 +698,10 @@ function DimEntryCard({
     <Tooltip content={'进入 ' + e.k}>
       <div className={CARD} data-dentry={e.k} onClick={() => onEnter(e.k)}>
         <div className={`${CV} ${e.cv}`}>
+          {/* 与 TrackCard 同款：真实封面盖在渐变上，压暗层保留；没图回退首字母 */}
+          {e.cvUrl ? <CoverImg raw={e.cvUrl} width={256} /> : null}
           <span className="gs-dim"></span>
-          <span className={DIM_INI}>{e.k.charAt(0)}</span>
+          {e.cvUrl ? null : <span className={DIM_INI}>{e.k.charAt(0)}</span>}
         </div>
         <div className="gs-foot min-w-0 mt-0 pt-[5px]">
           <b className="gs-t text-ink block text-[10.5px] overflow-hidden text-ellipsis whitespace-nowrap">
