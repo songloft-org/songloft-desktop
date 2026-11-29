@@ -1,5 +1,8 @@
+import { useEffect, useRef, useState } from 'react'
+import type { FormEvent, KeyboardEvent } from 'react'
 import { Icon } from './ui/Icon'
 import { Tooltip } from './ui/Tooltip'
+import { useSearch } from '@/state/useSearch'
 
 const ICON_BTN =
   'icon-btn [&_.icon]:h-[15px] [&_.icon]:w-[15px] text-ink-2 grid duration-[150ms] h-6.5 hover:bg-surface-2 hover:text-ink place-items-center rounded-md transition-all w-6.5'
@@ -8,6 +11,9 @@ const ICON_BTN =
    不能直接复用 ICON_BTN —— 它里面写死的 grid 会和这里的 hidden 打架。 */
 const SEARCH_ICON_BTN =
   'icon-btn [&_.icon]:h-[15px] [&_.icon]:w-[15px] text-ink-2 hidden duration-[150ms] h-6.5 hover:bg-surface-2 hover:text-ink place-items-center rounded-md transition-all w-6.5 @max-[200px]:grid'
+
+const SEARCH_BOX =
+  'topbar-search @max-[200px]:hidden [&_.icon]:h-[13px] [&_.icon]:w-[13px] items-center bg-surface-2 text-ink-3 flex gap-[7px] h-6.5 w-full px-2.5 rounded-md'
 
 /**
  * 音乐模式的顶栏。
@@ -26,16 +32,51 @@ const SEARCH_ICON_BTN =
  *     于是图标落在「设置」左边，与右组之间隔着的正是标题栏的 gap-3.5（14px），
  *     间距与右组内部一致。右侧窗口钮（尤其关闭）任何宽度下都不会被挤出去。
  *   容器查询在布局期同步求值，没有 JS 方案的取整误差、字体加载时机与滞回问题。
+ *
+ * ★ 窄窗点搜索图标时给输入框加 .topbar-search-expanded（见 theme.css）：覆盖容器查询的
+ *   hidden 并浮在标题栏右侧，宽窗不触发这条分支。输入/按钮在 .titlebar 下已是 no-drag。
  */
 export function WinTopBar({
   onSettings,
   onGotoMini,
-  onGotoExtended
+  onGotoExtended,
+  onSearch
 }: {
   onSettings: () => void
   onGotoMini: () => void
   onGotoExtended: () => void
+  onSearch: () => void
 }) {
+  const draft = useSearch((s) => s.draft)
+  const setDraft = useSearch((s) => s.setDraft)
+  const submit = useSearch((s) => s.submit)
+  const clear = useSearch((s) => s.clear)
+  const [expanded, setExpanded] = useState(false)
+  const [empty, setEmpty] = useState(false)
+  const inputRef = useRef<HTMLInputElement>(null)
+
+  useEffect(() => {
+    if (expanded) inputRef.current?.focus()
+  }, [expanded])
+
+  const doSubmit = (e?: FormEvent) => {
+    e?.preventDefault()
+    if (!submit()) {
+      setEmpty(true)
+      inputRef.current?.focus()
+      return
+    }
+    setEmpty(false)
+    setExpanded(false)
+    onSearch()
+  }
+  const onKeyDown = (e: KeyboardEvent<HTMLInputElement>) => {
+    if (e.key === 'Escape') {
+      setExpanded(false)
+      inputRef.current?.blur()
+    }
+  }
+
   return (
     <div className="win-topbar titlebar items-center bg-surface border-line border-b flex gap-3.5 h-11 relative px-3.5 py-0">
       <div className="items-center flex flex-none gap-3.5">
@@ -54,12 +95,53 @@ export function WinTopBar({
       <div aria-hidden className="titlebar-gap flex-1 self-stretch" />
 
       <div className="topbar-mid @container relative flex min-w-0 basis-[320px] max-w-[320px] items-center justify-end">
-        <div className="search @max-[200px]:hidden [&_.icon]:h-[13px] [&_.icon]:w-[13px] items-center bg-surface-2 text-ink-3 flex gap-[7px] h-6.5 w-full px-2.5 rounded-md">
+        <form
+          role="search"
+          className={`${SEARCH_BOX}${expanded ? ' topbar-search-expanded' : ''}`}
+          onSubmit={doSubmit}
+        >
           <Icon name="i-search" />
-          <span className="min-w-0 truncate">搜索歌曲、歌手、歌单</span>
-        </div>
+          <input
+            ref={inputRef}
+            value={draft}
+            onChange={(e) => {
+              setDraft(e.target.value)
+              setEmpty(false)
+            }}
+            onKeyDown={onKeyDown}
+            placeholder="搜索歌曲、歌手、歌单"
+            aria-label="搜索歌曲、歌手、歌单"
+            aria-invalid={empty}
+            className="bg-transparent min-w-0 text-ink text-[10.5px] outline-none placeholder:text-ink-3 w-full"
+          />
+          {draft ? (
+            <Tooltip content="清空搜索">
+              <button
+                type="button"
+                aria-label="清空搜索"
+                className="grid h-4 place-items-center rounded-full text-ink-3 hover:bg-surface hover:text-ink"
+                onClick={() => {
+                  clear()
+                  setEmpty(false)
+                  inputRef.current?.focus()
+                }}
+              >
+                <Icon name="i-close" className="h-2.5 w-2.5" />
+              </button>
+            </Tooltip>
+          ) : null}
+          {empty ? (
+            <span className="topbar-search-hint" role="alert">
+              请输入关键词
+            </span>
+          ) : null}
+        </form>
         <Tooltip content="搜索">
-          <button className={SEARCH_ICON_BTN}>
+          <button
+            className={expanded ? 'hidden' : SEARCH_ICON_BTN}
+            aria-label="展开搜索框"
+            onClick={() => setExpanded(true)}
+          >
             <Icon name="i-search" />
           </button>
         </Tooltip>

@@ -56,9 +56,9 @@ export const navItems = [
   { id: 'recent', label: '最近播放', icon: 'i-clock' }
 ] as const
 
-// 'settings' 不在侧边栏导航里：由顶栏齿轮打开，在主内容区以一页的形式呈现；
-// 扩展不进侧边栏：入口在扩展模式屏顶栏的「管理」页签，视图在其内容区域渲染
-export type PaneId = (typeof navItems)[number]['id'] | 'settings'
+// 'settings' / 'search' 不在侧边栏导航里：分别由顶栏齿轮与搜索框打开，
+// 在主内容区以一页的形式呈现；扩展不进侧边栏：入口在扩展模式屏顶栏的「管理」页签
+export type PaneId = (typeof navItems)[number]['id'] | 'settings' | 'search'
 
 export const themes = [
   { id: 'default', label: '暮紫' },

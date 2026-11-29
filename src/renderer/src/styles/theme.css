@@ -2538,3 +2538,36 @@
     scroll-behavior: auto !important;
   }
 }
+
+/* ── 标题栏搜索框 ───────────────────────────────────────────────────────────
+   常态沿用 .search 的标题栏配色（bg-surface-2 / text-ink-3）；窄窗点搜索图标后
+   .topbar-search-expanded 浮起来覆盖容器查询的 hidden，右侧对齐（窗控仍可点），
+   宽度不超过标题栏中段原本的 320px，也不会超出小窗口。 */
+.topbar-search {
+  position: relative;
+  -webkit-app-region: no-drag;
+}
+.topbar-search-expanded {
+  background: var(--color-surface);
+  box-shadow: 0 3px 12px rgba(0, 0, 0, 0.16);
+  display: flex !important;
+  position: absolute;
+  right: 0;
+  top: 50%;
+  transform: translateY(-50%);
+  width: min(320px, calc(100vw - 28px));
+  z-index: 5;
+}
+.topbar-search-hint {
+  background: var(--color-surface);
+  border: 1px solid var(--color-line);
+  border-radius: 5px;
+  color: #e5534b;
+  font-size: 10px;
+  left: 0;
+  padding: 3px 7px;
+  position: absolute;
+  top: calc(100% + 5px);
+  white-space: nowrap;
+  z-index: 6;
+}
