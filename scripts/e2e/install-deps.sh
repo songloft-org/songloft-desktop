@@ -19,7 +19,7 @@ if [ "${1:-}" = '--check-only' ]; then
 fi
 
 # 图形库清单与 ci.yml 原来的那份一致；多出来的只有字体。
-PACKAGES=(
+BASE_PACKAGES=(
   xvfb
   libnss3
   libatk1.0-0
@@ -38,20 +38,31 @@ PACKAGES=(
   fonts-noto-cjk
 )
 
-# ALSA 的包名在两代 Ubuntu 上不同：24.04 起是 libasound2t64。
-if apt-cache show libasound2t64 >/dev/null 2>&1; then
-  PACKAGES+=(libasound2t64)
-elif apt-cache show libasound2 >/dev/null 2>&1; then
-  PACKAGES+=(libasound2)
-else
-  echo "✗ 找不到 libasound2 / libasound2t64 中的任何一个" >&2
-  exit 1
-fi
+# Ubuntu 24.04 起有一批库做了 64 位 time_t 转换，包名多一个 t64 后缀。
+# 只对确实改过名的那几个做探测，别给所有包都套 —— 大多数包在 24.04 上名字没变。
+T64_CANDIDATES=' libatk1.0-0 libatk-bridge2.0-0 libcups2 libgtk-3-0 libasound2 '
 
+resolve_package() {
+  local base="$1"
+  case "$T64_CANDIDATES" in
+    *" $base "*)
+      if apt-cache show "${base}t64" >/dev/null 2>&1; then
+        printf '%s' "${base}t64"
+        return
+      fi
+      ;;
+  esac
+  printf '%s' "$base"
+}
+
+PACKAGES=()
 missing=()
-for pkg in "${PACKAGES[@]}"; do
-  if ! apt-cache show "$pkg" >/dev/null 2>&1; then
-    missing+=("$pkg")
+for base in "${BASE_PACKAGES[@]}"; do
+  pkg="$(resolve_package "$base")"
+  if apt-cache show "$pkg" >/dev/null 2>&1; then
+    PACKAGES+=("$pkg")
+  else
+    missing+=("$base")
   fi
 done
 
