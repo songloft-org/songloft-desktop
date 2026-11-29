@@ -478,6 +478,11 @@ export function App() {
   }
   // 搜索结果页同理：顶栏提交关键词后从当前页切过去，结果页「返回」回原页
   const searchFrom = useRef<PaneId>('home')
+  const openSearch = () => {
+    if (pane === 'search') return
+    searchFrom.current = pane
+    setPane('search')
+  }
   const closeSearch = () => setPane(searchFrom.current)
 
   // 皮肤 = data-theme（6 款）；明暗 = data-mode（auto 时由系统偏好解析）
@@ -647,6 +652,7 @@ export function App() {
                   onSettings={openSettings}
                   onGotoMini={() => setWindowForm('mini')}
                   onGotoExtended={() => showSurface('extensions')}
+                  onSearch={openSearch}
                 />
                 {/* 设置页是普通内容页：侧边栏常驻，齿轮只是把内容区切到设置面板 */}
                 <div className="normal-body flex min-h-0 flex-1 [&_.content.on]:flex [&_.content:not([data-pane='pl-detail'])]:mt-3 [&_.content]:hidden [&_.content]:flex-col [&_.content]:gap-3.5 [&_.content]:pb-[6px] [&_.content]:px-6.5">
