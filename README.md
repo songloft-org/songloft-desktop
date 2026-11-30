@@ -27,7 +27,7 @@ Songloft 是「客户端 + 自建 Go 后端」的结构：后端管曲库、标�
 | ![曲库](docs/screenshots/library.png) | ![搜索](docs/screenshots/search.png) |
 | **插件商店**（扩展面） | **满窗播放** |
 | ![插件商店](docs/screenshots/extensions-store.png) | ![满窗播放](docs/screenshots/full-player.png) |
-| **迷你模式**（条下展开歌词） | **登录页**（服务器连不上时） |
+| **迷你模式**（条下展开队列） | **登录页**（服务器连不上时） |
 | ![迷你模式](docs/screenshots/mini-player.png) | ![登录页](docs/screenshots/login-error.png) |
 
 其余界面的单张图在 [`docs/screenshots/`](docs/screenshots/)（首页 / 歌单 / 歌单详情 / 文件夹 /

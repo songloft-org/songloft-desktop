@@ -169,7 +169,7 @@ const TONE = { accent: 'bg-accent', danger: 'bg-danger' } as const
 1. **计数护栏**（`pnpm run lint:class`，已串进 `pnpm run check`）
    基线在 `scripts/classnames-baseline.json`，规则只减不增：
 
-   | 规则 | 判据 | 当前 |
+   | 规则 | 判据 | 基线 |
    |---|---|---|
    | A | 单条 `className` 原子数 > 12 | 103 |
    | B | `[&_.icon]` 后代变体（该用 `Icon size` / 语义类） | 169 |
