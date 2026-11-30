@@ -12,7 +12,7 @@ import { join } from 'node:path'
 
 import { IPC, type WindowForm, type WindowState } from '@shared/ipc'
 import { loadAppIcon } from './app-icon'
-import { getWindowForm } from './window-form'
+import { getWindowForm, getWindowLoginBounds } from './window-form'
 import type { ConfigStore } from './store'
 
 /**
@@ -179,6 +179,12 @@ export function createMainWindow(
   window.webContents.on('did-finish-load', emitState)
 
   // ── 位置尺寸记忆（防抖：拖动窗口期间不该狂写盘）────────────────────────
+  /*
+   * ★ 登录页锁定期的窗口是固定的 1024×680，那不是「用户的主窗口尺寸」：
+   *   此刻 getSize / getPosition 拿到的是登录页那份，存下去下次启动就会以
+   *   登录页尺寸开场。所以一律先问 getWindowLoginBounds —— 锁着就存进登录页
+   *   之前那一份（重复写同一个值，无副作用）。
+   */
   let saveTimer: NodeJS.Timeout | null = null
   const scheduleSave = (): void => {
     if (saveTimer) clearTimeout(saveTimer)
@@ -186,6 +192,11 @@ export function createMainWindow(
       if (window.isDestroyed()) return
       /* 迷你形态的 300×48 不是主窗口自己的几何，落盘会让重启后以迷你条尺寸开场 */
       if (getWindowForm(window) !== 'main') return
+      const locked = getWindowLoginBounds(window)
+      if (locked) {
+        store.saveWindowBounds(locked)
+        return
+      }
       const maximized = window.isMaximized()
       if (!maximized && !window.isFullScreen()) {
         const [width, height] = window.getSize()
@@ -206,6 +217,11 @@ export function createMainWindow(
     if (saveTimer) clearTimeout(saveTimer)
     saveTimer = null
     if (!window.isDestroyed() && getWindowForm(window) === 'main') {
+      const locked = getWindowLoginBounds(window)
+      if (locked) {
+        store.saveWindowBounds(locked)
+        return
+      }
       const maximized = window.isMaximized()
       const [width, height] = window.getSize()
       const [x, y] = window.getPosition()

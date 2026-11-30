@@ -63,42 +63,153 @@ function releaseMaximize(win: BrowserWindow): void {
 }
 
 /*
- * 登录态窗口锁（渲染层 LoginPage 挂载时 true、离开时 false）。
+ * 登录页窗口：固定 1024×680，离开（登录成功 / 按「本地使用」）时还原成进来之前那份。
  *
- * 与迷你形态的 enforceNonMaximized 同一套思路，但记账独立（antiMaxHandlers 是迷你态
- * 的）：登录页与迷你条在时间上不重叠（迷你钮在主界面里，登录页没有），分开记不串账。
+ * ★ 为什么是「换成固定尺寸」而不是「锁住当前尺寸」：登录页是左右两栏版式 —— 太窄掉
+ *   进单列（<820px 左栏整块让位）、太矮顶掉品牌特性列表（<620px 开始收缩）；太宽则
+ *   表单孤零零缩在左边、右边一片空。固定一份尺寸让每台机器上的登录页长得一样。
+ * ★ 原尺寸怎么记：`getNormalBounds()` —— 最大化状态下它也返回**还原后**的矩形
+ *   （此刻 `getBounds()` 给的是整块屏幕，直接存会把「最大化」存成屏幕尺寸）。
+ * ★ 摆尺寸永远是「放开 resizable → 松 min/max → setBounds → 收回」：Linux 上
+ *   resizable:false 会把尺寸一次性写死、之后的 setBounds 被 WM 挡（与 enterMini /
+ *   setMiniFormLayout 同一个坑）。
+ * ★ Wayland 不允许客户端定位窗口：x/y 请求被忽略（位置由合成器决定），尺寸仍然生效。
+ * ★ 锁定期间的几何**不能落盘**：`getBounds()` 拿到的是 1024×680，存下去下次启动就以
+ *   登录页尺寸开场。windows.ts 经 getWindowLoginBounds() 取进来之前那一份来存。
  *
  * locked = true：
- *   · 先 unmaximize —— 从主界面「切换账号」进来时窗口可能是最大化状态，登录页不该停在上面；
- *   · setMaximizable(false)：双击 drag 区 / 拖到屏幕边缘的吸附 / Win+上 / 窗口菜单
- *     的最大化项，Windows 上由它一并禁掉，macOS 禁 zoom；
- *   · setResizable(false)：拖边拉伸手滑也进不来 —— 窗口保持进入时那一份尺寸；
+ *   · 记下原几何 → unmaximize → 摆到 LOGIN_SIZE（工作区居中）→ setResizable(false)；
+ *   · setMaximizable(false) / setFullScreenable(false)：双击 drag 区 / 拖到屏幕边缘的
+ *     吸附 / Win+上 / 窗口菜单的最大化项，Windows 上由它一并禁掉，macOS 禁 zoom；
  *   · maximize 事件兜底还原：Wayland 下部分合成器（Mutter 的边缘平铺）不一定尊重
  *     maximizable，与迷你态同一份双保险。
- * locked = false：全部原样放开（登录成功 / 本地使用离开登录页时）。
+ * locked = false：还原原尺寸与最大化状态，把缩放 / 最大化能力交还。
  */
+const LOGIN_SIZE = { width: 1024, height: 680 } as const
+
+/** 进登录页前的几何（key = 窗口 id）；离开时按它还原 */
+type LoginGeometry = { x: number; y: number; width: number; height: number; maximized: boolean }
+const loginGeometry = new Map<number, LoginGeometry>()
+/** 「解锁 → 还原」的延迟句柄（StrictMode 防闪，见 unlockLoginGeometry） */
+const loginRestoreTimers = new Map<number, NodeJS.Timeout>()
+/** 登录态的 maximize 兜底监听（与迷你态 antiMaxHandlers 分开记账） */
 const loginLockHandlers = new Map<number, () => void>()
 
-export function setWindowLoginLock(win: BrowserWindow, locked: boolean): void {
-  if (win.isDestroyed()) return
-  if (locked) {
-    if (win.isMaximized()) win.unmaximize()
-    win.setMaximizable(false)
-    win.setFullScreenable(false)
-    win.setResizable(false)
-    const block = (): void => {
-      if (!win.isDestroyed() && win.isMaximized()) win.unmaximize()
-    }
-    win.on('maximize', block)
-    loginLockHandlers.set(win.id, block)
-    return
+/**
+ * 登录锁定期内窗口的「真实几何」（进登录页之前那一份）；未锁定时返回 null。
+ *
+ * 导出给 windows.ts 的几何落盘用：锁定期间窗口是 1024×680，而用户心里那个尺寸是
+ * 进来之前那份 —— 存前者会让下次启动变成一个登录页大小的窗口。
+ */
+export function getWindowLoginBounds(win: BrowserWindow): LoginGeometry | null {
+  return loginGeometry.get(win.id) ?? null
+}
+
+/** 摆到目标尺寸并锁死（顺序固定：放开 → 松 min/max → 摆 → 收回） */
+function placeLoginSize(
+  win: BrowserWindow,
+  bounds: { x: number; y: number; width: number; height: number },
+  workArea: { width: number; height: number }
+): void {
+  win.setResizable(true)
+  win.setMinimumSize(1, 1)
+  win.setMaximumSize(workArea.width, workArea.height)
+  win.setBounds(bounds)
+  // 收下限再收回缩放能力：min=max=目标 让合成器不再提供边缘缩放热区
+  win.setMinimumSize(bounds.width, bounds.height)
+  win.setResizable(false)
+}
+
+function lockLoginGeometry(win: BrowserWindow): void {
+  // StrictMode 那串 true / false / true：true 回来时把待还原的定时器撤掉
+  const pending = loginRestoreTimers.get(win.id)
+  if (pending) {
+    clearTimeout(pending)
+    loginRestoreTimers.delete(win.id)
   }
+  // 已经锁着（重复 IPC / 再挂载）：几何与尺寸都是对的，不重摆
+  if (loginGeometry.has(win.id)) return
+
+  const maximized = win.isMaximized()
+  const normal = win.getNormalBounds()
+  loginGeometry.set(win.id, { ...normal, maximized })
+  if (maximized) win.unmaximize()
+
+  /*
+   * 屏幕比 1024×680 还小时只能收到工作区大小（否则窗口伸出屏幕外，右缘的滚动条
+   * 与表单底部都够不着）；正常屏幕上就是固定那一份，并在工作区内居中。
+   */
+  const { workArea } = screen.getDisplayNearestPoint({ x: normal.x, y: normal.y })
+  const width = Math.min(LOGIN_SIZE.width, workArea.width)
+  const height = Math.min(LOGIN_SIZE.height, workArea.height)
+  const x = workArea.x + Math.max(0, Math.round((workArea.width - width) / 2))
+  const y = workArea.y + Math.max(0, Math.round((workArea.height - height) / 2))
+  placeLoginSize(win, { x, y, width, height }, workArea)
+
+  /*
+   * 最大化态下 unmaximize 是异步的：合成器手里还攥着一次在途的 configure，可能把
+   * 紧跟其后的 setBounds 盖回去（表现为「进了登录页窗口还是满屏」）。补一次，
+   * 位置沿用当前值 —— 用户在锁定期间改不了尺寸，所以这不会撤销任何用户动作。
+   */
+  setTimeout(() => {
+    if (win.isDestroyed() || !loginGeometry.has(win.id)) return
+    const cur = win.getBounds()
+    if (cur.width === width && cur.height === height) return
+    placeLoginSize(win, { x: cur.x, y: cur.y, width, height }, workArea)
+  }, 80)
+
+  win.setMaximizable(false)
+  win.setFullScreenable(false)
+  const block = (): void => {
+    if (!win.isDestroyed() && win.isMaximized()) win.unmaximize()
+  }
+  win.on('maximize', block)
+  loginLockHandlers.set(win.id, block)
+}
+
+function restoreLoginGeometry(win: BrowserWindow): void {
   const block = loginLockHandlers.get(win.id)
   if (block) win.removeListener('maximize', block)
   loginLockHandlers.delete(win.id)
+
+  const target = loginGeometry.get(win.id)
+  loginGeometry.delete(win.id)
+  if (win.isDestroyed() || !target) return
+
   win.setMaximizable(true)
   win.setFullScreenable(true)
   win.setResizable(true)
+  const { workArea } = screen.getDisplayNearestPoint({ x: target.x, y: target.y })
+  win.setMinimumSize(1, 1)
+  win.setMaximumSize(workArea.width, workArea.height)
+  win.setBounds({ x: target.x, y: target.y, width: target.width, height: target.height })
+  win.setMinimumSize(MIN_WIDTH, MIN_HEIGHT)
+  if (target.maximized) win.maximize()
+}
+
+/**
+ * 解锁后**下一拍**才还原尺寸。
+ *
+ * React StrictMode 的挂载-卸载-再挂载会把 IPC 连发三次（true / false / true）：
+ * false 时当场还原的话，dev 下每进一次登录页窗口都会闪一下原尺寸再缩回去。
+ * 延迟到下一个任务，紧随其后的 true 会把它取消。
+ */
+function unlockLoginGeometry(win: BrowserWindow): void {
+  const pending = loginRestoreTimers.get(win.id)
+  if (pending) clearTimeout(pending)
+  const timer = setTimeout(() => {
+    loginRestoreTimers.delete(win.id)
+    restoreLoginGeometry(win)
+  }, 0)
+  loginRestoreTimers.set(win.id, timer)
+}
+
+export function setWindowLoginLock(win: BrowserWindow, locked: boolean): void {
+  if (win.isDestroyed()) return
+  /* 迷你条没有登录页：形态窗的尺寸归 setWindowForm / setMiniFormLayout 管，别串账 */
+  if (formOf(win) !== 'main') return
+  if (locked) lockLoginGeometry(win)
+  else unlockLoginGeometry(win)
 }
 
 function formOf(win: BrowserWindow): WindowForm {
@@ -297,6 +408,11 @@ export function forgetWindowForm(win: BrowserWindow): void {
   savedMain.delete(win.id)
   currentForm.delete(win.id)
   lastLayout.delete(win.id)
+  const restoreTimer = loginRestoreTimers.get(win.id)
+  if (restoreTimer) clearTimeout(restoreTimer)
+  loginRestoreTimers.delete(win.id)
+  loginGeometry.delete(win.id)
+  loginLockHandlers.delete(win.id)
   if (!win.isDestroyed()) releaseMaximize(win)
   antiMaxHandlers.delete(win.id)
 }

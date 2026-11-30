@@ -383,9 +383,10 @@ export function LoginPage() {
     for (const item of toasts) dismiss(item.id)
   }, [])
 
-  // 登录态窗口锁：这一页显示期间锁死尺寸、堵死一切最大化途径（双击 drag 区 / 拖边
-  // 吸附 / 系统快捷键，见 main/window-form.ts 的 setWindowLoginLock）；离开时恢复。
-  // StrictMode 的双挂载是成对的开关，无副作用。
+  // 登录态窗口锁：这一页显示期间窗口固定为 1024×680，并锁死缩放入口、堵死一切最大化
+  // 途径（双击 drag 区 / 拖边吸附 / 系统快捷键，见 main/window-form.ts 的
+  // setWindowLoginLock）；离开（登录成功 / 本地使用）时还原进登录页之前那份尺寸。
+  // StrictMode 的双挂载是成对的开关，主进程那一侧对 false/true 连发做了防闪处理。
   useEffect(() => {
     void window.songloft.window.setLocked(true)
     /*

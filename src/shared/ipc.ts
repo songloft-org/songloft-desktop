@@ -42,8 +42,9 @@ export const IPC = {
   /** 启动后做一次 1px 尺寸微调：强制 Chromium 重算窗口的拖拽/非拖拽区域 */
   windowNudge: 'window:nudge',
   /**
-   * 登录态窗口锁：true = 锁死当前尺寸并堵死一切最大化途径（登录页专用），
-   * false = 恢复。作用于发来这条 IPC 的那个窗口（迷你形态恒为解锁态，见 window-form.ts）
+   * 登录态窗口锁：true = 窗口换成固定 1024×680 并堵死缩放与一切最大化途径（登录页
+   * 专用），false = 还原进登录页之前那份尺寸。作用于发来这条 IPC 的那个窗口
+   * （迷你形态恒为解锁态，见 window-form.ts）
    */
   windowSetLocked: 'window:set-locked',
   trayUpdate: 'tray:update',
