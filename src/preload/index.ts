@@ -86,7 +86,11 @@ const bridge: SongloftBridge = {
     onState: (handler) => subscribe<SubtitleLyricState>(IPC.onSubtitleState, handler),
     onPin: (handler) => subscribe<boolean>(IPC.onSubtitlePin, handler),
     onDragging: (handler) => subscribe<boolean>(IPC.onSubtitleDragging, handler),
-    onRequest: (handler) => subscribe<void>(IPC.onSubtitleRequest, () => handler())
+    onRequest: (handler) => subscribe<void>(IPC.onSubtitleRequest, () => handler()),
+    /** 主窗口：歌词窗的重试按钮被点了 */
+    onRetryLyric: (handler) => subscribe<void>(IPC.onSubtitleRetryLyric, () => handler()),
+    /** 歌词窗：歌词拿不到，请主窗口重拉一次（结果经快照推回来） */
+    retryLyric: () => ipcRenderer.invoke(IPC.subtitleRetryLyric) as Promise<void>
   },
   cast: {
     devices: (refresh) =>

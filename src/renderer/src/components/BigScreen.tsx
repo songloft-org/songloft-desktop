@@ -166,6 +166,9 @@ export function BigScreen({
        进度线与高亮同步跟手），松手 / 停滚才 seek —— 与 PlayerProgress 的 scrub 协议
        完全同构，不碰 store 的播放/切歌逻辑。 */
   const lyrics = usePlayer((s) => s.lyrics)
+  const lyricLoading = usePlayer((s) => s.lyricsLoading)
+  const lyricFailed = usePlayer((s) => s.lyricFailed)
+  const reloadLyrics = usePlayer((s) => s.reloadLyrics)
   const lyricLines = lyrics.lines
   const activeIdx =
     lyrics.synced && lyricLines.length > 0
@@ -1012,9 +1015,27 @@ export function BigScreen({
                     ) : (
                       <div className="flex flex-1 flex-col items-center justify-center gap-1.5 py-8 text-center">
                         <span className="text-ink-2 text-[clamp(14px,1.78vw,22px)] opacity-80">
-                          暂无歌词
+                          {lyricLoading ? '正在获取歌词…' : '暂无歌词'}
                         </span>
-                        <span className="text-ink-3 text-body">当前曲目暂未提供歌词</span>
+                        {lyricFailed && !lyricLoading ? (
+                          <>
+                            <span className="text-ink-3 text-body">歌词获取失败</span>
+                            {/* 重试：reloadLyrics 会先丢掉这首的歌词缓存再取一次。
+                                pointerdown 要摘出来（.big-main 的横向切歌手势与歌词区
+                                的拖动定位都在 pointerdown 上，见译 / 音开关同一做法） */}
+                            <button
+                              type="button"
+                              className="lyr-retry"
+                              onPointerDown={(e) => e.stopPropagation()}
+                              onClick={() => void reloadLyrics()}
+                            >
+                              <Icon name="i-refresh" className="h-3 w-3" />
+                              重试
+                            </button>
+                          </>
+                        ) : (
+                          <span className="text-ink-3 text-body">当前曲目暂未提供歌词</span>
+                        )}
                       </div>
                     )}
                     {lyricLines.length > 0 ? (

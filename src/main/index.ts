@@ -749,6 +749,16 @@ function registerIpcHandlers(): void {
     if (!sender || !sender.webContents.getURL().includes('#subtitle')) return false
     return toggleSubtitlePin()
   })
+  /*
+   * 歌词窗的重试：reloadLyrics 只存在于主窗口的播放核心里，歌词窗自己什么也没有 ——
+   * 这条只做转发：歌词窗 → 主进程 → 主窗口（onSubtitleRetryLyric），主窗口的
+   * App 接线里调 reloadLyrics，结果经常规快照推回歌词窗。
+   */
+  handle(IPC.subtitleRetryLyric, (event) => {
+    const sender = senderWindow(event)
+    if (!sender || !sender.webContents.getURL().includes('#subtitle')) return
+    sendToRenderer(IPC.onSubtitleRetryLyric, null)
+  })
   /* 设置菜单「下方放不放得下」：同样只认歌词窗自己（读侧查询，判错也无害，但对齐口径） */
   handle(IPC.subtitleMenuRoom, (event) => {
     const sender = senderWindow(event)

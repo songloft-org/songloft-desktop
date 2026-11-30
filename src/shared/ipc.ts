@@ -201,6 +201,10 @@ export const IPC = {
   onSubtitleDragging: 'subtitle:dragging',
   /** 歌词窗在要快照（推给主窗口：请立刻推一份歌词快照） */
   onSubtitleRequest: 'subtitle:request',
+  /** 歌词窗 → 主进程：歌词拿不到，请求主窗口重拉一次（主进程转给主窗口） */
+  subtitleRetryLyric: 'subtitle:retry-lyric',
+  /** 主进程 → 主窗口：歌词窗请求重拉歌词（重试按钮在歌词窗，重拉只发生在主窗口） */
+  onSubtitleRetryLyric: 'subtitle:retry-lyric-req',
   /**
    * 设置被某个窗口改了（推给**其余**窗口）。
    *
@@ -302,6 +306,10 @@ export interface SubtitleLyricState {
   songArtist: string | null
   /** 有没有可用歌词（false = 显示「暂无歌词」的占位，三行内容不看） */
   hasLyric: boolean
+  /** 歌词加载失败（后端挂了 / 这一首取不到）——歌词窗据此显示重试按钮 */
+  lyricFailed?: boolean
+  /** 正在获取歌词（重试期间按钮让位给「正在获取歌词…」） */
+  lyricLoading?: boolean
   /** 是否正在播放（暂停时歌词窗不跟着走，当前句也不再呼吸） */
   playing: boolean
   /**

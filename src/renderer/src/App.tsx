@@ -370,6 +370,9 @@ export function App() {
     let pushedPos = Number.NaN
     /** 上次推的当前歌（引用比较）：切歌要立刻重推标题栏的歌名 / 歌手 */
     let pushedSong: unknown = null
+    /** 加载/失败态也是快照的一部分：歌词窗的重试按钮看它们，变化必须立刻推 */
+    let pushedFailed: boolean | null = null
+    let pushedLoading: boolean | null = null
     let offset = useSettings.getState().settings.subtitleLyricOffset
 
     const push = (force = false): void => {
@@ -404,6 +407,8 @@ export function App() {
         lyrics !== pushedLyrics ||
         pos !== pushedPos ||
         song !== pushedSong ||
+        s.lyricFailed !== pushedFailed ||
+        s.lyricsLoading !== pushedLoading ||
         words.length > 0
       if (!force && !changed) return
       pushedLine = effIdx
@@ -411,6 +416,8 @@ export function App() {
       pushedLyrics = lyrics
       pushedPos = pos
       pushedSong = song
+      pushedFailed = s.lyricFailed
+      pushedLoading = s.lyricsLoading
       const state: SubtitleLyricState = {
         prev: effIdx > 0 ? lines[effIdx - 1].text : '',
         cur: line?.text ?? '',
@@ -418,6 +425,8 @@ export function App() {
         songTitle: song?.title ?? null,
         songArtist: song ? displayArtist(song.artist) : null,
         hasLyric: lines.length > 0,
+        lyricFailed: s.lyricFailed,
+        lyricLoading: s.lyricsLoading,
         playing: s.playing,
         position: pos,
         words
@@ -435,6 +444,10 @@ export function App() {
     })
     // 歌词窗报到 ready 时主进程转来「在要快照」：补一份当前的
     const offRequest = window.songloft.subtitle.onRequest(() => push(true))
+    // 歌词窗的重试按钮被点了：重拉当前曲的歌词，结果经常规快照推回去
+    const offRetry = window.songloft.subtitle.onRetryLyric(
+      () => void usePlayer.getState().reloadLyrics()
+    )
     // 偏移在歌词窗那边改的：广播到达就换算基准更新一份，行定位立刻跟着挪
     const offSettings = window.songloft.on.settingsChanged((app) => {
       offset = app.subtitleLyricOffset
@@ -445,6 +458,7 @@ export function App() {
     return () => {
       offOpen()
       offRequest()
+      offRetry()
       offSettings()
       unsub()
     }

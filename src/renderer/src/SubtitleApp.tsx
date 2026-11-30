@@ -398,6 +398,10 @@ export function SubtitleApp() {
   const cur = snap?.cur ?? ''
   const next = snap?.next ?? ''
   const hasLyric = snap?.hasLyric ?? false
+  /* 歌词拿不到时的两态：正在获取 / 取失败了。重试按钮只在失败态出现 —— 重拉发生在
+     主窗口（歌词窗是纯显示窗），点了以后由常规快照把加载态与结果推回来。 */
+  const lyricFailed = snap?.lyricFailed ?? false
+  const lyricLoading = snap?.lyricLoading ?? false
   /* position 已含用户偏移；words 是当前句的逐字时间轴（纯文本歌词为空数组） */
   const position = snap?.position ?? 0
   const words = snap?.words ?? []
@@ -637,12 +641,26 @@ export function SubtitleApp() {
                     </span>
                   )
                 })
-              : cur || (hasLyric ? '' : '暂无歌词')}
+              : cur || (hasLyric ? '' : lyricLoading ? '正在获取歌词…' : '暂无歌词')}
           </LyricLine>
           {lines >= 2 ? (
             <LyricLine fontSize={fs} color={unplayedColor}>
               {next}
             </LyricLine>
+          ) : null}
+          {/* 歌词取失败时的重试：只在失败态出现（加载中由上面那行占位文案接管）。
+              卡片是 select-none 的悬浮卡，按钮是它里面唯一的交互点。 */}
+          {!hasLyric && lyricFailed && !lyricLoading ? (
+            <div className="flex flex-none justify-center pt-1">
+              <button
+                type="button"
+                className="lyr-retry px-2.5 py-0.5 text-micro"
+                onClick={() => void window.songloft.subtitle.retryLyric()}
+              >
+                <Icon name="i-refresh" className="h-3 w-3" />
+                重试
+              </button>
+            </div>
           ) : null}
         </div>
 

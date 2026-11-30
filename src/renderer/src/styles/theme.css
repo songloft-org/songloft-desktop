@@ -444,6 +444,11 @@
   .btn-soft.sm {
     @apply px-[8px] py-[3px] rounded-ctl text-micro;
   }
+  /* 「歌词重试」胶囊：大屏歌词区与歌词窗的取词失败占位共用同一颗
+     （外观即 BigScreen 里「回到当前行」那颗 LYRIC_PILL 的口径）。 */
+  .lyr-retry {
+    @apply bg-surface/90 border-line border-solid rounded-full shadow-[var(--tip-shadow)] backdrop-blur-[6px] animate-tip text-ink-2 hover:text-accent flex items-center gap-1 px-3 py-1 text-label flex-none transition-colors;
+  }
   .btn-solid {
     @apply [&.is-off]:opacity-42 [&.is-off]:pointer-events-none [&.is-off]:shadow-[none] [&_.icon]:h-3 [&_.icon]:w-3 items-center bg-accent border-transparent border-solid border text-white flex duration-150 flex-none text-label gap-1.5 hover:brightness-[1.07] px-3 py-[5px] rounded-pill shadow-accent transition-all;
   }

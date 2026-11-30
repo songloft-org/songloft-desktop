@@ -131,6 +131,10 @@ export interface SongloftBridge {
     onDragging(handler: (dragging: boolean) => void): () => void
     /** 主窗口：歌词窗在要快照，请立刻推一份 */
     onRequest(handler: () => void): () => void
+    /** 主窗口：歌词窗里的重试按钮被点了，请重拉一次歌词（reloadLyrics） */
+    onRetryLyric(handler: () => void): () => void
+    /** 歌词窗：歌词拿不到，请主窗口重拉一次（结果经快照推回来） */
+    retryLyric(): Promise<void>
   }
   /**
    * 投送到局域网音箱（DLNA）。
