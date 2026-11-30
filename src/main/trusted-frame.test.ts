@@ -7,15 +7,17 @@ const PACKAGED = 'file:///opt/Songloft%20Desktop/resources/app.asar/out/renderer
 
 describe('isTrustedRendererUrl', () => {
   describe('打包态', () => {
-    it('本应用的产物页面（含四种窗口的 hash）都放行', () => {
-      for (const hash of ['', '#mini-host', '#subtitle']) {
+    it('本应用的产物页面（主窗口与歌词窗的 hash）都放行', () => {
+      for (const hash of ['', '#subtitle']) {
         expect(isTrustedRendererUrl(`${PACKAGED}${hash}`)).toBe(true)
       }
     })
 
     it('Windows 盘符形态也放行', () => {
       expect(
-        isTrustedRendererUrl('file:///C:/Program%20Files/Songloft/out/renderer/index.html#mini')
+        isTrustedRendererUrl(
+          'file:///C:/Program%20Files/Songloft/out/renderer/index.html?form=mini'
+        )
       ).toBe(true)
     })
 
@@ -34,7 +36,7 @@ describe('isTrustedRendererUrl', () => {
   describe('开发态', () => {
     it('同源页面放行（带路径 / query / hash 都算）', () => {
       expect(isTrustedRendererUrl(`${DEV}/`, DEV)).toBe(true)
-      expect(isTrustedRendererUrl(`${DEV}/?x=1#mini`, DEV)).toBe(true)
+      expect(isTrustedRendererUrl(`${DEV}/?form=mini#subtitle`, DEV)).toBe(true)
     })
 
     it('端口不同不算自己人', () => {

@@ -146,7 +146,7 @@ export function applyFormOnTop(win: BrowserWindow, store: ConfigStore, form?: Wi
   if (process.platform === 'darwin') win.setVisibleOnAllWorkspaces(false)
 }
 
-/** 锁成固定尺寸：min = max = 目标值（与旧迷你窗同一套理由，见 mini-window.ts 的 applyBounds） */
+/** 锁成固定尺寸：min = max = 目标值（Wayland 上不让WM重新摆尺寸） */
 function lockSize(win: BrowserWindow, width: number, height: number): void {
   win.setMinimumSize(width, FORM_BAR)
   win.setMaximumSize(width, height)
@@ -157,7 +157,7 @@ function lockSize(win: BrowserWindow, width: number, height: number): void {
  * 迷你形态平时收回缩放能力（resizable:false）：min=max 已把尺寸锁死，合成器
  * 不再提供整圈窗口边缘的原生缩放命中区 —— 鼠标移到迷你条边缘不会出现系统
  * 缩放光标，边缘事件全部归网页（用户明令：边缘不得有拖动/缩放状态）。
- * ★ Linux 坑（mini-window.ts 注释同源）：resizable:false 会把尺寸一次性写死，
+ * ★ Linux 坑：resizable:false 会把尺寸一次性写死，
  *   之后主进程 setBounds 被 WM 挡 —— 所以**摆尺寸前必须临时放开、摆完再收回**
  *   （setMiniFormLayout 同此口径；exitMini 回主形态本就要恢复可缩放，直接
  *   setResizable(true)）。
@@ -265,8 +265,7 @@ export function setWindowForm(win: BrowserWindow, store: ConfigStore, form: Wind
  *
  * ★ 渲染层报了 stage（舞台化形态窗，见 MiniWindowLayout.stage）就按它钉 ——
  *   舞台尺寸已经把「迷你条在舞台内的位置 + 队列浮层」全算进去了，expanded /
- *   panelHeight / menu 三个量退役为兜底；没报 stage（独立迷你窗 / 旧调用方）
- *   仍走 miniHeight 老公式。
+ *   panelHeight / menu 三个量只在首帧还没报 stage 时兜底。
  */
 export function setMiniFormLayout(win: BrowserWindow, layout: MiniWindowLayout): void {
   if (win.isDestroyed() || formOf(win) !== 'mini') return
@@ -281,7 +280,7 @@ export function setMiniFormLayout(win: BrowserWindow, layout: MiniWindowLayout):
     height = Math.max(FORM_BAR, Math.round(layout.stage.height))
   }
 
-  // 先松上限才能长大；缩小时先松下限（与旧迷你窗同一顺序）。
+  // 先松上限才能长大；缩小时先松下限。
   // ★ resizable:false 态下 setBounds 被 WM 挡（Linux 尺寸写死坑，见 lockSize 上的
   //   大注）—— 队列开合要改窗口高度，这里临时放开、摆完立刻收回，照字幕窗
   //   applyBounds 的同一套手法。

@@ -22,7 +22,6 @@ import type {
   FileSaveResult,
   LocalCacheStats,
   MediaCommand,
-  MiniWindowLayout,
   RenderCacheReconcileResult,
   ServerEntry,
   SubtitleLayout,
@@ -69,12 +68,6 @@ const bridge: SongloftBridge = {
     setForm: (form) => ipcRenderer.invoke(IPC.windowSetForm, form) as Promise<void>,
     miniLayout: (layout) => ipcRenderer.invoke(IPC.windowMiniLayout, layout) as Promise<void>,
     nudge: () => ipcRenderer.invoke(IPC.windowNudge) as Promise<void>
-  },
-  mini: {
-    setOpen: (open) => ipcRenderer.invoke(IPC.miniSetOpen, open) as Promise<void>,
-    resize: (layout: MiniWindowLayout) =>
-      ipcRenderer.invoke(IPC.miniResize, layout) as Promise<void>,
-    ready: () => ipcRenderer.invoke(IPC.miniReady) as Promise<void>
   },
   subtitle: {
     setOpen: (open) => ipcRenderer.invoke(IPC.subtitleSetOpen, open) as Promise<void>,

@@ -12,6 +12,8 @@
  */
 import { create } from 'zustand'
 
+import { initialWindowFormFromSearch } from '@/lib/window-form'
+
 /** 设置分区：与原型 SettingsPanel 的 NAV 一一对应（常规 / 播放 / 音乐库 / 缓存 / 网络 / 快捷键 / 关于） */
 export type SettingsSection =
   'general' | 'play' | 'library' | 'cache' | 'network' | 'shortcuts' | 'about'
@@ -72,7 +74,7 @@ interface UiState {
    * 主窗口形态：完整界面 / 迷你条。
    *
    * ★ 同一个 BrowserWindow：切形态只改窗口尺寸与渲染哪一块，不重载页面。
-   *   miniOpen（独立迷你窗）是本地文件会话那条老路，两者不混用。
+   *   双击文件启动那一趟带 `?form=mini`，首帧就直接是迷你形态。
    */
   windowForm: 'main' | 'mini'
   /**
@@ -117,7 +119,9 @@ export const useUi = create<UiState>((set, get) => ({
   panelTab: 'now-playing',
   paletteOpen: false,
   miniOpen: false,
-  windowForm: 'main',
+  windowForm: initialWindowFormFromSearch(
+    typeof window === 'undefined' ? '' : window.location.search
+  ),
   fullPlayer: false,
   addToPlaylistTarget: null,
 

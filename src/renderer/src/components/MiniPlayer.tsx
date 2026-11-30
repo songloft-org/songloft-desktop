@@ -64,7 +64,7 @@ const M_MUTE =
  * drag）—— 封面、歌曲信息 / 时间落在基线内（可拖窗）；控制层（.m-h）与进度条
  * （.m-prog）各自显式 no-drag，恢复窗口按钮由 `.titlebar button` 规则摘出。
  * ★ 阴影与主播放器同一套：不自绘外阴影（已撤）—— 窗口矩形 = 可见面，
- *   投影交给系统（窗口 hasShadow，见 windows.ts / mini-window.ts / window-form.ts）。
+ *   投影交给系统（窗口 hasShadow，见 windows.ts / window-form.ts）。
  */
 const MINI_BODY =
   'm-body mini-player titlebar bg-surface border-line border-solid border relative flex h-12 items-start overflow-hidden rounded-card w-[300px]'
@@ -112,10 +112,7 @@ export function MiniBar({
   muteOn,
   onToggleMute,
   castOn,
-  onCast,
-  showCast = true,
-  showSubtitle = true,
-  showLike = true
+  onCast
 }: {
   initialPlaying: boolean
   queueOn: boolean
@@ -182,22 +179,14 @@ export function MiniBar({
   /** DLNA 投送：开着时高亮（点击始终只是打开选择框） */
   castOn?: boolean
   onCast?: () => void
-  /**
-   * 投送 / 歌词窗两颗钮显不显示。
-   *
-   * 独立迷你窗里这两条路都不存在（它不持有会话，DLNA 拿不到设备；歌词窗的推流在主窗口那侧），
-   * 传 false 把它们整个摘掉 —— 留一颗点了没反应的按钮比没有它更糟。
-   */
-  showCast?: boolean
-  showSubtitle?: boolean
-  /** 收藏那颗心：本地文件会话里没有收藏表，传 false 摘掉（点了没反应比没有更糟） */
-  showLike?: boolean
 }) {
   const [localModeIdx, setLocalModeIdx] = useState(1)
   const [localPlaying, setLocalPlaying] = useState(initialPlaying)
   const [localLiked, setLocalLiked] = useState(false)
   const playing = playingProp ?? localPlaying
   const modeIdx = mode ?? localModeIdx
+  /** 免登录时调用方不传 liked/onLike，整颗心不渲染（原型演示态才用本地开关） */
+  const likeVisible = liked !== undefined && onLike !== undefined
   const likedOn = liked ?? localLiked
   const togglePlay = () => {
     if (onToggle) onToggle()
@@ -326,7 +315,7 @@ export function MiniBar({
       {/* 控制层：九颗按钮一行 —— 收藏 / 音量 / 播放顺序 / DLNA 透明占位（opacity 0），
           .m-h hover 时淡入（判据在 base.css）；分隔线与后五颗常显 */}
       <div className={M_H}>
-        {showLike ? (
+        {likeVisible ? (
           <button className={`${M_BTN_LIKE}${likedOn ? ' on' : ''}`} onClick={toggleLike}>
             <Icon name="i-heart" />
           </button>
@@ -356,11 +345,9 @@ export function MiniBar({
         <button className={M_BTN_MODE} onClick={cycleMode}>
           <Icon name={MODES[modeIdx].icon} />
         </button>
-        {showCast ? (
-          <button className={`${M_BTN_CAST}${castOn ? ' on' : ''}`} onClick={() => onCast?.()}>
-            <Icon name="i-cast" />
-          </button>
-        ) : null}
+        <button className={`${M_BTN_CAST}${castOn ? ' on' : ''}`} onClick={() => onCast?.()}>
+          <Icon name="i-cast" />
+        </button>
         <button className={M_BTN} onClick={() => onPrev?.()}>
           <Icon name="i-prev" />
         </button>
@@ -371,14 +358,12 @@ export function MiniBar({
           <Icon name="i-next" />
         </button>
         <div className="m-sep bg-line flex-none h-[13px] w-[1px]"></div>
-        {showSubtitle ? (
-          <button
-            className={`m-btn${(subtitleOn ?? true) ? ' on' : ''} ${MBTN_CORE}`}
-            onClick={() => onSubtitle?.()}
-          >
-            <Icon name="i-cc" />
-          </button>
-        ) : null}
+        <button
+          className={`m-btn${(subtitleOn ?? true) ? ' on' : ''} ${MBTN_CORE}`}
+          onClick={() => onSubtitle?.()}
+        >
+          <Icon name="i-cc" />
+        </button>
         <button className={`m-btn${queueOn ? ' on' : ''} ${MBTN_CORE}`} onClick={() => onQueue?.()}>
           <Icon name="i-queue" />
         </button>

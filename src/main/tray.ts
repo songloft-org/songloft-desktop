@@ -100,17 +100,15 @@ function buildTrayImage(): Electron.NativeImage | null {
 }
 
 export interface TrayDeps {
-  /** 播放控制（播放/暂停、上一首、下一首、收藏）：由调用方转给**当宿主的那一个窗口** */
+  /** 播放控制（播放/暂停、上一首、下一首、收藏）：由调用方转给主窗口 */
   onCommand: (command: MediaCommand) => void
-  /** 点托盘图标（左键）：把本趟会话的窗口叫回来 */
+  /** 点托盘图标（左键）：把主窗口叫回来 */
   onActivate: () => void
   /**
-   * 「显示 / 隐藏……」那一项。返回 null 就**整项不出现**。
+   * 「显示 / 隐藏……」那一项。返回 null 就整项不出现。
    *
-   * ★ 为什么由调用方给、而不是在这里读窗口：**本地文件会话**里没有主窗口（迷你条自己就是
-   *   全部界面，见 main/index.ts 的 localSession）—— 那一趟摆一项「显示主窗口」只会把人引到
-   *   一个永远不会出现的窗口上。标签也由调用方算：它才知道哪个窗口算数、
-   *   而菜单是每次推送播放状态时重建的，所以每次读到的都是此刻的可见性。
+   * 由调用方给而不是在这里读窗口：标签要在每次推送播放状态时重建，
+   * 所以菜单每次读到的都是此刻的可见性。双击文件起的那一趟也有主窗口，这一项始终存在。
    */
   windowItem: () => { label: string; click: () => void } | null
   onQuit: () => void
@@ -176,7 +174,6 @@ export function render(deps: TrayDeps, snapshot: TraySnapshot): void {
     }
   ]
 
-  /* 本地文件会话里没有这一项（见 TrayDeps.windowItem 的说明） */
   const windowItem = deps.windowItem()
   if (windowItem) {
     items.push({ label: windowItem.label, click: windowItem.click }, { type: 'separator' })

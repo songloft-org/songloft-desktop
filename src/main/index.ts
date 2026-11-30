@@ -65,22 +65,8 @@ import {
   isSubtitleWindowOpen,
   sendSubtitleState,
   setSubtitleWindowOpen,
-  showSubtitleWindow,
   toggleSubtitlePin
 } from './subtitle-window'
-import {
-  applyMiniWindowOnTop,
-  closeMiniWindow,
-  disposeMiniWindow,
-  handleMiniReady,
-  handleMiniResize,
-  installMiniWindow,
-  isMiniWindowOpen,
-  openMiniWindow,
-  sendToMiniWindow,
-  setMiniWindowOpen,
-  showMiniWindow
-} from './mini-window'
 import { fetchCoverBytes, probeServer } from './probe'
 import { reconcileClientCache, reconcileFromRenderer } from './render-cache'
 import type { CastAction, CastRequest } from '@shared/dlna'
@@ -185,7 +171,7 @@ if (userDataDir !== systemUserDataDir) app.setPath('userData', userDataDir)
  * Linux 下改用 X11 后端（XWayland）—— **只在显式要求时**（`SONGLOFT_OZONE=x11`），默认不动。
  *
  * 这个口子是为了「置顶」：Wayland 的 xdg-shell 里没有这个请求，GNOME 也没实现替代扩展，
- * window.setAlwaysOnTop() 在那条路上会被合成器**无声忽略**（迷你条那份见 mini-window.ts）；
+ * window.setAlwaysOnTop() 在那条路上会被合成器**无声忽略**（含迷你形态的置顶）；
  * 走 XWayland 之后它落到 _NET_WM_STATE_ABOVE 上，窗口图标
  * （_NET_WM_ICON）与 globalShortcut 的 X11 抓取也一并回到正常路径。
  *
@@ -275,12 +261,12 @@ function usesNativeWayland(): boolean {
 /**
  * 这一次启动是不是「双击音频文件」叫起来的（Windows / Linux 的文件关联把路径追加在 argv 里）。
  *
- * ★ 它必须在**抢锁之前**算出来：本地文件会话刻意不抢单实例锁 —— 要的就是「双击一个文件就
- *   另起一个只有迷你播放器的实例」，而不是把文件塞给已经在跑的那个主界面（见下面 localSession）。
+ * ★ 它必须在**抢锁之前**算出来：双击文件刻意不抢单实例锁 —— 要的就是「双击一个文件就
+ *   另起一个以迷你形态启动的实例」，而不是把文件塞给已经在跑的那个主界面（见下面 fileLaunch）。
  */
 const launchFiles = pathsFromArgv(process.argv.slice(1))
 
-/** macOS：`open-file` 在 `ready` **之前**到达（双击关联文件启动那一趟就是这样，见下面 localSession） */
+/** macOS：`open-file` 在 `ready` **之前**到达（双击关联文件启动那一趟就是这样，见下面 fileLaunch） */
 let openedByFileBeforeReady = false
 /** `whenReady` 跑过了没有（用来认「这个 open-file 是启动那一下，还是应用开着时又双击的」） */
 let startupDone = false
@@ -319,17 +305,13 @@ let isQuitting = false
 let disposeMediaKeys: (() => void) | null = null
 
 /**
- * 这一趟会话是**本地文件会话**吗（双击音频文件起的那一趟）。
+ * 这一趟是不是由双击音频文件启动的。
  *
- * ★ 判据在 `whenReady` 里才落定（那时才知道 macOS 那份 `open-file` 来没来），此后全程不变。
- *   它同时决定四件事，缺一样都会露馅：
- *     · **不创建主窗口**，只开一个宿主身份的迷你窗（见 mini-window.ts 的 role）；
- *     · 托盘里**没有**「显示 / 隐藏主窗口」那一项 —— 没有那个窗口，迷你条就是全部界面；
- *     · 关掉迷你条就退出应用（那一趟里它是唯一的界面，留着只剩一个看不见的进程）；
- *     · 主进程要往渲染层送的东西（本地文件的摇铃、托盘与媒体键的命令）一律送给**迷你窗**。
- *   「主播放器保持关闭状态且不可打开」这条需求，落到实现上就是上面这四句。
+ * ★ 判据在 `whenReady` 里才落定（那时才知道 macOS 那份 `open-file` 来没来），此后不变。
+ *   它只决定一件事：主窗口首帧以迷你形态呈现（`?form=mini`）。窗口仍然是同一个主窗口，
+ *   渲染层也仍然是同一个 `App` —— 用户点恢复按钮就能切回完整界面。
  */
-let localSession = false
+let fileLaunch = false
 
 /** 自签证书开关：只作用于本应用的默认会话，不动系统设置。 */
 function applyTlsPolicy(allowInsecure: boolean): void {
@@ -459,21 +441,6 @@ function sendToRenderer(channel: string, payload: unknown): void {
 }
 
 /**
- * 送给**正在播放的那个窗口**（见 renderer 的 state/usePlayer 分流）。
- *
- * 两个窗口都可能是宿主：普通会话里是主窗口，本地文件会话里是迷你窗。凡是有明确「主人」的
- * 推送都走这一句 —— 各自写 sendToRenderer 的话，本地会话里那些东西（第二个双击的文件、
- * 托盘上按下的播放键）会静默地掉进一个不存在的窗口里，症状是「点了没反应，也没有报错」。
- */
-function sendToHost(channel: string, payload: unknown): void {
-  if (mainWindow && !mainWindow.isDestroyed()) {
-    mainWindow.webContents.send(channel, payload)
-    return
-  }
-  sendToMiniWindow(channel, payload)
-}
-
-/**
  * 这条 IPC 是哪个窗口发来的。
  *
  * ★ 几颗窗口钮（最小化 / 最大化 / 关闭）一律作用于**它自己**：迷你窗那颗关闭只该关掉迷你条，
@@ -498,14 +465,9 @@ function broadcastSettings(settings: AppSettings, from: Electron.WebContents): v
   }
 }
 
-/**
- * 托盘菜单与全局媒体键的命令：送给**当宿主的那一个窗口**执行。
- *
- * ★ 不能写死主窗口：本地文件会话里播放器在迷你窗手里（见 renderer 的 local-session），
- *   送给不存在的窗口 = 托盘按了没反应。
- */
+/** 托盘菜单与全局媒体键的命令：播放器永远在主窗口里，直接送过去。 */
 function broadcastMediaCommand(command: MediaCommand): void {
-  sendToHost(IPC.onMediaCommand, command)
+  sendToRenderer(IPC.onMediaCommand, command)
 }
 
 /**
@@ -531,9 +493,7 @@ function collapseWindow(window: BrowserWindow): void {
 /**
  * 托盘那颗图标 / 托盘菜单里那一项：把主窗口收起来或叫回来。
  *
- * ★ 只作用于**主窗口**：本地文件会话里压根没有它（`mainWindow` 一直是 null），这一句于是
- *   什么都不做 —— 「主播放器不可打开」是这么落地的（那一趟的托盘里也没有这一项，
- *   见下面 trayDeps 的 windowItem）。
+ * 双击文件起的那一趟也有主窗口（只是首帧是迷你形态），托盘行为与普通启动一致。
  */
 function toggleWindowVisibility(): void {
   if (!mainWindow) return
@@ -561,11 +521,6 @@ function attachWindowHandlers(window: BrowserWindow): void {
     // 只清理「当前这一个」：旧窗口延迟到达的 closed 不该抹掉新窗口的引用
     if (mainWindow !== window) return
     mainWindow = null
-    /*
-     * 主界面没了，迷你条也就失去了宿主：播放由它驱动、遥控命令要它执行、连它上那份状态
-     * 也是它推的。留着一个既放不出声、点也点不动的条没有意义，一并关掉。
-     */
-    if (isMiniWindowOpen()) closeMiniWindow()
   })
 
   // 关闭即最小化到托盘（默认关）：拦下 close，改成收起（hide / Wayland 下 minimize，见 collapseWindow）
@@ -684,7 +639,6 @@ function registerIpcHandlers(): void {
      */
     if (has(patch, 'miniAlwaysOnTop')) {
       if (mainWindow && !mainWindow.isDestroyed()) applyFormOnTop(mainWindow, store)
-      applyMiniWindowOnTop()
     }
     broadcastSettings(next, event.sender)
     return next
@@ -694,7 +648,6 @@ function registerIpcHandlers(): void {
     applyTlsPolicy(next.allowInsecureTls)
     // 复位会把迷你置顶打回默认（开）；主窗口按当前形态落（与 patch 同一条规则）
     if (mainWindow && !mainWindow.isDestroyed()) applyFormOnTop(mainWindow, store)
-    applyMiniWindowOnTop()
     broadcastSettings(next, event.sender)
     return next
   })
@@ -732,8 +685,7 @@ function registerIpcHandlers(): void {
   handle(IPC.windowClose, (event) => senderWindow(event)?.close())
   /*
    * 形态切换：同一个 BrowserWindow 在「完整界面 / 迷你条」之间换尺寸与外形。
-   * 迷你形态只对主窗口（本进程启动的那个普通窗口）成立；本地文件会话的宿主窗本来就是迷你条，
-   * 那个窗口走的是 mini:* 那组通道（mini.resize / ready），不在这里换形态。
+   * 双击文件起的那一趟只是把初始形态设为迷你，切换走的是同一条 IPC。
    */
   handle(IPC.windowSetForm, (event, form: WindowForm) => {
     const win = senderWindow(event)
@@ -771,25 +723,10 @@ function registerIpcHandlers(): void {
     }
   })
 
-  // ── 独立迷你窗（几何在 mini-window.ts 里，见那里的说明）─────────────────────
-  /*
-   * 只认「关」、且只认迷你窗自己：那个窗口**只有本地文件会话**会开，开窗由主进程
-   * （openMiniWindow）决定，渲染层没有「再开一个」这条需求。
-   * 关掉这一窗在本地会话里 = 退出应用（见 installMiniWindow 的 onOpenChanged）。
-   */
-  handle(IPC.miniSetOpen, (event, open: boolean) => {
-    const sender = senderWindow(event)
-    if (!sender || open) return
-    if (!sender.webContents.getURL().includes('#mini-host')) return
-    setMiniWindowOpen(false)
-  })
-  handle(IPC.miniResize, (_event, layout: MiniWindowLayout) => handleMiniResize(layout))
-  handle(IPC.miniReady, () => handleMiniReady())
-
   // ── 桌面歌词窗（几何与转发都在 subtitle-window.ts 里，见那里的说明）────────────
   /*
-   * 「开 / 关」只认主窗口：歌词窗上没有任何能再开一个歌词窗的入口（它比迷你窗还哑，
-   * 连「还原」这种反向按钮都没有），来源检查于是可以比 miniSetOpen 更紧。
+   * 「开 / 关」只认主窗口：歌词窗是纯显示窗，连「再开一个」或「还原」的入口都没有，
+   * 所以这一条比别的 IPC 收得更紧，只接受来自主窗口的请求。
    */
   handle(IPC.subtitleSetOpen, (event, open: boolean) => {
     if (senderWindow(event) !== mainWindow) return
@@ -936,19 +873,12 @@ function registerIpcHandlers(): void {
 // ───────────────────────────── 托盘依赖（提前声明）─────────────────────────────
 const trayDeps: TrayDeps = {
   onCommand: (command: MediaCommand) => broadcastMediaCommand(command),
-  /*
-   * 点托盘图标：本地文件会话里把迷你条唤回来（那是那一趟唯一的窗口），其余照旧切主窗口。
-   * ★ 迷你条关掉就退出应用（见下面 whenReady 里 onOpenChanged 那一段），所以这条路上不会
-   *   留下「窗口关掉了、托盘还在，却没有任何界面」的僵尸。
-   */
-  onActivate: () => (localSession ? showMiniWindow() : toggleWindowVisibility()),
-  windowItem: () =>
-    localSession
-      ? null
-      : {
-          label: mainWindow?.isVisible() ? '隐藏主窗口' : '显示主窗口',
-          click: () => toggleWindowVisibility()
-        },
+  // 双击文件起的那一趟也有主窗口，托盘行为与普通启动完全一致
+  onActivate: () => toggleWindowVisibility(),
+  windowItem: () => ({
+    label: mainWindow?.isVisible() ? '隐藏主窗口' : '显示主窗口',
+    click: () => toggleWindowVisibility()
+  }),
   onQuit: () => {
     isQuitting = true
     app.quit()
@@ -958,8 +888,8 @@ const trayDeps: TrayDeps = {
 // ─────────────────────────────── 生命周期 ───────────────────────────────
 if (gotTheLock) {
   /*
-   * ★ 本地文件会话没有这一条：它**刻意不抢单实例锁**（双击一个音频文件就该另起一个只有
-   *   迷你播放器的实例，而不是把文件塞给在跑的那个主界面），没抢锁的进程收不到
+   * ★ 双击文件启动没有这一条：它刻意不抢单实例锁（双击就该另起一个以迷你形态开场的
+   *   主窗口实例，而不是把文件塞给在跑的那个界面），没抢锁的进程收不到
    *   `second-instance`，也就没有「转交」这回事。
    */
   if (launchFiles.length === 0) {
@@ -979,13 +909,13 @@ if (gotTheLock) {
 
   app.whenReady().then(() => {
     /*
-     * ★ 先落定「这一趟是不是本地文件会话」，再建任何窗口 —— 它决定建**哪一个**窗口。
+     * ★ 先落定「这一趟是不是双击文件起的」，再建窗口 —— 它决定主窗口首帧的形态。
      *   两个来源：启动参数里有音频文件（Windows / Linux 的文件关联把路径追加在 argv 里），
      *   或 macOS 那份 `open-file` 赶在 ready 之前就到了（双击关联文件启动那一趟正是如此）。
      * ★ startupDone 同时在这里置位：此后到达的 open-file 都算「应用开着时又双击了一个文件」，
-     *   那一条走的是普通会话（拖进已开着的界面），不该把这一趟变成本地会话。
+     *   那一条走的是普通会话（拖进已开着的界面），不改变形态。
      */
-    localSession = launchFiles.length > 0 || openedByFileBeforeReady
+    fileLaunch = launchFiles.length > 0 || openedByFileBeforeReady
     startupDone = true
 
     const settings = store.getSettings()
@@ -1005,8 +935,8 @@ if (gotTheLock) {
     installLocalFileProtocol()
     // 外链 HLS 的中继出口（没有 CORS 的源靠它，见 main/hls-relay.ts）
     installHlsRelayProtocol()
-    // 「又有本地文件要打开」送到**当宿主的那一个窗口**：渲染层收到后回来 takePendingPaths()
-    setLocalFilesNotifier(() => sendToHost(IPC.onLocalFilesPending, null))
+    // 「又有本地文件要打开」送到主窗口：渲染层收到后回来 takePendingPaths()
+    setLocalFilesNotifier(() => sendToRenderer(IPC.onLocalFilesPending, null))
     // 必须早于任何 webview 挂载：它注册的 web-contents-created 只在创建时生效一次
     hardenPluginSession()
     /*
@@ -1019,20 +949,6 @@ if (gotTheLock) {
     installAppMenu(() => mainWindow)
 
     /*
-     * 独立迷你窗的接线：只剩「开 / 关」一件事 —— 它只服务本地文件会话，那一窗自己就是播放器，
-     * 没有状态要过桥（普通会话里的迷你播放器是主窗口的一个形态，不在这个窗口里）。
-     */
-    installMiniWindow(store, {
-      onOpenChanged: (open) => {
-        /*
-         * ★ 本地文件会话里「关掉迷你条」= 退出应用：那一趟只有这一个界面，留着它只剩一个
-         *   看不见的进程（音频照放、托盘之外没有任何入口）。
-         */
-        if (!open && localSession) app.quit()
-      }
-    })
-
-    /*
      * 歌词窗的接线：它要的两样东西是「通知主窗口开/关」「向主窗口要一份歌词快照」——
      * 全是转发（主进程不持有任何歌词状态）。同样必须早于窗口创建：歌词窗报到 ready
      * 当场就会要快照，接线晚一步那一份就落空、只能等 1.5 秒兜底。
@@ -1040,36 +956,28 @@ if (gotTheLock) {
     installSubtitleWindow({
       onOpenChanged: (open) => sendToRenderer(IPC.onSubtitleOpen, open),
       onRequestSnapshot: () => {
-        if (mainWindow) sendToRenderer(IPC.onSubtitleRequest, null)
-        else showSubtitleWindow()
+        if (mainWindow && !mainWindow.isDestroyed()) sendToRenderer(IPC.onSubtitleRequest, null)
       }
     })
 
     /*
-     * 两个窗口只会有**一个**：
-     *   · 普通启动 → 主窗口（完整界面），迷你窗按需由它开出来（跟随者身份）；
-     *   · 本地文件会话 → **只有**迷你窗，而且是宿主身份 —— 它自己就是播放器（音频、队列、
-     *     歌词都在它手里），主窗口压根不创建。这就是「仅启动迷你播放器，主播放器保持关闭
-     *     状态且不可打开」：没有那个窗口，也就没有「打开」这回事（托盘里那一项也随之撤掉，
-     *     见上面 trayDeps 的 windowItem）。
+     * 永远只创建主窗口；双击文件起的那一趟把初始形态设为迷你。形态由 window-form
+     * 摆在窗口上，渲染层从 `?form=mini` 读出同一个值，首帧就直接是迷你条。
      */
-    if (localSession) {
-      openMiniWindow()
-    } else {
-      const boot = (): void => {
-        mainWindow = createMainWindow(store)
-        attachWindowHandlers(mainWindow)
-      }
-      /*
-       * X11（XWayland）口子下，透明窗口要**等合成器就绪再创建**（~150ms）：合成器没就绪
-       * 就 new BrowserWindow，transparent 的 ARGB surface 挂不上，窗口整个画不出来
-       * （2026-11-24 实测：XGetWindowAttributes failed，ready-to-show 永不来，只剩 1.5s 兜底）。
-       * Wayland / Windows / macOS 不需要，零延迟直开。延迟期间 mainWindow 为 null 是安全的：
-       * 引用它的都是回调（installAppMenu / 迷你窗接线 / activate），此刻不会被触发。
-       */
-      if (process.env.SONGLOFT_OZONE === 'x11') setTimeout(boot, 150)
-      else boot()
+    const boot = (): void => {
+      mainWindow = createMainWindow(store, fileLaunch ? 'mini' : 'main')
+      attachWindowHandlers(mainWindow)
+      if (fileLaunch) setWindowForm(mainWindow, store, 'mini')
     }
+    /*
+     * X11（XWayland）口子下，透明窗口要**等合成器就绪再创建**（~150ms）：合成器没就绪
+     * 就 new BrowserWindow，transparent 的 ARGB surface 挂不上，窗口整个画不出来
+     * （2026-11-24 实测：XGetWindowAttributes failed，ready-to-show 永不来，只剩 1.5s 兜底）。
+     * Wayland / Windows / macOS 不需要，零延迟直开。延迟期间 mainWindow 为 null 是安全的：
+     * 引用它的都是回调（installAppMenu / 歌词窗接线 / activate），此刻不会被触发。
+     */
+    if (process.env.SONGLOFT_OZONE === 'x11') setTimeout(boot, 150)
+    else boot()
 
     // 托盘支持探测是异步的（DBus 询问），结果供 close 拦截与托盘菜单使用；不等它，越快越好
     detectTraySupport()
@@ -1077,11 +985,6 @@ if (gotTheLock) {
     disposeMediaKeys = registerMediaKeys(broadcastMediaCommand)
 
     app.on('activate', () => {
-      // 本地会话：唯一那个窗口就是迷你条，唤回它（它关掉就等于退出，见上面那一段）
-      if (localSession) {
-        openMiniWindow()
-        return
-      }
       if (BrowserWindow.getAllWindows().length === 0) {
         mainWindow = createMainWindow(store)
         // ★ 重建的窗口也要挂上监听，否则 closeToTray 与 mainWindow 置空就只对首个窗口有效
@@ -1100,7 +1003,6 @@ if (gotTheLock) {
     disposeMediaKeys?.()
     disposeMediaKeys = null
     destroyTray()
-    disposeMiniWindow()
     disposeSubtitleWindow()
   })
 

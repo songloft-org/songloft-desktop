@@ -11,9 +11,8 @@
  * ★ 播放本地文件**不需要登录**：`guest` 那一位在这里只负责「把人放进主界面」，播放本身
  *   从头到尾不问登录状态（见 useAuth 的说明）。
  *
- * ★ 双入口：这条线在**两个窗口**里都装（主窗口的免登录模式，以及本地文件会话里的迷你宿主窗
- *   —— 双击关联文件起的那一趟里没有主窗口，见 main/index.ts）。两处装的是同一份实现，
- *   取走即清的语义也因此只有一处。
+ * ★ 双击文件启动的那一趟也挂同一个 `App`（只是首帧是迷你形态），所以这条收件线始终只有
+ *   一份实现、一个收件箱，不存在「另一个窗口也在收文件」的歧义。
  */
 
 import { create } from 'zustand'
@@ -21,7 +20,6 @@ import { create } from 'zustand'
 import { songFromLocalFile } from '@shared/local-file'
 import type { Song } from '@shared/types'
 import { mapLimit } from '@/lib/concurrency'
-import { isMiniWindow } from '@/lib/window-role'
 import { useAuth } from './useAuth'
 import { setLocalLyric } from './local-lyrics'
 import { useSongInfo } from './song-info'
@@ -179,17 +177,13 @@ export function playLocalFiles(paths: readonly string[]): void {
  *   为一个后台到达的文件把他拽走是打扰。
  * ★ 冷启动那一趟不归这里管：没会话时主界面默认就落在「本地文件」那一页
  *   （见 App 的启动编排），这里只需要处理「人正站在登录页上」这一种。
- *
- * ★ 迷你宿主窗（本地文件会话）里这两件事都无处可做：它没有页面（那是主窗口的路由），也没有
- *   会话与登录页 —— 那一趟要的只是「打开就出声」，所以直接让开（见 @shared/window-role）。
  */
 function enterGuestIfNeeded(): void {
-  if (isMiniWindow()) return
   const auth = useAuth.getState()
   if (auth.status === 'authenticated' || auth.guest) return
   auth.closeLogin()
   // ★ 原型没有「本机磁盘文件」这一页（本地只是曲库的一个筛选档），严格 1:1 下不再跳页：
-  //   打开本地文件只负责「起播」，界面留在原处（迷你宿主窗那条路更是不经这里）。
+  //   打开本地文件只负责「起播」，界面留在原处。
   useUi.getState().showSurface('native')
 }
 

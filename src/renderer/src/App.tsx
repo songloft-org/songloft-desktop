@@ -334,10 +334,8 @@ export function App() {
 
   /*
    * 系统媒体控件（Media Session → Chromium 自动映射成 Linux 的 MPRIS / Windows 的 SMTC）
-   * 与托盘命令的落点。★ 这两条是「正在播放的那个窗口」的义务：主进程的托盘命令一律
-   * `sendToHost`（只送当宿主的那一个窗口），而普通会话里当宿主的正是这里。
-   * ★ 这三条曾经**没有任何地方装** —— MPRIS、SMTC、托盘的播放控制在主窗口全是哑的
-   *   （本地文件会话有 local-session 装，主窗口漏了）。「toggleLyrics」开的是桌面歌词窗。
+   * 与托盘命令的落点：播放器永远在这个窗口里，主进程把托盘 / 媒体键命令直接送过来。
+   * 「toggleLyrics」开的是共享的桌面歌词窗。
    * ★ 装/摘配对，随设置 / 会话就位跑一次即可；HMR 重挂也安全（cleanup 先摘）。
    */
   useEffect(() => {
@@ -478,7 +476,7 @@ export function App() {
    *   effect —— 从 useSettingsPane 的 ClientUiSettings 读 theme / themeMode 再写一遍。
    *   两个事实源各写一半，最终值取决于谁后跑；而皮肤、明暗、主题色本来就是同一份配置的
    *   两个视图（`store.ts` 读盘时已把顶层对齐过），不需要在界面上再解析一遍。
-   * ★ 系统明暗切换仍要跟：watchSystemTheme 是那条链的既有实现（本地会话的迷你宿主窗也用它），
+   * ★ 系统明暗切换仍要跟：watchSystemTheme 是那条链的既有实现，
    *   `theme === 'system'` 时重跑一次 applyToDocument。
    */
   useEffect(() => watchSystemTheme(), [])

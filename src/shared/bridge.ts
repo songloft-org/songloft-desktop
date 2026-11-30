@@ -93,29 +93,14 @@ export interface SongloftBridge {
     nudge(): Promise<void>
   }
   /**
-   * 独立迷你窗（**只有本地文件会话**会开，见 main/mini-window.ts）。
-   *
-   * ★ 普通会话里的迷你播放器是主窗口的一个形态（`windowForm`），与这个窗口无关 ——
-   *   所以这里没有任何「推状态 / 发遥控命令」的通道：那一窗自己就是播放器。
-   */
-  mini: {
-    /** 迷你窗：关掉自己（本地会话里 = 退出应用） */
-    setOpen(open: boolean): Promise<void>
-    /** 迷你窗：报一下此刻的布局（条 / 面板 / 菜单），主进程据此算窗口高度 */
-    resize(layout: MiniWindowLayout): Promise<void>
-    /** 迷你窗：界面与设置都就绪了 —— 主进程据此显示窗口 */
-    ready(): Promise<void>
-  }
-  /**
    * 桌面歌词窗（独立 BrowserWindow，见 main/subtitle-window.ts）。
    *
-   * 架构与 mini 一模一样（两边经主进程中转），但**只有一半**：歌词窗不回发任何播放命令，
-   * 它比迷你窗还「哑」—— 只画主窗口算好的三行歌词，主窗口这边也没有要收的命令。
+   * 它是纯显示窗：不回发任何播放命令，只画主窗口算好的三行歌词。
    */
   subtitle: {
     /** 主窗口：开 / 关歌词窗 */
     setOpen(open: boolean): Promise<void>
-    /** 主窗口：歌词窗**此刻**开着没有（与 mini.isOpen 同一条理由：接线可能比窗口晚到） */
+    /** 主窗口：歌词窗**此刻**开着没有（接线可能比窗口晚到，能问就别只等推送） */
     isOpen(): Promise<boolean>
     /** 歌词窗：报一下此刻需要的窗口尺寸（字号变化 / 设置面板开合都会变） */
     layout(layout: SubtitleLayout): Promise<void>

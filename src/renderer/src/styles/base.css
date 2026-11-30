@@ -101,10 +101,6 @@ body {
   opacity: var(--window-opacity, 1);
 }
 
-html[data-mini='true'] body {
-  opacity: var(--mini-window-opacity, 1);
-}
-
 /* 歌词窗：整窗浓度恒 1 —— 它的通透感是背景那一层自己的事（subtitleBgOpacity），
    不吃主窗口的 windowOpacity（applyToDocument 会把那个变量写进每个窗口的 <html>）。 */
 html[data-subtitle='true'] body {
@@ -629,12 +625,6 @@ html[data-form='mini'] body {
 }
 .scroll:hover::-webkit-scrollbar-thumb {
   background: rgba(120, 115, 140, 0.34);
-}
-
-/* ── 迷你窗 ─────────────────────────────────────────────────────────────────
-   迷你窗整窗只有它自己的那条播放条，没有 .win 外壳。 */
-html[data-mini='true'] #root {
-  padding: 0;
 }
 
 /* ── 桌面歌词窗 ──────────────────────────────────────────────────────────────

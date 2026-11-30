@@ -5,7 +5,7 @@
  *   歌词要一直浮在屏幕上。主窗口里的任何一块 overlay 都做不到这一点（窗口被遮挡它就被遮挡），
  *   只有独立窗口 + 置顶才有「桌面歌词」的语义。
  *
- * ★ 它是**纯显示**窗口（见 @shared/window-role 的 subtitle 角色）：比迷你窗还轻 ——
+ * ★ 它是**纯显示**窗口（见 @shared/window-role 的 subtitle 角色）：比迷你形态还轻 ——
  *   连播放状态都不持有，只收主窗口算好的**三行**歌词快照（SubtitleLyricState）画出来。
  *   不回发任何命令：歌词窗上没有能触发播放动作的东西，凭空加通道等于多一份要维护的语义。
  *   于是主进程在这里只做「转发 + 窗口几何」，一个歌词状态都不持有。
@@ -35,11 +35,11 @@ const INITIAL_HEIGHT = 200
 
 /**
  * ready 之后等这么久还没等到第一份快照，就先把窗口显示出来。
- * 与 mini-window.ts 同一个理由：正常路上永远不会被用到。
+ * 正常路上永远不会被用到（页面就绪信号先到）。
  */
 const SHOW_FALLBACK_MS = 1500
 
-/** 「渲染层迟迟不报 ready」的兜底时限（同 mini-window.ts 的 LOAD_FALLBACK_MS） */
+/** 「渲染层迟迟不报 ready」时的兜底时限 */
 const LOAD_FALLBACK_MS = 8000
 
 /** move 停摆这么久就开始怀疑拖动结束（合成器的拖动没有明确的结束事件可听） */
@@ -138,7 +138,7 @@ export function isSubtitleWindowOpen(): boolean {
 /**
  * 摆一次窗口尺寸 —— 渲染层量好报上来的那份。
  *
- * ★ 摆完之后窗口是**固定尺寸**的（min = max），整套三步顺序与 mini-window.ts 的
+ * ★ 摆完之后窗口是**固定尺寸**的（min = max），整套三步顺序与形态窗的
  *   applyBounds 完全一样：先松下限 → 摆上限 → 摆尺寸再收下限。歌词窗是浮在桌面上的
  *   挂件，被平铺 / 贴边拉伸都不成立。
  * ★ 位置不动：字号变大、面板展开都只让窗口**向下**长，用户把它拖到哪儿就一直在那儿。
@@ -157,7 +157,7 @@ function applyBounds(layout: SubtitleLayout): void {
   const targetH = Math.min(height, workArea.height)
 
   /* 平时 resizable:false（xdg_toplevel min=max 写死，合成器不提供边缘缩放 ——
-     见构造注），编程改尺寸在这份「写死」下会被 WM 挡回去（mini-window.ts 踩过的
+     见构造注），编程改尺寸在这份「写死」下会被 WM 挡回去（形态窗踩过的
      老坑），所以摆窗的瞬间临时放开、摆完立刻收回。三步顺序（松下限 → 摆上限 →
      摆尺寸再收下限）不变。
      ★ 开头先立 move 抑制窗：setResizable 切换 / setBounds 引来的合成器 configure
@@ -175,7 +175,7 @@ function applyBounds(layout: SubtitleLayout): void {
 /**
  * 歌词窗那份「置顶」。
  *
- * 与迷你窗那份（applyMiniWindowOnTop，读设置）不同源：这里只有**运行期的一个布尔量** ——
+ * 与迷你形态那份（按设置落置顶）不同源：这里只有**运行期的一个布尔量** ——
  * 桌面歌词的置顶是它存在的意义，默认开；不想浮着的人在歌词窗标题栏上自己关。
  * macOS 上同样多两条：跨所有空间 + 全屏之上。
  */
@@ -452,7 +452,7 @@ export function getSubtitleMenuRoom(): number {
 
 /**
  * 歌词窗的界面就绪了：推一份置顶状态对齐（重载后它不知道自己浮不浮着），
- * 再向主窗口要一份快照，然后等快照到了露面（兜底 1.5 秒，同 handleMiniReady）。
+ * 再向主窗口要一份快照，然后等快照到了露面（兜底 1.5 秒）。
  */
 export function handleSubtitleReady(): void {
   const win = subtitleWindow

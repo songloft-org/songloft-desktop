@@ -2,16 +2,15 @@
  * 主窗口：无边框 + 自绘标题栏（媒体播放器的常见形态），位置尺寸记忆，
  * 以及「不许离开自家界面」的导航围栏。
  *
- * ★ 迷你播放器**不在这个窗口里**：它是另一个 BrowserWindow（见 main/mini-window.ts）。
- *   点主播放器上那颗迷你按钮只是开 / 关那个小窗，主窗口自始至终不被缩小、也不重排 ——
- *   这也是「迷你条挂在屏幕一角」这件事真正的样子（在任务栏 / Alt-Tab / 别的窗口眼里，
- *   那个小窗本来就是独立的一个窗）。
+ * ★ 迷你播放器就是这个窗口的另一种形态（`main/window-form.ts`），不是第二个 BrowserWindow。
+ *   双击音频文件启动时以 `?form=mini` 加载，首帧直接是迷你条；点恢复按钮切回完整界面，
+ *   全程同一个渲染进程、同一棵 React 树。
  */
 
 import { BrowserWindow, app, shell } from 'electron'
 import { join } from 'node:path'
 
-import { IPC, type WindowState } from '@shared/ipc'
+import { IPC, type WindowForm, type WindowState } from '@shared/ipc'
 import { loadAppIcon } from './app-icon'
 import { getWindowForm } from './window-form'
 import type { ConfigStore } from './store'
@@ -28,7 +27,10 @@ export const MIN_HEIGHT = 495
 /** 开发态由 electron-vite 注入；打包后为 undefined */
 export const DEV_SERVER_URL = process.env.ELECTRON_RENDERER_URL
 
-export function createMainWindow(store: ConfigStore): BrowserWindow {
+export function createMainWindow(
+  store: ConfigStore,
+  initialForm: WindowForm = 'main'
+): BrowserWindow {
   const saved = store.getWindowBounds()
 
   const window = new BrowserWindow({
@@ -212,10 +214,17 @@ export function createMainWindow(store: ConfigStore): BrowserWindow {
   })
 
   // ── 加载页面 ───────────────────────────────────────────────────────────
+  /*
+   * `?form=mini` 只告诉渲染层这一窗首帧该画哪一套界面；hash 仍留给窗口角色（歌词窗），
+   * 两者互不干扰。主形态不带参数，保持原有 URL 不变。
+   */
+  const query = initialForm === 'mini' ? { form: 'mini' } : undefined
   if (DEV_SERVER_URL) {
-    void window.loadURL(DEV_SERVER_URL)
+    const url = new URL(DEV_SERVER_URL)
+    if (query) url.searchParams.set('form', query.form)
+    void window.loadURL(url.toString())
   } else {
-    void window.loadFile(join(__dirname, '../renderer/index.html'))
+    void window.loadFile(join(__dirname, '../renderer/index.html'), query ? { query } : undefined)
   }
 
   // 开发态下把 DevTools 的快捷键留给用户，但不要自动打开

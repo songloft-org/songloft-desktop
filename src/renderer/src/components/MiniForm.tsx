@@ -16,18 +16,15 @@ function fmtMiniTime(seconds: number): string {
 }
 
 /**
- * 迷你形态的播放条（**两种容器共用**：主窗口缩成迷你形态、以及独立的迷你窗）。
+ * 迷你形态的播放条（只在主窗口的 `.form-mini` 里使用）。
  *
  * ★ 时间读数（currentTime）只在**这一层**订阅 —— 迷你条每秒都要刷新读数，让外层订阅的话，
  *   那棵界面树（主窗口是 12 个页面槽 + 侧栏 + 播放条）都要跟着每秒重渲。
  * ★ 音量 / 收藏 / DLNA / seek 的接线与 PlayerBar 同一套口径（见 PlayerBar 里的说明）：
  *   滑条不必按投送分流（applyStatus 已把设备音量写进 player.volume），「静音」必须分流
  *   （音箱是另一台设备，本机 muted 对它无效）。
- * ★ `standalone` = 独立迷你窗（**本地文件会话**：双击音频文件起的那一趟，没有主窗口）：
- *   那一趟**没有会话**，所以投送（DLNA 拿不到设备）与收藏（没有收藏表）两颗钮直接不渲染 ——
- *   留一颗点了没反应的按钮比没有它更糟。
- *   歌词那颗钮**保留**：主窗口形态里它开的是桌面歌词窗，独立迷你窗里由调用方接成
- *   「展开下方那块歌词面板」（同一个 cc 图标，同一个位置）。
+ * ★ 歌词那颗钮在主形态与迷你形态里都开同一个桌面歌词窗（`#subtitle`），由调用方透传
+ *   `onSubtitle`；收藏钮在免登录时不传值，由 MiniBar 自己按有没有值决定显不显。
  */
 export function MiniForm({
   track,
@@ -44,8 +41,7 @@ export function MiniForm({
   onSubtitle,
   liked,
   onLike,
-  onCast,
-  standalone = false
+  onCast
 }: {
   track: Track
   playing: boolean
@@ -69,8 +65,6 @@ export function MiniForm({
    * （开框先收队列）—— 互斥知识在 App 根（队列 state 在那儿），MiniForm 不背。
    */
   onCast?: () => void
-  /** 独立迷你窗（本地文件会话）：藏掉投送与收藏两颗钮（见文件头） */
-  standalone?: boolean
 }) {
   const currentTime = usePlayer((s) => s.currentTime)
   const playerDuration = usePlayer((s) => s.duration)
@@ -131,7 +125,6 @@ export function MiniForm({
       onSeek={seek}
       onSeekBy={seekBy}
       onScrubChange={setScrubAt}
-      showLike={!standalone && liked !== undefined && onLike !== undefined}
       liked={liked}
       onLike={onLike}
       volume={muted ? 0 : volume * 100}
@@ -146,7 +139,6 @@ export function MiniForm({
         if (volumeOnDevice) toggleDeviceMute()
         else toggleMute()
       }}
-      showCast={!standalone}
       castOn={dlnaCasting}
       onCast={onCast ?? openDlnaDialog}
     />

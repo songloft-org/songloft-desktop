@@ -116,18 +116,6 @@ export const IPC = {
    */
   githubDiscovery: 'github:discover',
 
-  // ── 迷你窗（独立 BrowserWindow，**只有本地文件会话**会开，见 main/mini-window.ts）
-  //
-  // ★ 普通会话里的「迷你播放器」不是这个窗口 —— 它只是主窗口的一个形态
-  //   （`useUi.windowForm === 'mini'`，见 main/window-form.ts）。这一组通道服务的是
-  //   **双击音频文件起的那一趟**：那里没有主窗口，这一窗自己就是播放器，所以没有状态要过桥。
-  /** 迷你窗 → 主进程：关掉自己（本地会话里 = 退出应用，见 main/index.ts 的 onOpenChanged） */
-  miniSetOpen: 'mini:set-open',
-  /** 迷你窗 → 主进程：报一下此刻的布局（条 / 面板 / 菜单），由它算窗口高度 */
-  miniResize: 'mini:resize',
-  /** 迷你窗 → 主进程：界面与设置都就绪了（主进程据此显示窗口） */
-  miniReady: 'mini:ready',
-
   // ── 桌面歌词窗（独立 BrowserWindow，见 main/subtitle-window.ts）──────────────
   //
   // 与迷你窗同一套转发架构（两个渲染层之间没有直接通道，一切经主进程转手），
@@ -219,89 +207,24 @@ export interface WindowState {
   focused: boolean
 }
 
-/**
- * 迷你窗的固定尺寸与下限。
- *
- * ★ 只有宽度与「播放条那一档高度」是死的：面板高度可由用户拖（见 MiniWindowLayout），
- *   拖出来的值存进设置 —— 歌词与队列**各记一份**（AppSettings.miniLyricsPanelHeight /
- *   miniQueuePanelHeight），两块于是可以不一样高。
- * ★ MINI_BAR_HEIGHT 必须与样式表里 `.mini-player` 的高度一致（styles/components.css 的
- *   `--mini-bar-h`）—— 两边差一档就是「条里空出一截」或「控件被裁掉」。
- * ★ 宽度 380 这一档实测（拿一首长歌名 + 时长 1:02:05 的歌压中栏）：中栏 174px、悬浮那一层
- *   的音量条 84px，五颗控件与右上角那颗窗口钮的右边缘都正好落在 380 上 —— 一个不裁。
- *   再往下调就是中栏与音量条互相让位（两者都是可收缩的 flex 项），歌名那头先开始看不见字。
- * ★ MINI_MENU_HEIGHT 是为什么存在：菜单（components/ContextMenu 那一份，那几根滑块就挂在它
- *   上面）是页面里的 DOM，**画不出窗口** —— 而条自己只有 64px 高，一份「几根滑块」的菜单压不
- *   进去：它几行加起来两百来像素，而 .context-menu 的 max-height 是 60vh，窗口只有 64px 时
- *   60% × 64 = 38px，菜单当场变成一条带滚动条的缝。所以菜单一开就把窗口临时加高到这一档
- *   （面板展开的那一档本来就比它高，不必再让）。菜单里加减内容时要回来看看够不够 ——
- *   这一档是为**四根滑块**算的（整窗浓度 + 两块面板的浓度 + 歌词字号），再多一行就不够了。
- */
+/** 主窗口的两种形态：完整界面 / 迷你条（同一个 BrowserWindow） */
 export type WindowForm = 'main' | 'mini'
 
-export const MINI_BAR_HEIGHT = 64
-/** 播放条（与面板）自己的宽度 = **窗口**宽度（窗口矩形 = 可见面，阴影交系统，见 hasShadow） */
-export const MINI_WIDTH = 380
-/**
- * 菜单开着（且面板没展开）时的**窗口总高**：播放条 + 一份完整菜单。
- * 加高的是**窗口**，不是播放器：条永远 64px、面板永远是自己那个高度，多出来的全落在
- * .mini-slack 那块透明容器里（见 MiniWindowLayout.menu）。
- *
- * ★ 380 是**四根滑块**那一档（整窗浓度 + 歌词面板 + 队列面板 + 歌词字号，见 MiniPlayer 的
- *   displayMenu）：两道约束都得过，取**下限更高**的那一方 —— 括号里是在真 Chromium 里量出来的数：
- *   1. **菜单要有地方画**：一行 51px（标题 + 一条 range，见 components.css 的 .menu-slider），
- *      四行加菜单自身的内边距与描边是 215px；菜单顶端在**那颗钮的下缘再往下 6px** 处
- *      （见 MiniPlayer 的 toggleMenu），而那颗钮落在条顶部那条空隙里、下缘在窗口顶部
- *      往下 29px —— 于是菜单下缘落在 250px。
- *      窗口比它矮，菜单就被窗口下边缘**裁掉**（HTML 画不出窗口之外）。
- *   2. **.context-menu 自己的 `max-height: 60vh`**：要放得下 215px 就得 359px 以上（215 / 0.6）
- *      —— 这一条才是真正卡住下限的（低于它菜单会变成一条带滚动条的缝）。
- *   380 给这两道各留了一点余量。
- * ★ 菜单里**加减内容时回来核这一档**：它不跟着菜单一起长，少了就是「菜单被裁 / 出滚动条」。
- *   核法就是把那份菜单放进一个这一档高的页面里量一次 offsetHeight，与 `60vh` 比谁大。
- */
-export const MINI_MENU_HEIGHT = 380
-/** 迷你窗**窗口**的尺寸 = 播放器本体（窗口矩形 = 可见面，投影交给系统） */
-export const MINI_WINDOW_WIDTH = MINI_WIDTH
-/** 面板能拖到的最小高度：再矮就只剩一行歌词的位置，那个高度没有意义（两块共用同一个下限） */
-export const MINI_PANEL_MIN_HEIGHT = 180
-/** 两块面板的默认高度（首次打开 / 这块还没拖过时用；两块可以各自拖成不一样高） */
+/** 渲染层还没量出舞台尺寸时的兜底面板高度；舞台化后由 stage 直接决定窗口尺寸 */
 export const MINI_PANEL_DEFAULT_HEIGHT = 416
 
 /**
- * 迷你窗此刻的布局。
+ * 迷你形态的窗口布局。
  *
- * 三个量共同决定窗口高度（`main/mini-window.ts` 的 applyBounds），**必须一起传**：
- * 分两次传的话，主进程会在两次调用之间先摆出一个中间尺寸 —— 那一下是看得见的。
- *
- * ★ 面板里装的是歌词还是播放队列，主进程**不关心**：两块各有各的高度（见
- *   AppSettings.miniLyricsPanelHeight / miniQueuePanelHeight），但窗口只需要知道**开着的那一块**
- *   此刻多高 —— 所以这里只有一个布尔量与一个高度，而不是 `panel: 'lyrics' | 'queue' | null`。
- * ★ `menu` 同理：菜单里有哪几项、滑块在调什么，主进程不关心；它只需要知道「页面上有个菜单
- *   开着，而 HTML 画的菜单出不了这个 64px 高的窗口」——高度那一档是死的（MINI_MENU_HEIGHT），
- *   所以给布尔量就够了。
+ * `stage` 是渲染层量好的舞台尺寸（透明容器 + 迷你条/队列浮层），主进程按它钉窗口；
+ * 前三个量只在 stage 缺席时作兜底（例如首帧还没量到）。
  */
 export interface MiniWindowLayout {
-  /** 下方面板展开了没有 */
   expanded: boolean
-  /** **开着的那一块**面板希望的高度（px；展开时才有意义，下限见 MINI_PANEL_MIN_HEIGHT） */
   panelHeight: number
-  /** 窗口里正开着菜单（上部那颗钮拉出来的显示设置菜单） */
   menu: boolean
-  /**
-   * **舞台化（形态窗迷你形态）专属**：渲染层量好的舞台尺寸（透明容器，迷你条在里面
-   * 自由拖动，见 App.tsx 的 mini-stage 与 lib/use-free-drag）。
-   *
-   * 有值时主进程直接按 stage 尺寸钉窗口（窗口矩形 = 可见面，阴影交系统）—— 拖动顶到
-   * 右/下边缘把舞台顶大、窗口跟着长，与歌词窗的 subtitle.layout 同一条思路；
-   * expanded / panelHeight / menu 三个量就此**退役为兜底**（stage 缺省时才走老公式，
-   * 独立迷你窗 mini-window.ts 不传 stage，仍走老公式）。
-   */
   stage?: { width: number; height: number }
 }
-
-/** 迷你窗里那两个面板装什么（与主窗口抽屉的 PanelTab 同一套语义，只是少一个「正在播放」） */
-export type MiniPanel = 'lyrics' | 'queue'
 
 // ── 桌面歌词窗的类型与常量（窗口本体见 main/subtitle-window.ts）────────────────
 
@@ -801,26 +724,12 @@ export interface AppSettings {
    */
   windowOpacity: number
   /**
-   * **迷你窗口**的整窗不透明度 0–100，与 windowOpacity **各存一份、互不影响**。
+   * **迷你形态**的整窗不透明度 0–100，与 windowOpacity 各存一份、互不影响。
    *
-   * ★ 两个窗口各有一份自己的界面树（迷你窗是独立 BrowserWindow），所以分开靠的是
-   *   <html> 上的 data-mini 标记（见 base.css 里那两条 opacity）。
-   * ★ 为什么不与 windowOpacity 共用一个值：它们想要的通透程度本来就不一样 —— 主窗常与
-   *   别的窗口并排看，迷你条则要浮在屏幕角上、还能瞧见底下在放什么。
+   * ★ 两种形态共用同一棵界面树，靠 <html data-form> 区分（见 base.css 的两条 opacity）。
+   * ★ 为什么不共用一个值：主窗常与别的窗口并排看，迷你条则要浮在角落、还能瞧见底下在放什么。
    */
   miniWindowOpacity: number
-  /**
-   * 迷你窗歌词面板的高度 px（用户拖着调的，见 main/mini-window.ts 与 MiniPlayer 底部那根把手）。
-   *
-   * 存下来是因为「我拖到这么高」是个偏好而不是临时值：迷你窗每次打开都是新窗口，
-   * 不记的话拖出来的高度一关就没了。下限见 MINI_PANEL_MIN_HEIGHT。
-   * ★ 两块各存一份：拖歌词那根把手改的是这一项，切到队列时用的是 miniQueuePanelHeight ——
-   *   于是「歌词拉高看歌词、队列留矮一点」这种组合是可能的（两块互不影响）。
-   */
-  miniLyricsPanelHeight: number
-  /** 迷你窗播放队列面板的高度 px。与 miniLyricsPanelHeight 同义、各管各的 */
-  miniQueuePanelHeight: number
-
   /*
    * ── 桌面歌词窗的偏好（独立 BrowserWindow 那一块，见 main/subtitle-window.ts）────
    *
@@ -984,11 +893,8 @@ export const DEFAULT_SETTINGS: AppSettings = {
   uiScale: 1,
   // 两个整窗浓度都默认实心：透明窗口只是提供可能，要不要真透由用户拧滑块决定
   windowOpacity: 100,
-  // 迷你窗同样默认实心（与主窗各管各的）
+  // 迷你形态同样默认实心
   miniWindowOpacity: 100,
-  // 两块各自一份高度：默认一样，用户拖过之后才分岔
-  miniLyricsPanelHeight: MINI_PANEL_DEFAULT_HEIGHT,
-  miniQueuePanelHeight: MINI_PANEL_DEFAULT_HEIGHT,
   // 桌面歌词窗：背景默认 85（浮在桌面上，微透一点能看出是悬浮层，又不至于看不清字）；
   // 两档颜色默认都「跟随」——自定义色只在用户主动选过之后才写进来
   subtitleBgOpacity: 85,

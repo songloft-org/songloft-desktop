@@ -1,12 +1,10 @@
 import type { LyricLine, LyricWordProgress } from '@shared/lyric'
 
 /**
- * 一行歌词的渲染（含逐字填充、翻译 / 罗马音）。
+ * 满窗播放的一行歌词（含逐字填充、翻译 / 罗马音）。
  *
- * ★ 满窗播放与迷你窗歌词面板**共用这一个**：逐字渐变的断点、已唱/未唱的字色、译/音的
- *   字号比例都只该有一份 —— 抄一份出去，两边迟早一边会亮错字。
- * ★ 尺寸走 `variant` 而不是让调用方塞类名：满窗播放那套是视口单位 + 容器查询（`@max-[820px]`
- *   那一族变体），迷你面板是固定小字号，混着传只会两边都读不懂。
+ * 逐字渐变的断点、已唱/未唱的字色、译/音的字号比例都只在这里一份。
+ * 尺寸用视口单位 + 容器查询（`@max-[820px]` 那一族变体），调用方不塞类名。
  */
 
 const LYRIC_TONE = {
@@ -36,8 +34,7 @@ export function LyricRow({
   activeIndex,
   activeWord,
   showTranslation,
-  showRoman,
-  variant = 'big'
+  showRoman
 }: {
   line: LyricLine
   /** 行下标；同时落成 `data-lyr` —— 自动居中靠它反查 DOM */
@@ -47,25 +44,17 @@ export function LyricRow({
   activeWord: LyricWordProgress | null
   showTranslation: boolean
   showRoman: boolean
-  variant?: 'big' | 'mini'
 }) {
   const isActive = index === activeIndex
   const worded = isActive && line.words.length > 0 && activeWord !== null
   const tone = lyricToneOf(index, activeIndex)
   /*
    * 只过渡颜色/透明度：字号若带过渡，居中测量会在动画后失效，高亮行就会从正中慢慢漂走。
-   * ★ 迷你面板用字号令牌（text-title / text-body），不写任意像素值 —— 类名护栏里那条规定
-   *   就是为了不让「12px 还是 13px」散落在组件里。
    */
-  const leading = variant === 'big' ? 'leading-[1.5]' : 'leading-[1.45]'
-  const size =
-    variant === 'big'
-      ? isActive
-        ? `${worded ? tone.text : 'text-accent'} text-[clamp(19px,2.45vw,32px)] font-semibold @max-[820px]/big:text-[clamp(15px,2.45vw,24px)]`
-        : `${tone.text} text-[clamp(14px,1.78vw,22px)] @max-[820px]/big:text-[clamp(12px,1.78vw,17.5px)]`
-      : isActive
-        ? `${worded ? tone.text : 'text-accent'} text-title font-semibold`
-        : `${tone.text} text-body`
+  const leading = 'leading-[1.5]'
+  const size = isActive
+    ? `${worded ? tone.text : 'text-accent'} text-[clamp(19px,2.45vw,32px)] font-semibold @max-[820px]/big:text-[clamp(15px,2.45vw,24px)]`
+    : `${tone.text} text-[clamp(14px,1.78vw,22px)] @max-[820px]/big:text-[clamp(12px,1.78vw,17.5px)]`
 
   return (
     <div
