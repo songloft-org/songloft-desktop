@@ -925,6 +925,17 @@ export interface AppSettings {
   lastLocalQueue: string[]
   /** lastLocalQueue 停在哪一项（songs 里的下标）；-1 = 没有 */
   lastLocalQueueIndex: number
+  /**
+   * 上次停留的**原生面页面**（侧栏那五项之一），配 `uiSettings.startup` 用：
+   * 选「恢复上次播放」时启动落在这里，选「打开首页」时恒落首页。
+   *
+   * ★ 只有可恢复的那五个页面进来（见 RESTORABLE_PANES）：设置页、搜索结果、歌单详情都是
+   *   「带着参数 / 半截状态」的地方（详情要一个已存在的歌单 id，搜索要关键词），把用户
+   *   扔回一个空壳页比落回首页更糟。
+   * ★ 类型是 shared 的字面量并集而不是渲染层的 PaneId：这一份要经 config.json 落盘，
+   *   主进程读盘时得能校验（PaneId 是渲染层从 navItems 推出来的，主进程看不见）。
+   */
+  lastPane: RestorablePane | null
   /** 最近播放（本地，最多 200 条，最新在前） */
   recentSongIds: number[]
   /** 最近播放的本地文件（绝对路径，最多 200 条，最新在前；不上传、不进后端） */
@@ -1030,6 +1041,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   lastPositionSongId: -1,
   lastLocalQueue: [],
   lastLocalQueueIndex: -1,
+  lastPane: null,
   recentSongIds: [],
   recentLocalPaths: [],
   // 没装过任何 GitHub 插件时是空的；老配置读回来由 { ...DEFAULT_SETTINGS, ...persisted } 补齐
@@ -1037,6 +1049,21 @@ export const DEFAULT_SETTINGS: AppSettings = {
   // 默认开启：与改造之前的行为一致（那时它无条件参与聚合搜索）
   githubDiscovery: { enabled: true },
   uiSettings: DEFAULT_UI_SETTINGS
+}
+
+/**
+ * 启动时**可以恢复**的页面：与侧栏 navItems 那五项一一对应（见 lib/data.ts）。
+ *
+ * ★ 两份清单必须同步：这边是落盘与读盘校验的权威，那边是界面渲染的权威。加一项侧栏页面
+ *   时两边都要改，否则新页面永远恢复不出来（或反过来，恢复到一个不存在的页）。
+ * ★ settings / search / 歌单详情**刻意不在**这里：它们要么带参数、要么只是过路状态。
+ */
+export const RESTORABLE_PANES = ['home', 'library', 'playlists', 'liked', 'recent'] as const
+export type RestorablePane = (typeof RESTORABLE_PANES)[number]
+
+/** 盘上读回来的值是不是一个可恢复页面（配置是用户能改的 JSON，不能信） */
+export function isRestorablePane(value: unknown): value is RestorablePane {
+  return typeof value === 'string' && (RESTORABLE_PANES as readonly string[]).includes(value)
 }
 
 /**

@@ -20,6 +20,7 @@ import {
   DEFAULT_UI_SETTINGS,
   type AppSettings,
   type ClientUiSettings,
+  isRestorablePane,
   normalizePaneViewModes,
   SESSION_QUEUE_LIMIT,
   type ServerCredentialSummary,
@@ -337,6 +338,8 @@ export class ConfigStore {
         lastLocalQueueIndex >= -1
           ? Math.min(lastLocalQueueIndex, localQueue.length - 1)
           : -1
+      // 上次停留的页面：不在白名单里（设置页 / 搜索 / 旧版本写进去的怪值）就当没记过
+      settings.lastPane = isRestorablePane(persisted.lastPane) ? persisted.lastPane : null
       /*
        * 各内容页记住的视图（viewModes）同样逐键归一：坏类型整份丢、未知键 / 非法档位
        * 逐键剔（如手改配置把 liked 写成 'fold'）—— 消费端只面对合法值（见 shared/ipc.ts）。

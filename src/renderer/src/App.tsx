@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 
-import { MINI_PANEL_DEFAULT_HEIGHT } from '@shared/ipc'
+import { isRestorablePane, MINI_PANEL_DEFAULT_HEIGHT } from '@shared/ipc'
 import type { SubtitleLyricState } from '@shared/ipc'
 import { findCurrentLine } from '@shared/lyric'
 import type { PlayMode, Song as ServerSong } from '@shared/types'
@@ -289,7 +289,7 @@ export function App() {
   }
 
   /*
-   * 播放核心的启动编排：音量/播放模式先就位，再恢复上次的队列。
+   * 播放核心的启动编排：音量/播放模式先就位，再恢复上次的队列，最后决定停在哪一页。
    * ★ 必须等两条异步引导线落地再跑（main.tsx 里它们都不被 await）：
    *   · useSettings.load() —— 音量/播放模式的真源，没就位 primeAudio 写的是默认值；
    *   · useAuth.bootstrap() —— restoreLastQueue 要拿 client 反查队列歌曲，
@@ -315,7 +315,38 @@ export function App() {
     } else {
       void restoreLocalQueue().catch(() => undefined)
     }
+
+    /*
+     * 「启动时」落点（见 uiSettings.startup 与 AppSettings.lastPane）：
+     *   · 1 = 打开首页（当前默认落点，什么都不用做）；
+     *   · 0 = 恢复上次播放 → 回到上次停留的那一页。
+     * ★ 迷你形态（双击文件启动）不恢复落点：那一趟用户要的是「放这一首」，
+     *   不是「回到上次看的页面」。
+     * ★ 免登录没有首页可去，落回曲库（与上面那条「guest 不进首页」的 effect 一致）。
+     */
+    const { settings } = useSettings.getState()
+    const last = settings.lastPane
+    if (settings.uiSettings?.startup !== 1 && last && useUi.getState().windowForm === 'main') {
+      const authenticated = useAuth.getState().status === 'authenticated'
+      setPane(last === 'home' && !authenticated ? 'library' : last)
+    }
   }, [authReady, settingsReady])
+
+  /*
+   * 记住停在哪个页面：设置页「启动时 = 恢复上次播放」靠它（见 AppSettings.lastPane）。
+   *
+   * ★ 只记侧栏那五项：设置页、搜索结果、歌单详情都是带参数或过路的页面，恢复了反而怪。
+   * ★ 必须等设置加载完再写（settingsReady）—— 否则冷启动时会抢在设置读回来之前把
+   *   「上次那一页」覆写成初始的 home，上面那次恢复就永远读不到真值。
+   * ★ 600ms 合并：连点几次侧栏只写一次盘。
+   */
+  useEffect(() => {
+    if (!settingsReady || !isRestorablePane(pane)) return
+    const timer = window.setTimeout(() => {
+      void useSettings.getState().patch({ lastPane: pane })
+    }, 600)
+    return () => window.clearTimeout(timer)
+  }, [pane, settingsReady])
 
   /*
    * 启动时按「客户端更新方式」查一次更新（与旧版同一口径：只在登录后、设置就位时跑一次）。
