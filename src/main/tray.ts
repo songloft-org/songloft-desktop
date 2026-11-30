@@ -102,7 +102,11 @@ function buildTrayImage(): Electron.NativeImage | null {
 export interface TrayDeps {
   /** 播放控制（播放/暂停、上一首、下一首、收藏）：由调用方转给主窗口 */
   onCommand: (command: MediaCommand) => void
-  /** 点托盘图标（左键）：把主窗口叫回来 */
+  /**
+   * 点托盘图标（左键）。单击不做事，**双击激活**主窗口（单击/双击由调用方区分，
+   * Linux AppIndicator 只发 'click' 不发 'double-click'，两次点击靠调用方计时判定）。
+   * 收起主窗口走 windowItem 那一项。
+   */
   onActivate: () => void
   /**
    * 「显示 / 隐藏……」那一项。返回 null 就整项不出现。

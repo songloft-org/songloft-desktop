@@ -492,38 +492,36 @@ function collapseWindow(window: BrowserWindow): void {
 }
 
 /**
- * 托盘图标单击的双击窗口期（ms）：第二击落在这段内就按双击算。
- * GNOME 默认双击间隔 400ms（org.gnome.desktop.peripherals.mouse double-click），取同一档；
- * 代价是单击翻转显隐延迟这一瞬 —— 托盘菜单里那一项不受影响，仍即时翻转。
+ * 托盘双击的判定窗口（ms）：第二击落在这段内就按双击算。
+ * GNOME 默认双击间隔 400ms（org.gnome.desktop.peripherals.mouse double-click），取同一档。
  */
 const TRAY_DOUBLE_CLICK_MS = 400
-/** 挂起中的「单击翻转」计时器（null = 没有挂起）；双击的第二击会取消它 */
-let trayClickTimer: ReturnType<typeof setTimeout> | null = null
+/** 上一次托盘图标点击的时刻（0 = 没有待判定的前一击） */
+let lastTrayClickAt = 0
 
 /**
- * 托盘图标那颗的点击：区分单击（翻转显隐）与双击（只激活）。
+ * 托盘图标那颗的点击：**单击什么都不做，双击激活**。
  *
- * ★ 双击不能交给两次翻转：窗口可见时双击 = 收起→还原（Wayland 下是 minimize→restore），
- *   窗口在两次击键之间闪一下最小化。所以第一击**不立即翻转**，挂起 400ms 再执行；
- *   第二击取消挂起、改为「激活」—— 还最小化着就先还原，然后 show + focus 置前，
- *   不做任何显隐翻转。净效果：双击永远把窗口好好亮在面前，绝不收起。
+ * ★ 不用 Electron 的 'double-click' 事件：Linux（AppIndicator）不发它，只有 'click' ——
+ *   双击只能自己数。两次 'click' 落在 TRAY_DOUBLE_CLICK_MS 内算一次双击，其余全是单击。
+ * ★ 双击 = 激活：还最小化着就先还原，然后 show + focus 置前，不做任何显隐翻转 ——
+ *   收起主窗口请走托盘菜单里那一项（即时的 toggleWindowVisibility）。
  */
 function onTrayIconActivate(): void {
   if (!mainWindow || mainWindow.isDestroyed()) return
-  if (trayClickTimer) {
-    clearTimeout(trayClickTimer)
-    trayClickTimer = null
-    if (mainWindow.isMinimized()) mainWindow.restore()
-    mainWindow.show()
-    mainWindow.focus()
-    // 从最小化 / 隐藏里叫回来后菜单那一项的文案要跟着变（同 toggleWindowVisibility）
-    refreshTray()
+  const now = Date.now()
+  if (now - lastTrayClickAt > TRAY_DOUBLE_CLICK_MS) {
+    // 单击：只记下时刻等第二击，不做事
+    lastTrayClickAt = now
     return
   }
-  trayClickTimer = setTimeout(() => {
-    trayClickTimer = null
-    toggleWindowVisibility()
-  }, TRAY_DOUBLE_CLICK_MS)
+  // 双击的第二击：清掉前击并激活
+  lastTrayClickAt = 0
+  if (mainWindow.isMinimized()) mainWindow.restore()
+  mainWindow.show()
+  mainWindow.focus()
+  // 从最小化 / 隐藏里叫回来后菜单那一项的文案要跟着变（同 toggleWindowVisibility）
+  refreshTray()
 }
 
 /**
@@ -922,7 +920,8 @@ function registerIpcHandlers(): void {
 const trayDeps: TrayDeps = {
   onCommand: (command: MediaCommand) => broadcastMediaCommand(command),
   // 双击文件起的那一趟也有主窗口，托盘行为与普通启动完全一致；
-  // 图标点击走单击/双击区分（见 onTrayIconActivate），菜单那一项仍即时翻转
+  // 图标点击走单击/双击区分（见 onTrayIconActivate）：单击不做事，双击激活。
+  // 收起主窗口走托盘菜单那一项（即时的 toggleWindowVisibility）
   onActivate: () => onTrayIconActivate(),
   windowItem: () => ({
     label: mainWindow?.isVisible() ? '隐藏主窗口' : '显示主窗口',
