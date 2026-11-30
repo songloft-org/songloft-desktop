@@ -214,6 +214,8 @@ export async function ensureSongMetadata(song: Song): Promise<void> {
  *   恢复上次的队列但**不自动播放**，那时去补齐是白花一次请求（用户可能一整天都不碰它）。
  *   一个订阅就够 —— 它每次播放状态变化都会跑一遍，里面那两道判断（有缺口没有 / 缓存没过期）
  *   才是真正的闸门，它们比在这里记一堆「上次处理到哪儿」可靠得多。
+ * ★ 「上次处理过哪一首」在**停下来时清空**（见下面那条注释）：它只用来挡 timeupdate 的
+ *   高频重复，不该变成「同一首这一趟会话里永远不再补」。
  *
  * ★ 另加一条对 `useLibrary.revision` 的订阅：那是「服务端的后台任务跑完了」的信号。有它
  *   才能把「正在获取歌曲信息…」这个提示**及时**收掉 —— 只靠上面那条 3 分钟的兜底定时器的话，
@@ -224,7 +226,15 @@ export function installMetadataWatch(): () => void {
 
   const disposePlayer = usePlayer.subscribe((state) => {
     const song = state.currentSong()
-    if (!song || (!state.playing && !state.buffering)) return
+    if (!song || (!state.playing && !state.buffering)) {
+      /*
+       * ★ 停下来就把「上次处理过哪一首」忘掉，否则一次瞬时失败（超时 / 网络抖动）会连累
+       *   这一整趟会话：同一首再播时 id 相等、直接让开，而缓存里那条失败记账 60 秒就过期了 ——
+       *   TTL 想让它重试，这里却永远不再进来。别的歌放一首再回来能绕过，但那不该是前提。
+       */
+      lastSongId = -1
+      return
+    }
     // 同一首不重复触发（timeupdate 每秒四次，全靠这一条把订阅的开销压到可忽略）
     if (song.id === lastSongId) return
     lastSongId = song.id
