@@ -114,6 +114,18 @@ L3 布局     页面里的原子类：flex / grid / gap / min-w-0 / 一次性间
 | `shadow-accent` | accent 实心主键 |
 | `shadow-pop` | 浮层 / 大屏 / 弹窗 |
 
+### 语义色
+
+`--color-accent` / `--color-danger` / `--color-ok` 三组。前两组随皮肤换（见 6 套皮肤块）；
+`--color-ok` 是「成功 / 正常」的通用语义（登录页状态行、探测结果），**不属于任何一套皮肤的
+品牌色**，所以只在 `@theme` 定义一次，再用一个 `[data-mode='dark']` 块统一提亮 ——
+不必逐皮肤补，也不会被某套皮肤漏掉。
+
+```css
+@theme { --color-ok: #1f9e6b; }          /* 浅底：深一档的绿才有对比 */
+[data-mode='dark'] { --color-ok: #4ad6a0; } /* 深底：同色压下去会像「不亮」的绿 */
+```
+
 ### 时长
 
 用 Tailwind 内置档，不再自造：悬停与过渡统一 `duration-150`，退场 `duration-200`，

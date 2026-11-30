@@ -27,7 +27,7 @@ import { useAuth } from '@/state/useAuth'
 import { useSettings } from '@/state/useSettings'
 import { useSettingsPane } from '@/state/useSettingsPane'
 import { useCloseOnSurfaceChange } from '@/state/useSurfaceClose'
-import { toast } from '@/state/useToasts'
+import { toast, useToasts } from '@/state/useToasts'
 import { Icon } from './ui/Icon'
 import { Tooltip } from './ui/Tooltip'
 
@@ -37,12 +37,13 @@ const SCROLL_EDGE = 24
 /** 滚完再留多久才把滚动条收回去（ms）：太短则一次滚轮就把它闪没了 */
 const SCROLLBAR_LINGER = 700
 
+/** 左列特性：每条配一颗语义相符的图标（此前五条共用 sparkles，等于没配） */
 const FEATURES = [
-  '双击本机音频文件即播',
-  '本地 / 网络 / 电台三类曲库统一管理',
-  '逐字高亮歌词，点击任意一行直接跳转',
-  '封面取色驱动全界面主题色',
-  '媒体键与托盘常驻，最小化也能继续放'
+  { icon: 'i-play', text: '双击本机音频文件即播' },
+  { icon: 'i-library', text: '本地 / 网络 / 电台三类曲库统一管理' },
+  { icon: 'i-mic', text: '逐字高亮歌词，点击任意一行直接跳转' },
+  { icon: 'i-palette', text: '封面取色驱动全界面主题色' },
+  { icon: 'i-keyboard', text: '媒体键与托盘常驻，最小化也能继续放' }
 ]
 
 /* 表单元素的共用原子串 */
@@ -59,10 +60,17 @@ const FIELD_INPUT =
 const FIELD_LABEL = 'text-body font-medium text-ink-2'
 /** 字段标签的英文注脚（Server URL / Username / Password） */
 const FIELD_LABEL_EN = 'text-ui font-normal text-ink-3'
-const FIELD_HINT = 'text-ui text-ink-3 leading-[1.6]'
 /** label 行右侧的文字动作（测试连接） */
 const BTN_LINK =
   'text-body text-accent bg-transparent border-0 cursor-pointer flex flex-none items-center gap-1 p-0 hover:brightness-[1.1] transition-all disabled:cursor-default disabled:opacity-60'
+/** 段落里的一颗行内链接（表单底部的「先用本地文件播放」） */
+const BTN_TEXT =
+  'text-body text-accent bg-transparent border-0 cursor-pointer inline p-0 hover:underline disabled:cursor-default disabled:opacity-60'
+/** 状态行：浅底 + 图标，四态只换配色；每态都有同样的内边距，切态不跳版 */
+const STATUS_BASE = 'flex gap-2 items-center px-2.5 py-2 rounded-ctl text-ui leading-[1.5]'
+const STATUS_OK = 'bg-ok/10 text-ok'
+const STATUS_ERR = 'bg-danger/10 text-danger'
+const STATUS_HINT = 'bg-surface-2 text-ink-3'
 /** 登录主钮：全宽大钮（新设计稿口径） */
 const BTN_PRIMARY =
   'bg-accent border-0 cursor-pointer duration-150 h-9 hover:brightness-[1.07] items-center disabled:cursor-default disabled:opacity-60 text-white inline-flex justify-center text-title gap-1.5 px-4 rounded-menu shadow-accent transition-all w-full'
@@ -209,14 +217,17 @@ function ServerSelect({
       <div ref={boxRef} className={`${ICON_FIELD}${open ? ' border-accent bg-surface' : ''}`}>
         <Icon name="i-globe" className="h-3.5 w-3.5 flex-none text-ink-3" />
         <input
+          id="login-server"
           className={FIELD_INPUT}
           value={url}
           placeholder="选择已保存的服务器，或手动输入"
           spellCheck={false}
           autoCapitalize="off"
+          autoComplete="off"
           aria-haspopup="listbox"
           aria-expanded={open}
           aria-label="服务器地址"
+          disabled={busy}
           onFocus={() => {
             if (!open) {
               setHi(curIdx < 0 ? manualIdx : curIdx)
@@ -361,6 +372,16 @@ export function LoginPage() {
 
   // 离开这一页（登录成功、或按本地使用）时把定时器收掉，别让它再去动一个已经卸下的组件
   useEffect(() => () => window.clearTimeout(hideTimer.current), [])
+
+  /*
+   * 进这一页时清掉上一页残留的提示。整屏已经换过来了，那条「已退出登录」要说的事
+   * 由界面自己说完了；留着它只会让右上角压住表单标题一截（toast 只活 3 秒，
+   * 但第一眼看到的就是被糊住的样子）。
+   */
+  useEffect(() => {
+    const { toasts, dismiss } = useToasts.getState()
+    for (const item of toasts) dismiss(item.id)
+  }, [])
 
   // 登录态窗口锁：这一页显示期间锁死尺寸、堵死一切最大化途径（双击 drag 区 / 拖边
   // 吸附 / 系统快捷键，见 main/window-form.ts 的 setWindowLoginLock）；离开时恢复。
@@ -610,32 +631,40 @@ export function LoginPage() {
         />
         <div>
           <h1 className="font-bold m-0 text-[36px] text-ink tracking-[-0.03em]">Songloft</h1>
-          <p className="m-0 max-w-[40ch] leading-[1.85] mt-2 text-title text-ink-2">
+          <span aria-hidden className="bg-accent block h-0.5 mt-3 rounded-pill w-8" />
+          <p className="m-0 max-w-[40ch] leading-[1.85] mt-4 text-title text-ink-2">
             自托管音乐库的桌面客户端。连上你自己的 songloft
             后端，本地文件、网络歌曲与电台都在一个曲库里管。
           </p>
         </div>
-        <div className="flex flex-col gap-[9px] mt-2 [@media(max-height:620px)]:hidden">
+        <div className="flex flex-col gap-2.5 [@media(max-height:620px)]:hidden">
           {FEATURES.map((feature) => (
-            <div key={feature} className="items-center flex gap-[9px] text-body text-ink-3">
-              <Icon name="i-sparkles" className="text-accent" />
-              <span>{feature}</span>
+            <div key={feature.text} className="flex gap-2.5 items-center text-body text-ink-2">
+              <span className="bg-accent-soft flex flex-none h-7 items-center justify-center rounded-ctl text-accent w-7">
+                <Icon name={feature.icon} className="h-3.5 w-3.5" />
+              </span>
+              <span>{feature.text}</span>
             </div>
           ))}
+        </div>
+        <div className="border-line border-solid border-t flex gap-2 items-center mt-3 pt-4 text-ui text-ink-3 [@media(max-height:620px)]:hidden">
+          <Icon name="i-lock" className="h-3.5 w-3.5 flex-none" />
+          <span>凭据只保存在本机，直连你自己的服务器</span>
         </div>
       </div>
 
       {/* 表单这一列自己纵向滚；滚动条平时不显形（见上）。
           scrollbar-gutter: stable both-edges 让滚动槽一直留着，居中的表单不被它推偏 */}
       <div
-        className="flex overflow-y-auto p-8 [scrollbar-gutter:stable_both-edges] [&::-webkit-scrollbar-thumb]:bg-clip-padding-box [&::-webkit-scrollbar-thumb]:bg-transparent [&::-webkit-scrollbar-thumb]:border-transparent [&::-webkit-scrollbar-thumb]:border-solid [&::-webkit-scrollbar-thumb]:border-0.5 [&::-webkit-scrollbar-thumb]:duration-150 [&::-webkit-scrollbar-thumb]:rounded [&::-webkit-scrollbar-thumb]:transition-[background-color] data-[scrollbar=true]:hover:[&::-webkit-scrollbar-thumb]:bg-[rgba(120,115,140,.5)] data-[scrollbar=true]:[&::-webkit-scrollbar-thumb]:bg-[rgba(120,115,140,.34)]"
+        className="flex overflow-y-auto px-8 pb-8 pt-12 [scrollbar-gutter:stable_both-edges] [&::-webkit-scrollbar-thumb]:bg-clip-padding-box [&::-webkit-scrollbar-thumb]:bg-transparent [&::-webkit-scrollbar-thumb]:border-transparent [&::-webkit-scrollbar-thumb]:border-solid [&::-webkit-scrollbar-thumb]:border-0.5 [&::-webkit-scrollbar-thumb]:duration-150 [&::-webkit-scrollbar-thumb]:rounded [&::-webkit-scrollbar-thumb]:transition-[background-color] data-[scrollbar=true]:hover:[&::-webkit-scrollbar-thumb]:bg-[rgba(120,115,140,.5)] data-[scrollbar=true]:[&::-webkit-scrollbar-thumb]:bg-[rgba(120,115,140,.34)]"
         data-scrollbar={atEdge || scrolling ? 'true' : undefined}
         onMouseMove={trackEdge}
         onMouseLeave={() => setAtEdge(false)}
         onScroll={trackScroll}
       >
         <form
-          className="flex flex-col gap-3.5 mb-auto ml-auto mr-auto mt-auto w-[min(390px,100%)] rounded-xl border-line border border-solid bg-surface p-7 shadow-[var(--shadow)]"
+          className="flex flex-col gap-3 mb-auto ml-auto mr-auto mt-auto w-[min(390px,100%)] rounded-card border-line border border-solid bg-surface p-6 shadow-[var(--shadow)]"
+          noValidate
           onSubmit={handleSubmit}
         >
           <h2 className="font-semibold m-0 text-display text-ink tracking-[-0.02em]">
@@ -648,7 +677,7 @@ export function LoginPage() {
           {/* 服务器地址：label 行（中英 + 测试连接）+ combobox 触发器 */}
           <div className="flex flex-col gap-1.5">
             <div className="flex items-baseline justify-between gap-3">
-              <label className="flex items-baseline gap-1.5">
+              <label className="flex items-baseline gap-1.5" htmlFor="login-server">
                 <span className={FIELD_LABEL}>服务器地址</span>
                 <span className={FIELD_LABEL_EN}>Server URL</span>
               </label>
@@ -676,70 +705,71 @@ export function LoginPage() {
               onManual={pickManual}
             />
 
-            {/* 备注名：手动模式是「草稿态」——虚线 + 略矮，与正式字段区分；
-                已选中服务器（saved）跟随它的备注名，实线正常高。
+            {/* 备注名：可选字段，用来在「已保存的登录」里区分服务器。
+                已选中保存的服务器时跟随它的备注名，凭据已就位则只读。
                 地址为空（还没指到任何服务器）时禁用 */}
-            {mode === 'manual' ? (
-              <div className={`${ICON_FIELD} h-8 border-dashed${url.trim() ? '' : ' opacity-70'}`}>
-                <Icon name="i-tag" className="h-3.5 w-3.5 flex-none text-ink-3" />
-                <input
-                  className={FIELD_INPUT}
-                  value={name}
-                  placeholder="备注名  可选，例如「音乐服务器」"
-                  disabled={!url.trim()}
-                  onChange={(event) => setName(event.target.value)}
-                />
-              </div>
-            ) : (
+            <div className="flex flex-col gap-1.5">
+              <label className="flex items-baseline gap-1.5" htmlFor="login-name">
+                <span className={FIELD_LABEL}>备注名</span>
+                <span className={FIELD_LABEL_EN}>Label</span>
+                <span className="text-ui text-ink-3">可选</span>
+              </label>
               <div className={`${ICON_FIELD}${url.trim() ? '' : ' opacity-70'}`}>
                 <Icon name="i-tag" className="h-3.5 w-3.5 flex-none text-ink-3" />
                 <input
+                  id="login-name"
                   className={FIELD_INPUT}
                   value={name}
-                  placeholder="备注名  可选，例如「音乐服务器」"
-                  disabled={!url.trim() || hasCreds}
+                  placeholder="例如「家里的音乐服务器」"
+                  disabled={!url.trim() || hasCreds || busy}
                   onChange={(event) => setName(event.target.value)}
                 />
               </div>
-            )}
+            </div>
           </div>
 
-          {/* 状态行：探测结果 > 登录错误 > 免密提示 > 手动输入 hint，行高恒定不跳版 */}
-          {probeResult ? (
-            <div
-              className={`flex items-center gap-1.5 text-ui leading-[1.5] ${
-                probeResult.ok ? 'text-[#35c88c]' : 'text-danger'
-              }`}
-            >
-              <Icon
-                name={probeResult.ok ? 'i-check' : 'i-alert'}
-                className="h-3.5 w-3.5 flex-none"
-              />
-              <span className="min-w-0 truncate">
-                {probeResult.ok
-                  ? `连接正常${probeResult.version ? ` · 后端 ${probeResult.version}` : ''}${
-                      probeResult.healthy ? '' : '（健康检查未通过）'
-                    }${probeResult.elapsedMs > 0 ? ` · ${probeResult.elapsedMs}ms` : ''}`
-                  : (probeResult.error ?? '无法连接')}
-              </span>
-            </div>
-          ) : message ? (
-            <div className="flex items-center gap-1.5 text-ui leading-[1.5] text-danger">
-              <Icon name="i-alert" className="h-3.5 w-3.5 flex-none" />
-              <span className="min-w-0 truncate">{message}</span>
-            </div>
-          ) : hasCreds ? (
-            <div className="flex items-center gap-1.5 text-ui leading-[1.5] text-[#35c88c]">
-              <Icon name="i-check" className="h-3.5 w-3.5 flex-none" />
-              <span className="min-w-0 truncate">
-                已载入「
-                {servers.find((s) => s.url === selectedUrl)?.name ?? selectedUrl}
-                」，使用本机保存的 Token 登录
-              </span>
-            </div>
-          ) : (
-            <div className={FIELD_HINT}>手动输入服务器地址，用账号密码登录后会自动保存 Token</div>
-          )}
+          {/* 状态行：探测结果 > 登录错误 > 免密提示 > 手动输入 hint。
+              四态同一套内边距与图标位，切态不跳版；aria-live 让读屏也能听到结果 */}
+          <div role="status" aria-live="polite">
+            {probeResult ? (
+              <div className={`${STATUS_BASE} ${probeResult.ok ? STATUS_OK : STATUS_ERR}`}>
+                <Icon
+                  name={probeResult.ok ? 'i-check' : 'i-alert'}
+                  className="h-3.5 w-3.5 flex-none"
+                />
+                <span className="min-w-0 truncate">
+                  {probeResult.ok
+                    ? `连接正常${probeResult.version ? ` · 后端 ${probeResult.version}` : ''}${
+                        probeResult.healthy ? '' : '（健康检查未通过）'
+                      }${probeResult.elapsedMs > 0 ? ` · ${probeResult.elapsedMs}ms` : ''}`
+                    : (probeResult.error ?? '无法连接')}
+                </span>
+              </div>
+            ) : message ? (
+              <div className={`${STATUS_BASE} ${STATUS_ERR}`}>
+                <Icon name="i-alert" className="h-3.5 w-3.5 flex-none" />
+                <span className="min-w-0 truncate">{message}</span>
+              </div>
+            ) : hasCreds ? (
+              <div className={`${STATUS_BASE} ${STATUS_OK}`}>
+                <Icon name="i-check" className="h-3.5 w-3.5 flex-none" />
+                <span className="min-w-0 truncate">
+                  已载入「
+                  {servers.find((s) => s.url === selectedUrl)?.name ?? selectedUrl}
+                  」，使用本机保存的 Token 登录
+                </span>
+              </div>
+            ) : (
+              <div className={`${STATUS_BASE} ${STATUS_HINT}`}>
+                <Icon name="i-info" className="h-3.5 w-3.5 flex-none" />
+                <span>
+                  {mode === 'saved'
+                    ? '这台服务器还没存过凭据，登录一次后即可免密'
+                    : '手动输入地址，用账号密码登录后会自动保存 Token'}
+                </span>
+              </div>
+            )}
+          </div>
 
           {/* 账号：选中已保存的凭据时只读（账号名跟着凭据存的，不在此处改） */}
           <div className="flex flex-col gap-1.5">
@@ -755,7 +785,7 @@ export function LoginPage() {
                 value={username}
                 placeholder="请输入账号"
                 autoComplete="username"
-                disabled={hasCreds}
+                disabled={hasCreds || busy}
                 onChange={(event) => setUsername(event.target.value)}
               />
             </div>
@@ -777,7 +807,7 @@ export function LoginPage() {
                 value={hasCreds ? '••••••••••••' : password}
                 placeholder="请输入密码"
                 autoComplete="current-password"
-                disabled={hasCreds}
+                disabled={hasCreds || busy}
                 onChange={(event) => setPassword(event.target.value)}
               />
               {!hasCreds ? (
@@ -796,7 +826,7 @@ export function LoginPage() {
           {/* TLS 卡片：开启态整卡转暖黄 + 「不校验」徽标 + 描述切换。
               Switch 沿用全局 .switch 类，on 色按设计稿用内联覆写成黄 */}
           <div
-            className={`flex items-center gap-3 rounded-lg border border-solid px-3 py-2.5 transition-colors duration-150 ${
+            className={`flex items-center gap-3 rounded-card border border-solid px-3 py-2.5 transition-colors duration-150 ${
               tlsOn
                 ? 'border-[rgba(214,158,46,.45)] bg-[rgba(255,193,7,.08)]'
                 : 'border-line bg-surface-2'
@@ -829,15 +859,24 @@ export function LoginPage() {
               onChange={(checked) => void update({ skipTlsVerify: checked })}
               className={`switch flex-none${settings.skipTlsVerify ? ' on' : ''}`}
               style={tlsOn ? { background: '#d69e2e' } : undefined}
-              disabled={hasCreds}
+              disabled={hasCreds || busy}
               aria-label="忽略证书校验"
             />
           </div>
 
-          <button type="submit" className={BTN_PRIMARY} disabled={busy}>
+          <button type="submit" className={BTN_PRIMARY} disabled={busy} aria-busy={busy}>
             {busy ? <Icon name="i-refresh" className="animate-spin" /> : null}
             {busy ? '正在登录…' : '登录'}
           </button>
+
+          {/* 不连服务器的出口：与标题栏那颗「本地使用」同一个动作。
+              表单读到最后一句必然是「还得填点什么」，这里给一条不用填的路 */}
+          <div className="border-line border-solid border-t flex flex-wrap gap-x-1 items-center justify-center pt-4 text-ui text-ink-3">
+            还没有服务器？
+            <button type="button" className={BTN_TEXT} onClick={closeLogin}>
+              先用本地文件播放
+            </button>
+          </div>
         </form>
       </div>
     </div>
