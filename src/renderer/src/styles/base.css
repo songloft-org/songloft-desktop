@@ -300,12 +300,44 @@ html[data-form='mini'] body {
   pointer-events: none;
 }
 
-/* ── 标题栏歌曲名跑马灯（SubtitleApp 的 TitleMarquee）────────────────────────
-   「歌名 - 歌手」宽度装不下就在行内往返滚动，绝不省略号截断。溢出判定在 JS
+/* ── 行内跑马灯（components/ui/Marquee.tsx）─────────────────────────────────
+   文字宽度装不下就在行内往返滚动，绝不省略号截断。溢出判定在 JS
    （内层 scrollWidth > 外层 clientWidth），外层挂 data-scroll：内层起动画 ——
    位移量 / 时长按溢出像素由 JS 写进 CSS 变量，速度 35px/s、时长钳 6–20s、
-   两端停顿便于阅读；放得下就是一段普通左对齐文本，不动。整块在标题栏 drag
-   区里（纯展示、无交互），量测不受 app-region 影响。 */
+   两端停顿便于阅读；放得下就是一段普通文本，不动。
+   ★ 外层不写 text-align：短文本继承外层的对齐（大屏歌名居中、歌词窗左对齐）；
+     进入滚动态才切左对齐 —— 超宽文本居中放会两端各切掉一半，动画方向也不对。 */
+.marquee {
+  overflow: hidden;
+}
+.marquee-inner {
+  display: inline-block;
+  white-space: nowrap;
+}
+.marquee[data-scroll='true'] {
+  text-align: left;
+}
+.marquee[data-scroll='true'] .marquee-inner {
+  animation: marquee-scroll var(--marquee-dur, 10s) linear infinite;
+}
+@keyframes marquee-scroll {
+  0%,
+  10% {
+    transform: translateX(0);
+  }
+  45%,
+  55% {
+    transform: translateX(var(--marquee-shift, 0px));
+  }
+  90%,
+  100% {
+    transform: translateX(0);
+  }
+}
+
+/* ── 标题栏歌曲名跑马灯（SubtitleApp 的 TitleMarquee）────────────────────────
+   「歌名 - 歌手」宽度装不下就在行内往返滚动，绝不省略号截断。滚动本身走上面
+   那套通用规则（.marquee），这里只出歌词窗专属的字号 / 颜色 / 内边距。 */
 .subtitle-marquee {
   overflow: hidden;
   text-align: left;
@@ -319,26 +351,9 @@ html[data-form='mini'] body {
   white-space: nowrap;
   padding: 2px 0; /* 行高 1 的文字贴边会裁掉下伸部（g/j），上下各垫一点 */
 }
-.subtitle-marquee[data-scroll='true'] .subtitle-marquee-inner {
-  animation: subtitle-marquee var(--marquee-dur, 10s) linear infinite;
-}
 /* 没在播歌的占位（「未在播放」）：用按钮灰 —— 不与真实歌名抢视觉 */
 .subtitle-marquee-dim {
   color: var(--lyr-btn);
-}
-@keyframes subtitle-marquee {
-  0%,
-  10% {
-    transform: translateX(0);
-  }
-  45%,
-  55% {
-    transform: translateX(var(--marquee-shift, 0px));
-  }
-  90%,
-  100% {
-    transform: translateX(0);
-  }
 }
 
 /* 标题栏以下是「侧栏 + 内容面」 */

@@ -10,6 +10,7 @@ import {
 } from 'react'
 import { Icon } from './ui/Icon'
 import { CoverImg } from './ui/CoverImg'
+import { Marquee } from './ui/Marquee'
 import { MODES } from './PlayerBar'
 import { PlayerProgress } from './PlayerProgress'
 import { LyricRow } from './LyricRow'
@@ -852,7 +853,10 @@ export function BigScreen({
                   不再和正在唱的那一句同量级。宽度随封面列，超长用 truncate 守住一行。 */}
                 <div className="big-info animate-track-in flex w-full max-w-[440px] min-w-0 flex-col items-center gap-1.5 text-center">
                   <div className="bt flex max-w-full min-w-0 items-center gap-2.5 text-ink text-[clamp(20px,2.8vw,38px)] font-[700] leading-[1.2] tracking-[-0.028em]">
-                    <span className="truncate">{track.title}</span>
+                    {/* 歌名超长不截断：跑马灯往返滚动（通用件，与歌词窗标题栏同一套）。
+                        min-w-0 + flex-initial —— 放得下时宽度就是文字本身（EQ 图标仍紧邻），
+                        放不下时收缩到可用宽度再滚动。 */}
+                    <Marquee text={track.title} className="min-w-0 flex-initial max-w-full" />
                     {playing ? (
                       <span
                         className="eq items-end flex flex-none gap-[2.5px] h-3.5"
@@ -954,7 +958,9 @@ export function BigScreen({
                     aria-valuenow={Math.round(position)}
                     aria-valuetext={`${formatDuration(position)}，${activeLine?.text ?? '暂无歌词'}`}
                     className={`big-lyrics scroll relative flex min-h-0 flex-1 flex-col gap-[clamp(12px,1.2vw,18px)] overflow-y-auto pr-3 outline-none focus-visible:ring-1 focus-visible:ring-accent/60 touch-none [overflow-anchor:none] @max-[820px]/big:gap-[clamp(9px,1vw,14px)] ${
-                      lyricDragging ? 'cursor-pointer' : 'cursor-ns-resize'
+                      /* 手势：整块大屏是「抓」（grab），歌词区曾用上下双箭头（ns-resize）
+                         提示可纵向拖动 —— 用户要求改回手掌，拖动中为「抓住」（grabbing） */
+                      lyricDragging ? 'cursor-grabbing' : 'cursor-grab'
                     }`}
                     style={(lyricsOverflow ? LYRIC_FADE_STYLE : {}) as CSSProperties}
                     onScroll={updateBackButton}

@@ -16,6 +16,7 @@ import {
   type SubtitleLyricState
 } from '@shared/ipc'
 import { Icon } from './components/ui/Icon'
+import { Marquee } from './components/ui/Marquee'
 import { Tooltip } from './components/ui/Tooltip'
 import { useSettings } from './state/useSettings'
 
@@ -704,51 +705,19 @@ export function SubtitleApp() {
 /**
  * 标题栏歌曲名跑马灯：宽度装不下就在行内往返滚动，**绝不省略号截断**（用户明令）。
  *
- * 溢出判定（JS 量一次）：内层 nowrap 宽度超出外层可视宽度即给外层挂 data-scroll ——
- * 内层起 CSS 动画（见 base.css 的 subtitle-marquee），位移量与时长按溢出像素写进
- * CSS 变量（35px/s 的滚动速度，时长钳 6–20s、两端有停顿便于阅读）。量测时机：
- * 文本变化（切歌）与外层尺寸变化（拖宽手柄）—— 窗口实时变宽变窄，滚动随开随停。
- * 短了（放得下）就是一段普通的左对齐文本，不动。
+ * 滚动本身走通用件（components/ui/Marquee.tsx —— 大屏歌名共用同一套），这里只叠
+ * 歌词窗专属的字号 / 颜色 / 内边距与占位灰。
  *
  * ★ 整块在标题栏 drag 区里（纯展示、没有交互），量 offsetWidth / scrollWidth
  *   不受 app-region 影响。
  */
 function TitleMarquee(props: { text: string; dim?: boolean }) {
-  const outerRef = useRef<HTMLDivElement>(null)
-  const innerRef = useRef<HTMLDivElement>(null)
-
-  useLayoutEffect(() => {
-    const outer = outerRef.current
-    const inner = innerRef.current
-    if (!outer || !inner) return
-    const apply = (): void => {
-      const shift = Math.ceil(inner.scrollWidth - outer.clientWidth)
-      if (shift > 0) {
-        outer.dataset.scroll = 'true'
-        const dur = Math.min(20, Math.max(6, shift / 35))
-        inner.style.setProperty('--marquee-shift', `${-shift}px`)
-        inner.style.setProperty('--marquee-dur', `${dur.toFixed(1)}s`)
-      } else {
-        delete outer.dataset.scroll
-        inner.style.removeProperty('--marquee-shift')
-        inner.style.removeProperty('--marquee-dur')
-      }
-    }
-    apply()
-    const ro = new ResizeObserver(apply)
-    ro.observe(outer)
-    return () => ro.disconnect()
-  }, [props.text])
-
   return (
-    <div
-      ref={outerRef}
+    <Marquee
+      text={props.text}
       className={`subtitle-marquee min-w-0 flex-1${props.dim ? ' subtitle-marquee-dim' : ''}`}
-    >
-      <div ref={innerRef} className="subtitle-marquee-inner">
-        {props.text}
-      </div>
-    </div>
+      innerClassName="subtitle-marquee-inner"
+    />
   )
 }
 
