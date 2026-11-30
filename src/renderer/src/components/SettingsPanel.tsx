@@ -3410,7 +3410,8 @@ export function SettingsPane({
                 >
                   <div className="sr-ctl">
                     <span className="sr-val">{appInfo ? formatVersion(appInfo.version) : '—'}</span>
-                    <button className="lib-primary sm" onClick={() => setClientUpdateOpen(true)}>
+                    {/* 主操作只留给服务端那一行（与旧版一致）：客户端更新是次要入口 */}
+                    <button className="btn-soft sm" onClick={() => setClientUpdateOpen(true)}>
                       检查更新
                     </button>
                   </div>
