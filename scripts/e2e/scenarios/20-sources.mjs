@@ -79,6 +79,17 @@ export default {
       }
     },
     {
+      /* 每一级目录都是一条路由（navigate 压栈），所以 Alt+← 应当退回上一级而不是离开曲库 */
+      id: 'folder-back',
+      title: 'Alt+← 退回上一级目录',
+      run: "window.__t.key('ArrowLeft', { altKey: true })",
+      expect: {
+        folderRows: exactly(2),
+        folderNames: containsAll('夜航西飞', '旧唱片店'),
+        crumbs: containsAll('陈屿')
+      }
+    },
+    {
       id: 'folder-root',
       title: '面包屑一步回到根目录',
       run: "window.__t.click('.crumbs button', '服务器')",

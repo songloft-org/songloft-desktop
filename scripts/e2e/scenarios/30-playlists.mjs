@@ -35,9 +35,10 @@ export default {
       }
     },
     {
+      /* 详情是一条路由（{name:'playlist',id}），Alt+← 退的正是「进详情」那一步 */
       id: 'playlist-back',
-      title: '「全部歌单」退回列表',
-      run: "window.__t.click('button', '全部歌单')",
+      title: 'Alt+← 退回歌单列表',
+      run: "window.__t.key('ArrowLeft', { altKey: true })",
       expect: { pageTitle: exactly('歌单'), playlistCards: exactly(3) }
     },
     {

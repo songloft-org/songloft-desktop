@@ -211,7 +211,7 @@ pnpm test
 ```
 
 覆盖 `src/shared`、`src/renderer/src/lib`、`src/renderer/src/state` 与 `src/main` 里的纯函数
-（vitest，目前 55 个 `*.test.ts`，跟着代码一起长 —— 数量以 `find src -name '*.test.ts'` 为准）：
+（vitest，目前 58 个 `*.test.ts`，跟着代码一起长 —— 数量以 `find src -name '*.test.ts'` 为准）：
 目前最要紧的一批
 用例锁的是 `lyric.ts` 的一个**静默丢行**缺陷：后端返回的四路歌词里，`lxlyric`（逐字）常常只
 覆盖副歌，而早先的实现是 `base = wordSource ?? main` —— 一旦有逐字歌词就整份换掉主歌词，于是

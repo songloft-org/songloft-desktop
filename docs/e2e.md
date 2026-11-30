@@ -11,7 +11,7 @@
 
 1. `scripts/e2e/run.sh` 起一个 mock 后端（`server.mjs`，127.0.0.1:58091）；
 2. 在 Xvfb 虚拟显示里启动**构建产物**（`out/`，不是 dev server）；
-3. 通过 CDP 连上渲染层，按 10 个场景逐条动作与断言（当前 108 步；步数随场景增删而变，
+3. 通过 CDP 连上渲染层，按 10 个场景逐条动作与断言（当前 109 步；步数随场景增删而变，
    以本轮 `report/summary.md` 为准）；
 4. 每步一张截图，失败步骤额外落盘 DOM / 期望实际 / console / 网络事件；
 5. 结束时写 `report/junit.xml`（机读）与 `report/summary.md`（人读）。
@@ -32,7 +32,7 @@
 
 ```bash
 pnpm run build        # 巡检跑的是 out/，没有构建产物会直接退出
-pnpm run e2e          # 全量：10 个场景（当前 108 步），约 30–40 秒
+pnpm run e2e          # 全量：10 个场景（当前 109 步），约 30–40 秒
 E2E_SCENARIOS=50-selection pnpm run e2e   # 只跑一个场景（排障用）
 pnpm run e2e:smoke    # 打包产物启动冒烟（先 pnpm run pack:linux）
 ```
@@ -128,7 +128,7 @@ pnpm run e2e:smoke    # 打包产物启动冒烟（先 pnpm run pack:linux）
 
 1. 构建成功，`out/renderer/index.html` 存在；
 2. mock `/api/v1/version` 就绪，端口 58091 / 9222 未被占用；
-3. 全部步骤（当前 108 步）执行完，失败步骤 0，动作返回值无 `NOT_FOUND` / `ERR`；
+3. 全部步骤（当前 109 步）执行完，失败步骤 0，动作返回值无 `NOT_FOUND` / `ERR`；
 4. 截图数等于执行步数；
 5. JUnit `failures=0 errors=0`；
 6. 渲染层未捕获异常为 0（`E2E_FAIL_ON_ERROR=0` 可临时关闭这条）。

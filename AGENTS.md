@@ -241,6 +241,7 @@ src/
    │                 LibraryCore（列表外壳，表尾三态：还在加载 / 「加载更多」/ 已经到底）/
    │                 LibraryViews（文件夹树 + 分面浏览）/ PlaylistDetail / SearchPane /
    │                 SettingsPanel / LoginPage / HomePane / BigScreen（满窗播放）/
+   │                 VideoStage（视频画面：把播放核心那颗 <video> 搬进满窗 + 叠当前歌词行）/
    │                 MiniPlayer（迷你条）/ MiniForm（迷你形态的整块内容）/ LyricRow /
    │                 ManualLyricSearch（大屏歌词区的「手动搜索歌词」弹窗）/
    │                 SelectionBar（多选操作条：手上有歌就先播 / 先入队，
@@ -269,6 +270,8 @@ src/
    │                 infinite.tsx（useInfinite / useInfiniteRemote：分页 + 拖拽冻结 + loadAll）/
    │                 play-all / reorder / dnd / scroll / scrollbar-hover /
    │                 window-role（「我在哪个窗口里」+「我是不是宿主」，见 §8.17）/
+   │                 route（路由 → 页面槽 / 侧栏高亮 / lastPane 的映射）/
+   │                 shortcuts（全局快捷键的判定）+ use-global-shortcuts（安装点）/
    │                 settings / recent / update-background /
    │                 use-dismiss-on-outside / use-free-drag / use-select-all-shortcut /
    │                 extensions / ext-icon / plugin-actions（停用 / 卸载，带副作用）/
@@ -294,21 +297,33 @@ src/
 * **两面各留各的状态**：原生面停在哪个页面、扩展面在商店的第几页 / 正在看哪个扩展，互不
   覆盖。标题栏那两个入口的主点击走 `showSurface`（只换面、不动任何一面的内容）。
 
-**原生面内部同样是「挂着，只藏不走」**：`App.tsx` 的 `pane`（`useState<PaneId>`）配一个
-`visitedPanes` 集合，每条路由对应一个常驻的 `.page-keep` 容器 + `data-hidden`（首次访问才挂、
-之后不卸）。于是切页只换「显示哪一槽」，页面里的筛选条件 / 排序方式 / 视图模式 / 滚动位置
-都还是离开时的样子（滚动因此交给每个槽自己的 `.page-keep`，共用一个滚动容器会把上一页的
-`scrollTop` 带过去）。`.page-keep[data-hidden='true']` 同样是 `display:none`：不参与布局，
-隐藏期间无限滚动的 IO 哨兵也不会误触发。三条容易做错：
+**原生面内部同样是「挂着，只藏不走」**：`state/useUi.ts` 的 `nativeRoute` 是**唯一路由**，
+`navigate(route)` 写路由并把上一页压进 `history`（上限 40），`back()` 就是 Alt+← 的实现。
+`App.tsx` 按「页面槽」挂载：`lib/route.ts` 的 `slotOf(route)` 把 11 条路由并成 7 个
+`.page-keep` 容器 + `data-hidden`（首次访问才挂、之后不卸）。于是切页只换「显示哪一槽」，
+页面里的筛选条件 / 排序方式 / 视图模式 / 滚动位置都还是离开时的样子（滚动因此交给每个槽
+自己的 `.page-keep`，共用一个滚动容器会把上一页的 `scrollTop` 带过去）。
+`.page-keep[data-hidden='true']` 与 `.surface[data-hidden='true']` 一样是 `display:none`：
+不参与布局，隐藏期间无限滚动的 IO 哨兵也不会误触发。
+
+| 原生路由 | 落点 |
+|---|---|
+| `home` / `playlists` / `playlist{id}` / `favorites` / `recent` / `search` / `settings` | 各一槽 |
+| `library` / `folders{path}` / `radio` / `local` | **同一个槽**（一个 `LibraryPane` 实例） |
+
+四条曲库路由共用一槽是刻意的：一个实例的筛选 / 排序 / 已加载分页在来源之间共享，
+拆四槽会让四份实例各拉一遍服务器曲库。换来源 = `navigate({name:'radio'…})`，
+进下一级目录 = `navigate({name:'folders', path:'/music/陈屿'})` —— 所以 Alt+← 天生能逐级退回，
+页面自己不用再记路径栈。三条容易做错：
 
 * **页面组件不许自己读「当前路由」**：常驻之后，不活跃的那份实例读到的已经属于别人了，
-  会当场变脸。参数一律由外层经 props 传进去（例如 `LibraryPane` 只收 `active`）。
-* **曲库那一页的「本地 / 电台 / 服务器」不是三个槽，而是 `LibraryPane` 内部的状态**，
-  由 `usePaneView`（本机设置）持久化 —— 换来来源时筛选 / 排序不该跟着重置，这件事靠页面
-  常驻 + 这份设置保证，不靠「多几个槽」。
-* **`state/useUi.ts` 里的 `nativeRoute` / `extensionRoute` / `navigate` / `history` 是无消费者
-  的历史遗留**：真实路由是上面这两处（`App.tsx` 的 `pane` 与 `ExtendedMode` 的 `view`）。
-  别按那套类型接线、也别照着它写新页面 —— 会写出一份没人读的状态。
+  会当场变脸。参数一律由外层经 props 传进去（`LibraryPane` 收 `route`、`PlaylistsPane`
+  收 `detailId`），动作可以收 `useUi(s => s.navigate)`。
+* **非活跃槽要用「该槽最后一条路由」渲染**（`App.tsx` 的 `lastLibraryRoute` /
+  `lastPlaylistsRoute`）：共用一份当前 route 的话，歌单详情 / 目录参数会被别的页覆盖。
+* **落点与免登录守卫在 `lib/route.ts`**（`guestFallback` / `restorableOf` / `routeOfRestorable`）：
+  免登录时读后端的页面一律让回 `local`，`lastPane` 仍只落五个值（曲库四种内容都记 `library`）。
+  `state/useUi.ts` 的 `history` 只在 `navigate` 里压；启动落点用 `setNativeRoute`（不进历史）。
 
 代价是数据的新鲜度不再由「重新挂载」自动保证，改由那三个数据 hook 自己盯（见 §5.8）。
 
@@ -375,9 +390,8 @@ src/
    `loadSource` 时换了个地址，读到的每一份列表都已改写回中继地址。视频与**外链** HLS 一律
    走它；后端自己的 `/songs/{id}/play…` 直连（那份响应本来就带放行头）。
    **视频（`is_video`）不是第二条管线**：那颗媒体元素本身就是 `<video>`，视频只决定
-   「要不要把画面摆到界面上」（满窗播放时把元素挪进 `.video-stage`，收起时由
-   `parkMediaElement()` 挪回离屏容器 —— ⚠️ 渲染层重建后 `mediaElement()` /
-   `parkMediaElement()` 还没有组件消费，视频出画尚未接线，见 §8.24），
+   「要不要把画面摆到界面上」（满窗播放挂载 `components/VideoStage.tsx` 时把元素 append
+   进 `.video-stage`，卸载时由 `parkMediaElement()` 挪回离屏容器），
    URL 上只多一个 `media=video`（见 §8.24）。
 4. **媒体地址带 `access_token` 查询参数**（`lib/url.ts`）：封面/音频是交给 `img` / `audio` 直接请求的，
    走不了带 `Authorization` 头的 fetch 封装。
@@ -863,10 +877,11 @@ Linux 的文件关联把路径追加在 argv 里）、macOS 的 `open-file` 事�
   返回（`closeLogin`）。于是「这一帧显示什么」只有一处判断：`App.tsx` 的
   `showLogin = status === 'unauthenticated' && !guest` —— `booting` 不算未登录，启动过程中
   不会闪一下登录页。
-  ★ 没会话时**默认落点是曲库的「本地」那一份**：`App` 在 `booting` 结束后把 `pane` 从 home
-  改成 library（已登录的人不受影响），`LibraryPane` 见 `authed` 为假就把来源切成 local
-  （`MusicPanes.tsx` 的 `setSrc(authed ? 'server' : 'local')`）。这不是用户走的一步，不进
-  历史，所以「返回上一页」不会退到这里。
+  ★ 没会话时**默认落点是曲库的「本地」那一份**：`lib/route.ts` 的 `guestFallback()` 在
+  `booting` 结束后把读后端的路由（home / library / folders / radio / playlists / playlist /
+  favorites / search）改成 `{name:'local'}`，走 `setNativeRoute` —— 这不是用户走的一步，
+  不进历史，所以「返回上一页」不会退到这里。反过来，登录成功那一刻若正停在 local，
+  `App` 的 `wasAuthed` 会切回 `{name:'library'}`（与旧实现「登录后来源回服务器」同口径）。
   **恢复队列要等两份 store 都就位**（`App` 的 `bootedRef`）：status 还在 booting 时 client
   必为 null，恢复会静默早退（冷启动「上次队列」丢失就是这么来的）。而首页 / 歌单 / 收藏 /
   搜索在没有会话时读不了任何数据（`requireClient()` 同步抛，抛在 effect 里会掀掉整棵组件树，
@@ -1171,9 +1186,10 @@ NSIS 是静默重跑安装器，任何一步半路失败，用户手上就剩一
 `is_video` 为真但流里没有视频轨时就是一块黑底 —— 原版
 全屏视频界面的 fallback 也是纯黑，刻意的。
 
-⚠️ **迁移现状（2026-11-30 核对）**：`mediaElement()` / `parkMediaElement()` 与 `.video-stage`
-目前**没有组件消费** —— 渲染层重建后出画这一段还没接回，视频会正常出声但画面上不来。补的时候
-按上面四条来，别另起 `<video>`、别 `remove()`。
+**实现落点**：`components/VideoStage.tsx` 只做「搬元素 + 叠字幕」，画面样式在 `styles/base.css`
+的 `.video-stage` / `.video-subtitle`；`BigScreen` 用 `track.video`（`lib/track-of.ts` 从
+`song.is_video` 映射）在 `.big-main` 里二选一渲染。切歌到音频 / 收起满窗时组件卸载 →
+`parkMediaElement()`，画面停、声音不断。
 
 ### 8.25 HLS 中继（`songloft-hls://`）：源站不给 CORS 时由主进程代取
 
