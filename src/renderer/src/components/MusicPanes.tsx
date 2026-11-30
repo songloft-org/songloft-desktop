@@ -362,7 +362,12 @@ export function LibraryPane({ active = true }: { active?: boolean }) {
   // ── 会话与曲库数据版本（服务器/电台两个真数据源都依赖） ─────────────────
   const auth = useAuth()
   const libraryRevision = useLibrary((s) => s.revision)
-  const client = auth.status === 'authenticated' ? auth.client : null
+  const authed = auth.status === 'authenticated'
+  const client = authed ? auth.client : null
+  // 免登录是纯本地播放器：来源钉在「本地」，登录后恢复服务器曲库（三档切换器也跟着回来）
+  useEffect(() => {
+    setSrc(authed ? 'server' : 'local')
+  }, [authed])
   // 收藏集合同步：进页 / 扫描结束后要一次（行内红心与「收藏」菜单都读它）
   useEffect(() => {
     if (client) void usePlaylists.getState().loadFavorites()
@@ -958,25 +963,27 @@ export function LibraryPane({ active = true }: { active?: boolean }) {
         </div>
 
         <div className="lib-bar items-center flex flex-none gap-2 min-h-6">
-          <div className={`lib-src ${SEG}`}>
-            {(['local', 'radio', 'server'] as const).map((v) => (
-              <button
-                key={v}
-                className={src === v ? 'active' : ''}
-                onClick={() => {
-                  setSrc(v)
-                  setPath([])
-                  setEntry('')
-                  setDim('')
-                  setDimBrowse(false)
-                  setSortIdx(0)
-                  if (v !== 'server' && view === 'fold') showView('list') // 改显不落盘：fold 记忆留给服务器页签
-                }}
-              >
-                {v === 'local' ? '本地' : v === 'radio' ? '电台' : '服务器'}
-              </button>
-            ))}
-          </div>
+          {authed ? (
+            <div className={`lib-src ${SEG}`}>
+              {(['local', 'radio', 'server'] as const).map((v) => (
+                <button
+                  key={v}
+                  className={src === v ? 'active' : ''}
+                  onClick={() => {
+                    setSrc(v)
+                    setPath([])
+                    setEntry('')
+                    setDim('')
+                    setDimBrowse(false)
+                    setSortIdx(0)
+                    if (v !== 'server' && view === 'fold') showView('list') // 改显不落盘：fold 记忆留给服务器页签
+                  }}
+                >
+                  {v === 'local' ? '本地' : v === 'radio' ? '电台' : '服务器'}
+                </button>
+              ))}
+            </div>
+          ) : null}
           {src === 'server' ? (
             <div className={LIB_SUB}>
               {['全部', '本地', '网络'].map((label, i) => (
@@ -1294,46 +1301,50 @@ export function LibraryPane({ active = true }: { active?: boolean }) {
             <Icon name="i-queue" />
             <span>加入播放队列</span>
           </button>
-          <i className="rm-sep bg-line block h-[1px] mx-0.5 my-1"></i>
-          <button
-            className={RMI}
-            role="menuitem"
-            data-rm="playlist"
-            onClick={() => menuAct('playlist')}
-          >
-            <Icon name="i-list-add" />
-            <span>加入歌单…</span>
-          </button>
-          <button
-            className={`${RMI}${favs.has(menuSong.id) ? ' on' : ''}`}
-            role="menuitem"
-            data-rm="fav"
-            onClick={() => menuAct('fav')}
-          >
-            <Icon name="i-heart" />
-            <span>{favs.has(menuSong.id) ? '取消收藏' : '收藏'}</span>
-          </button>
-          {menuSong.r ? (
-            <button
-              className={RMI}
-              role="menuitem"
-              data-rm="artist"
-              onClick={() => menuAct('artist')}
-            >
-              <Icon name="i-user" />
-              <span>查看歌手：{menuSong.r}</span>
-            </button>
-          ) : null}
-          {menuSong.b ? (
-            <button
-              className={RMI}
-              role="menuitem"
-              data-rm="album"
-              onClick={() => menuAct('album')}
-            >
-              <Icon name="i-disc" />
-              <span>查看专辑：{menuSong.b}</span>
-            </button>
+          {authed ? (
+            <>
+              <i className="rm-sep bg-line block h-[1px] mx-0.5 my-1"></i>
+              <button
+                className={RMI}
+                role="menuitem"
+                data-rm="playlist"
+                onClick={() => menuAct('playlist')}
+              >
+                <Icon name="i-list-add" />
+                <span>加入歌单…</span>
+              </button>
+              <button
+                className={`${RMI}${favs.has(menuSong.id) ? ' on' : ''}`}
+                role="menuitem"
+                data-rm="fav"
+                onClick={() => menuAct('fav')}
+              >
+                <Icon name="i-heart" />
+                <span>{favs.has(menuSong.id) ? '取消收藏' : '收藏'}</span>
+              </button>
+              {menuSong.r ? (
+                <button
+                  className={RMI}
+                  role="menuitem"
+                  data-rm="artist"
+                  onClick={() => menuAct('artist')}
+                >
+                  <Icon name="i-user" />
+                  <span>查看歌手：{menuSong.r}</span>
+                </button>
+              ) : null}
+              {menuSong.b ? (
+                <button
+                  className={RMI}
+                  role="menuitem"
+                  data-rm="album"
+                  onClick={() => menuAct('album')}
+                >
+                  <Icon name="i-disc" />
+                  <span>查看专辑：{menuSong.b}</span>
+                </button>
+              ) : null}
+            </>
           ) : null}
           <i className="rm-sep bg-line block h-[1px] mx-0.5 my-1"></i>
           <button
