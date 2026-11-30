@@ -63,7 +63,7 @@ hls.js 只为「Chromium 桌面版不支持 `<audio>` 直接播 HLS」而存在�
 > * 外壳是「标题栏 / 两个内容面（原生 + 扩展）/ 播放条」；原生面里 12 个页面槽**常驻**，
 >   只换 `visibility`（`.page-slot[data-hidden]`）—— 页面组件不许自己读路由，参数由页面槽传。
 > * 逻辑层（`api/`、`state/`、`lib/`）沿用旧实现的行为语义，播放核心仍是
->   模块级单例媒体元素 + `usePlayer` 的宿主 / 镜像分流。
+>   模块级单例媒体元素，`usePlayer` 是唯一出口（无镜像分流）。
 > * **e2e 已按当前 DOM 重写**（10 个场景 98 步）：语义锚点 + 内容断言 + JUnit/摘要报告，
 >   说明见 [`docs/e2e.md`](docs/e2e.md)。改界面时同步改 `scripts/e2e/lib/dom.mjs` 的锚点，
 >   不要退回视觉类名。
@@ -166,8 +166,7 @@ pnpm run release          # ★ 发版：升版本 + 提交 + 打 v* 标签 + �
 src/
 ├─ main/          Electron 主进程（Node 环境，唯一持有系统权限的地方）
 │  ├─ index.ts        生命周期、窗口创建、安全策略与 CSP、setDesktopName、userData 覆盖
-│  ├─ windows.ts      BrowserWindow 构造（contextIsolation / sandbox / nodeIntegration）
-│  ├─ mini-window.ts  独立迷你窗（只服务本地文件会话）：开窗 + 几何（见 §8.17）
+│  ├─ windows.ts      BrowserWindow 构造 + 初始形态查询参数（见 §8.17）
 │  ├─ app-icon.ts     窗口图标定位（只对 X11 / Windows / macOS 生效；Wayland 见 §8.11）
 │  ├─ media-keys.ts   媒体键（globalShortcut 兜底；优先走 Media Session 自动映射）
 │  ├─ store.ts        本地持久化：设置 / 凭据 / 服务器列表（JSON，落在 userData）
@@ -205,7 +204,7 @@ src/
 │  ├─ metadata.ts     元数据缺口判定 / 「只补缺失」的合并 / 封面与标题的降级口径
 │  ├─ github-discovery.ts 「GitHub 发现」的纯逻辑：清单 / Release 校验、搜索语句、卡片状态（§8.12）
 │  ├─ update.ts       客户端更新：从 release 资产里挑「本机该下的那一份」（§8.21）
-│  ├─ window-role.ts  「这个渲染进程是哪种窗口」的契约（主进程写 hash、渲染层读；见 §8.17）
+│  ├─ window-role.ts  「这个渲染进程是哪种窗口」的契约（main / subtitle，见 §8.17）
 │  ├─ dlna.ts         投送：设备 / SOAP 动作 / 状态机的纯逻辑（§8.20）
 │  ├─ render-cache.ts 渲染缓存该不该失效（客户端 / 后端 / 插件三个版本，§8.21 相邻）
 │  ├─ playlist.ts     内置歌单 / 用户歌单的判定与标签
@@ -213,9 +212,9 @@ src/
 │  ├─ version.ts      版本号比较（认不出来的写法一律判「不比它新」，宁可少提示一次更新）
 │  └─ links.ts        对外 URL 常量（本仓库 / 上游）
 └─ renderer/       React 19 + zustand（`index.html` 一个入口，hash 决定窗口角色，见 §8.17）
-   ├─ src/main.tsx    挂载：data-mini / data-subtitle、拖放与右键的兜底、会话与设置两条启动线
+   ├─ src/main.tsx    挂载：data-subtitle、拖放与右键的兜底、会话与设置两条启动线
    ├─ src/App.tsx     主窗口外壳（两个内容面 + 页面槽 + 播放条 + 迷你形态）+ 启动编排
-   ├─ src/MiniApp.tsx 迷你窗（`#mini`）的根；`src/SubtitleApp.tsx` 是歌词窗（`#subtitle`）的根
+   ├─ src/SubtitleApp.tsx 歌词窗（`#subtitle`）的根
    ├─ api/           client.ts（fetch 封装 / 401 单飞刷新 / 302 后的真实 origin）/
    │                 endpoints.ts（端点清单，来自上游 Flutter 实现）/
    │                 plugins.ts（JS 插件：列表 / 启停 / 卸载 / 顺序 / 商店）
@@ -227,12 +226,12 @@ src/
    │                 hls-source（电台 HLS 的播放通道：hls.js 动态加载 + 失败分类 +
    │                 没 CORS 的源改走主进程中继，见 §5.3、§8.25）/
    │                 usePlayer（真播放器的唯一出口，见 §8.17）/
-   │                 local-session（**本地文件会话**的启动编排：迷你窗靠它起播）/
-   │                 media-commands（托盘 / 媒体键的命令 —— 两个宿主窗口共用这一份）/
+   │                 local-lyrics（本地歌词文本的中转站：元数据写入、播放器读取）/
+   │                 media-commands（托盘 / 媒体键的命令 —— 主窗口这一份）/
    │                 useAuth / useSettings / useSettingsPane / useUi / usePlaylists / useToasts /
    │                 useLocalFiles（本地文件的收件箱，免登录也能用，见 §8.16）/
    │                 usePlugins / useLibrary（曲库版本号 + 后台任务守望）/ useClientUpdate /
-   │                 usePaneView / useMiniView / useSearch / useGithubDiscovery / useConfirm /
+   │                 usePaneView / useSearch / useGithubDiscovery / useConfirm /
    │                 usePlaylistCreate / useSurfaceClose / song-metadata / song-prefetch /
    │                 dlna（投送）/ render-cache（缓存失效上报）
    ├─ components/    页面与外壳（**没有 `pages/` 这一层**，页面本体就在这儿）：
@@ -336,12 +335,10 @@ src/
 * **迷你播放器**（底栏那颗按钮，`components/MiniPlayer.tsx`）：**同一个 BrowserWindow** 缩成
   条块（`useUi.windowForm === 'mini'`，窗口几何见 `main/window-form.ts`）—— 主窗口的 React 树
   不卸载，只是主形态那一层被 `data-hidden` 藏起来，所以切回来还是离开时那一页。
-  ★ 另有**独立的**迷你窗（`main/mini-window.ts`，hash 固定 `#mini-host`）：它只服务
-  **本地文件会话**（双击音频文件起的那一趟，没有主窗口），那一窗**自己就是播放器**
-  （`installLocalSession`）。普通会话里没有任何入口打开它 —— 普通会话的迷你播放器就是上面那个形态。
-  ★ 它曾经还有一档「跟随者」（`#mini`：镜像主窗口的播放状态、发遥控命令回来），
-  2026-11-30 连同 `state/remotePlayer.ts` / `state/mini-host.ts` / 快照与命令通道一起删了：
-  那个窗口从任何入口都打不开，留着只是两份状态互相漂。
+  ★ 双击音频文件起的那一趟也是这个主窗口：主进程给它 `?form=mini`，首帧直接渲染迷你形态，
+  点恢复按钮 `setWindowForm('main')` 切回完整界面。**没有**第二个播放器窗口、也没有快照桥。
+  ★ 历史上曾有独立迷你窗（`#mini-host`）与跟随者（`#mini`）：都已删除。别再加回来 ——
+  那是第二份播放状态，迟早与真播放器漂移。
   播放的核心（`state/player-core.ts`：音频 / 队列 / 歌词 / 音轨 / 音量）因此**不知道自己在哪个
   窗口里**，`state/usePlayer.ts` 就是它**唯一的出口**（不再按窗口角色分流）。
   于是 `QueuePanel` 这类组件读的都是同一个 `usePlayer`，一个分支都不必分。
@@ -361,11 +358,10 @@ src/
 3. **播放**走 `HTMLAudioElement` + **Media Session API**。Chromium 会把它自动映射成 Linux 的
    MPRIS / Windows 的 SMTC / macOS 的 Now Playing，**不需要**为每个平台写原生桥。
    键盘媒体键另走 `globalShortcut` 兜底。
-   ★ 这套是**装出来的**，不是白来的：`installMediaSessionHandlers`（动作）与
-   `installNowPlayingSync`（托盘快照）要在**当宿主的窗口**的启动编排里各调一次 —— 主窗口在
-   `App.tsx`，本地会话在 `state/local-session.ts`；托盘 / 媒体键命令的落点是
-   `installMediaCommands`（`state/media-commands.ts`）。这三条漏了不会报错，症状是
-   「MPRIS / 托盘里按播放，一点反应都没有」。
+   ★ 这套是**装出来的**，不是白来的：`installMediaSessionHandlers`（动作）、
+   `installNowPlayingSync`（托盘快照）与 `installMediaCommands`（托盘 / 媒体键命令的落点）
+   都在 `App.tsx` 的启动编排里各调一次 —— 播放器只有一个宿主窗口，双击文件起的那一趟也挂
+   同一个 `App`。这三条漏了不会报错，症状是「MPRIS / 托盘里按播放，一点反应都没有」。
    **唯一例外是 HLS 电台**：Chromium 桌面版不支持 `<audio src="…m3u8">`（只有 Android
    Chrome / Safari 自带解析），而后端对 HLS 电台返回的恰好是 `/songs/{id}/play.m3u8`。
    于是 `state/hls-source.ts` 用 hls.js（MSE）接管这一路，`.m3u8` 之外一条都不碰；
@@ -451,7 +447,7 @@ src/
 [`docs/e2e.md`](docs/e2e.md)。
 
 ⚠️ **迷你形态与主界面共用同一个 BrowserWindow**（`.form-main` / `.form-mini`），不再是
-第二个 CDP target；`#mini` / `#mini-host` 只服务「双击音频文件起的本地会话」。
+第二个 CDP target；双击文件起的那一趟只是首帧停在迷你形态，e2e 断言改用形态而不是窗口数。
 
 `pnpm run shots` 从这些截图生成**文档引用**的两份东西，`README.md` 与 `docs/development.md`
 引的就是它们（都是生成物，改界面后重跑，别手工截图替换）：
@@ -750,13 +746,12 @@ query 回退分支）—— 按「像不像外链」判断会让整店退成首�
 | 窗口是**透明窗口** | `main/windows.ts` 的 `transparent: true`（恒开） | 界面再淡也只是与窗口那块底色混在一起，看着像「变暗」，桌面透不进来 |
 | 整棵界面树带 opacity | `styles/base.css` 里 `body { opacity: var(--window-opacity) }` | 窗口虽有 alpha 通道，可每一层画上去的都是实心的，全被遮住 |
 
-配套的三条：`html` / `body` **不许铺底色**（主窗口里底色一律由 `.shell` 画，迷你窗里由
-`.mini-bar` / `.mini-panel` 画）；这条 opacity 挂在 `body` 而不是 `#root` 上 —— 弹层要么 portal 到
-`body`（toast，见 `ui/ToastHost`），要么 portal 到最近的 `.win`（对话框，见 `ui/win-host`），两者都在
-`body` 这棵子树里，所以跟着同一个浓度走；挂在 `#root` 上的话，挂到 `body` 的 toast 就不跟着透了，
-一开一关是两个浓度；迷你那一份（`--mini-window-opacity`）由 `html[data-mini='true'] body` 顶掉 ——
-两个窗口各是一棵独立的界面树，但**共用同一份样式表与同一套变量名**，不靠 <html> 上那个标记
-（`main.tsx` 在第一帧之前就打上）就分不开。
+配套的三条：`html` / `body` **不许铺底色**（主形态底色由 `.shell` 画，迷你形态由 `.mini-bar`
+画）；这条 opacity 挂在 `body` 而不是 `#root` 上 —— 弹层要么 portal 到 `body`（toast，见
+`ui/ToastHost`），要么 portal 到最近的 `.win`（对话框，见 `ui/win-host`），两者都在 `body` 这棵
+子树里，所以跟着同一个浓度走；挂在 `#root` 上的话，挂到 `body` 的 toast 就不跟着透了，
+一开一关是两个浓度；迷你那一份（`--mini-window-opacity`）由 `html[data-form='mini'] body` 顶掉 ——
+两种形态共用同一棵界面树，**靠 `App` 写到 `<html data-form>` 的标记区分**。
 
 ★ 它和 `glassIntensity` / `lyricPanelOpacity` / `miniLyricsPanelOpacity` / `miniQueuePanelOpacity`
 **不是一类**：那几项调的是「某个面**自己那层底色**」有多厚，而窗口始终是实心的 —— 怎么调都只透出
@@ -772,8 +767,8 @@ query 回退分支）—— 按「像不像外链」判断会让整店退成首�
 > `DEFAULT_SETTINGS`、`applyToDocument` 与 `store.ts` 里那条 `miniPanelOpacity` 迁移一并清掉
 > （老配置里的旧键留在文件里无害：patch 是合并不删键，也没人再读）。
 > 只有 `--window-opacity` / `--mini-window-opacity` 真被消费（`body` 的 opacity）。
-> 迷你面板**高度**（`miniLyricsPanelHeight` / `miniQueuePanelHeight`）留着：它走的是
-> `mini.resize` 的窗口尺寸，不靠 CSS。
+> 迷你形态不再有独立的面板高度设置：窗口尺寸由渲染层量出的舞台（`window.miniLayout` 的
+> `stage`）直接决定。
 > 要再加浓度类外观项，**先让样式表真的读它，再从 `applyToDocument` 写变量** —— 顺序反过来
 > 就是这次这种「滑块在、效果没有」的局面。
 >
@@ -851,10 +846,9 @@ Linux 的文件关联把路径追加在 argv 里）、macOS 的 `open-file` 事�
 * **交付路径是「排队 + 来取」，不能只靠推。** 前两个来源可能早于渲染层就绪（双击文件启动时
   Chromium 还在加载页面），此刻推过去的消息直接消失 —— 用户双击了文件却什么都没发生、也没有
   任何报错。所以主进程排队（`queuePaths`），渲染层开机取一次（`installLocalFileIntake` 里那次
-  `takePending`）、之后每次收到摇铃再取；取走即清空，于是「早到晚到都只处理一次」。与
-  `miniIsOpen` 同一条理由。
-  ★ **摇铃必须送给「正在播放的那个窗口」**（`sendToHost()`）：双击文件起的那一趟里没有主窗口，
-  播放器在迷你窗手里（见 §8.17），写死主窗口的话第二个文件就掉了。
+  `takePending`）、之后每次收到摇铃再取；取走即清空，于是「早到晚到都只处理一次」。
+  ★ 摇铃直接送主窗口（`sendToRenderer`）：双击文件起的那一趟也挂同一个 `App`（见 §8.17），
+  没有第二个宿主窗口要找。
 * **「免登录」是独立的一位 `useAuth.guest`，不要往 `AuthStatus` 里再加一档。** status 答的是
   「与服务器现在是什么关系」，「不连服务器、只听本机文件」与它正交 —— 免登录之后照样可以再登录。
   ★ **它是默认形态**（初值 true）：没会话就直接进主界面，登录页**只是一个目的地** ——
@@ -891,68 +885,47 @@ Linux 的文件关联把路径追加在 argv 里）、macOS 的 `open-file` 事�
   `pnpm run verify:package`（后者已断言条目里带 `audio/mpeg`）。
 * 这条链**不在 `pnpm run e2e` 里**（e2e 里没有可双击的文件）。要端到端验一遍，最省事的做法是
   把它当启动参数递进去：`SONGLOFT_USER_DATA=$(mktemp -d) electron . --no-sandbox <某个音频文件>`
-  —— 应当**只有一条迷你播放器露面、没有主窗口**，并且直接出声（见 §8.17）；不带文件的普通启动
-  照旧是完整主界面。再从菜单 / 「曲库 → 本地」那一半挑文件时走的仍是**主界面**那条路
+  —— 应当**只起一个窗口、首帧是迷你形态**（菜单里能切回完整界面），并且直接出声（见 §8.17）；
+  不带文件的普通启动照旧是完整主界面。再从菜单 / 「曲库 → 本地」那一半挑文件时走的仍是**主界面**那条路
   （免登录 + 曲库页的「本地」那一半）。
 
 ---
 
-### 8.17 本地文件会话：那一趟里迷你窗**自己就是播放器**，而且没有主窗口
+### 8.17 双击文件启动：同一个主窗口，首帧是迷你形态
 
-「双击一个音频文件就开始放，而且**只**起一个迷你播放器、主播放器保持关闭且不可打开」——
-这一节的四件事就是它的落地。改任何一件之前先读这里：
+「双击一个音频文件就开始放，默认看见迷你播放器，点一下就能切回完整主界面」——实现只有一条
+路径，没有第二个播放器窗口：
 
 | 位置 | 事实 |
 |---|---|
-| `main/index.ts` 的 `localSession` | 判据 = argv 里有音频文件（Windows / Linux 的文件关联），或 macOS 那份 `open-file` 赶在 ready **之前**到了。命中就**不创建主窗口**，只 `openMiniWindow('mini-host')` |
-| `shared/window-role.ts` | 角色由 **URL hash** 定：`#mini-host`（独立迷你窗）、`#subtitle`（歌词窗）、空串（主窗口） |
-| `renderer/state/usePlayer.ts` | 真播放器的唯一出口：所有窗口读到的都是 `player-core`（2026-11-30 删掉了「镜像」那一档） |
-| `renderer/state/local-session.ts` | 迷你窗那一趟的启动编排：`primeAudio` + 系统媒体控件 + 托盘与媒体键的命令 + **取件即播** |
-| `renderer/MiniApp.tsx` | 迷你窗的挂载点：读设置 → `installLocalSession()` → `mini.ready()` |
+| `main/index.ts` 的 `fileLaunch` | 判据 = argv 里有音频文件（Windows / Linux 文件关联），或 macOS `open-file` 赶在 ready **之前**到达。它**只**决定主窗口初始形态，不再决定建哪个窗口 |
+| `main/windows.ts` | `createMainWindow(store, initialForm)` 在页面 URL 上带 `?form=mini`（开发态 query / 打包态 `loadFile` 的 `query`） |
+| `renderer/lib/window-form.ts` | `initialWindowFormFromSearch()` 把那个参数解析成 `WindowForm`；非法值回 `main` |
+| `renderer/state/useUi.ts` | `windowForm` 在 store 初始化时读该参数，首帧就渲染 `form-mini` |
+| `main/window-form.ts` | 主进程同步按迷你形态摆窗口几何；点恢复走 `setWindowForm('main')`，全程同一个 BrowserWindow / 渲染进程 |
+| `shared/window-role.ts` | 角色只有 `main` 与 `subtitle` 两种，由 hash 决定；`?form` 是形态、不是角色 |
 
-* **`MiniApp` 里那三件事的顺序不能换**：先 `useSettings.load()`（`primeAudio` 与随后那次起播都要吃
-  设置里的音量 / 播放模式），再 `installLocalSession()`，最后 `mini.ready()`（主进程据此显示窗口）。
-  顺序反了的表现是「条上什么都没有、按了也没反应」：`primeAudio` 拿不到设置，音量与播放模式退回默认。
-* 独立迷你窗的条与主窗口缩成迷你形态时**共用 `components/MiniForm.tsx`**：`standalone` 只做一件事 ——
-  藏掉投送与收藏两颗钮（那一趟没有会话：DLNA 拿不到设备、也没有收藏表）。它自己的面板有两块
-  （`useMiniView.panel`）：队列（`QueuePanel`）与歌词
-  （`components/MiniLyricsPanel.tsx`）—— 后者的行渲染与满窗播放共用 `components/LyricRow.tsx`。
-  ★ 两块面板都接一个显式 `height`（= 报给 `mini.resize` 的那个数）：那里的窗口高度由主进程摆死，
-  让内容自己撑高的话面板会比窗口长，列表反而不滚。
-
+* **`?form=mini` 与 hash 各管一件事**：hash 留给桌面歌词窗（`#subtitle`），查询参数只说
+  「这一窗第一帧画哪套界面」。别把它做成第三个角色 —— 那是重新引入第二份播放器状态的入口。
 * **这一趟刻意不抢单实例锁**（`const gotTheLock = launchFiles.length > 0 || app.requestSingleInstanceLock()`）：
-  双击第二个文件要的是**另起一个迷你播放器**，而不是把文件塞给在跑的那个主界面 —— 于是
-  「多实例」是**需求**，不是 bug，别顺手把锁加回来。反过来，普通启动照旧抢锁，「再点一次图标」
-  仍然只是把主窗口顶到前面；没抢到锁的进程要继续把 argv 交给在跑的那个实例（`second-instance`）。
-  macOS 上不成立：系统不会为一次双击另起进程，而是往已在跑的实例发 `open-file` —— 那一趟走的是
-  普通会话（文件加进当前界面），**不是**本地文件会话。
-* **「谁在播」只有一种判据：窗口角色，而且是加载那一刻定死的。** 别在渲染层问「主进程有没有
-  主窗口」（问不到，而且它答的是**此刻**），也别按「是不是迷你窗」来分 —— 迷你宿主窗的存在正是
-  为了打破那个二分。核心（`state/player-core.ts`）因此**不读任何窗口相关的东西**：
-  它要用到会话时只经 `resourceContext()` 问一句「现在拿得到地址和 token 吗」，拿不到就按没有
-  会话处理。
-* **主进程要送给「正在播放的那个窗口」的东西一律走 `sendToHost()`**：本地文件的摇铃
-  （`IPC.onLocalFilesPending`）与托盘 / 媒体键的命令（`IPC.onMediaCommand`）都算。写死
-  `sendToRenderer`（= 主窗口）的话，本地会话里「再双击一个文件」「托盘上按一下暂停」会静默地
-  掉进一个不存在的窗口 —— 点了没反应，也没有报错。
-* **关掉迷你条就退出应用**（`installMiniWindow` 的 `onOpenChanged(false)` 那一段）：那一趟里
-  它是唯一的界面，留着只剩一个看不见的进程（音频照放，除托盘外没有任何入口）。托盘里也**没有**
-  「显示 / 隐藏主窗口」那一项（`TrayDeps.windowItem` 返回 null）—— 摆一项只会把人引向一个永远
-  不会出现的窗口；点托盘图标是「把迷你条唤回来」。
-* **本地会话不许改写在线播放队列。** `player-core` 的持久化订阅有两道闸门：会话不是
-  `authenticated`、或**整队都是本机文件**（非空、却一首曲库的歌都没有）时，直接不写。
-  否则「听了两首本地文件」会把 `lastQueue` 抹成空，用户下次登录时上次的队列就没了 ——
-  这正是「本地播放列表的内容不该影响在线播放列表」那条需求的落点（另一半更彻底：
-  本地会话与主界面**根本不在一个进程里**，`useLocalFiles` 那份列表只活在宿主窗的内存里）。
-* 这一趟里**没有会话**：不 bootstrap、不碰凭据、不发业务请求（见 `useAuth` 的 guest 说明）。
-  所以条上的**收藏钮与投送钮整个不出现**（收藏要走后端、DLNA 要有设备表，摆一颗点了没反应的
-  钮比不摆更糟），「显示 / 收起歌词」那条媒体命令落在下方那块歌词面板上（那一窗没有抽屉）。
+  双击第二个文件要的是**另起一个以迷你形态启动的实例**，而不是塞给已经在跑的主界面 ——
+  「多实例」是需求，不是 bug。普通启动照旧抢锁，「再点一次图标」仍只是把主窗口顶到前面。
+  macOS 上系统不会为双击另起进程，而是往已在跑的实例发 `open-file` —— 那一趟走普通会话。
+* **播放器只有一个**：所有宿主界面读 `state/usePlayer` → `player-core`，没有镜像层、没有快照桥。
+  核心（`state/player-core.ts`）不读任何窗口相关的东西；要用会话时只经 `resourceContext()` 问一句
+  「现在拿得到地址和 token 吗」，拿不到就按无会话处理。
+* **歌词统一走桌面歌词窗**：主形态、迷你形态、满窗播放的 cc 钮都调 `window.songloft.subtitle.setOpen`，
+  打开同一个 `#subtitle`。歌词快照由 `App` 一处从 `usePlayer.lyrics` 算出：服务端歌词经 `getLyric()`，
+  本地歌词经 `state/local-lyrics.ts`（元数据到达时写入，再 `reloadLyrics()` 重算）。歌词窗纯显示，
+  不持有播放状态；两种来源对它是同一种三行快照。
+* **本地播放不许改写在线队列**：`player-core` 的持久化订阅有两道闸门：会话不是 `authenticated`、
+  或整队都是本机文件（非空却一首曲库的歌都没有）时直接不写。否则「听了两首本地文件」会把
+  `lastQueue` 抹成空，下次登录上次的队列就没了。
+* 这一趟**没有会话**：不 bootstrap、不碰凭据、不发业务请求（见 `useAuth` 的 guest 说明）。
+  所以迷你条的收藏钮不渲染（调用方不传 `liked/onLike`）；收藏要走后端。
 * **多实例 ⇒ 落盘必须现读现改**（`store.ts` 的 `mutate`）：两个实例共享同一个 userData 目录，
-  若各持一份启动时的快照、每次整份写回，就会互相抹除 —— 症状是「我刚拖高的面板过一会儿自己
-  变回去了」「这边刚存下的队列被那边一次毫不相干的写入打回去」，而两次写入之间看不出任何关系。
-  于是每次写入都先从磁盘重读一份、只改自己那一个键。改 `store.ts` 时别把这条当成性能优化删掉。
-* 迷你窗还有一条兜底：渲染层**迟迟不报 ready**（页面压根没加载起来）时，`LOAD_FALLBACK_MS`
-  一到就先把窗口亮出来 —— 那一窗是唯一的界面，藏着就成了「双击了文件，什么都没有」。
+  若各持一份启动时的快照、每次整份写回，就会互相抹除 —— 症状是「这边刚存下的队列被那边一次
+  毫不相干的写入打回去」，而两次写入之间看不出任何关系。别把它当性能优化删掉。
 
 ### 8.18 Windows 免安装（绿色）版靠**一个标记文件**认自己，而安装包必须把这个标记删掉
 
@@ -1179,14 +1152,13 @@ NSIS 是静默重跑安装器，任何一步半路失败，用户手上就剩一
    （它是 `-vn` 的）：观众点开的就是画面，悄悄换成音频比报错更糟。解不开就按换源重试、
    试满如实报错 —— 原版也没有这条回退分支（Web HLS 主控模式失败时音画一起没）。
 
-渲染面只有一处：**满窗播放器**（`components/VideoStage`）。底栏、队列、迷你窗都仍显示封面 ——
+渲染面只有一处：**满窗播放**（`components/BigScreen.tsx`）。底栏、队列、迷你形态都仍显示封面 ——
 原版桌面同样只在播放器路由里出画。视频时整块「左封面右歌词」被画面替换，**没有**
-「视频 ↔ 歌词/封面」的切换，歌词只剩叠加字幕 —— 满窗播放自己渲染（`components/BigScreen.tsx`
-的 `lyricLines`，逐字进度来自 `@shared/lyric` 的 `findWordProgress`，滚动定位在 `lib/lyric-scrub`），
-与歌词窗（`SubtitleApp.tsx` 里那份本地 `LyricLine`）读的是同一份 `usePlayer().lyrics` 与同一套
-译音偏好。行渲染已抽成 `components/LyricRow.tsx`（`variant: 'big' | 'mini'`），满窗播放与迷你窗
-歌词面板共用这一份 —— 逐字渐变的断点、已唱/未唱的字色只该有一处；歌词窗仍是自己的一份
-（它的三行版式由字号与行数算出来，与滚动列表不是一回事）。
+「视频 ↔ 歌词/封面」的切换，歌词只剩叠加字幕 —— 满窗播放自己渲染（`lyricLines`，逐字进度来自
+`@shared/lyric` 的 `findWordProgress`，滚动定位在 `lib/lyric-scrub`），与歌词窗
+（`SubtitleApp.tsx` 里那份本地 `LyricLine`）读的是同一份 `usePlayer().lyrics` 与同一套译音偏好。
+满窗播放的行渲染在 `components/LyricRow.tsx`；歌词窗仍是自己的一份（它的三行版式由字号与
+行数算出来，与滚动列表不是一回事）。
 `is_video` 为真但流里没有视频轨时就是一块黑底 —— 原版
 全屏视频界面的 fallback 也是纯黑，刻意的。
 
@@ -1258,14 +1230,13 @@ NSIS 是静默重跑安装器，任何一步半路失败，用户手上就剩一
   抛在 `useAsync` 的 effect 里会掀掉整棵组件树（见 8.16）。没会话的落点是「本地文件」。
 * 不要只靠 `onPending` 推来接手本地文件：那条通知可能早于渲染层就绪，文件会静默丢掉
   （见 8.16 的「排队 + 来取」）。
-* 不要把「送给播放器的那点东西」写死成主窗口：本地文件的摇铃与托盘 / 媒体键的命令一律走
-  `sendToHost()`（见 8.17）。
+* 不要把「送给播放器的那点东西」绕去别的窗口：本地文件的摇铃与托盘 / 媒体键命令都直接送
+  主窗口（见 8.17）。
 * 不要在渲染层猜「我在哪个窗口」：角色由 URL hash 定（`shared/window-role.ts` +
-  `lib/window-role.ts`），而且**播放核心不许依赖它**（见 8.17）。
-* 不要让「本地播放」那两趟（免登录、本地文件会话）改写「上次队列」：那等于用本地播放列表的
+  `lib/window-role.ts`），形态由 `?form` 定；**播放核心不许依赖两者**（见 8.17）。
+* 不要让「本地播放」那两趟（免登录、双击文件启动）改写「上次队列」：那等于用本地播放列表的
   内容覆盖在线播放列表，用户下次登录就发现队列没了（见 8.17）。
-* 不要给本地文件会话抢单实例锁，也别替它创建主窗口 —— 「主播放器不可打开」就是这么成立的
-  （见 8.17）。
+* 不要给双击文件启动抢单实例锁 —— 那一路要的就是另起一个迷你形态实例（见 8.17）。
 
 ---
 
@@ -1287,8 +1258,8 @@ H.264/AAC 的 mp4、webm、HLS 都没问题，mkv/avi/rmvb 与 HEVC 大概率放
 **本地文件即播（桌面端独有）**：双击本机的音频文件（或菜单 / 曲库页的「本地」那一半里挑）就开始放，
 **不需要登录、也不进曲库** —— 上游只有「后端扫描入库的本地文件」这一条路。装了包之后系统里
 「用 Songloft Desktop 打开」也归它（`fileAssociations`，见 §8.16）。
-★ 双击文件起的那一趟是**本地文件会话**：**只**起一个迷你播放器（它自己就是播放器），主界面
-压根不创建，本地文件那份播放列表也**不碰**在线播放列表（见 §8.17）。
+★ 双击文件起的那一趟仍是同一个主窗口，只是首帧以迷你形态启动、可切回完整界面；本地文件
+那份播放列表也**不碰**在线播放列表（见 §8.17）。
 
 **JS 插件（扩展）**：已实现「列表 / 启用停用 / 卸载 / 上传 zip / 从商店安装 / 调整顺序 /
 批量更新 / 单插件更新（检查 + 下载）/ 常驻运行 / 清理残留数据」与「扩展主框架（插件商店 +

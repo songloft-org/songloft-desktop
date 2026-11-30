@@ -70,8 +70,8 @@ pnpm run audit            # 依赖安全公告（刻意不进 check 的必过路
 src/
 ├─ main/          Electron 主进程（Node 环境，唯一持有系统权限的地方）
 │  ├─ index.ts        生命周期、窗口创建、安全策略与 CSP、setDesktopName、userData 覆盖
-│  ├─ windows.ts      BrowserWindow 构造（contextIsolation / sandbox / nodeIntegration）
-│  ├─ mini-window.ts  迷你播放器窗口：几何 / 两种身份（跟随者 | 宿主 → 本地文件会话）
+│  ├─ windows.ts      BrowserWindow 构造 + 初始形态（?form=mini）
+│  ├─ window-form.ts  主窗口 ↔ 迷你形态的几何与置顶
 │  ├─ local-files.ts  本地文件的收件口（启动参数 / macOS open-file / 对话框；排队 + 摇铃）
 │  ├─ media-protocol.ts 本地文件的媒体协议 songloft-media://（按 Range 读字节）
 │  ├─ app-icon.ts     窗口图标定位（只对 X11 / Windows / macOS 有效；Wayland 那份传不出去）
@@ -97,10 +97,9 @@ src/
 └─ renderer/       React 19 + zustand
    ├─ api/           client.ts（fetch 封装）/ endpoints.ts（端点清单，来自上游 Flutter 实现）/
    │                 plugins.ts（JS 插件：列表 / 启停 / 卸载 / 顺序 / 商店）
-   ├─ state/         useAuth / usePlayer（按窗口角色分流）/ usePlaylists / useSettings / useUi /
+   ├─ state/         useAuth / usePlayer（真播放器唯一出口）/ usePlaylists / useSettings / useUi /
    │                 useToasts / player-core（**播放核心**：音频 / 队列 / 歌词，与窗口形态无关）/
-   │                 remotePlayer（宿主的镜像）/ local-session（本地文件会话的启动编排）/
-   │                 media-commands（托盘 / 媒体键的命令，两个宿主窗口共用）/
+   │                 local-lyrics（本地歌词中转）/ media-commands（托盘 / 媒体键的命令）/
    │                 usePlugins（已装扩展 + 顺序 + 运行时音频状态，唯一事实源）/
    │                 useLibrary（曲库数据的版本号 + 后台任务守望）
    ├─ pages/         10 个页面：Home / Library / Playlists / PlaylistDetail / Favorites /
@@ -139,9 +138,9 @@ src/
 3. **播放**走 `HTMLAudioElement` + **Media Session API**。Chromium 会把它自动映射成 Linux 的
    MPRIS / Windows 的 SMTC / macOS 的 Now Playing，**不需要**为每个平台写原生桥。
    键盘媒体键另走 `globalShortcut` 兜底。
-   ★ **谁在播**由**窗口角色**决定（`shared/window-role.ts`）：**宿主**（主窗口，或本地文件会话
-   里那个迷你窗）持有播放核心 `state/player-core.ts`，另一侧是它的镜像；`usePlayer.ts` 是那个
-   分流点。双击音频文件起的那一趟**没有主窗口**，详见 [`../AGENTS.md`](../AGENTS.md) 的 §8.17。
+   ★ **谁在播**永远只有主窗口：`usePlayer.ts` 是 `state/player-core.ts` 的唯一出口，没有镜像。
+   双击音频文件起的那一趟也是同一个主窗口，只是首帧按 `?form=mini` 渲染迷你形态，详见
+   [`../AGENTS.md`](../AGENTS.md) 的 §8.17。
 4. **媒体地址带 `access_token` 查询参数**（`lib/url.ts`）：封面/音频是交给 `img` / `audio`
    直接请求的，走不了带 `Authorization` 头的 fetch 封装。
 5. **封面取主色由主进程代取字节**（`cover:extract`）：渲染层直接读跨域 `canvas` 会污染画布。
@@ -303,7 +302,7 @@ pnpm run e2e:smoke    # 打包产物启动冒烟（先 pnpm run pack:linux）
 * **库的「看法」存在本机设置里**，`Page.reload` 不会清：上一个场景点过文件夹，下一个场景
   进来还是文件夹。每个用到曲库的场景开头都要跑 `OPEN_LIBRARY` 收口。
 * **迷你形态与主界面共用一个 BrowserWindow**（`.form-main` / `.form-mini`），不再是第二个
-  CDP target；`#mini` / `#mini-host` 只服务「双击音频文件起的本地会话」。
+  CDP target；双击文件起的那一趟也只是首帧停在迷你形态，没有第二个播放器窗口。
 
 ### 文档用的截图
 
