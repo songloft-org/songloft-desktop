@@ -73,10 +73,16 @@ describe('findMetadataGaps', () => {
     expect(findMetadataGaps(song({ cover_url: null, source_cover_url: null })).cover).toBe(true)
   })
 
-  it('本地歌曲不判歌词缺口（歌词就在音频文件里，后端按需现取）', () => {
-    const local = song({ type: 'local', lyric_url: null, lyric_remote_url: null })
+  it('客户端本地文件不判歌词缺口（歌词就在音频文件里，由本地补全管线负责）', () => {
+    const local = song({ id: -7, type: 'local', lyric_url: null, lyric_remote_url: null })
     expect(findMetadataGaps(local).lyric).toBe(false)
     expect(findMetadataGaps(local).any).toBe(false)
+  })
+
+  it('服务器的本地档缺歌词来源也算缺（客户端远程补全要顶上）', () => {
+    const serverLocal = song({ type: 'local', lyric_url: null, lyric_remote_url: null })
+    expect(findMetadataGaps(serverLocal).lyric).toBe(true)
+    expect(findMetadataGaps(serverLocal).any).toBe(true)
   })
 
   it('网络歌曲没有歌词来源才算缺', () => {

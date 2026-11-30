@@ -39,9 +39,12 @@ export function filled(value: string | null | undefined): boolean {
  * 找出这首歌缺了哪些字段。
  *
  * 三个刻意的例外：
- *   * **歌词**：`local` 歌曲完全不判 —— 它的歌词正是内嵌在音频文件里的，没有 `lyric_url`
- *     不代表取不到（客户端照样会去问 `/songs/{id}/lyric`，见 playerCore 的 loadLyrics）。
- *     网络歌曲没有 `lyric_url` / `lyric_remote_url` 才是真的没有来源。
+ *   * **歌词**：客户端本地文件（id ≤ 0）不判 —— 它的歌词内嵌在音频文件里 / 由本地
+ *     补全管线（main/local-metadata → local-lyrics）负责，且它根本不走服务端补齐。
+ *     **服务器的本地档（type='local'、id>0）照判**：后端没扫出歌词是常态（一批歌
+ *     `lyric_url` 为空），此时客户端的远程补全（LRCLIB 文本）应该顶上 —— 否则同一首
+ *     歌在本地模式有词、在服务器模式没有。播放时的优先级仍是「服务器端点 > 远程
+ *     文本」，见 playerCore 的 loadLyrics。
  *   * **封面**：`cover_url`（后端出图）与 `source_cover_url`（原始音源地址）任一非空即算有，
  *     因为渲染时本来就会退到后者（songCoverUrl）。
  *   * **技术元数据**：只有 `remote` 会缺 —— 本地歌曲是扫描时 ffprobe 出来的，缺了说明文件本身
@@ -52,7 +55,7 @@ export function findMetadataGaps(song: Song): MetadataGaps {
   const artist = !filled(song.artist)
   const album = !filled(song.album)
   const cover = !filled(song.cover_url) && !filled(song.source_cover_url)
-  const lyric = song.type !== 'local' && !filled(song.lyric_url) && !filled(song.lyric_remote_url)
+  const lyric = song.id > 0 && !filled(song.lyric_url) && !filled(song.lyric_remote_url)
   const technical =
     song.type === 'remote' &&
     (song.duration <= 0 || song.bit_rate <= 0 || song.sample_rate <= 0 || !filled(song.format))

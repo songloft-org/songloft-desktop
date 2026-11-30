@@ -178,11 +178,14 @@ async function completeFromRemote(
 
   return {
     song: mergeRemoteSongMeta(song, online),
+    /*
+     * LRCLIB 歌词是**文本**不是地址：服务器没给歌词来源（lyric_url / lyric_remote_url
+     * 都空）时才写进 local-lyrics —— 包括服务器的本地档（后端没扫出歌词的那批，
+     * 见 findMetadataGaps.lyric）。播放时 loadLyrics 仍先问服务器端点，问不到才用
+     * 这份文本 —— 优先级：服务器 > 远程。
+     */
     lyrics:
-      online?.lyrics?.trim() &&
-      song.type !== 'local' && // 本地类型的歌曲歌词由后端按需现取，远程文本不掺和
-      !filled(song.lyric_url) &&
-      !filled(song.lyric_remote_url)
+      online?.lyrics?.trim() && !filled(song.lyric_url) && !filled(song.lyric_remote_url)
         ? online.lyrics
         : null
   }

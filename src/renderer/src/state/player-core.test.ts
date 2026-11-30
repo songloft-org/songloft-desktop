@@ -168,6 +168,34 @@ describe('起播：地址与状态落到媒体元素上', () => {
     expect(getLyric).not.toHaveBeenCalled()
   })
 
+  it('服务器的本地档后端没词时退到本地补全文本（大屏不该空着）', async () => {
+    // getLyric 桩默认回空 payload（后端没扫出歌词的那批）；远程补全曾把 LRCLIB 文本写进来
+    localLyricRef.text = '[00:01.00]补到的第一句\n[00:02.00]补到的第二句'
+    const serverLocal = song(31, { type: 'local', lyric_url: null })
+    await playerCore.getState().playSongs([serverLocal], 0, null)
+    await flush()
+
+    expect(getLyric).toHaveBeenCalled()
+    expect(playerCore.getState().lyrics.lines).toHaveLength(2)
+    expect(playerCore.getState().lyricFailed).toBe(false)
+  })
+
+  it('服务器本地档后端有词时用后端的，不退本地文本', async () => {
+    vi.mocked(getLyric).mockResolvedValueOnce({
+      lyric: '[00:01.00]服务器歌词',
+      tlyric: '',
+      rlyric: '',
+      lxlyric: ''
+    })
+    localLyricRef.text = '[00:05.00]本地兜底'
+    const serverLocal = song(32, { type: 'local', lyric_url: null })
+    await playerCore.getState().playSongs([serverLocal], 0, null)
+    await flush()
+
+    expect(playerCore.getState().lyrics.lines).toHaveLength(1)
+    expect(playerCore.getState().lyrics.lines[0]?.text).toBe('服务器歌词')
+  })
+
   it('换歌重新挂 src（不是复用同一个地址）', async () => {
     await playerCore.getState().playSongs([song(1), song(2)], 0, null)
     media.emit('playing')

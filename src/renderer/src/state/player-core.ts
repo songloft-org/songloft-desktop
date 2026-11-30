@@ -293,45 +293,65 @@ function lyricCacheKey(song: Song): string {
   return `${song.id}:${song.updated_at}`
 }
 
+/** 解析本地补全文本（local-lyrics 那份），有内容才进缓存 */
+function parseLocalLyric(text: string, key: string): ParsedLyric {
+  const parsed = parseLyrics({ lyric: text })
+  if (parsed.lines.length > 0) lyricCache.set(key, parsed)
+  return parsed
+}
+
 async function loadLyrics(song: Song): Promise<{ parsed: ParsedLyric; failed: boolean }> {
   const key = lyricCacheKey(song)
   const cached = lyricCache.get(key)
   if (cached) return { parsed: cached, failed: false }
 
   /*
-   * 本地歌词文本（不落盘、按 id 记）：本地文件（id 为负）的内嵌/同名歌词，以及服务器
-   * 歌曲经远程补全写进来的 LRCLIB 文本（只在服务器没给歌词来源时才写，见 song-metadata）。
-   * 服务器自己给了 lyric_url 时它优先 —— 优先级：服务器 > 远程。
+   * 本地歌词文本（不落盘、按 id 记）：本地文件（id 为负）的内嵌/同名歌词，以及
+   * 远程补全写进来的 LRCLIB 文本（服务器歌没有歌词来源时才写，见 song-metadata）。
+   * ★ 优先级是**服务器 > 远程**：服务器自己的歌词（lyric_url / 本地档按需现取的那条
+   *   端点）先问，问不到才退到这里 —— 所以服务器歌的兜底在下面后端分支里，不在这里。
    */
-  const localLyric =
-    song.id < 0 || (song.id > 0 && song.type !== 'local' && !filled(song.lyric_url))
-      ? getLocalLyric(song.id)
-      : null
-  if (localLyric) {
-    const parsed = parseLyrics({ lyric: localLyric })
-    if (parsed.lines.length > 0) lyricCache.set(key, parsed)
-    return { parsed, failed: false }
-  }
-  const hasLyric = Boolean(song.lyric_url) || (song.type === 'local' && song.id > 0)
-  if (!hasLyric) return { parsed: EMPTY_LYRIC, failed: false }
+  const localText = getLocalLyric(song.id)
 
-  // 免登录（只听本地文件）时也在这一条上：拿不到 client 就不问，而不是让 requireClient 抛
+  /*
+   * 双击打开的本地文件（id 为负）不在曲库里，问后端只会白跑一趟失败的请求；
+   * 歌词只可能来自上面那份本地文本。
+   */
+  if (song.id < 0) {
+    if (localText) return { parsed: parseLocalLyric(localText, key), failed: false }
+    return { parsed: EMPTY_LYRIC, failed: false }
+  }
+
+  /*
+   * 服务器歌：有歌词来源（lyric_url）或属于服务端本地档（歌词按需现取的那条端点）
+   * 才问后端。后端返回空 / 挂掉时**退到本地补全文本** —— 服务器的本地档没扫出歌词
+   * 是常态（见 main/local-metadata 与曲库列表里那批占位封面），此时大屏不该跟着空着。
+   */
+  // 免登录（只听本地文件）时拿不到 client 就不问，而不是让 requireClient 抛
   const client = useAuth.getState().client
-  if (!client) return { parsed: EMPTY_LYRIC, failed: false }
 
-  try {
-    const payload = await getLyric(client, song.id)
-    const parsed = parseLyrics({
-      lyric: payload.lyric ?? '',
-      tlyric: payload.tlyric ?? '',
-      rlyric: payload.rlyric ?? '',
-      lxlyric: payload.lxlyric ?? ''
-    })
-    if (parsed.lines.length > 0) lyricCache.set(key, parsed)
-    return { parsed, failed: false }
-  } catch {
-    return { parsed: EMPTY_LYRIC, failed: true }
+  if (client && (filled(song.lyric_url) || song.type === 'local')) {
+    try {
+      const payload = await getLyric(client, song.id)
+      const parsed = parseLyrics({
+        lyric: payload.lyric ?? '',
+        tlyric: payload.tlyric ?? '',
+        rlyric: payload.rlyric ?? '',
+        lxlyric: payload.lxlyric ?? ''
+      })
+      if (parsed.lines.length > 0) {
+        lyricCache.set(key, parsed)
+        return { parsed, failed: false }
+      }
+      // 服务器这首确实没词 → 落到下面的本地文本兜底
+    } catch {
+      // 后端挂了 / 这一首没有：有本地文本就用它；连它也没有才算失败（界面有「重试」）
+      if (!localText) return { parsed: EMPTY_LYRIC, failed: true }
+    }
   }
+
+  if (localText) return { parsed: parseLocalLyric(localText, key), failed: false }
+  return { parsed: EMPTY_LYRIC, failed: false }
 }
 
 /* ─────────────────────── 最近播放（本地）─────────────────────── */
