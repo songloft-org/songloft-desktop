@@ -101,7 +101,7 @@ import {
   render as renderTray,
   type TrayDeps
 } from './tray'
-import { createMainWindow } from './windows'
+import { DEV_SERVER_URL, createMainWindow } from './windows'
 import {
   applyFormOnTop,
   forgetWindowForm,
@@ -627,10 +627,55 @@ function has(obj: object, key: string): boolean {
   return Object.prototype.hasOwnProperty.call(obj, key)
 }
 
+/**
+ * 这条 IPC 是不是**本应用自己的页面**发来的。
+ *
+ * ★ 为什么要这道闸：`ipcMain.handle` 的入参完全由发送方页面决定，而我们开了 `webviewTag`
+ *   —— 扩展页是第三方代码。眼下插件页没有 preload、拿不到 `ipcRenderer`，但这道保护依赖
+ *   「别的文件没写错」；一旦哪天给 guest 加 preload，或者主窗口被注入了脚本，56 个处理器
+ *   （凭据读写、文件对话框、安装包下载、任意 URL 探测…）就全部对来客开放。
+ *
+ * ★ 判据用 `senderFrame` 而不是 `event.sender`：两者都是我们自己的窗口没错，但**帧**才是
+ *   真正的来源 —— 同一个 webContents 里挂一个 iframe，`sender` 一样、`frame` 不同。
+ * ★ 本应用所有窗口（主窗口 / 迷你窗 / 迷你宿主窗 / 歌词窗）加载的都是同一个
+ *   `index.html`（区别只在 hash），所以一条判据就够；开发态换成 electron-vite 的地址。
+ */
+function isTrustedSender(event: Electron.IpcMainInvokeEvent): boolean {
+  try {
+    const url = event.senderFrame?.url ?? ''
+    if (!url) return false
+    if (DEV_SERVER_URL && url.startsWith(DEV_SERVER_URL)) return true
+    return url.startsWith('file://') && url.includes('/renderer/index.html')
+  } catch {
+    // 帧已经销毁（窗口关掉那一刻在途的 invoke）：按不可信处理，别让异常冒到调用方
+    return false
+  }
+}
+
+/**
+ * `ipcMain.handle` 的统一入口：先验来源，再交给真正的处理器。
+ *
+ * 被拒时返回 `undefined` 并打一条 warn —— 渲染层那边会拿到一个 undefined，看起来像「接口
+ * 哑了」。这在正常路径上不会发生（能走到这里说明有非本应用的帧在发 IPC），宁可哑掉也不能
+ * 让来客改凭据 / 拉安装包。
+ */
+function handle<Args extends unknown[], Result>(
+  channel: string,
+  listener: (event: Electron.IpcMainInvokeEvent, ...args: Args) => Result
+): void {
+  ipcMain.handle(channel, (event, ...args) => {
+    if (!isTrustedSender(event)) {
+      console.warn(`[main] 丢弃一条来源不明的 IPC：${channel}`)
+      return undefined
+    }
+    return listener(event, ...(args as Args))
+  })
+}
+
 function registerIpcHandlers(): void {
   // 设置
-  ipcMain.handle(IPC.settingsGet, () => store.getSettings())
-  ipcMain.handle(IPC.settingsPatch, (event, patch: Partial<AppSettings>) => {
+  handle(IPC.settingsGet, () => store.getSettings())
+  handle(IPC.settingsPatch, (event, patch: Partial<AppSettings>) => {
     const next = store.patchSettings(patch)
     if (has(patch, 'allowInsecureTls')) {
       applyTlsPolicy(next.allowInsecureTls)
@@ -647,7 +692,7 @@ function registerIpcHandlers(): void {
     broadcastSettings(next, event.sender)
     return next
   })
-  ipcMain.handle(IPC.settingsReset, (event) => {
+  handle(IPC.settingsReset, (event) => {
     const next = store.resetSettings()
     applyTlsPolicy(next.allowInsecureTls)
     // 复位会把迷你置顶打回默认（开）；主窗口按当前形态落（与 patch 同一条规则）
@@ -658,27 +703,24 @@ function registerIpcHandlers(): void {
   })
 
   // 凭据
-  ipcMain.handle(IPC.credentialsGet, (_event, url: string) => store.getCredentials(url))
-  ipcMain.handle(
-    IPC.credentialsSet,
-    (_event, url: string, creds: Omit<StoredCredentials, 'savedAt'>) => {
-      store.setCredentials(url, creds)
-    }
-  )
-  ipcMain.handle(IPC.credentialsClear, (_event, url: string) => {
+  handle(IPC.credentialsGet, (_event, url: string) => store.getCredentials(url))
+  handle(IPC.credentialsSet, (_event, url: string, creds: Omit<StoredCredentials, 'savedAt'>) => {
+    store.setCredentials(url, creds)
+  })
+  handle(IPC.credentialsClear, (_event, url: string) => {
     store.clearCredentials(url)
   })
 
   // 服务器
-  ipcMain.handle(IPC.serversList, () => store.listServers())
-  ipcMain.handle(IPC.serversUpsert, (_event, entry: ServerEntry) => store.upsertServer(entry))
-  ipcMain.handle(IPC.serversRemove, (_event, url: string) => store.removeServer(url))
-  ipcMain.handle(IPC.serversProbe, (_event, url: string) => probeServer(url))
-  ipcMain.handle(IPC.serversAccounts, () => store.listAccounts())
+  handle(IPC.serversList, () => store.listServers())
+  handle(IPC.serversUpsert, (_event, entry: ServerEntry) => store.upsertServer(entry))
+  handle(IPC.serversRemove, (_event, url: string) => store.removeServer(url))
+  handle(IPC.serversProbe, (_event, url: string) => probeServer(url))
+  handle(IPC.serversAccounts, () => store.listAccounts())
 
   // 窗口（一律作用于**发来这条 IPC 的那个窗口**，见 senderWindow 的说明）
-  ipcMain.handle(IPC.windowMinimize, (event) => senderWindow(event)?.minimize())
-  ipcMain.handle(IPC.windowToggleMaximize, (event) => {
+  handle(IPC.windowMinimize, (event) => senderWindow(event)?.minimize())
+  handle(IPC.windowToggleMaximize, (event) => {
     const win = senderWindow(event)
     if (!win) return false
     /*
@@ -690,22 +732,22 @@ function registerIpcHandlers(): void {
     else win.maximize()
     return win.isMaximized()
   })
-  ipcMain.handle(IPC.windowClose, (event) => senderWindow(event)?.close())
+  handle(IPC.windowClose, (event) => senderWindow(event)?.close())
   /*
    * 形态切换：同一个 BrowserWindow 在「完整界面 / 迷你条」之间换尺寸与外形。
    * 迷你形态只对主窗口（本进程启动的那个普通窗口）成立；本地文件会话的宿主窗本来就是迷你条，
    * 那个窗口走的是 mini:* 那组通道（mini.resize / ready），不在这里换形态。
    */
-  ipcMain.handle(IPC.windowSetForm, (event, form: WindowForm) => {
+  handle(IPC.windowSetForm, (event, form: WindowForm) => {
     const win = senderWindow(event)
     if (win) setWindowForm(win, store, form)
   })
-  ipcMain.handle(IPC.windowMiniLayout, (event, layout: MiniWindowLayout) => {
+  handle(IPC.windowMiniLayout, (event, layout: MiniWindowLayout) => {
     const win = senderWindow(event)
     if (win) setMiniFormLayout(win, layout)
   })
   /* 登录态窗口锁：登录页挂载时锁、离开时解锁（见 window-form.ts setWindowLoginLock） */
-  ipcMain.handle(IPC.windowSetLocked, (event, locked: boolean) => {
+  handle(IPC.windowSetLocked, (event, locked: boolean) => {
     const win = senderWindow(event)
     if (win) setWindowLoginLock(win, locked)
   })
@@ -714,7 +756,7 @@ function registerIpcHandlers(): void {
    * `no-drag` 的按钮一并算成拖拽区（按钮点不动、按下变拖窗口）。
    * 任何一次尺寸变化都会让它重算，所以这里做一次 1px 往返 —— 用户看不见。
    */
-  ipcMain.handle(IPC.windowNudge, (event) => {
+  handle(IPC.windowNudge, (event) => {
     const win = senderWindow(event)
     if (!win || win.isDestroyed() || win.isMaximized() || win.isFullScreen()) return
     const bounds = win.getBounds()
@@ -723,7 +765,7 @@ function registerIpcHandlers(): void {
       if (!win.isDestroyed()) win.setBounds(bounds)
     }, 40)
   })
-  ipcMain.handle(IPC.windowGetState, (event) => {
+  handle(IPC.windowGetState, (event) => {
     const win = senderWindow(event)
     return {
       maximized: win?.isMaximized() ?? false,
@@ -733,7 +775,7 @@ function registerIpcHandlers(): void {
   })
 
   // ── 迷你窗口（几何与转发都在 mini-window.ts 里，见那里的说明）───────────────
-  ipcMain.handle(IPC.miniSetOpen, (event, open: boolean) => {
+  handle(IPC.miniSetOpen, (event, open: boolean) => {
     const sender = senderWindow(event)
     if (!sender) return
     const fromMain = sender === mainWindow
@@ -756,11 +798,11 @@ function registerIpcHandlers(): void {
    * 「迷你窗此刻开着没有」：窗口是主进程开的，这个事实只有它知道（见 IPC.miniIsOpen 的说明）。
    * 不限定来源 —— 主窗口与迷你窗问到的都是同一个答案，为一个查询分来源没有意义。
    */
-  ipcMain.handle(IPC.miniIsOpen, () => isMiniWindowOpen())
-  ipcMain.handle(IPC.miniResize, (_event, layout: MiniWindowLayout) => handleMiniResize(layout))
-  ipcMain.handle(IPC.miniReady, () => handleMiniReady())
-  ipcMain.handle(IPC.miniPush, (_event, snapshot: MiniPlayerSnapshot) => sendMiniSnapshot(snapshot))
-  ipcMain.handle(IPC.miniCommand, (_event, command: MiniCommand) => {
+  handle(IPC.miniIsOpen, () => isMiniWindowOpen())
+  handle(IPC.miniResize, (_event, layout: MiniWindowLayout) => handleMiniResize(layout))
+  handle(IPC.miniReady, () => handleMiniReady())
+  handle(IPC.miniPush, (_event, snapshot: MiniPlayerSnapshot) => sendMiniSnapshot(snapshot))
+  handle(IPC.miniCommand, (_event, command: MiniCommand) => {
     sendToRenderer(IPC.onMiniCommand, command)
   })
 
@@ -769,31 +811,29 @@ function registerIpcHandlers(): void {
    * 「开 / 关」只认主窗口：歌词窗上没有任何能再开一个歌词窗的入口（它比迷你窗还哑，
    * 连「还原」这种反向按钮都没有），来源检查于是可以比 miniSetOpen 更紧。
    */
-  ipcMain.handle(IPC.subtitleSetOpen, (event, open: boolean) => {
+  handle(IPC.subtitleSetOpen, (event, open: boolean) => {
     if (senderWindow(event) !== mainWindow) return
     setSubtitleWindowOpen(open)
   })
   /* 「歌词窗此刻开着没有」：与 miniIsOpen 同一条理由（窗口是主进程开的，事实只有它知道）。 */
-  ipcMain.handle(IPC.subtitleIsOpen, () => isSubtitleWindowOpen())
-  ipcMain.handle(IPC.subtitleLayout, (_event, layout: SubtitleLayout) =>
-    handleSubtitleLayout(layout)
-  )
-  ipcMain.handle(IPC.subtitleReady, () => handleSubtitleReady())
-  ipcMain.handle(IPC.subtitlePush, (_event, state: SubtitleLyricState) => sendSubtitleState(state))
+  handle(IPC.subtitleIsOpen, () => isSubtitleWindowOpen())
+  handle(IPC.subtitleLayout, (_event, layout: SubtitleLayout) => handleSubtitleLayout(layout))
+  handle(IPC.subtitleReady, () => handleSubtitleReady())
+  handle(IPC.subtitlePush, (_event, state: SubtitleLyricState) => sendSubtitleState(state))
   /* 关闭自己：只认歌词窗的 webContents（#subtitle 那一窗），别的主窗口发来的不算数 */
-  ipcMain.handle(IPC.subtitleClose, (event) => {
+  handle(IPC.subtitleClose, (event) => {
     const sender = senderWindow(event)
     if (!sender || !sender.webContents.getURL().includes('#subtitle')) return
     closeSubtitleWindow()
   })
   /* 切置顶：同样只认歌词窗自己 */
-  ipcMain.handle(IPC.subtitlePin, (event) => {
+  handle(IPC.subtitlePin, (event) => {
     const sender = senderWindow(event)
     if (!sender || !sender.webContents.getURL().includes('#subtitle')) return false
     return toggleSubtitlePin()
   })
   /* 设置菜单「下方放不放得下」：同样只认歌词窗自己（读侧查询，判错也无害，但对齐口径） */
-  ipcMain.handle(IPC.subtitleMenuRoom, (event) => {
+  handle(IPC.subtitleMenuRoom, (event) => {
     const sender = senderWindow(event)
     if (!sender || !sender.webContents.getURL().includes('#subtitle')) return 0
     return getSubtitleMenuRoom()
@@ -803,44 +843,42 @@ function registerIpcHandlers(): void {
    * 投送到局域网音箱（DLNA）。整组都在主进程：SSDP 要 UDP 组播，渲染层开不了 socket。
    * 状态由 dlnaController 推回渲染层（下面 onUpdate 那一句），渲染层不再自己轮询。
    */
-  ipcMain.handle(IPC.castDevices, (_event, refresh: boolean) => dlnaController.discover(refresh))
-  ipcMain.handle(IPC.castStart, (_event, request: CastRequest) => dlnaController.cast(request))
-  ipcMain.handle(IPC.castControl, (_event, action: CastAction, value: number) =>
+  handle(IPC.castDevices, (_event, refresh: boolean) => dlnaController.discover(refresh))
+  handle(IPC.castStart, (_event, request: CastRequest) => dlnaController.cast(request))
+  handle(IPC.castControl, (_event, action: CastAction, value: number) =>
     dlnaController.control(action, value)
   )
-  ipcMain.handle(IPC.castStatus, () => dlnaController.status())
-  ipcMain.handle(IPC.castStop, () => dlnaController.stop())
+  handle(IPC.castStatus, () => dlnaController.status())
+  handle(IPC.castStop, () => dlnaController.stop())
   dlnaController.onUpdate((status) => sendToRenderer(IPC.onCastState, status))
 
   // 托盘 / 系统
-  ipcMain.handle(IPC.trayUpdate, (_event, snapshot: TraySnapshot) => {
+  handle(IPC.trayUpdate, (_event, snapshot: TraySnapshot) => {
     renderTray(trayDeps, snapshot)
   })
-  ipcMain.handle(IPC.openExternal, (_event, url: string) => {
+  handle(IPC.openExternal, (_event, url: string) => {
     // 只放行 http(s)，别让渲染层用 file:// 或自定义协议拉起本机程序
     if (/^https?:\/\//i.test(url)) return shell.openExternal(url)
     return Promise.resolve()
   })
-  ipcMain.handle(IPC.fileSave, (_event, suggestedName: string, contents: string) =>
+  handle(IPC.fileSave, (_event, suggestedName: string, contents: string) =>
     saveTextFile(mainWindow, suggestedName, contents)
   )
-  ipcMain.handle(IPC.fileOpen, () => openTextFile(mainWindow))
+  handle(IPC.fileOpen, () => openTextFile(mainWindow))
   // 本地文件：挑一批（对话框）+ 取走排着队的那批（推给我们的是「有新的」这条摇铃）
-  ipcMain.handle(IPC.localFilesOpen, (event) =>
-    openLocalFilesDialog(senderWindow(event) ?? mainWindow)
-  )
-  ipcMain.handle(IPC.localFilesTakePending, () => takePendingPaths())
-  ipcMain.handle(IPC.localCacheStats, () => readLocalCache())
-  ipcMain.handle(IPC.localCacheClear, () => clearLocalCache())
+  handle(IPC.localFilesOpen, (event) => openLocalFilesDialog(senderWindow(event) ?? mainWindow))
+  handle(IPC.localFilesTakePending, () => takePendingPaths())
+  handle(IPC.localCacheStats, () => readLocalCache())
+  handle(IPC.localCacheClear, () => clearLocalCache())
   /*
    * 版本协调（客户端那一路在 whenReady 里自己比对，见 reconcileClientCache）：
    * 渲染层只负责把「后端版本 / 插件列表签名」报上来，比不比、清不清全在主进程这边。
    */
-  ipcMain.handle(IPC.renderCacheReconcile, (_event, request: RenderCacheRequest) =>
+  handle(IPC.renderCacheReconcile, (_event, request: RenderCacheRequest) =>
     reconcileFromRenderer(store, request)
   )
-  ipcMain.handle(IPC.colorExtract, (_event, url: string) => fetchCoverBytes(url))
-  ipcMain.handle(IPC.appInfo, (): AppInfo => ({
+  handle(IPC.colorExtract, (_event, url: string) => fetchCoverBytes(url))
+  handle(IPC.appInfo, (): AppInfo => ({
     name: app.getName(),
     version: app.getVersion(),
     electron: process.versions.electron,
@@ -850,7 +888,7 @@ function registerIpcHandlers(): void {
     appImage: Boolean(process.env.APPIMAGE),
     packaged: app.isPackaged
   }))
-  ipcMain.handle(IPC.clientUpdateCheck, (_event, proxies?: ClientUpdateProxies) =>
+  handle(IPC.clientUpdateCheck, (_event, proxies?: ClientUpdateProxies) =>
     checkClientUpdate(proxies)
   )
   /*
@@ -865,7 +903,7 @@ function registerIpcHandlers(): void {
    * 与已下载版本记录（上面的去重依据）。前者只在目标版本确实比当前新时记 —— 拿它去
    * 拉起安装器装一个同版本或旧版本没有意义；后者无条件记，去重只看「下没下过」。
    */
-  ipcMain.handle(IPC.clientUpdateDownload, async (event, request: ClientUpdateDownloadRequest) => {
+  handle(IPC.clientUpdateDownload, async (event, request: ClientUpdateDownloadRequest) => {
     const known = request.version ? store.getDownloadedUpdate(request.version) : null
     if (known && (await downloadedFileIntact(known))) {
       reuseDownloadedUpdate(known)
@@ -889,13 +927,13 @@ function registerIpcHandlers(): void {
     }
     return result
   })
-  ipcMain.handle(IPC.clientUpdateCancel, () => cancelClientUpdate())
-  ipcMain.handle(IPC.clientUpdateReveal, () => revealDownloadedUpdate())
+  handle(IPC.clientUpdateCancel, () => cancelClientUpdate())
+  handle(IPC.clientUpdateReveal, () => revealDownloadedUpdate())
   /*
    * 待安装记录：读的时候主进程会顺手校验（文件还在、大小没变、版本仍更新），不可用的
    * 记录当场清掉。渲染层拿到的就是「真能装的那一份」，界面不必再判断一遍。
    */
-  ipcMain.handle(IPC.clientUpdatePending, () => readPendingUpdate(store))
+  handle(IPC.clientUpdatePending, () => readPendingUpdate(store))
   /*
    * 「立即更新 / 立即安装」：拉起安装器 → 回包 → 退出应用。
    *
@@ -903,11 +941,11 @@ function registerIpcHandlers(): void {
    * ★ 退出延后 300ms：这条 invoke 的 promise 得先回包，否则渲染层会把它当成一次失败
    *   弹红字 —— 而它其实已经成功了。
    */
-  ipcMain.handle(IPC.clientUpdatePendingInstall, async () => {
+  handle(IPC.clientUpdatePendingInstall, async () => {
     await acceptPendingUpdate(store)
     setTimeout(() => app.quit(), 300)
   })
-  ipcMain.handle(IPC.githubDiscovery, (_event, request: GithubDiscoveryRequest) =>
+  handle(IPC.githubDiscovery, (_event, request: GithubDiscoveryRequest) =>
     discoverGithubPlugins(request)
   )
 }
