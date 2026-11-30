@@ -324,7 +324,7 @@ src/
 **看播放器还有另外两个姿势**，都不属于 `surface`，也别往路由里塞（路由是"去哪一页"，
 它们只是换个姿势看同一个播放器 —— 混进历史会让 Alt+← 退回到"收起满窗播放"这种中间态）：
 
-* **满窗播放**（`useUi.fullPlayer`，`components/FullPlayer.tsx`）：底栏那颗封面点一下，
+* **满窗播放**（`useUi.fullPlayer`，`components/BigScreen.tsx`）：底栏那颗封面点一下，
   标题栏以下整块换成大封面 + 歌曲信息 + 歌词 + 控制条，收起钮 / Esc 出去。
   它是**原生面里的一个浮层**（`z-index: 35` —— 压在播放条之上、标题栏之下，标题栏是无边框
   窗口唯一常驻的拖拽区与关闭入口，不能被它吃掉），但上边界要**伸到标题栏底下**
@@ -342,11 +342,12 @@ src/
   · **宿主**（**本地文件会话**：双击音频文件起的那一趟，那里没有主窗口）：它**自己就是播放器**。
   播放的核心（`state/player-core.ts`：音频 / 队列 / 歌词 / 音轨 / 音量）因此**不知道自己在哪个
   窗口里**，`state/usePlayer.ts` 是一个**分流器** —— 谁当宿主谁拿到核心，另一侧拿到镜像。
-  于是 `Queue` / `LyricsView` 这些组件两边共用同一份实现，一个分支都不必分。
+  于是 `QueuePanel` 这类组件读的都是同一个 `usePlayer`，一个分支都不必分。
 
 新加播放相关的界面时照着这条走：读同一个 `usePlayer`、复用 `PlayerProgress`（"拖动期间只动
-本地 scrub、松手才 seek"只有那一份）与 `LyricsView`，别复制一份状态出去 —— 也**别在组件里读
-「当前是哪个窗口」**：那是 `usePlayer` 与 `lib/window-role` 的事。
+本地 scrub、松手才 seek"只有那一份）与满窗播放里的歌词区（`components/BigScreen.tsx`，纯定位
+逻辑在 `lib/lyric-scrub`），别复制一份状态出去 —— 也**别在组件里读「当前是哪个窗口」**：
+那是 `usePlayer` 与 `lib/window-role` 的事。
 
 ---
 
@@ -599,7 +600,8 @@ Wayland 下缺的永远是宿主上那份 `.desktop`。
 2. **webviewTag 必须配套加固**：`will-attach-webview` 里把 guest 的 `preload` 删掉、
    `nodeIntegration` 关掉、沙箱与上下文隔离打开。开着 `webviewTag` 而不管它，等于把
    「要不要 Node」交给页面自己声明。
-3. **「活着的 = 当前显示的那个 ∪ 正在播放的那些」**（见 `PluginSurface`）。视觉上永远只有
+3. **「活着的 = 当前显示的那个 ∪ 正在播放的那些」**（见 `components/ExtendedMode.tsx` 的
+   `PluginWebView`）。视觉上永远只有
    一个槽位，实现上是一层栈：切走就销毁。不这样，「某个扩展在后台出声」根本无从存在，
    播放蒙版也就没意义了。
 4. **webview 必须显式给 display 与尺寸**，否则默认 `inline` 把高度塌成 0，表现为「加载了
@@ -644,30 +646,33 @@ Wayland 下缺的永远是宿主上那份 `.desktop`。
   于是那颗收起按钮也随它一起没了 —— 插件管理页那个选择器是唯一能改回来的地方
   （所以界面上把这句话写了出来）。
 
-★ **`PluginSurface` 在框架里常驻**（哪怕当前显示的是插件商店，只是 `display: none` 藏起来）。
+★ **`PluginWebView` 在框架里常驻**（哪怕当前显示的是插件商店，只是 `display: none` 藏起来）。
 它是「活着的 = 当前显示的那个 ∪ 正在播放的那些」的实现，框架把它整块卸掉等于：用户点一下
 「插件管理」，正在放的歌就断了。所以它必须容忍 `entryPath` 为空 = 不显示、只保活
 （`display: none` 不会停掉 guest 的播放 —— 音频不挂在布局上）。
 
-**标题栏上是两颗「拆分按钮」**（`.titlebar-split`：左半执行主操作、右半那颗小三角开下拉，
-两块共用一颗胶囊，悬停/聚焦/菜单开着时整颗亮起、分隔线才出现）：Songloft（回播放页 /
-导航菜单）与扩展（进扩展主框架 / 插件管理 + 已开启的扩展）。所以**标题栏里不再
-有独立的「折叠菜单」按钮**，原来那一份导航项一分为二，各自贴在自己的入口上。容易做错的：
+**标题栏现在很朴素**（`components/WinTopBar.tsx`，2026-11-30 核对）：左端 logo + 一枚
+「音乐 / 扩展 →」分段切换，中段搜索框（窄窗收成一颗图标，容器查询驱动），右端设置 / 迷你 /
+窗口控制三组按钮。**没有拆分按钮、也没有下拉菜单** —— 早先文档里那套「两颗拆分按钮 +
+`anchor` / `aria-expanded`」说的是重建前的设计稿，随它一起消失的还有 `ContextMenuHost` 与
+`html[data-menu]`。
 
-* **两个 `aria-expanded` 要各自判断** `anchor === 自己的 ref`：只看 `open` 的话，打开一颗
-  会让两颗都报「已展开」（`anchor` 的语义见 `ContextMenu.tsx`）。
-* **菜单开着时，标题栏的拖拽区与扩展页的 webview 要暂时让开**（`html[data-menu='open']`
-  那两条规则）：这两处的「点一下」都冒不到宿主的 window（前者被浏览器拿去拖窗口，后者
-  在独立进程里），不让开就会「点标题栏 / 点扩展页都关不掉菜单」。标记由 `ContextMenuHost`
-  打在 `documentElement` 上 —— 别改成让 Shell 渲染一个属性，那会让每次开关菜单都整页
-  重渲染一次。
-* **扩展下拉里只放跳转，不塞管理动作**（它和扩展侧栏是「怎么进去」，管理在「插件管理」
-  那一栏）。真要再加一处「停用 / 卸载」入口，走 `lib/plugin-actions` 而不是另写一份 ——
-  卸载确认里那句「数据会一并删除」漏一次就是真的丢数据。
+菜单只剩行级一种：`components/rmenu.ts` 的 `useRmenu`（曲库、歌单详情、队列行共用）。容易做错的：
 
-`.titlebar-brand` 是 `flex: 0 1 auto`（名字先被省略号吃掉，不许把窗口按钮顶出去），
-`.titlebar-actions` 是 `flex: none` + `margin-left: auto`（右端永远贴右缘），外加
-`.titlebar { overflow: hidden }` 兜底：标题栏里任何一项都不许把布局撑出去。
+* **收起条件要成对摘掉**：外点（document 的 click / contextmenu）、Esc、滚动（捕获阶段）、
+  窗口缩放，四条缺一条就很难用；加与摘都必须用**具名函数** —— 内联箭头在 cleanup 里摘不掉，
+  而这四条曾经每换一次菜单目标就多挂一份。
+* **点到 `<webview>` 里的那一击收不到**：guest 在独立进程，click 不进宿主文档，所以
+  「点扩展页收起菜单」不能指望 document 监听。
+* **管理动作只有一处**：侧栏 / 管理页里要加「停用 / 卸载」入口，走 `lib/plugin-actions`
+  而不是另写一份 —— 卸载确认里那句「数据会一并删除」漏一次就是真的丢数据。
+
+标题栏的布局全写在组件里的原子类上，`base.css` 只留一条基线：`.titlebar { -webkit-app-region: drag }`
+（里面的 `button` / `input` 由紧随其后的规则让出；空白容器上**不要**再补 drag、也不要铺覆盖层，
+调试从这份基线开始）。左组 `flex-none`；中段 `basis-[320px] max-w-[320px] min-w-0`（可收缩）；
+一条 `.titlebar-gap flex-1 self-stretch` 的**空叶子 div** 吃掉剩余宽度 —— 拖拽判定只认命中元素
+自身的矩形，容器（哪怕写了 drag）在部分平台上不算数，所以这里必须是空 div；右组 `flex-none`
+永远贴右缘。任何一项都不许把窗口控制钮挤出可视区。
 
 **两种插件图标的 URL 规则完全不同，别互相套用**：
 
@@ -721,7 +726,7 @@ query 回退分支）—— 按「像不像外链」判断会让整店退成首�
   于是 `discoveryInstallState` 会认不出「它就是刚才这个仓库的」—— 所以要记一份
   `githubInstalls`（`entryPath → repoId + version`）。
   ★ 它必须**落在 `AppSettings` 里（持久化）**，不能只是商店页的 `useState`：离开商店页
-  （`ExtensionFrame` 按 `pane` 重建这一栏）或重启应用之后记录就没了，同一张卡片再进来会立刻
+  （`ExtendedMode` 按 `pane` 重建这一栏）或重启应用之后记录就没了，同一张卡片再进来会立刻
   被 `discoveryInstallState` 判成 `overwrite` —— 界面上就是「入口冲突」，而它警告要替换的
   其实是它自己。判定还守两条：①「同源」只在**本机真有一份占着这个 entryPath** 时才算
   （没有占用者就只是「安装」，顺带收掉过期记录）；② 本机清单里的 `updateUrl` 一旦指着**别的
@@ -739,36 +744,28 @@ query 回退分支）—— 按「像不像外链」判断会让整店退成首�
 | 整棵界面树带 opacity | `styles/base.css` 里 `body { opacity: var(--window-opacity) }` | 窗口虽有 alpha 通道，可每一层画上去的都是实心的，全被遮住 |
 
 配套的三条：`html` / `body` **不许铺底色**（主窗口里底色一律由 `.shell` 画，迷你窗里由
-`.mini-bar` / `.mini-panel` 画）；这条 opacity 挂在 `body` 而不是 `#root` 上 —— 弹层是
-portal 到 `body` 的（见 `components/Overlay.tsx`），挂在 `#root` 里的话对话框不跟着透，一开一关
-是两个浓度；迷你那一份（`--mini-window-opacity`）由 `html[data-mini='true'] body` 顶掉 ——
+`.mini-bar` / `.mini-panel` 画）；这条 opacity 挂在 `body` 而不是 `#root` 上 —— 弹层要么 portal 到
+`body`（toast，见 `ui/ToastHost`），要么 portal 到最近的 `.win`（对话框，见 `ui/win-host`），两者都在
+`body` 这棵子树里，所以跟着同一个浓度走；挂在 `#root` 上的话，挂到 `body` 的 toast 就不跟着透了，
+一开一关是两个浓度；迷你那一份（`--mini-window-opacity`）由 `html[data-mini='true'] body` 顶掉 ——
 两个窗口各是一棵独立的界面树，但**共用同一份样式表与同一套变量名**，不靠 <html> 上那个标记
 （`main.tsx` 在第一帧之前就打上）就分不开。
 
 ★ 它和 `glassIntensity` / `lyricPanelOpacity` / `miniLyricsPanelOpacity` / `miniQueuePanelOpacity`
 **不是一类**：那几项调的是「某个面**自己那层底色**」有多厚，而窗口始终是实心的 —— 怎么调都只透出
-同一窗口里它下面的一层，桌面永远进不来。播放条 / 迷你条自己的底色浓度因此写死在 `tokens.css` 的
-`--bar-tint-opacity`（57%），不再是设置项：让「整窗」与「底色」两层都能拧，只会让人说不清是哪一层在变。
-迷你窗那两块面板的浓度是这里面唯一两个**相对值**（100% = 与播放条一致，见 `tokens.css` 那段）：
-深浅两个主题下「跟着条走」对应的绝对值不一样，而用户手里只有一根滑块。
-⚠ 歌词与队列**各存一份**（浓度 `miniLyricsPanelOpacity` / `miniQueuePanelOpacity`，高度
-`miniLyricsPanelHeight` / `miniQueuePanelHeight`）：两块要能分别调。**挑哪一份不在 `tokens.css` 里定**
-（那一层只有 `:root` 那几条）：得按 `.mini-player` 上的 `data-panel` 挑，而自定义属性是「声明在哪就在
-哪解析」—— 写在 `:root` 上的派生值拿的是 `:root` 那一刻的源值，子孙再改那个变量也影响不到它。
-所以「挑」与「由它派生」一起落在 `components.css` 的 `.mini-player` 上：`.mini-player` 自己声明
-`--mini-panel-opacity: 100%`（收起那一档）与它派生的底色 / 两条阴影权重，两条
-`.mini-player[data-panel='…']` 只覆盖那个源值。老配置里那两个单份的值由 `main/store.ts` 接给两块
-（逐项只在新键还没落盘时接，见那里的说明）。
+同一窗口里它下面的一层，桌面永远进不来。播放条 / 迷你条自己的底色浓度因此写死在样式表里，
+不是设置项：让「整窗」与「底色」两层都能拧，只会让人说不清是哪一层在变。
 
-★ 面板浓度还会**顺带换掉窗口那圈阴影**：面板淡下去之后，围着「条 + 面板」那一圈就成了
-「围着一块透明区域描边」，而挂件真正的下边缘已经移到了**条的下边** —— 所以那一圈按面板浓度淡出，
-同时按互补比例淡入**播放条自己那一圈**。两份权重是 `components.css` 的 `--mini-shadow-keep` /
-`--mini-shadow-bar`（加起来恒等于 100%），两个落点是 `.mini-surface` 与 `.mini-player::before`。
-⚠ 后者**必须画在不裁剪的那一层上**：条在 `.mini-surface` 里，而那一层 `overflow: hidden` ——
-元素自己的阴影不受牵连，子孙的会，挂在条上的话阴影的左 / 右 / 上三条边当场被剪掉。为此
-`--win-shadow` 拆成了「颜色 + 模糊半径」几个零件（4 处整条重写 → 1 处 + 各主题覆盖零件），
-主窗口读的还是合起来的那一条。`--mini-shadow-keep` / `--mini-shadow-bar` 的值域是**百分比**
-（color-mix 的占比吃百分比）。
+> ⚠️ **2026-11-30 核对：上面这批「面色」设置目前是空转的。**
+> `useSettings.applyToDocument` 会写 `--glass`、`--mini-lyrics-panel-opacity`、
+> `--mini-queue-panel-opacity`，但 `styles/theme.css` 与 `styles/base.css` 里**没有任何规则读它们**
+> （只有 `--window-opacity` / `--mini-window-opacity` 真正被消费，也没有一处 `backdrop-filter`）。
+> 也就是说「毛玻璃强度」「迷你面板浓度 / 高度」这些滑块拧了不会有任何变化 —— 重建样式层时
+> 要么把消费方补回来，要么把设置项撤掉，不要让两边长期各说各话。
+>
+> 保留一条**可迁移的教训**（与具体实现无关）：自定义属性「声明在哪就在哪解析」—— 写在 `:root` 上的
+> 派生值拿到的是 `:root` 那一刻的源值，子孙再改那个源变量也影响不到它。要在子孙上按状态挑值，
+> 就把「挑」和「由它派生」一起写在**同一个后代选择器**上。
 
 ⚠ 透明窗口是**创建时**属性，运行中改不了 —— 所以它恒开、不跟设置开关（否则拧一次滑块就得
 重启应用）。代价是窗口一直带 alpha 通道；两个浓度默认都是 100，观感与改动前一致。
@@ -777,35 +774,42 @@ portal 到 `body` 的（见 `components/Overlay.tsx`），挂在 `#root` 里的�
 （那是 macOS vibrancy / Windows backgroundMaterial 那种系统级能力）。扩展页是 `<webview>`，
 guest 自己的背景不透明，那块也永远透不出来。
 
-### 8.14 玻璃的 `--glass` 是无单位数字，两条 `calc` 得自己补单位
+### 8.14 `--glass` 是无单位数字（当前没有消费方，见 §8.13 的核对注）
 
-`settings.glassIntensity`（0–100）由 `state/useSettings.ts` 写到 `<html>` 的 `--glass` 上，
-`tokens.css` 拿它算两样东西：模糊半径（`calc(8px + var(--glass) * 0.28px)`）与那层底色
-（color-mix 里的 `* 0.7%`）。这两处**必须自己给单位** —— `--glass` 本身是裸数字，
-写成 `8px + 62 * 0.28` 是「长度 + 数字」、`100% - 62 * 0.7` 是「百分比 - 数字」，两条都非法。
+`settings.glassIntensity`（0–100）由 `state/useSettings.ts` 写到 `<html>` 的 `--glass` 上；
+重建后的样式表**还没读它**，所以「毛玻璃强度」这个滑块目前拧了不会有任何反应。
 
-自定义属性**不校验**，非法值要到「使用处」才退化：`--glass-blur` / `--glass-tint` 双双失效，
-`backdrop-filter` 与 `background` 各自退回初始值 —— 玻璃面整层变透明、模糊消失，
-**控制台一声不响**。（历史形态：tokens.css 声明 `62%`、useSettings 写裸数字 `62`，两边互相打架。）
+这条仍然值得留着，因为它适用于任何「百分比 / 长度型自定义属性」：`--glass` 本身是裸数字，
+用它的 `calc` **必须自己补单位** —— 写成 `8px + 62 * 0.28` 是「长度 + 数字」、
+`100% - 62 * 0.7` 是「百分比 - 数字」，两条都非法。
 
-所以：`--glass` 只放裸数字，单位在样式表使用处补。改完跑 `pnpm run e2e` ——
-`titlebarGlass` 那两条断言（满窗播放时标题栏换透明底、Esc 收起后回到玻璃底）就是为这件事设的。
+而自定义属性**不校验**：非法值要到「使用处」才退化，`backdrop-filter` / `background` 各自
+退回初始值 —— 那一层当场变透明、模糊消失，**控制台一声不响**。（历史形态：样式表声明 `62%`、
+useSettings 写裸数字 `62`，两边互相打架。）所以：裸数字只放在源变量上，单位在使用处补。
 
-### 8.15 播放失败：报在播放条那一行，重试是**重新向后端要一次地址**
+### 8.15 播放失败：状态落在 store 上，重试是**重新向后端要一次地址**
 
-两件都踩过：
+两条都踩过：
 
-* **报在哪里**。曾经每次失败都 `useToasts.push`，一首歌三条（第 2 次重试 / 第 3 次重试 / 已跳到
-  下一首）。音源成片失效时 toast 会一屏一屏地堆，把用户真正要看的那句话挤没 —— 而且它本来
-  就一直在眼前：**底栏（`PlayerBar`）与满窗播放（`FullPlayer`）的歌手那一行**兼作状态行，
-  优先级在 `hooks/useNowPlayingStatus.ts`（错误 → 补齐元数据 → 歌手名）。播放路径里不再有 toast。
-* **换什么**。客户端**换不了音源**：它只能决定「怎么读同一份音频」（换码率、关音量归一化都是
+* **不要用 toast 报**。曾经每次失败都 `useToasts.push`，一首歌三条（第 2 次重试 / 第 3 次重试 /
+  已跳到下一首）。音源成片失效时 toast 会一屏一屏地堆，把用户真正要看的那句话挤没。
+  现在播放核心只把话**写进 store**：`player.status`（进度性 —— 「正在获取音源…」「播放失败，
+  正在切换第 2 个音源…」「缓冲中…」）与 `player.error`（结论性 —— 「无法播放：…」「连续 3 首
+  歌曲无法播放，终止播放」），措辞统一在 `state/playback-policy.ts`（`loadingText` /
+  `describeMediaError`）。
+  > ⚠️ **2026-11-30 核对：这两个字段目前没有任何组件消费。** 底栏（`PlayerBar`）与满窗播放
+  > （`BigScreen`）的歌手那一行都只渲染 `artist`，所以播放失败时界面上**没有任何提示**。
+  > 要补的位置就是那一行（`error ?? status ?? artist`），别再往播放路径里加 toast。
+* **换什么**。客户端**换不了音源**：它只能决定「怎么读同一份音频」（换码率 / 关音量归一化都是
   这一路），而坏的是那个源。找别的源是后端的活（`SourceOrchestrator`：主源 → 插件内自搜 →
   跨插件 fan-out；解析失败还会起后台 `AsyncReassign` 联网换源并回写 `source_data`）。
-  所以失败后的动作是**等一小会儿（`RETRY_DELAYS_MS`）重新要一次播放地址**（带 `retry=` 参数，
-  绕开浏览器对同一 URL 的缓存复用），让后端重新解析 / 重新找源；试满 `MAX_PLAY_ATTEMPTS` 次
-  才跳下一首（本地文件没有别的源可找，只重试一次）。全过程见 `localPlayer.handlePlaybackFailure`。
-* 附带一条防呆：整个队列轮一遍都是 0 成功时**停下自动跳过**（`consecutiveFailures`）——
+  所以失败后的动作是**等一小会儿再重新要一次播放地址**（带 `retry=` 参数，绕开浏览器对同一
+  URL 的缓存复用），让后端重新解析 / 重新找源。节奏与上限全在 `state/playback-policy.ts`：
+  退避 `SOURCE_SWITCH_BACKOFF_MS`（2s → 4s → 6s）、`maxAttemptsFor`（网络源 4 次、本地文件 2 次），
+  去向由 `decideAfterFailure` 给出 switch / give-up / stop；落地在 `state/player-core.ts` 的
+  `handlePlaybackFailure`。
+* 附带一条防呆：整个队列轮一遍都是 0 成功时**停下自动跳过**（`MAX_CONSECUTIVE_FAILURES = 3`，
+  计数是 `player-core` 的 `consecutiveFailures`，真出声就归零）——
   否则「后端不可达」会表现为界面自己跳个不停，把错误也一起刷掉。
 
 ### 8.16 本地文件即播：必须走自定义协议，且「免登录」是与 `status` 正交的一位
@@ -1068,34 +1072,29 @@ NSIS 是静默重跑安装器，任何一步半路失败，用户手上就剩一
   进度那条推送装在 `App.tsx` 那个**不带一次性守卫**的 effect 上（同 `installMiniHost` 的理由），
   否则 dev 里 HMR 重新挂载之后进度会停在上一帧。
 
-### 8.22 弹层（对话框 / 命令面板）是三层**兄弟**，遮罩不能当面板的父级
+### 8.22 弹层：`rc-mask` 盖住最近的 `.win`，挂载点由 `useWinHost` 解析
 
-`components/Overlay.tsx` 一处，`Modal` 与 `CommandPalette` 都走它：
+**没有共享的 `Overlay` / `Modal` 组件**（`components/Overlay.tsx` 与 `CommandPalette` 都随
+2026-11-23 的重建一起没了）。现在的口径是「一个 `rc-mask` 容器 + `useWinHost` 解析挂载点」，
+`components/ConfirmDialog.tsx` 是动作最齐的样板，其它 `*Modal`（`ExtDetailModal` /
+`RegistrySourcesModal` / `PendingUpdateModal` / `PlaylistMetaModal` / `DlnaDialog`）照着写：
 
-```
-.overlay        定位层：只决定面板摆在哪，自己不画一个像素（fixed + inset: --win-inset + grid）
-  .overlay-mask 遮罩：底色 + backdrop-filter + 淡入，独立一层
-  .modal        面板：自带 box-shadow
-```
+* **遮罩与面板在同一个容器里**：`rc-mask`（`absolute inset-0 z-40`，底色 + 居中，点它自己关闭），
+  面板是它的子节点。`--win-inset` 那圈窗口内边距已经撤了（见 `base.css` 开头那条注释），
+  遮罩直接铺满 `.win`。
+* **挂载点用 `components/ui/win-host.ts` 的 `useWinHost`**：portal 到**最近的 `.win`**。
+  它每次渲染后都重解析，别改成只跑一次 —— 弹窗几乎都是「关闭态返回 null」，空依赖 effect
+  拿到的是 null，portal 分支会变成死代码（迷你形态点 DLNA 没反应就是这么来的）。
+* **收起三件事**：Esc（自己挂 `document`）、点遮罩、`useCloseOnSurfaceChange`（切内容面时收，
+  否则菜单/弹窗会盖在新界面上）。
 
-四条为什么（改动前是一层套一层，以上四条全踩过）：
-
-1. **遮罩不能是面板的父级**。面板的 `backdrop-filter` 只糊得到「最近一道背景根」以内的东西，
-   而带 `backdrop-filter` / `opacity` / `transform` 的祖先就是一道背景根。遮罩天生两样都带，
-   于是玻璃糊到的是遮罩自己那块，糊不到页面 —— 更糟的是淡入那一段 `opacity < 1`，
-   淡入一结束玻璃当场变样。拆成兄弟，面板背后就是真实页面。
-2. **定位层不许带 overflow / opacity / transform**：前三个都会裁掉或改变面板投在**框外**的
-   阴影（`box-shadow` 画在框外，`overflow` 剪、`transform` 拖）。它只是个网格盒。
-3. **遮罩与面板只差 z-index（0 / 1），不各占一个层叠上下文**：这样「面板那一整块绘制
-   （含框外投影）压住遮罩」是结构保证，而不依赖谁先被绘制 —— 阴影既不会被遮罩底色盖掉，
-   也不需要给遮罩留一个「不铺阴影区」的洞。
-4. **遮罩的 inset 用 `--win-inset`，不是 0**：那圈（`#root` 的内边距）里画的是**窗口**阴影，
-   遮罩铺到窗口边缘会把整圈阴影盖成一条黑边（透明窗口下就是「开弹窗窗口变方」）。
-   令牌挂在 `<html>` 上、最大化时收成 0，`#root` 与遮罩一起吃它。
-
-配套：两处面板都要 `position: relative; z-index: 1`（遮罩是 absolute，面板若是 static 会被它
-盖住）；宽度按**层的内容盒**算 `min(520px, 100%)`，不要对着 `100vw`（可见面比窗口小一圈）。
-想加新弹层就复用一个 `Overlay`，别再各写一套遮罩。
+> ★ 历史（保留是因为这几条结论仍然成立）：曾经有一套 `.overlay / .overlay-mask / .modal`
+> 三层**兄弟**骨架，四条理由是 —— ①遮罩不能是面板父级（带 `backdrop-filter` / `opacity` /
+> `transform` 的祖先会成为背景根，玻璃糊不到页面，淡入结束时玻璃还会突变）；②定位层不许带
+> `overflow` / `opacity` / `transform`（会裁掉或挪走框外阴影）；③遮罩与面板只差 z-index；
+> ④遮罩 inset 要让开窗口阴影那圈。现在的实现把面板放回遮罩**里面**了 —— 只要遮罩不带
+> `backdrop-filter`、也不用透明度做淡入，就不会踩到 ①；将来谁要给遮罩加玻璃或淡入，
+> 先按这四条改回兄弟结构。
 
 ### 8.23 缓存失效：三类「更新」各清哪些会话，口径只在 `shared/render-cache.ts`
 
@@ -1154,8 +1153,11 @@ NSIS 是静默重跑安装器，任何一步半路失败，用户手上就剩一
 
 渲染面只有一处：**满窗播放器**（`components/VideoStage`）。底栏、队列、迷你窗都仍显示封面 ——
 原版桌面同样只在播放器路由里出画。视频时整块「左封面右歌词」被画面替换，**没有**
-「视频 ↔ 歌词/封面」的切换，歌词只剩叠加字幕（复用 `LyricsView` 导出的 `LyricLineView`，
-逐字高亮与译音偏好与歌词页同源）。`is_video` 为真但流里没有视频轨时就是一块黑底 —— 原版
+「视频 ↔ 歌词/封面」的切换，歌词只剩叠加字幕 —— 满窗播放自己渲染（`components/BigScreen.tsx`
+的 `lyricLines`，逐字进度来自 `@shared/lyric` 的 `findWordProgress`，滚动定位在 `lib/lyric-scrub`），
+与歌词窗（`SubtitleApp.tsx` 里那份本地 `LyricLine`）读的是同一份 `usePlayer().lyrics` 与同一套
+译音偏好，但**没有共用组件**（两处各写一遍，改样式时两边都要看）。
+`is_video` 为真但流里没有视频轨时就是一块黑底 —— 原版
 全屏视频界面的 fallback 也是纯黑，刻意的。
 
 ### 8.25 HLS 中继（`songloft-hls://`）：源站不给 CORS 时由主进程代取
@@ -1214,7 +1216,7 @@ NSIS 是静默重跑安装器，任何一步半路失败，用户手上就剩一
   （后者是 electron-vite 的转译副本，正常会被自动删除，异常残留时已在 `.gitignore` 里）。
 * 不要把扩展页装进 `<iframe>`：跨源 iframe 既静音不了、也探不到在不在出声（§8.12）。
 * 不要把扩展页的 webview 放进 `defaultSession`：宿主注入的 CSP 会把插件页一起改写（§8.12）。
-* 不要在切到插件商店 / 插件管理时卸载 `PluginSurface`：那会把正在出声的扩展一起关掉，
+* 不要在切到插件商店 / 插件管理时卸载 `PluginWebView`：那会把正在出声的扩展一起关掉，
   也就是「点一下插件管理，音乐就断了」（§8.12）。
 * 不要在标题栏的扩展下拉里塞管理动作（停用 / 卸载）：那一份菜单只做跳转，管理在「插件管理」
   那一栏；真要再加入口就复用 `lib/plugin-actions`（§8.12）。
