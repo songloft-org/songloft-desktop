@@ -5,10 +5,14 @@
 #   workflow_dispatch        → 手动跑，可选只跑某几个 e2e 场景（排障用）
 #   schedule（夜间）         → 全量 + 两代 Ubuntu 的依赖可解析性探测（提前发现镜像漂移）
 #
-# 三个 job 正对应 AGENTS.md 第 7 节的验证表：
+# 三个门禁 job 正对应 AGENTS.md 第 7 节的验证表：
 #   check   → 类型错误 / lint / 格式 / shared 纯函数
 #   e2e     → 界面「真的渲染成了什么」（真实点击 + DOM 断言 + 截图），定义在 e2e.yml
 #   package → 打包产物里的桌面集成（解包后断言 .desktop 文件名、StartupWMClass、AppArmor…）
+#
+# 另有两个只跑夜间的慢变量检查（都不挡 PR）：
+#   audit     → pnpm audit（high 及以上），依赖公告
+#   deps-drift → 两代 Ubuntu 上 apt 依赖还能不能解析，镜像换代探测
 #
 # 为什么 e2e 抽成可复用工作流（e2e.yml）：release.yml 的发版门禁要跑同一份，
 # 复制一遍必然漂移 —— 其中一处加了字体或改了镜像，另一处不会跟着变。
@@ -91,6 +95,28 @@ jobs:
             release/*.deb
             release/*.AppImage
             release/*.tar.gz
+
+  audit:
+    name: 依赖漏洞（pnpm audit，high 及以上）
+    # 只夜间跑，理由与 deps-drift 同类：
+    #   · 它要连 npm registry 取公告库 —— 注册中心抖动 / 镜像同步慢都会让 PR 无故变红，
+    #     而这类失败与改动毫无关系，久了就会被无视；
+    #   · 公告是慢变量，白天再推一次提交也不会改变结论。
+    # 想在 PR 上就拦也可以，把下面这行去掉即可（代价是上面那条）。
+    if: github.event_name == 'schedule'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      # audit 脚本本身带 --audit-level=high：moderate / low 只报告不失败 —— 这条应用的
+      # 运行期依赖只有五个，低危项通常落在构建期依赖上，逐条升级只会把夜间变成噪声源。
+      - run: pnpm run audit
 
   deps-drift:
     name: 依赖可解析性（${{ matrix.os }}）
