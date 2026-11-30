@@ -12,6 +12,7 @@ import { CoverArt, Icon } from './ui/Icon'
 import { CoverImg } from './ui/CoverImg'
 import { MODES } from './PlayerBar'
 import { PlayerProgress } from './PlayerProgress'
+import { LyricRow } from './LyricRow'
 import { QueuePanel, type QueueRow } from './QueuePanel'
 import { Slider } from './ui/Slider'
 import { Tooltip } from './ui/Tooltip'
@@ -80,26 +81,6 @@ const LYRIC_FADE_STYLE: CSSProperties = {
   maskImage: `linear-gradient(to bottom, transparent 0, #000 ${LYRIC_FADE_PX}px, #000 calc(100% - ${LYRIC_FADE_PX}px), transparent 100%)`
 }
 
-/** 歌词行明暗三档（按与当前行的距离）。
-    text：本行主文字取色 —— 当前行用 ink（逐字模式已唱部分另扫 accent），相邻行 ink-2
-    全亮保证读得清，远行 ink-2 压到 65% 把视线让给当前行；
-    sub：译文 / 音译（统一 ink-2）相对主文字再退一档的不透明度，远行由父级 65% 叠加压暗。
-    颜色只走主题 token，深浅色与各皮肤都跟着翻；静态字面量保证 Tailwind JIT 能生成。 */
-const LYRIC_TONE = {
-  active: { text: 'text-ink', sub: 'opacity-90' },
-  near: { text: 'text-ink-2', sub: 'opacity-70' },
-  far: { text: 'text-ink-2 opacity-65', sub: 'opacity-70' }
-} as const
-/** 取第 i 行的明暗档。没有当前行时（纯文本歌词、activeIdx 为 -1）整片都是正文，
-    统一按相邻档全亮，不去按距离分远近。 */
-const lyricToneOf = (i: number, active: number) =>
-  active < 0
-    ? LYRIC_TONE.near
-    : i === active
-      ? LYRIC_TONE.active
-      : Math.abs(i - active) === 1
-        ? LYRIC_TONE.near
-        : LYRIC_TONE.far
 /**
  * 形态三：大屏播放（原稿 #s-big 的 .win.bigscreen）
  * 原稿 script 行为：播放模式轮换（随机→列表循环→单曲循环）、
@@ -1014,73 +995,17 @@ export function BigScreen({
                         （占位块而不是容器 padding：padding 不可压缩，窗口一缩容器
                         会被顶住，歌词就溢出到控制栏下面。） */}
                     {lyricLines.length > 0 ? (
-                      lyricLines.map((line, i) => {
-                        const isActive = i === activeIdx
-                        const worded = isActive && line.words.length > 0 && activeWord !== null
-                        // 明暗跟随 activeIdx：预览（拖动 / 滚轮）时 scrub 改变 → 三档随之重排
-                        const tone = lyricToneOf(i, activeIdx)
-                        return (
-                          <div
-                            key={i}
-                            data-lyr={i}
-                            // 只过渡颜色/透明度：字号若带过渡，居中测量会在动画后失效，
-                            // 高亮行就会从正中慢慢漂走。
-                            className={`bl relative leading-[1.5] transition-[color,opacity] duration-[200ms] ${
-                              isActive
-                                ? `${worded ? tone.text : 'text-accent'} text-[clamp(19px,2.45vw,32px)] font-semibold @max-[820px]/big:text-[clamp(15px,2.45vw,24px)]`
-                                : `${tone.text} text-[clamp(14px,1.78vw,22px)] @max-[820px]/big:text-[clamp(12px,1.78vw,17.5px)]`
-                            }`}
-                          >
-                            {worded && activeWord ? (
-                              <span aria-label={line.text}>
-                                {line.words.map((w, wi) => {
-                                  if (wi < activeWord.index)
-                                    return (
-                                      <span key={wi} className="text-accent">
-                                        {w.text}
-                                      </span>
-                                    )
-                                  // 当前行未唱部分与已唱部分拉开：已唱 accent，未唱 ink（同主文字档）
-                                  if (wi > activeWord.index)
-                                    return (
-                                      <span key={wi} className="text-ink">
-                                        {w.text}
-                                      </span>
-                                    )
-                                  // 当前字：渐变在字内部按播放进度推进，颜色只走 token
-                                  const pct = Math.round(activeWord.ratio * 100)
-                                  return (
-                                    <span
-                                      key={wi}
-                                      className="text-ink"
-                                      style={{
-                                        backgroundImage: `linear-gradient(90deg, var(--color-accent) ${pct}%, var(--color-ink) ${pct}%)`,
-                                        WebkitBackgroundClip: 'text',
-                                        backgroundClip: 'text',
-                                        color: 'transparent'
-                                      }}
-                                    >
-                                      {w.text}
-                                    </span>
-                                  )
-                                })}
-                              </span>
-                            ) : (
-                              line.text
-                            )}
-                            {showTranslation && line.translation ? (
-                              <div className={`text-ink-2 text-[0.62em] ${tone.sub}`}>
-                                {line.translation}
-                              </div>
-                            ) : null}
-                            {showRoman && line.roman ? (
-                              <div className={`text-ink-2 text-[0.56em] ${tone.sub}`}>
-                                {line.roman}
-                              </div>
-                            ) : null}
-                          </div>
-                        )
-                      })
+                      lyricLines.map((line, i) => (
+                        <LyricRow
+                          key={i}
+                          line={line}
+                          index={i}
+                          activeIndex={activeIdx}
+                          activeWord={activeWord}
+                          showTranslation={showTranslation}
+                          showRoman={showRoman}
+                        />
+                      ))
                     ) : (
                       <div className="flex flex-1 flex-col items-center justify-center gap-1.5 py-8 text-center">
                         <span className="text-ink-2 text-[clamp(14px,1.78vw,22px)] opacity-80">

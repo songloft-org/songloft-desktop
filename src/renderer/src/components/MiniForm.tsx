@@ -23,9 +23,10 @@ function fmtMiniTime(seconds: number): string {
  * ★ 音量 / 收藏 / DLNA / seek 的接线与 PlayerBar 同一套口径（见 PlayerBar 里的说明）：
  *   滑条不必按投送分流（applyStatus 已把设备音量写进 player.volume），「静音」必须分流
  *   （音箱是另一台设备，本机 muted 对它无效）。
- * ★ `standalone` = 独立迷你窗：那里**没有投送与歌词窗**两条路（迷你窗不持有会话，DLNA 拿不到
- *   设备；歌词窗的状态推流在主窗口那侧），所以那两颗钮直接不渲染 —— 留一颗点了没反应的按钮
- *   比没有它更糟。独立迷你窗自己的歌词/队列走下方那两块面板。
+ * ★ `standalone` = 独立迷你窗：那里**没有投送**这条路（它不持有会话，DLNA 拿不到设备），
+ *   所以那颗钮直接不渲染 —— 留一颗点了没反应的按钮比没有它更糟。
+ *   歌词那颗钮**保留**：主窗口形态里它开的是桌面歌词窗，独立迷你窗里由调用方接成
+ *   「展开下方那块歌词面板」（同一个 cc 图标，同一个位置）。
  */
 export function MiniForm({
   track,
@@ -67,7 +68,7 @@ export function MiniForm({
    * （开框先收队列）—— 互斥知识在 App 根（队列 state 在那儿），MiniForm 不背。
    */
   onCast?: () => void
-  /** 独立迷你窗：藏掉投送与歌词窗两颗钮（见文件头） */
+  /** 独立迷你窗：藏掉投送钮（见文件头） */
   standalone?: boolean
 }) {
   const currentTime = usePlayer((s) => s.currentTime)
@@ -119,7 +120,6 @@ export function MiniForm({
       onMode={onMode}
       onRestore={onRestore}
       onQueue={onQueue}
-      showSubtitle={!standalone}
       subtitleOn={subtitleOn}
       onSubtitle={onSubtitle}
       coverUrl={track.coverUrl ?? null}

@@ -910,7 +910,10 @@ Linux 的文件关联把路径追加在 argv 里）、macOS 的 `open-file` 事�
   「条上什么都没有、按了也没反应」：跟随者装了宿主编排会去抢本地文件，宿主装了镜像则永远等不到快照。
 * 独立迷你窗的条与主窗口缩成迷你形态时**共用 `components/MiniForm.tsx`**：`standalone` 只做一件事 ——
   藏掉投送与歌词窗两颗钮（那两条路在独立窗里不存在：它不持有会话，DLNA 拿不到设备；歌词窗的推流
-  在主窗口那侧）。它自己的面板只有队列（`useMiniView.panel === 'queue'`），歌词面板尚未做。
+  在主窗口那侧）。它自己的面板有两块（`useMiniView.panel`）：队列（`QueuePanel`）与歌词
+  （`components/MiniLyricsPanel.tsx`）—— 后者的行渲染与满窗播放共用 `components/LyricRow.tsx`。
+  ★ 两块面板都接一个显式 `height`（= 报给 `mini.resize` 的那个数）：那里的窗口高度由主进程摆死，
+  让内容自己撑高的话面板会比窗口长，列表反而不滚。
 
 * **这一趟刻意不抢单实例锁**（`const gotTheLock = launchFiles.length > 0 || app.requestSingleInstanceLock()`）：
   双击第二个文件要的是**另起一个迷你播放器**，而不是把文件塞给在跑的那个主界面 —— 于是
@@ -1177,7 +1180,9 @@ NSIS 是静默重跑安装器，任何一步半路失败，用户手上就剩一
 「视频 ↔ 歌词/封面」的切换，歌词只剩叠加字幕 —— 满窗播放自己渲染（`components/BigScreen.tsx`
 的 `lyricLines`，逐字进度来自 `@shared/lyric` 的 `findWordProgress`，滚动定位在 `lib/lyric-scrub`），
 与歌词窗（`SubtitleApp.tsx` 里那份本地 `LyricLine`）读的是同一份 `usePlayer().lyrics` 与同一套
-译音偏好，但**没有共用组件**（两处各写一遍，改样式时两边都要看）。
+译音偏好。行渲染已抽成 `components/LyricRow.tsx`（`variant: 'big' | 'mini'`），满窗播放与迷你窗
+歌词面板共用这一份 —— 逐字渐变的断点、已唱/未唱的字色只该有一处；歌词窗仍是自己的一份
+（它的三行版式由字号与行数算出来，与滚动列表不是一回事）。
 `is_video` 为真但流里没有视频轨时就是一块黑底 —— 原版
 全屏视频界面的 fallback 也是纯黑，刻意的。
 

@@ -3,6 +3,7 @@ import { useEffect, useMemo } from 'react'
 import type { PlayMode } from '@shared/types'
 
 import { MiniForm } from './components/MiniForm'
+import { MiniLyricsPanel } from './components/MiniLyricsPanel'
 import { QueuePanel, type QueueRow } from './components/QueuePanel'
 import type { Track } from './lib/data'
 import { rowDuration } from './lib/song-row'
@@ -124,6 +125,9 @@ export function MiniApp() {
         onNext={() => void usePlayer.getState().next()}
         queueOn={panel === 'queue'}
         onQueue={() => togglePanel('queue')}
+        /* 同一个 cc 图标：主窗口形态开桌面歌词窗，这里展开下方歌词面板 */
+        subtitleOn={panel === 'lyrics'}
+        onSubtitle={() => togglePanel('lyrics')}
         /*
          * 收藏是主窗口那边的表（迷你窗只拿到一个布尔镜像），所以这里发一条遥控命令过去；
          * 本地文件会话里没有账号，也就没有收藏这回事 —— 那一下什么都不做。
@@ -138,11 +142,16 @@ export function MiniApp() {
       {panel === 'queue' ? (
         <QueuePanel
           rows={rows}
+          small
+          height={panelHeight}
           onClose={() => togglePanel('queue')}
           /* 行上的序号与判据都是**队列下标**（不是播放顺序），原样交给播放器 */
           onRowClick={(i) => void usePlayer.getState().jumpTo(i)}
           onRemove={(i) => usePlayer.getState().removeFromQueue([i])}
         />
+      ) : null}
+      {panel === 'lyrics' ? (
+        <MiniLyricsPanel height={panelHeight} onClose={() => togglePanel('lyrics')} />
       ) : null}
     </div>
   )

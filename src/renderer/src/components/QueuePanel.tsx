@@ -41,6 +41,7 @@ export function QueuePanel({
   rows,
   small,
   headTop,
+  height,
   onClose,
   onRowClick,
   onRemove
@@ -48,6 +49,11 @@ export function QueuePanel({
   rows: QueueRow[]
   small?: boolean
   headTop?: boolean
+  /**
+   * 面板高度 px。独立迷你窗专用：那里的窗口高度由主进程按 `mini.resize` 摆死，
+   * 面板必须**正好**这么高 —— 让内容自己撑的话，面板比窗口长，列表反而不滚。
+   */
+  height?: number
   onClose?: () => void
   onRowClick?: (i: number) => void
   onRemove?: (i: number) => void
@@ -79,6 +85,7 @@ export function QueuePanel({
           ? ' [&_.mq-head]:order-1 [&_.mq-head]:border-b [&_.mq-head]:border-t-0 [&_.mq-list]:order-2'
           : ''
       }`}
+      style={height !== undefined ? { height } : undefined}
     >
       <div className={MQ_HEAD}>
         <b>播放队列</b>
