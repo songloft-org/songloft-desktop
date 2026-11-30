@@ -8,12 +8,13 @@
  */
 
 import { existsSync, mkdirSync } from 'node:fs'
-import { dirname, join } from 'node:path'
+import { dirname, isAbsolute, join } from 'node:path'
 
 import { BrowserWindow, app, ipcMain, session, shell } from 'electron'
 
 import type { StoredCredentials } from '@shared/bridge-types'
 import type { GithubDiscoveryRequest } from '@shared/github-discovery'
+import { isAudioFile } from '@shared/local-file'
 import {
   IPC,
   type AppInfo,
@@ -46,6 +47,7 @@ import {
   announceLocalFiles,
   openLocalFilesDialog,
   pathsFromArgv,
+  rememberLocalFiles,
   setLocalFilesNotifier,
   takePendingPaths
 } from './local-files'
@@ -846,7 +848,9 @@ function registerIpcHandlers(): void {
   // 本地文件：挑一批（对话框）+ 取走排着队的那批（推给我们的是「有新的」这条摇铃）
   handle(IPC.localFilesOpen, (event) => openLocalFilesDialog(senderWindow(event) ?? mainWindow))
   handle(IPC.localFilesTakePending, () => takePendingPaths())
-  handle(IPC.localFilesMetadata, (_event, filePath: string) => readLocalMetadata(filePath))
+  handle(IPC.localFilesMetadata, (_event, filePath: string, force?: boolean) =>
+    readLocalMetadata(filePath, force)
+  )
   handle(IPC.localCacheStats, () => readLocalCache())
   handle(IPC.localCacheClear, () => clearLocalCache())
   /*
@@ -984,7 +988,18 @@ if (gotTheLock) {
     localSession = launchFiles.length > 0 || openedByFileBeforeReady
     startupDone = true
 
-    applyTlsPolicy(store.getSettings().allowInsecureTls)
+    const settings = store.getSettings()
+    applyTlsPolicy(settings.allowInsecureTls)
+    /*
+     * 「最近播放」里的本地文件是上次会话真实播过的：重启后白名单是空的，不补公告的话
+     * media-protocol 会 403，看起来就是「最近播放点了没反应」。只认绝对路径 + 音频扩展名，
+     * 且文件现在还在（被删/搬走的不预告，点了照常 404，不会白占白名单）。
+     */
+    rememberLocalFiles(
+      settings.recentLocalPaths.filter(
+        (filePath) => isAbsolute(filePath) && isAudioFile(filePath) && existsSync(filePath)
+      )
+    )
     applyCsp()
     // 本地文件的播放地址由它来读（必须在页面开始请求之前装好）
     installLocalFileProtocol()
