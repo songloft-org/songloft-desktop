@@ -70,7 +70,7 @@ const BTN_TEXT =
 const STATUS_BASE = 'flex gap-2 items-center px-2.5 py-2 rounded-ctl text-ui leading-[1.5]'
 const STATUS_OK = 'bg-ok/10 text-ok'
 const STATUS_ERR = 'bg-danger/10 text-danger'
-const STATUS_HINT = 'bg-surface-2 text-ink-3'
+const STATUS_HINT = 'bg-surface text-ink-3'
 /** 登录主钮：全宽大钮（新设计稿口径） */
 const BTN_PRIMARY =
   'bg-accent border-0 cursor-pointer duration-150 h-9 hover:brightness-[1.07] items-center disabled:cursor-default disabled:opacity-60 text-white inline-flex justify-center text-title gap-1.5 px-4 rounded-menu shadow-accent transition-all w-full'
@@ -576,10 +576,12 @@ export function LoginPage() {
 
   return (
     /*
-     * 整页底色：surface-2 上压两团极淡的 accent / 青色 radial —— 右列不再是刺眼的大片
-     * 纯白，与左列的品牌渐变同一语言（左列浓、右列淡，视觉重心仍在表单）。
+     * 版式是**左右两栏**：左栏一整块毛玻璃（品牌信息浮在玻璃上），右栏就是表单本行 ——
+     * 表单不再套卡片，字段直接排在这一栏的底色里（旧 renderer 的 .login 也是这个口径）。
+     * 毛玻璃怎么来的、为什么这里可以用 backdrop-filter，见 theme.css 的
+     * .login-aura / .login-glass。
      */
-    <div className="relative grid h-full grid-cols-2 grid-rows-[minmax(0,1fr)] bg-[radial-gradient(110%_90%_at_85%_0%,color-mix(in_srgb,var(--color-accent)_9%,transparent),transparent_55%),radial-gradient(90%_80%_at_10%_100%,color-mix(in_srgb,#22c3d6_7%,transparent),transparent_55%),var(--color-surface-2)]">
+    <div className="relative grid h-full grid-cols-2 grid-rows-[minmax(0,1fr)] overflow-hidden bg-surface-2 [@media(max-width:820px)]:grid-cols-1">
       {/*
         登录页的「标题栏」：无边框窗口没有系统标题栏，主界面靠 .titlebar 顶条拖动，
         这一页整屏覆盖把它盖掉了 —— 补一条同款拖拽区。
@@ -620,36 +622,39 @@ export function LoginPage() {
         </div>
       </div>
 
-      {/* 左列：品牌信息垂直居中；渐变底 = accent / 青色两团 radial 压在页面底色上。
-          窗口矮于 620px 时降级：padding 收缩、特性列表整块让位 —— 表单列是最不能被挤的 */}
-      <div className="flex flex-col gap-5 justify-center overflow-hidden p-[60px] bg-[radial-gradient(90%_90%_at_20%_10%,color-mix(in_srgb,var(--color-accent)_34%,transparent),transparent_62%),radial-gradient(80%_70%_at_90%_90%,color-mix(in_srgb,#22c3d6_26%,transparent),transparent_60%),var(--color-surface-2)] [@media(max-height:620px)]:gap-3 [@media(max-height:620px)]:p-8">
-        <img
-          src="./icon.png"
-          alt=""
-          className="shadow-[var(--shadow)] h-[68px] rounded-md w-[68px] [@media(max-height:620px)]:h-[52px] [@media(max-height:620px)]:w-[52px]"
-          onError={(e) => (e.currentTarget.style.visibility = 'hidden')}
-        />
-        <div>
-          <h1 className="font-bold m-0 text-[36px] text-ink tracking-[-0.03em]">Songloft</h1>
-          <span aria-hidden className="bg-accent block h-0.5 mt-3 rounded-pill w-8" />
-          <p className="m-0 max-w-[40ch] leading-[1.85] mt-4 text-title text-ink-2">
+      {/* 左列：整块毛玻璃（.login-aura 是它采样的光斑层，.login-glass 是玻璃本身）。
+          窗口矮于 620px 时 padding 收缩、特性列表整块让位 —— 表单列是最不能被挤的；
+          窄于 820px 时整列让位：那点宽度里玻璃没有可采样的余地，留着只会挤表单 */}
+      <div className="login-aura [@media(max-width:820px)]:hidden">
+        <div className="login-glass flex flex-col gap-5 h-full justify-center p-[60px] [@media(max-height:620px)]:gap-3 [@media(max-height:620px)]:p-8">
+          {/* 品牌行：图标在左、名称在右（名称单独起一行会把左列顶部拉得很长） */}
+          <div className="flex gap-4 items-center">
+            <img
+              src="./icon.png"
+              alt=""
+              className="shadow-[var(--shadow)] h-[68px] rounded-md w-[68px] [@media(max-height:620px)]:h-[52px] [@media(max-height:620px)]:w-[52px]"
+              onError={(e) => (e.currentTarget.style.visibility = 'hidden')}
+            />
+            <h1 className="font-bold m-0 text-[36px] text-ink tracking-[-0.03em]">SONGLOFT</h1>
+          </div>
+          <p className="m-0 max-w-[40ch] leading-[1.85] text-title text-ink-2">
             自托管音乐库的桌面客户端。连上你自己的 songloft
             后端，本地文件、网络歌曲与电台都在一个曲库里管。
           </p>
-        </div>
-        <div className="flex flex-col gap-2.5 [@media(max-height:620px)]:hidden">
-          {FEATURES.map((feature) => (
-            <div key={feature.text} className="flex gap-2.5 items-center text-body text-ink-2">
-              <span className="bg-accent-soft flex flex-none h-7 items-center justify-center rounded-ctl text-accent w-7">
-                <Icon name={feature.icon} className="h-3.5 w-3.5" />
-              </span>
-              <span>{feature.text}</span>
-            </div>
-          ))}
-        </div>
-        <div className="border-line border-solid border-t flex gap-2 items-center mt-3 pt-4 text-ui text-ink-3 [@media(max-height:620px)]:hidden">
-          <Icon name="i-lock" className="h-3.5 w-3.5 flex-none" />
-          <span>凭据只保存在本机，直连你自己的服务器</span>
+          <div className="flex flex-col gap-2.5 [@media(max-height:620px)]:hidden">
+            {FEATURES.map((feature) => (
+              <div key={feature.text} className="flex gap-2.5 items-center text-body text-ink-2">
+                <span className="bg-accent-soft flex flex-none h-7 items-center justify-center rounded-ctl text-accent w-7">
+                  <Icon name={feature.icon} className="h-3.5 w-3.5" />
+                </span>
+                <span>{feature.text}</span>
+              </div>
+            ))}
+          </div>
+          <div className="border-line border-solid border-t flex gap-2 items-center mt-3 pt-4 text-ui text-ink-3 [@media(max-height:620px)]:hidden">
+            <Icon name="i-lock" className="h-3.5 w-3.5 flex-none" />
+            <span>凭据只保存在本机，直连你自己的服务器</span>
+          </div>
         </div>
       </div>
 
@@ -663,7 +668,7 @@ export function LoginPage() {
         onScroll={trackScroll}
       >
         <form
-          className="flex flex-col gap-3 mb-auto ml-auto mr-auto mt-auto w-[min(390px,100%)] rounded-card border-line border border-solid bg-surface p-6 shadow-[var(--shadow)]"
+          className="flex flex-col gap-3.5 mb-auto ml-auto mr-auto mt-auto w-[min(400px,100%)]"
           noValidate
           onSubmit={handleSubmit}
         >
@@ -829,7 +834,7 @@ export function LoginPage() {
             className={`flex items-center gap-3 rounded-card border border-solid px-3 py-2.5 transition-colors duration-150 ${
               tlsOn
                 ? 'border-[rgba(214,158,46,.45)] bg-[rgba(255,193,7,.08)]'
-                : 'border-line bg-surface-2'
+                : 'border-line bg-surface'
             }`}
           >
             <span
@@ -871,7 +876,7 @@ export function LoginPage() {
 
           {/* 不连服务器的出口：与标题栏那颗「本地使用」同一个动作。
               表单读到最后一句必然是「还得填点什么」，这里给一条不用填的路 */}
-          <div className="border-line border-solid border-t flex flex-wrap gap-x-1 items-center justify-center pt-4 text-ui text-ink-3">
+          <div className="flex flex-wrap gap-x-1 items-center justify-center pt-1 text-ui text-ink-3">
             还没有服务器？
             <button type="button" className={BTN_TEXT} onClick={closeLogin}>
               先用本地文件播放

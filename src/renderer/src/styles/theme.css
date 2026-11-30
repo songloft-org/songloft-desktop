@@ -582,6 +582,85 @@
   .win:has(> [role='tooltip']) {
     position: relative;
   }
+
+  /* ---------- 登录页：左列毛玻璃 ----------
+     ★ 这里用 backdrop-filter，而大屏 / 扩展面刻意不用 —— 不是自相矛盾：
+       那两处是「透明无边框窗口里的全窗浮层」，采样范围是整窗（甚至桌面），
+       Wayland / iGPU 上这条链经常整层失效。登录页的玻璃只采样**同页面内**的
+       `.login-aura`（左列自己的光斑），窗口不透明、范围固定，Chromium 的合成器
+       稳定支持。
+     ★ 双保险：光斑本身是 radial 渐变 + blur，不靠 backdrop 也好看；即使滤镜在
+       某台机器上失效，这一列也只是退成「半透明底 + 柔和光斑」，不会露馅。
+
+     光斑画在 `::before`（元素背景之上、内容之下），玻璃是它的子元素 ——
+     顺序必须是「背景 → 光斑 → 玻璃」，玻璃才有东西可采样。 */
+  .login-aura {
+    position: relative;
+    overflow: hidden;
+    background: var(--color-surface-2);
+  }
+  .login-aura::before {
+    content: '';
+    position: absolute;
+    inset: -14%;
+    /* 六团大小不一的色斑，而不是两团大渐变：糊开之后要有明暗起伏，
+       玻璃才像「背后有东西被磨砂掉了」而不是一块均匀的淡色底。 */
+    background:
+      radial-gradient(
+        18% 22% at 12% 10%,
+        color-mix(in srgb, var(--color-accent) 88%, transparent),
+        transparent 72%
+      ),
+      radial-gradient(
+        15% 19% at 64% 16%,
+        color-mix(in srgb, #22c3d6 62%, transparent),
+        transparent 74%
+      ),
+      radial-gradient(
+        24% 28% at 8% 54%,
+        color-mix(in srgb, var(--color-accent-strong) 82%, transparent),
+        transparent 70%
+      ),
+      radial-gradient(
+        15% 19% at 50% 64%,
+        color-mix(in srgb, #f0a6c0 62%, transparent),
+        transparent 74%
+      ),
+      radial-gradient(
+        21% 25% at 88% 86%,
+        color-mix(in srgb, #22c3d6 72%, transparent),
+        transparent 72%
+      ),
+      radial-gradient(
+        16% 20% at 28% 98%,
+        color-mix(in srgb, var(--color-accent) 74%, transparent),
+        transparent 72%
+      );
+    filter: blur(26px);
+  }
+  /* 一道大号圆环。只有「雾」时玻璃读起来只是一块淡色底：磨砂的可辨识性来自
+     **背后有形状被糊掉**，圆环糊完仍有轮廓，透过玻璃能看见，玻璃感才成立。
+     ★ z-index 必须低于 .login-glass，否则 ::after 会画在玻璃**上面**（伪元素
+       排在内容之后），那就成了「玻璃上贴了个环」。 */
+  .login-aura::after {
+    content: '';
+    position: absolute;
+    aspect-ratio: 1;
+    border-radius: 9999px;
+    filter: blur(22px);
+    left: -16%;
+    top: 8%;
+    width: 68%;
+    border: 48px solid color-mix(in srgb, var(--color-accent) 26%, transparent);
+  }
+  .login-glass {
+    position: relative;
+    z-index: 1;
+    background: color-mix(in srgb, var(--color-surface) 50%, transparent);
+    backdrop-filter: blur(40px) saturate(160%);
+    border-right: 1px solid var(--color-line);
+    box-shadow: inset 0 1px 0 color-mix(in srgb, #ffffff 24%, transparent);
+  }
 }
 
 /* 工具栏按钮的图标尺寸必须落在 utilities 层。
