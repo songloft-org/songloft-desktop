@@ -3,6 +3,12 @@ import { useLayoutEffect, useRef } from 'react'
 import { CoverImg } from './ui/CoverImg'
 import { Icon } from './ui/Icon'
 import { Tooltip } from './ui/Tooltip'
+import { scrollRowToCenter, scrollRowToCenterIfHidden } from '@/lib/scroll'
+
+/** 无障碍：系统开了「减少动态效果」时，跟随滚动退化为即时完成（与 BigScreen 同口径） */
+const prefersReducedMotion = (): boolean =>
+  typeof window !== 'undefined' &&
+  window.matchMedia?.('(prefers-reduced-motion: reduce)').matches === true
 
 /** 队列浮层行数据：idx 缺省由调用方决定（迷你队列原稿当前曲 idx 为空）；
  *  cv 是封面的原始路径（CoverImg 统一拼 access_token）；cg 是缺省封面渐变档
@@ -55,23 +61,33 @@ export function QueuePanel({
 }) {
   const listRef = useRef<HTMLDivElement | null>(null)
 
+  /* 当前播放的那一行在队列里的下标；没有在放的记 -1 */
+  const curIndex = rows.findIndex((row) => row.cur)
+  const firstRun = useRef(true)
+
   /*
-   * 打开面板时把**当前播放的那一行**滚到列表垂直居中（找得到才滚，没有在放的就不动）。
-   * 所有消费方都是「打开时才挂载」本组件（条件渲染），所以挂载即打开 —— mount 跑一次
-   * useLayoutEffect（绘制前算好，不会闪一下「从头开始」）就够了；打开期间切歌不重新
-   * 定位，那是用户正在看列表的时候，替他滚动反而打断。
+   * 当前行的定位分两档（绘制前算好，不会闪一下「从头开始」）：
+   *   · 打开那一趟（挂载后的首次 effect）：无条件把当前行摆到正中；
+   *   · 之后任何一次切歌：只在**整行已滚出可视区**时平滑回中，还看得见就一动不动
+   *     （用户正在看列表，替他挪位置反而打断）。
+   * 所以「上一首 / 下一首」（按钮、键盘、媒体键）、点队列行、播完自动下一首都跟随。
    *
-   * 用 getBoundingClientRect 差值算：行是 position:relative，offsetTop 的参考系不可靠；
-   * 直接改 scrollTop 也不用 scrollIntoView —— 那个会连页面级祖先一起滚。
+   * 依赖用原始值不用 rows 引用：三个消费方都在 render 里 map 出行数组，引用每次都新。
+   * 队列删行会让当前下标漂移，rows.length 一并纳入依赖兜住那一趟。
+   *
+   * 量测与滚动都交给 lib/scroll：行是 position:relative，offsetTop 的参考系不可靠；
+   * 也不能用 scrollIntoView —— 它会把祖先滚动容器连同视口一起滚（见那里的注释）。
    */
   useLayoutEffect(() => {
-    const list = listRef.current
-    const cur = list?.querySelector<HTMLElement>('.mq-row.cur')
-    if (!list || !cur) return
-    const listRect = list.getBoundingClientRect()
-    const rowRect = cur.getBoundingClientRect()
-    list.scrollTop += rowRect.top - listRect.top - (list.clientHeight - rowRect.height) / 2
-  }, [])
+    if (curIndex < 0) return
+    const cur = listRef.current?.querySelector<HTMLElement>('.mq-row.cur') ?? null
+    if (firstRun.current) {
+      firstRun.current = false
+      scrollRowToCenter(cur, 'instant')
+      return
+    }
+    scrollRowToCenterIfHidden(cur, prefersReducedMotion() ? 'instant' : 'smooth')
+  }, [curIndex, rows.length])
 
   return (
     <div
