@@ -61,9 +61,9 @@ export function MiniForm({
   /** 桌面歌词窗开着没 + 开关（与主播放条同一个独立歌词窗，迷你形态共用同一份推流） */
   subtitleOn?: boolean
   onSubtitle?: () => void
-  /** 喜欢（当前曲目收没收藏 + 切换）：与主播放条同一份事实源（usePlaylists.favoriteIds） */
-  liked: boolean
-  onLike: () => void
+  /** 喜欢（当前曲目收没收藏 + 切换）：与主播放条同一份事实源；免登录不传则整颗不渲染 */
+  liked?: boolean
+  onLike?: () => void
   /**
    * 投送钮点击。缺省直接打开 DLNA 框（store）；迷你形态传入包装版做面板互斥
    * （开框先收队列）—— 互斥知识在 App 根（队列 state 在那儿），MiniForm 不背。
@@ -131,7 +131,7 @@ export function MiniForm({
       onSeek={seek}
       onSeekBy={seekBy}
       onScrubChange={setScrubAt}
-      showLike={!standalone}
+      showLike={!standalone && liked !== undefined && onLike !== undefined}
       liked={liked}
       onLike={onLike}
       volume={muted ? 0 : volume * 100}

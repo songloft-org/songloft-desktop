@@ -703,8 +703,8 @@ export function App() {
                   onMode={onMode}
                   playing={playing}
                   onToggle={onToggle}
-                  liked={liked}
-                  onLike={onLike}
+                  liked={authed ? liked : undefined}
+                  onLike={authed ? onLike : undefined}
                   onGotoBig={() => {
                     // 没有歌时大屏没有内容可亮（curTrack 只是 EMPTY_TRACK 占位），入口不响应
                     if (curSong) setFullPlayer(true)
@@ -750,8 +750,8 @@ export function App() {
                 onToggle={onToggle}
                 onPrev={onPrev}
                 onNext={onNext}
-                liked={liked}
-                onLike={onLike}
+                liked={authed ? liked : undefined}
+                onLike={authed ? onLike : undefined}
                 mode={mode}
                 onMode={onMode}
                 onBack={() => setFullPlayer(false)}
@@ -800,8 +800,8 @@ export function App() {
                 onQueue={toggleMiniQueue}
                 subtitleOn={subtitleWinOpen}
                 onSubtitle={() => void window.songloft.subtitle.setOpen(!subtitleWinOpen)}
-                liked={liked}
-                onLike={onLike}
+                liked={authed ? liked : undefined}
+                onLike={authed ? onLike : undefined}
                 onCast={() => {
                   /*
                    * 迷你形态投送钮 = 开关（用户定稿）：开着就关（第二次按取消）；

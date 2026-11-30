@@ -113,8 +113,9 @@ export function BigScreen({
   onToggle: () => void
   onPrev: () => void
   onNext: () => void
-  liked: boolean
-  onLike: () => void
+  /** 收藏只在连接服务器时有意义；免登录不传，红心整颗不渲染 */
+  liked?: boolean
+  onLike?: () => void
   mode: number
   onMode: () => void
   onBack?: () => void
@@ -1080,14 +1081,16 @@ export function BigScreen({
                   <Icon name="i-chev-down" />
                 </button>
               </Tooltip>
-              <Tooltip content="喜欢">
-                <button
-                  className={`${ICON_BTN} heart [&.on]:text-accent [&.on_.icon]:fill-current${liked ? ' on' : ''}`}
-                  onClick={onLike}
-                >
-                  <Icon name="i-heart" />
-                </button>
-              </Tooltip>
+              {liked !== undefined && onLike ? (
+                <Tooltip content="喜欢">
+                  <button
+                    className={`${ICON_BTN} heart [&.on]:text-accent [&.on_.icon]:fill-current${liked ? ' on' : ''}`}
+                    onClick={onLike}
+                  >
+                    <Icon name="i-heart" />
+                  </button>
+                </Tooltip>
+              ) : null}
             </div>
             <div className="ctrl-mid [&_.divider]:bg-line [&_.divider]:h-4 [&_.divider]:mx-1 [&_.divider]:my-0 [&_.divider]:w-[1px] items-center flex gap-1.5">
               <Tooltip content="点击轮换播放模式">
