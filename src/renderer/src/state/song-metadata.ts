@@ -42,6 +42,7 @@ import {
   mergeMetadata
 } from '@shared/metadata'
 import { getSong, startMetadataRefresh } from '@/api/endpoints'
+import { mapLimit } from '@/lib/concurrency'
 import { setLocalLyric } from './local-lyrics'
 import { useSongInfo } from './song-info'
 import { requireClient } from './useAuth'
@@ -295,6 +296,89 @@ export async function ensureSongMetadata(song: Song): Promise<void> {
   // 两条客户端的路都没补齐 → 请服务端去补。请不动（限流 / 未登录）就把加载提示收掉，别让它空转
   if (!patched) requestedServer = requestServerRefresh(song)
   if (!requestedServer) endPatching()
+}
+
+/*
+ * ── 列表后台补齐 ─────────────────────────────────────────────────────────
+ *
+ * 本地模式的列表在「收进收件箱那一刻」就后台补齐（见 useLocalFiles.enrichLocalSongs），
+ * 服务器模式此前只有起播守望 —— 列表里没播过的歌永远占位。enrichSongsForDisplay
+ * 补上这条线：对**已加载到内存**、仍有缺口的歌查一次远程，结果写进 useSongInfo
+ * （列表行 overlay 它之后封面立刻可见）。与 ensureSongMetadata 共用 inflight 与
+ * completeFromRemote，但不共用 queryCache —— 那边的记账会挡住起播时的服务器查询，
+ * 这里只记「远程这一层问过没有」，两层职责分开。
+ */
+
+/** 展示层补齐自己的记账：远程「确认没有」后这一段时间内不为展示再问 */
+const displayCache = new Map<string, { at: number; outcome: 'filled' | 'empty' }>()
+/** 与 EMPTY_TTL_MS 同口径：同一版数据的「没有」记半小时 */
+const DISPLAY_EMPTY_TTL_MS = 30 * 60_000
+/** 展示层批量查询的并发上限（主进程那一头有 8s 超时与落盘缓存，这里限并发即可） */
+const DISPLAY_ENRICH_CONCURRENCY = 3
+/** 整个批量补齐在同一时刻只有一份在跑（两个页面同时挂载会各起一份，去重靠它收口） */
+let enriching = false
+
+/**
+ * 为一批**列表里的歌**补齐缺的元数据（只补缺字段，结果写 useSongInfo）。
+ *
+ * 幂等、随便调：没有缺口 / 记账未过期 / 正在查的都直接让开。电台与本地文件
+ * （id ≤ 0）跳过 —— 电台是流信息，本地文件走 useLocalFiles 自己那条线。
+ * 失败静默：这是尽力而为的展示优化，列表照样能用。
+ */
+export async function enrichSongsForDisplay(songs: readonly Song[]): Promise<void> {
+  if (enriching) return
+  const now = Date.now()
+  const targets: Song[] = []
+  const seen = new Set<string>()
+  for (const song of songs) {
+    if (song.id <= 0 || song.type === 'radio') continue
+    if (!findMetadataGaps(song).any) continue
+    const key = metadataCacheKey(song)
+    if (seen.has(key)) continue
+    seen.add(key)
+    if (inflight.has(key)) continue
+    const cached = displayCache.get(key)
+    if (cached && now - cached.at < DISPLAY_EMPTY_TTL_MS) continue
+    targets.push(song)
+  }
+  if (targets.length === 0) return
+
+  enriching = true
+  const changed: Song[] = []
+  const lyricsById = new Map<number, string>()
+  try {
+    await mapLimit(targets, DISPLAY_ENRICH_CONCURRENCY, async (song) => {
+      const key = metadataCacheKey(song)
+      inflight.add(key)
+      try {
+        const remote = await completeFromRemote(song)
+        if (remote.lyrics) {
+          // 歌词文本不进 Song，先存起来：之后真播到这首时 loadLyrics 直接读它
+          setLocalLyric(song.id, remote.lyrics)
+          lyricsById.set(song.id, remote.lyrics)
+        }
+        displayCache.set(key, {
+          at: Date.now(),
+          outcome: remote.song ? 'filled' : 'empty'
+        })
+        if (remote.song) changed.push(remote.song)
+      } finally {
+        inflight.delete(key)
+      }
+    })
+  } finally {
+    enriching = false
+  }
+
+  // 一次性 putAll：N 首补齐只触发一次列表重渲（put 逐首发会每首一帧）
+  if (changed.length > 0) useSongInfo.getState().putAll(changed)
+
+  // 正在放的这首刚好补到了歌词：再装一次（与 ensureSongMetadata 同一套）
+  const player = usePlayer.getState()
+  const playing = player.currentSong()
+  if (playing && lyricsById.has(playing.id) && player.lyrics.lines.length === 0) {
+    void player.reloadLyrics()
+  }
 }
 
 /**
