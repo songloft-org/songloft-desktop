@@ -19,7 +19,7 @@ Songloft 音乐播放器的 **Electron 桌面客户端**。
 * 本仓库地址：<https://github.com/songloft-org/songloft-desktop>
 
 本地联调需要另外跑一个 Songloft 后端（默认 `http://localhost:58091`，默认管理员 `admin` / `admin`）。
-没有会话时应用照常打开、不会崩：默认落在**免登录**的「本地文件」那一页（只听本机磁盘上的文件），
+没有会话时应用照常打开、不会崩：默认落在**免登录**的曲库「本地」那一份（只听本机磁盘上的文件），
 要连服务器就点侧栏那颗「连接服务器」—— 登录页是按需进去的一个目的地，左上角那颗返回能退出来。
 
 ---
@@ -60,18 +60,19 @@ hls.js 只为「Chromium 桌面版不支持 `<audio>` 直接播 HLS」而存在�
 > 现在这套渲染层的事实：
 > * 样式是 **Tailwind 4 原子类 + `styles/theme.css` 的 token 层**（六皮肤 × 明暗）。
 >   没有旧的 `components.css`；要改观感先改 token，而不是在组件里堆任意值。
-> * 外壳是「标题栏 / 两个内容面（原生 + 扩展）/ 播放条」；原生面里 12 个页面槽**常驻**，
->   只换 `visibility`（`.page-slot[data-hidden]`）—— 页面组件不许自己读路由，参数由页面槽传。
+> * 外壳是「标题栏 / 两个内容面（原生 + 扩展）/ 播放条」；原生面里 **7 个页面槽**常驻，
+>   只换 `display`（`.page-keep[data-hidden='true']`）—— 页面组件不许自己读路由，参数由页面槽传。
 > * 逻辑层（`api/`、`state/`、`lib/`）沿用旧实现的行为语义，播放核心仍是
 >   模块级单例媒体元素，`usePlayer` 是唯一出口（无镜像分流）。
-> * **e2e 已按当前 DOM 重写**（10 个场景 98 步）：语义锚点 + 内容断言 + JUnit/摘要报告，
+> * **e2e 已按当前 DOM 重写**（10 个场景；步数随场景增删而变，以 `docs/e2e.md` 与
+>   `report/summary.md` 为准）：语义锚点 + 内容断言 + JUnit/摘要报告，
 >   说明见 [`docs/e2e.md`](docs/e2e.md)。改界面时同步改 `scripts/e2e/lib/dom.mjs` 的锚点，
 >   不要退回视觉类名。
-> * **严格 1:1**：原型里没有的页面一律不实现，只汇报。当前已按此撤掉：登录页、
->   搜索结果页、本机磁盘文件页、命令面板、DLNA 投送对话框、待安装更新提示。
-> * 尚未搬回旧版的能力：歌曲拖拽排序、曲库分面侧栏、排除目录编辑器、
->   GitHub 发现页、加入歌单对话框、桌面悬浮歌词窗（后者在 ui2 没有窗口契约）。
->   加这些之前先确认原型里有没有；原型没有的，不要加。
+> * **严格 1:1**：原型里没有的页面一律不实现，只汇报。当前按此撤掉的只有**命令面板**；
+>   登录页、搜索结果页、本机磁盘文件页、DLNA 投送对话框、待安装更新提示都已回归（各有
+>   组件与入口），别按这条再把它们当成「已撤」。
+> * 尚未搬回旧版的能力：歌曲拖拽排序、曲库分面侧栏、加入歌单对话框（右键菜单里那颗
+>   现在只弹一句「选择要加入的歌单…」）。加这些之前先确认原型里有没有；原型没有的，不要加。
 
 ### 2.1 样式的四层分工（改界面前必读 `docs/styling.md`）
 
@@ -103,10 +104,10 @@ pnpm dev                  # 开发（渲染层 HMR）
 
 pnpm run check            # ★ 提交前必跑：typecheck + lint + lint:class + format:check + test
 pnpm run build            # 产出 out/（main + preload + renderer）
-pnpm run e2e              # 全量巡检：10 个场景 98 步（先 build；报告在 .e2e/report/）
+pnpm run e2e              # 全量巡检：10 个场景（先 build；报告在 .e2e/report/）
 pnpm run e2e:smoke        # 打包产物启动冒烟（先 pack:linux；解包 tar.gz 在 Xvfb 里起一次）
 pnpm run shots            # 把巡检截图整理成文档用图（docs/screenshots + docs/e2e-walkthrough.png）
-pnpm run shots:baseline   # ★ 重建视觉基线：按语义定位走主要界面，22 张图存 .e2e-baseline/
+pnpm run shots:baseline   # ★ 重建视觉基线：按语义定位走主要界面，图存 .e2e-baseline/
 pnpm run shots:diff       # ★ 逐页比对基线（TOL 默认 0.5%；差异图落 .e2e-diff/<时间戳>/）
 pnpm run pack:linux       # 打 deb / AppImage / tar.gz 到 release/
 pnpm run pack:win         # 打 NSIS 安装包与免安装 zip（要在 Windows 上跑；Linux/macOS 上跑不动）
@@ -240,7 +241,9 @@ src/
    │                 LibraryCore（列表外壳，表尾三态：还在加载 / 「加载更多」/ 已经到底）/
    │                 LibraryViews（文件夹树 + 分面浏览）/ PlaylistDetail / SearchPane /
    │                 SettingsPanel / LoginPage / HomePane / BigScreen（满窗播放）/
-   │                 MiniPlayer（迷你条）/ SelectionBar（多选操作条：手上有歌就先播 / 先入队，
+   │                 MiniPlayer（迷你条）/ MiniForm（迷你形态的整块内容）/ LyricRow /
+   │                 ManualLyricSearch（大屏歌词区的「手动搜索歌词」弹窗）/
+   │                 SelectionBar（多选操作条：手上有歌就先播 / 先入队，
    │                 全选模式下余下的由 loadAll 在后台补齐后接在队尾 —— 播放不等整份列表就位。
    │                 ★ 全选的 id 在路上时各页用**空数组哨兵**乐观置位 selectAllIds，
    │                 此刻操作条就得按全选口径行动，否则「提示已全选 → 立刻点播放」
@@ -279,53 +282,51 @@ src/
 
 | surface | 内容 | 谁在这儿 |
 |---|---|---|
-| `native` | 侧栏 + 工具条 + 主区 + 抽屉 + 播放条 | `NativeRoute`：home / library / playlists / settings… |
-| `extensions` | 扩展主框架：左扩展侧栏 + 右内容面 | `ExtensionRoute`：`{name:'extensions',pane}`（管理 / 商店 —— 商店是管理下面的一层，从那一页右上的按钮进）与 `{name:'plugin',entryPath}`（某个扩展），见 §8.12 |
+| `native` | 侧栏 + 工具条 + 主区 + 抽屉 + 播放条 | `App.tsx` 的 `pane`（`PaneId`，`lib/data.ts`）：首页 / 曲库 / 歌单 / 我的收藏 / 最近 / 搜索 / 设置 |
+| `extensions` | 扩展主框架：左扩展侧栏 + 右内容面 | `ExtendedMode` 的 `view`（`ExtView`：管理 / 商店 / 某个扩展；商店是管理下面的一层，从那一页右上的按钮进），见 §8.12 |
 
 **两面都挂在 DOM 里，只把不走的那一面藏起来**（`.surface[data-hidden]`）。两条容易做错：
 
-* **藏法必须是 `visibility: hidden`，不是 `display: none`**：后者让那一面失去布局，滚动
-  位置与 guest 的渲染都不再有保证。而「切过去再切回来还是离开时的样子」要保的正是这些：
-  原生面的滚动与已加载的列表、扩展面在商店的第几页、正在出声的那个扩展。
-* **两面各有各的路由**（`nativeRoute` / `extensionRoute`），不是共用一份 —— 共用必然二选一，
-  切过去就把另一份覆盖掉，「记住状态」从根上做不到。标题栏那两个入口的主点击走的是
-  `showSurface`（只换面、不动任何路由），**不是** `navigate`；`navigate` 按目标的类型决定
-  写哪一份，并把面切过去。
+* **藏法必须是 `display: none`**（`.surface[data-hidden='true']`，见 `styles/base.css`）：
+  只靠 `z-index` / `pointer-events` 沉到下面不够 —— Chromium 收集拖拽区域时不看这两者，
+  隐藏面里的 drag 声明照样生效，会和活动面抢同一块矩形；`display:none` 的元素不进 layout
+  tree，才真正不贡献区域。隐藏面另有一整条 `-webkit-app-region: no-drag` 兜底。
+* **两面各留各的状态**：原生面停在哪个页面、扩展面在商店的第几页 / 正在看哪个扩展，互不
+  覆盖。标题栏那两个入口的主点击走 `showSurface`（只换面、不动任何一面的内容）。
 
-扩展那两条路由**不参与原生面的渲染分派**（那一层的入参是 `NativeRoute`）—— 它们只决定
-扩展面里显示哪一块。刻意是两条路由而不是一条带 `view` 字段的：侧栏高亮与 `pane` 语义本来
-就不一样。
-
-**原生面内部同样是「挂着，只藏不走」**：`nativeRoute` 的每条对应一个页面槽 —— `App.tsx`
-里按 `visitedPanes` 渲染，每个槽是一个常驻的 `.page-keep` 容器 + `data-hidden`（首次访问才挂、
+**原生面内部同样是「挂着，只藏不走」**：`App.tsx` 的 `pane`（`useState<PaneId>`）配一个
+`visitedPanes` 集合，每条路由对应一个常驻的 `.page-keep` 容器 + `data-hidden`（首次访问才挂、
 之后不卸）。于是切页只换「显示哪一槽」，页面里的筛选条件 / 排序方式 / 视图模式 / 滚动位置
 都还是离开时的样子（滚动因此交给每个槽自己的 `.page-keep`，共用一个滚动容器会把上一页的
-`scrollTop` 带过去）。两条容易做错：
+`scrollTop` 带过去）。`.page-keep[data-hidden='true']` 同样是 `display:none`：不参与布局，
+隐藏期间无限滚动的 IO 哨兵也不会误触发。三条容易做错：
 
-* **页面组件不许自己读「当前路由」**（`useUi(s => s.nativeRoute)` / `s.pane`）：常驻之后，
-  不活跃的那份实例读到的已经属于别人了，会当场变脸。参数一律由外层经 props 传进去
-  （例如 `LibraryPane` 只收 `active`，页面内部不读 `ui.pane`）。
+* **页面组件不许自己读「当前路由」**：常驻之后，不活跃的那份实例读到的已经属于别人了，
+  会当场变脸。参数一律由外层经 props 传进去（例如 `LibraryPane` 只收 `active`）。
 * **曲库那一页的「本地 / 电台 / 服务器」不是三个槽，而是 `LibraryPane` 内部的状态**，
   由 `usePaneView`（本机设置）持久化 —— 换来来源时筛选 / 排序不该跟着重置，这件事靠页面
   常驻 + 这份设置保证，不靠「多几个槽」。
+* **`state/useUi.ts` 里的 `nativeRoute` / `extensionRoute` / `navigate` / `history` 是无消费者
+  的历史遗留**：真实路由是上面这两处（`App.tsx` 的 `pane` 与 `ExtendedMode` 的 `view`）。
+  别按那套类型接线、也别照着它写新页面 —— 会写出一份没人读的状态。
 
 代价是数据的新鲜度不再由「重新挂载」自动保证，改由那三个数据 hook 自己盯（见 §5.8）。
 
-⚠️ **E2E 的选择器要限定在 `.surface-native` 里**：两面都在 DOM 里，而扩展面里也有一个用
-同一套 class 的侧栏。`scripts/e2e/lib/dom.mjs` 的 `vis()` 已经同时过滤 `[data-hidden="true"]`
-与 `[inert]` 子树 —— 不限定的话会拿原生面那个侧栏的中心去量扩展面的图标，得到一个恒定的
+⚠️ **E2E 的可见性过滤是全局的**：两面都在 DOM 里，而扩展面里也有一个用同一套 class 的侧栏。
+`scripts/e2e/lib/dom.mjs` 的 `vis()` 同时排除 `[data-hidden="true"]` 与 `[inert]` 子树 ——
+不经过它直接 `querySelectorAll` 就会拿原生面那个侧栏的中心去量扩展面的图标，得到一个恒定的
 几十 px（断言「红了」，其实什么都没测到）。
 
-⚠️ **同一个理由，页面槽常驻之后 `drive.mjs` 的选择器一律走 `vis()`**（助手区那个包装）：
-它把范围收回「不在 `[data-hidden]` 子树里」的那一份。直接用 `document.querySelectorAll`
-会把藏在别的页里的 `.song-row` / `.card` / `.chip` 一起数进来 —— 计数翻倍，而断言看着还
-"挺像那么回事"。
+⚠️ **同一个理由，页面槽常驻之后巡检的选择器一律走注入的 `window.__t` 助手**（内部是
+`lib/dom.mjs` 的 `vis()`）：它把范围收回「不在 `[data-hidden]` 子树里」的那一份。
+直接用 `document.querySelectorAll` 会把藏在别的页里的 `.song-row` / `.card` / `.chip`
+一起数进来 —— 计数翻倍，而断言看着还"挺像那么回事"。
 
 扩展面里**没有播放条**（宿主播放不会因此中断：音频是模块级对象、不挂在 DOM 上，见
 `state/usePlayer` 的 `audio`），此时控制播放只能靠媒体键 / 托盘 / MPRIS。
 
 **看播放器还有另外两个姿势**，都不属于 `surface`，也别往路由里塞（路由是"去哪一页"，
-它们只是换个姿势看同一个播放器 —— 混进历史会让 Alt+← 退回到"收起满窗播放"这种中间态）：
+它们只是换个姿势看同一个播放器 —— 混进历史会让「返回上一页」退回到"收起满窗播放"这种中间态）：
 
 * **满窗播放**（`useUi.fullPlayer`，`components/BigScreen.tsx`）：底栏那颗封面点一下，
   标题栏以下整块换成大封面 + 歌曲信息 + 歌词 + 控制条，收起钮 / Esc 出去。
@@ -374,7 +375,9 @@ src/
    `loadSource` 时换了个地址，读到的每一份列表都已改写回中继地址。视频与**外链** HLS 一律
    走它；后端自己的 `/songs/{id}/play…` 直连（那份响应本来就带放行头）。
    **视频（`is_video`）不是第二条管线**：那颗媒体元素本身就是 `<video>`，视频只决定
-   「要不要把画面摆到界面上」（满窗播放器里由 `components/VideoStage` 挪进去），
+   「要不要把画面摆到界面上」（满窗播放时把元素挪进 `.video-stage`，收起时由
+   `parkMediaElement()` 挪回离屏容器 —— ⚠️ 渲染层重建后 `mediaElement()` /
+   `parkMediaElement()` 还没有组件消费，视频出画尚未接线，见 §8.24），
    URL 上只多一个 `media=video`（见 §8.24）。
 4. **媒体地址带 `access_token` 查询参数**（`lib/url.ts`）：封面/音频是交给 `img` / `audio` 直接请求的，
    走不了带 `Authorization` 头的 fetch 封装。
@@ -384,16 +387,16 @@ src/
 7. **曲库数据的各处副本靠一个「版本号」收敛**（`state/useLibrary`）：歌单与收藏在
    `usePlaylists` 里，曲库 / 搜索 / 歌单详情 / 文件夹 / 首页的列表则在各自 hook 的本地 state 里。
    而「扫描曲库」（含强制扫描）与「刷新元数据」是**服务端的后台任务**，客户端没有推送通道 ——
-   任务一结束就把 `useLibrary.revision` +1：页面级的列表在 hook **内部**订阅它
-   （`useAsync` / `useSongList` / `usePlaylistSongs`，所以调用方不必各自记得挂），
-   store 级的副本由 `invalidate()` 重载。守望（`watchTasks()`）进应用查一次、在跑就轮询到停，
+   任务一结束就把 `useLibrary.revision` +1：各页在自己的 effect 里盯它重取
+   （`MusicPanes` 的 `refreshServer`、列表的 `resetKey` 带上 `revision`），store 级的副本由
+   `invalidate()` 重载。守望（`watchTasks()`）进应用查一次、在跑就轮询到停，
    **不依赖设置页是否挂在界面上**（刷新元数据动辄几分钟，用户多半已经走了）。
-8. **切换页面时自动刷新，但只在数据真的变了才动界面**：页面槽是常驻的（见 §4 那段），
-   所以「切回来」不再有重新挂载这一次机会，重取数据的责任落到那三个数据 hook 上 ——
-   它们从 `usePageActive()` 读「我这一槽是不是看得见的那一页」，切回来时静默重取一次，
-   再用 `shared/data.ts` 的 `sameData` 与手头这份比：**一样就一个字都不改**（不显示加载态、
-   不重设列表、不动滚动位置），不一样才更新（退回第一页 —— 与手动点「刷新」同一条路径）。
-   不活跃的页面连请求都不发；手动刷新、筛选条件变化、`revision` 变化照旧走「明着加载」。
+   8. **切换页面时自动刷新，但只在数据真的变了才动界面**：页面槽是常驻的（见 §4 那段），
+   所以「切回来」不再有重新挂载这一次机会 —— 重取由 `lib/stale.ts` 的 `useStaleReload`
+   按 TTL 触发（页面必须处在可见的那一槽才真的发请求），到货后用 `shared/data.ts` 的
+   `sameData` 与手头这份比：**一样就一个字都不改**（不显示加载态、不重设列表、不动滚动位置），
+   不一样才更新（退回第一页 —— 与手动点「刷新」同一条路径）。
+   手动刷新、筛选条件变化、`revision` 变化照旧走「明着加载」。
 
 ---
 
@@ -443,7 +446,7 @@ src/
 产物落在 `.e2e/`（已 gitignore）：`shots/`（每步一张）、`failures/`（失败现场）、
 `report/summary.md` + `report/junit.xml`、`app.log` / `mock.log`。
 
-一次巡检 **10 个场景 98 步**，覆盖：外壳与启动 / 曲库（分页到底、类型与分面筛选、文件夹逐级进入、
+一次巡检 **10 个场景**，覆盖：外壳与启动 / 曲库（分页到底、类型与分面筛选、文件夹逐级进入、
 服务器 / 电台 / 本地来回切）/ 歌单 / 最近 / 收藏 / 搜索（含空态）/ 多选与右键菜单 /
 播放（队列与满窗歌词、迷你形态）/ 设置八个分区与两个更新弹窗 / 扩展面（管理、商店、订阅源、
 扩展页 webview）/ 退出登录与重新登录。判定标准、锚点契约与排障手册见
@@ -458,7 +461,7 @@ src/
 | 产物 | 用途 |
 |---|---|
 | `docs/screenshots/*.png` | 主要界面单张图（1440 宽折到 1080），嵌进 README |
-| `docs/e2e-walkthrough.png` | 全部 98 个状态的覆盖图，一格一步带步骤名 —— 用于一屏扫出「哪一格是空的」 |
+| `docs/e2e-walkthrough.png` | 全部巡检状态的覆盖图，一格一步带步骤名 —— 用于一屏扫出「哪一格是空的」 |
 
 截图一律是**浅色主题**：`fixtures/config.json` 里把 `theme` 写成了 `light`（`system` 在无桌面
 偏好的 Xvfb 里本来也解析成浅色，写死只是为了避免随环境漂）。断言与主题无关，想换深色改这一项。
@@ -685,7 +688,7 @@ Wayland 下缺的永远是宿主上那份 `.desktop`。
 | 用在哪 | `icon` 字段的形态 | 拼法 |
 |---|---|---|
 | 已装插件（侧栏 / 下拉 / 管理页） | `static/` 下的**裸文件名** | `/api/v1/jsplugin/{entryPath}/static/{icon}`（该路由**无需认证**，别拼 token） |
-| 商店条目（`PluginStore` 的 `StoreIcon`） | **`/api/v1/proxy?url=<encoded>`**（服务端替我们从源站取回来，顺手套了 GitHub 代理） | 走 `lib/url.ts` 的 `buildResourceUrl`：拼 `baseUrl` + `access_token` |
+| 商店条目（`ExtensionsStore`，图标经 `ui/ExtIcon`） | **`/api/v1/proxy?url=<encoded>`**（服务端替我们从源站取回来，顺手套了 GitHub 代理） | 走 `lib/url.ts` 的 `buildResourceUrl`：拼 `baseUrl` + `access_token` |
 
 商店那条**不是** http(s) 开头的，`/api/v1/proxy` 也需要 token（见 middleware/auth.go 的
 query 回退分支）—— 按「像不像外链」判断会让整店退成首字母兜底图。上游 Flutter 端在同一处
@@ -699,9 +702,9 @@ query 回退分支）—— 按「像不像外链」判断会让整店退成首�
 `registry_url`）时后端**不会**去读它存的那份配置，私有源的 token 必须由调用方一起带上 ——
 漏了只会得到一句「拉取注册表失败」，完全看不出是缺 token。
 
-**「GitHub 发现」是来源下拉里的第三类东西**（`PluginStore` 的 `GITHUB_DISCOVERY`）：它**不是**
-订阅源 —— 不进 `sources`、不发给 `/jsplugins/registry/*`。选中它之后这一页改由
-`hooks/useGithubDiscovery` 供数。四条容易做错的：
+**「GitHub 发现」是来源下拉里的第三类东西**（`ExtensionsStore` 的 `GITHUB_DISCOVERY_NAME`）：它
+**不是**订阅源 —— 不进 `sources`、不发给 `/jsplugins/registry/*`。选中它之后这一页改由
+`state/useGithubDiscovery` 供数。四条容易做错的：
 
 * **搜索是跨来源的，而且在发现那一侧要搜两遍**。搜索框只有一颗，但一份结果来自两处：
   订阅源那一半由后端按 `search:` 过滤，GitHub 那一半由 `useGithubDiscovery` 出。于是
@@ -857,23 +860,26 @@ Linux 的文件关联把路径追加在 argv 里）、macOS 的 `open-file` 事�
   ★ **它是默认形态**（初值 true）：没会话就直接进主界面，登录页**只是一个目的地** ——
   侧栏那颗「连接服务器」、设置里的「切换账号」、退出登录，以及「存着的凭据已失效」
   （`bootstrap` 里那两条，唯一一处会主动把人推到登录页的启动路径）。出口是登录页左上角那颗
-  返回（`closeLogin`）。于是「这一帧显示什么」只有一处判断（`App.tsx` 的 `screen`）：
-  `booting → 占位 / authenticated → 主界面 / guest → 主界面 / 否则 → 登录页`。
-  `booting` 必须单独一档且排最前，否则有会话的人会先闪半秒免登录的主界面。
-  ★ 没会话时**默认落点是「本地文件」那一页**（`App` 的启动编排里 `setNativeRoute({name:'local'})`，
-  不走 `navigate`：那不是用户走的一步，进历史会让 Alt+← 退回一页读不了数据的首页）。
-  **主界面要等编排走完才挂**（`App` 的 `booted`）：落点与会话分属两份 store、各走各的调度，
-  落了点才挂的活必须与它同一步 —— 否则中间会实打实挂出一帧默认路由（首页）的主界面，
-  而首页 / 歌单 / 收藏 / 搜索在没有会话时读不了任何数据（`requireClient()` 同步抛，
-  抛在 effect 里会掀掉整棵组件树，表现是整个窗口一片空白）。这一条是踩过的。
+  返回（`closeLogin`）。于是「这一帧显示什么」只有一处判断：`App.tsx` 的
+  `showLogin = status === 'unauthenticated' && !guest` —— `booting` 不算未登录，启动过程中
+  不会闪一下登录页。
+  ★ 没会话时**默认落点是曲库的「本地」那一份**：`App` 在 `booting` 结束后把 `pane` 从 home
+  改成 library（已登录的人不受影响），`LibraryPane` 见 `authed` 为假就把来源切成 local
+  （`MusicPanes.tsx` 的 `setSrc(authed ? 'server' : 'local')`）。这不是用户走的一步，不进
+  历史，所以「返回上一页」不会退到这里。
+  **恢复队列要等两份 store 都就位**（`App` 的 `bootedRef`）：status 还在 booting 时 client
+  必为 null，恢复会静默早退（冷启动「上次队列」丢失就是这么来的）。而首页 / 歌单 / 收藏 /
+  搜索在没有会话时读不了任何数据（`requireClient()` 同步抛，抛在 effect 里会掀掉整棵组件树，
+  表现是整个窗口一片空白），免登录时别把这几页挂上去。这一条是踩过的。
   ★ 登录页的「已保存的登录」判据是**本机还有没有那台服务器的凭据**，不是 `servers` 里有没有它：
   退出登录只抹凭据、**服务器条目留着**（地址与备注名有用，表单就预填着它）—— 只认 `servers` 的话，
   刚退出的那台会继续挂在那块「点一条就用本机凭据直接进入」下面，点下去却进不去。判据取自
   `servers.accounts()` 的**键集**（见 main/store.ts 的 listAccounts），别改回「只收有账号名的」。
-  **播放本身从不问登录状态**：本地文件读磁盘，只有曲库那几页要会话；免登录时侧栏与标题栏下拉
-  只留「曲库 + 设置」，而且曲库那颗钮的落点是**本地**那一份（页头那颗「本地 / 电台 / 服务器」
-  切换在免登录时不摆出来，见 components/LibraryHeader）—— 其余每一项点进去都是一页「尚未登录」，
-  摆着不如不摆。命令面板与工具栏搜索也一并收起来。
+  **播放本身从不问登录状态**：本地文件读磁盘，只有曲库那几页要会话；免登录时侧栏只留
+  「曲库 + 最近播放」加一颗「连接服务器」（设置走顶栏齿轮），标题栏下拉与工具栏搜索一并收掉，
+  曲库那颗钮的落点是**本地**那一份（页头那颗「本地 / 电台 / 服务器」切换在免登录时不摆出来，
+  见 `MusicPanes.tsx` 的 `LibraryPane` 与 `Sidebar.tsx`）—— 其余每一项点进去都是一页
+  「尚未登录」，摆着不如不摆。
 * **本地文件的 id 是路径散列取负**（`localSongId`）：服务端 id 全是正整数，负数永远撞不上
   （撞上的后果是收藏 / 播放上报落到曲库里另一首歌头上）。所有要走服务端的动作都得让开：
   播放上报与「最近播放」、歌词、多音轨探测、元数据补齐（`song-metadata` 会请服务端跑一次
@@ -1155,7 +1161,7 @@ NSIS 是静默重跑安装器，任何一步半路失败，用户手上就剩一
    （它是 `-vn` 的）：观众点开的就是画面，悄悄换成音频比报错更糟。解不开就按换源重试、
    试满如实报错 —— 原版也没有这条回退分支（Web HLS 主控模式失败时音画一起没）。
 
-渲染面只有一处：**满窗播放**（`components/BigScreen.tsx`）。底栏、队列、迷你形态都仍显示封面 ——
+渲染面只有一处：**满窗播放**。底栏、队列、迷你形态都仍显示封面 ——
 原版桌面同样只在播放器路由里出画。视频时整块「左封面右歌词」被画面替换，**没有**
 「视频 ↔ 歌词/封面」的切换，歌词只剩叠加字幕 —— 满窗播放自己渲染（`lyricLines`，逐字进度来自
 `@shared/lyric` 的 `findWordProgress`，滚动定位在 `lib/lyric-scrub`），与歌词窗
@@ -1164,6 +1170,10 @@ NSIS 是静默重跑安装器，任何一步半路失败，用户手上就剩一
 行数算出来，与滚动列表不是一回事）。
 `is_video` 为真但流里没有视频轨时就是一块黑底 —— 原版
 全屏视频界面的 fallback 也是纯黑，刻意的。
+
+⚠️ **迁移现状（2026-11-30 核对）**：`mediaElement()` / `parkMediaElement()` 与 `.video-stage`
+目前**没有组件消费** —— 渲染层重建后出画这一段还没接回，视频会正常出声但画面上不来。补的时候
+按上面四条来，别另起 `<video>`、别 `remove()`。
 
 ### 8.25 HLS 中继（`songloft-hls://`）：源站不给 CORS 时由主进程代取
 
@@ -1209,7 +1219,7 @@ NSIS 是静默重跑安装器，任何一步半路失败，用户手上就剩一
 * 不要给「播放失败」弹 toast：错误要说在播放条那一行（见 8.15），成片失效时 toast 会堆满一屏。
 * 不要靠换码率 / 关音量归一化来「换源」：那是换读取方式，换不了源；重新向后端要地址才是（见 8.15）。
 * 不要在 DOM 元素上写 `title=` 当提示：那是浏览器自带的黑框，配色不跟主题、出现时机也不受控。
-  一律写 `data-tip="…"`，由 `components/Tooltip.tsx` 的全局浮层统一显示（图标按钮仍要留
+  一律写 `data-tip="…"`，由 `components/ui/Tooltip.tsx` 的全局浮层统一显示（图标按钮仍要留
   `aria-label`，浮层是 `aria-hidden` 的，不承担可访问名）。浮层跟着指针走（起在指针右下方，
   放不下就翻到另一侧，四边再夹进视口），通常**不要**按元素挑方位。唯一例外是贴着窗口底边的
   `locate-current-btn`：它默认会落到播放条上，所以用 `data-tip-place="top-left"` 强制翻到
@@ -1230,7 +1240,7 @@ NSIS 是静默重跑安装器，任何一步半路失败，用户手上就剩一
 * 不要让「未登录」挡住播放：曲库那几页需要会话，播放与本地文件不需要（见 8.16）。也不要给
   免登录再往 `AuthStatus` 里加一档 —— 它是与 status 正交的一位。
 * 不要把没会话的人丢进「首页」那类页面：它们全都读后端，`requireClient()` 是同步抛的，
-  抛在 `useAsync` 的 effect 里会掀掉整棵组件树（见 8.16）。没会话的落点是「本地文件」。
+  抛在 effect 里会掀掉整棵组件树（见 8.16）。没会话的落点是曲库的「本地」那一份。
 * 不要只靠 `onPending` 推来接手本地文件：那条通知可能早于渲染层就绪，文件会静默丢掉
   （见 8.16 的「排队 + 来取」）。
 * 不要把「送给播放器的那点东西」绕去别的窗口：本地文件的摇铃与托盘 / 媒体键命令都直接送
@@ -1246,8 +1256,8 @@ NSIS 是静默重跑安装器，任何一步半路失败，用户手上就剩一
 ## 10. 与上游的能力差异
 
 已对齐：曲库浏览（类型 / 分面 / 排序 / 无限滚动）、歌单增删改与拖拽重排、收藏、最近播放、
-文件夹浏览、逐字歌词与点击跳转、播放队列、命令面板、扫描与重复检测、设置项、
-含视频的电台 / 歌曲（满窗出画 + 歌词字幕，见 §8.24）。
+文件夹浏览、逐字歌词与点击跳转、桌面歌词窗、手动搜索歌词、播放队列、DLNA 投送、
+扫描与重复检测、设置项、含视频的电台 / 歌曲（满窗出画 + 歌词字幕，见 §8.24）。
 
 **视频的硬差异只剩解码器**：上游是 libmpv（什么容器都吃），这里只有 Chromium 那一套 ——
 H.264/AAC 的 mp4、webm、HLS 都没问题，mkv/avi/rmvb 与 HEVC 大概率放不出画面
@@ -1279,6 +1289,19 @@ H.264/AAC 的 mp4、webm、HLS 都没问题，mkv/avi/rmvb 与 HEVC 大概率放
 插件，其余的按 skipped 计。插件的**页面本身**仍由服务端提供（渲染在 webview 里），所以上游那些
 插件自带的 UI 一行都不用重写。
 
-未实现（换栈后需重做）：均衡器、无缝播放 / 淡入淡出、桌面歌词、
+未实现（换栈后需重做）：均衡器、无缝播放 / 淡入淡出、
 「缓存到本机」（把单曲下载到设备本地离线播放 —— 设置页里那份「本地缓存」是**另一回事**，
-它清的是 Chromium 会话缓存）。详见 README 的「与上游 Flutter 版的差异」一节。
+它清的是 Chromium 会话缓存）。桌面歌词窗已经实现（§8.17 与 §8.23）。完整的差异表只维护
+一份，见 README 的「与上游 Flutter 版的差异」一节。
+
+---
+
+## 11. 相关文档
+
+| 文档 | 什么时候看 |
+|---|---|
+| [`README.md`](README.md) | 这是什么、有哪些功能、装哪个包、与上游的差异 |
+| [`docs/development.md`](docs/development.md) | 人的开发指南：环境、命令、架构与安全模型的结论 |
+| [`docs/e2e.md`](docs/e2e.md) | 巡检的判定标准、锚点契约、排障手册（改界面 / 加步骤前必读） |
+| [`docs/styling.md`](docs/styling.md) | 样式令牌表、四层分工、`lint:class` 护栏（改界面前必读） |
+| [`docs/electron-migration-evaluation.md`](docs/electron-migration-evaluation.md) | 换栈评估报告：历史决策依据，不随版本更新 |
