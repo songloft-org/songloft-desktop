@@ -352,10 +352,15 @@ const TRANSCODE_QUALITY_OPTS: SelectOption<string>[] = [
   { value: '128', label: '128 kbps' }
 ]
 const LOSSY_FORMATS = new Set(['mp3', 'm4a', 'ogg'])
+/*
+ * 顺序不跟着原版改（原版是 关闭 / 仅检查 / 自动下载）：`uiSettings.updateMode` 是**数字索引**
+ * 持久化的（见 useSettingsPane 的 UPDATE_MODES），换序会让用户已存的档位语义翻转。
+ * 差别只靠 desc 说清。
+ */
 const UPDATE_MODE_OPTS = [
-  { value: 0, label: '仅检查更新' },
-  { value: 1, label: '关闭更新' },
-  { value: 2, label: '自动下载更新' }
+  { value: 0, label: '仅检查更新', desc: '启动时查一次，有新版本才提示' },
+  { value: 1, label: '关闭更新', desc: '启动时不检查客户端更新，也不自动下载' },
+  { value: 2, label: '自动下载更新', desc: '检查到新版本后自动把安装包下到本机' }
 ] as const satisfies readonly SelectOption[]
 const LOG_LEVEL_OPTS = [
   { value: 0, label: '警告' },
@@ -657,7 +662,10 @@ function ClientUpdateModal({
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose()
+      if (e.key !== 'Escape') return
+      // 与其它全局 Esc（大屏 / 队列浮层）解耦：这一下只属于本弹窗
+      e.stopPropagation()
+      onClose()
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
@@ -677,7 +685,13 @@ function ClientUpdateModal({
   const installer = file !== null && isInstallerFile(downloadedName)
 
   return (
-    <div className="set-mask open">
+    <div
+      className="set-mask open"
+      /* 点遮罩关闭：判定挂在遮罩自己身上，点到面板里的不会冒到这里 */
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose()
+      }}
+    >
       <div
         className="set-dlg"
         role="dialog"
@@ -901,7 +915,10 @@ function UpgradeModal({ onClose }: { onClose: () => void }) {
   // Esc 也能关（升级在服务端后台跑，关掉不会中断它）
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose()
+      if (e.key !== 'Escape') return
+      // 与其它全局 Esc（大屏 / 队列浮层）解耦：这一下只属于本弹窗
+      e.stopPropagation()
+      onClose()
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
@@ -994,7 +1011,14 @@ function UpgradeModal({ onClose }: { onClose: () => void }) {
   const percent = progress ? Math.min(100, Math.max(0, progress.progress)) : 0
 
   return (
-    <div className="set-mask open">
+    <div
+      className="set-mask open"
+      /* 点遮罩关闭，但升级进行中（busy）不行 —— 别让误触把人甩出唯一的进度入口 */
+      onClick={(e) => {
+        if (busy) return
+        if (e.target === e.currentTarget) onClose()
+      }}
+    >
       <div
         className="set-dlg"
         role="dialog"
@@ -3373,20 +3397,29 @@ export function SettingsPane({
                 <div className="sec-head">
                   <h5>版本与更新</h5>
                 </div>
-                <Row title="服务器版本" sub="后端服务的版本与更新提示，升级方式随版本说明给出">
-                  <div className="sr-ctl">
-                    <span className="sr-val">
-                      {backendVersion ? formatVersion(backendVersion) : '—'}
-                    </span>
-                    <button className="btn-soft sm" onClick={openServerUpgrade}>
-                      检查更新
-                    </button>
-                  </div>
-                </Row>
-                <Row title="客户端版本" sub="桌面端版本与更新状态">
+                {/* 免登录时整行不摆（不是灰掉）：没有服务端可升级，而它下面每一次请求都要会话 */}
+                {loggedIn ? (
+                  <Row
+                    title="服务器版本"
+                    sub="检查服务端有没有新版本；Docker 部署可以直接在线升级，也可以上传本地的二进制文件"
+                  >
+                    <div className="sr-ctl">
+                      <span className="sr-val">
+                        {backendVersion ? formatVersion(backendVersion) : '—'}
+                      </span>
+                      <button className="lib-primary sm" onClick={openServerUpgrade}>
+                        检查更新
+                      </button>
+                    </div>
+                  </Row>
+                ) : null}
+                <Row
+                  title="客户端版本"
+                  sub="从 GitHub Releases 分发；下载后可立即更新，下次启动也会提示安装"
+                >
                   <div className="sr-ctl">
                     <span className="sr-val">{appInfo ? formatVersion(appInfo.version) : '—'}</span>
-                    <button className="btn-soft sm" onClick={() => setClientUpdateOpen(true)}>
+                    <button className="lib-primary sm" onClick={() => setClientUpdateOpen(true)}>
                       检查更新
                     </button>
                   </div>
