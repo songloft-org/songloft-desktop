@@ -24,6 +24,7 @@ import {
   localSongId,
   mergeOnlineMeta,
   normalizeTag,
+  itunesCountryChain,
   pickItunesCandidate,
   pickLyricsRecord,
   queryForMeta,
@@ -310,6 +311,31 @@ describe('在线结果筛选与合并', () => {
     ]
     expect(pickItunesCandidate(results, query)).toBe(results[1])
     expect(pickItunesCandidate([{ trackName: '晴天', artistName: '别人' }], query)).toBeNull()
+  })
+
+  it('iTunes 候选跨简繁匹配（港台区繁体元数据 ↔ 简体查询）', () => {
+    const query = { title: '挥着翅膀的女孩', artist: '容祖儿', album: null, duration: null }
+    const results = [
+      { trackName: '揮著翅膀的女孩', artistName: '容祖兒' },
+      { trackName: '晴天', artistName: '周杰倫' }
+    ]
+    expect(pickItunesCandidate(results, query)).toBe(results[0])
+    // 简繁折算不改变西文与汉字混排的行为
+    expect(
+      pickItunesCandidate([{ trackName: 'Bones', artistName: 'Imagine Dragons' }], query)
+    ).toBeNull()
+  })
+
+  it('含汉字的查询降级到港台区，纯西文维持美区默认', () => {
+    expect(
+      itunesCountryChain({ title: '挥着翅膀的女孩', artist: '容祖儿', album: null, duration: null })
+    ).toEqual(['TW', 'HK', 'CN'])
+    expect(
+      itunesCountryChain({ title: '晴天', artist: null, album: null, duration: null })
+    ).toEqual(['TW', 'HK', 'CN'])
+    expect(
+      itunesCountryChain({ title: 'Bones', artist: 'Imagine Dragons', album: null, duration: null })
+    ).toEqual([''])
   })
 
   it('歌词候选优先同步歌词，其次纯文本', () => {

@@ -20,6 +20,7 @@ import { parseFile, type IAudioMetadata, type ILyricsTag } from 'music-metadata'
 import {
   isAudioFile,
   isMissingTag,
+  itunesCountryChain,
   mergeOnlineMeta,
   pickItunesCandidate,
   pickLyricsRecord,
@@ -123,18 +124,24 @@ async function getJson<T>(
 
 async function fetchItunes(query: MetaQuery): Promise<OnlineMeta> {
   const term = [query.title, query.artist].filter(Boolean).join(' ')
-  const url = `https://itunes.apple.com/search?media=music&entity=song&limit=5&term=${encodeURIComponent(term)}`
-  const payload = await getJson<{ results?: ItunesTrack[] }>(url)
-  const chosen = pickItunesCandidate(payload?.results ?? [], query)
-  if (!chosen) return { title: null, artist: null, album: null, artworkUrl: null, lyrics: null }
-  const art = chosen.artworkUrl100?.replace('100x100bb', '600x600bb') ?? null
-  return {
-    title: chosen.trackName ?? null,
-    artist: chosen.artistName ?? null,
-    album: chosen.collectionName ?? null,
-    artworkUrl: art && /^https:\/\//i.test(art) ? art : null,
-    lyrics: null
+  // 含汉字 → 港台区（繁体中文元数据）逐区降级；纯西文 → 美区默认（链里空串 = 不带 country）
+  for (const country of itunesCountryChain(query)) {
+    const suffix = country ? `&country=${country}` : ''
+    const url = `https://itunes.apple.com/search?media=music&entity=song&limit=5${suffix}&term=${encodeURIComponent(term)}`
+    const payload = await getJson<{ results?: ItunesTrack[] }>(url)
+    const chosen = pickItunesCandidate(payload?.results ?? [], query)
+    // 这一区没有认得出的候选 → 降到下一区（CN 区常回 0，链尾兜底）
+    if (!chosen) continue
+    const art = chosen.artworkUrl100?.replace('100x100bb', '600x600bb') ?? null
+    return {
+      title: chosen.trackName ?? null,
+      artist: chosen.artistName ?? null,
+      album: chosen.collectionName ?? null,
+      artworkUrl: art && /^https:\/\//i.test(art) ? art : null,
+      lyrics: null
+    }
   }
+  return { title: null, artist: null, album: null, artworkUrl: null, lyrics: null }
 }
 
 async function fetchLyrics(query: MetaQuery): Promise<OnlineMeta> {

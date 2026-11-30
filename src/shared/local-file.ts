@@ -17,6 +17,7 @@
  *   而系统里那份文件关联已经被我们抢走了。
  */
 
+import { foldScript } from './s2t'
 import type { Song } from './types'
 
 /** 本地文件的播放协议（主进程在 ready 之前注册为特权协议，见 main/media-protocol.ts） */
@@ -243,17 +244,35 @@ export function queryForMeta(meta: LocalMeta | null, fallbackTitle: string): Met
   return { title, artist, album, duration: meta?.duration ?? null }
 }
 
+/**
+ * iTunes 查询的地区降级链。
+ *
+ * 实测（2026-11）：CN 区的 Search API 对华语歌**一律回 0**（连周杰伦 / 王心凌都搜不到），
+ * 而美区默认对内地歌返回**拼音/罗马化**（'Jie Mao Wan Wan'）和英文艺名（'Joey Yung'）——
+ * 精确匹配必失败。真正带中文元数据的是港台区（繁体），所以含汉字的查询按
+ * TW → HK → CN 降级（CN 兜底在链尾，成本一个请求）；纯西文查询维持美区默认。
+ */
+export function itunesCountryChain(query: MetaQuery): readonly string[] {
+  const text = `${query.title}${query.artist ?? ''}`
+  return /[\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff]/.test(text) ? ['TW', 'HK', 'CN'] : ['']
+}
+
 /** iTunes 候选：标题或艺人对不上就丢，避免把同名曲补成另一首 */
 export function pickItunesCandidate<T extends { trackName?: string; artistName?: string }>(
   results: readonly T[],
   query: MetaQuery
 ): T | null {
-  const wantedTitle = normalizeTag(query.title)
-  const wantedArtist = normalizeTag(query.artist)
+  /*
+   * 两边都先做**简繁折算**再比：港台区曲库的元数据是繁体（揮著翅膀的女孩 / 容祖兒），
+   * 简体查询不做折算永远精确匹配不上 —— 这正是那批「明明 iTunes 有图却补不到封面」的歌。
+   */
+  const wantedTitle = foldScript(normalizeTag(query.title))
+  const wantedArtist = foldScript(normalizeTag(query.artist))
   let loose: T | null = null
   for (const item of results) {
-    const titleMatch = normalizeTag(item.trackName) === wantedTitle
-    const artistMatch = Boolean(wantedArtist) && normalizeTag(item.artistName) === wantedArtist
+    const titleMatch = foldScript(normalizeTag(item.trackName)) === wantedTitle
+    const artistMatch =
+      Boolean(wantedArtist) && foldScript(normalizeTag(item.artistName)) === wantedArtist
     if (titleMatch && artistMatch) return item
     if (!loose && (titleMatch || artistMatch)) loose = item
   }
