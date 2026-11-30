@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { MouseEvent } from 'react'
 import type { PlaybackContext, SongSortField, Song as ServerSong } from '@shared/types'
+import { songFromLocalFile } from '@shared/local-file'
 import type { Song } from '@/lib/data'
 import type { RadioRow } from '@/lib/dataset'
 import { radioToRow, songToRow } from '@/lib/song-row'
@@ -2789,10 +2790,13 @@ export function RecentPane({ active = true }: { active?: boolean }) {
   const { view, choose: chooseView } = usePaneView('recent')
   // current 要传给 LibraryList（♫ 标记落在点过的那行）；"h0" 是 mock 时代的死值残留
   const { current, select } = useSelection()
-  // ── 真数据源：本机偏好 recentSongIds（播放成功时写，上限 200）→ 按 id 反查 ──
+  // ── 真数据源：登录后 recentSongIds 按 id 反查；免登录读 recentLocalPaths 重建本地 Song ──
   const auth = useAuth()
-  const client = auth.status === 'authenticated' ? auth.client : null
+  const authed = auth.status === 'authenticated'
+  const client = authed ? auth.client : null
   const recentIds = useSettings((s) => s.settings.recentSongIds)
+  const localPaths = useSettings((s) => s.settings.recentLocalPaths)
+  const recordCount = authed ? recentIds.length : localPaths.length
   const favoriteIds = usePlaylists((s) => s.favoriteIds)
   // 存**原始 Song**（播放/入队要歌本身），显示行在下面派生
   const [recRaw, setRecRaw] = useState<ServerSong[]>([])
@@ -2803,10 +2807,17 @@ export function RecentPane({ active = true }: { active?: boolean }) {
 
   const notify = (msg: string) => pushToast(msg)
 
-  // idsKey（逗号串）而不是 recentIds 数组：后者每次渲染都是新的，当依赖会无限重取
-  const idsKey = recentIds.join(',')
+  // idsKey（逗号串）而不是记录数组：后者每次渲染都是新的，当依赖会无限重取
+  const idsKey = authed ? recentIds.join(',') : localPaths.join(',')
   const recentReqRef = useRef(0)
   const loadRecent = useCallback(() => {
+    if (!authed) {
+      // 免登录：路径 → Song 全程本机内存，不发任何请求
+      setRecRaw(useSettings.getState().settings.recentLocalPaths.map(songFromLocalFile))
+      setLoadingRec(false)
+      markFresh('recent:songs')
+      return
+    }
     if (!client || !recentIds.length) {
       setRecRaw([])
       setLoadingRec(false)
@@ -2832,7 +2843,7 @@ export function RecentPane({ active = true }: { active?: boolean }) {
       }
     )
     // eslint-disable-next-line react-hooks/exhaustive-deps -- 语义就是「可见 id 集合变了才重拉」
-  }, [idsKey, client])
+  }, [idsKey, client, authed])
   useEffect(() => {
     loadRecent()
   }, [loadRecent])
@@ -2886,6 +2897,14 @@ export function RecentPane({ active = true }: { active?: boolean }) {
   }
   // 从最近播放移除 = 从本机偏好里去掉这条记录（真删，列表随后自动重取）
   const removeRecent = (id: string) => {
+    if (!authed) {
+      const path = recRaw.find((s) => String(s.id) === id)?.file_path
+      if (!path) return
+      const next = useSettings.getState().settings.recentLocalPaths.filter((p) => p !== path)
+      void useSettings.getState().patch({ recentLocalPaths: next })
+      notify('已从最近播放移除')
+      return
+    }
     const remove = new Set([Number(id)])
     void useSettings.getState().patch({
       recentSongIds: recentIds.filter((x) => !remove.has(x))
@@ -2929,11 +2948,11 @@ export function RecentPane({ active = true }: { active?: boolean }) {
     }
   }
   const clearRecent = () => {
-    if (!recentIds.length) {
+    if (!recordCount) {
       notify('最近播放已经是空的')
       return
     }
-    void useSettings.getState().patch({ recentSongIds: [] })
+    void useSettings.getState().patch(authed ? { recentSongIds: [] } : { recentLocalPaths: [] })
     notify('已清空最近播放记录 · 只删本机记录，收藏还在')
   }
   return (
@@ -2947,7 +2966,7 @@ export function RecentPane({ active = true }: { active?: boolean }) {
                 ? '正在读取…'
                 : empty
                   ? '还没有记录'
-                  : '已加载 ' + inf.loaded + ' / ' + recentIds.length + ' 首'}{' '}
+                  : '已加载 ' + inf.loaded + ' / ' + recordCount + ' 首'}{' '}
               · 记录只留在本机
             </div>
           </div>
@@ -2983,7 +3002,7 @@ export function RecentPane({ active = true }: { active?: boolean }) {
             <div className="lib-empty [&_.icon]:h-7 [&_.icon]:opacity-42 [&_.icon]:w-7 [&_b]:text-ink-2 [&_b]:text-body [&_b]:font-semibold [&_span]:text-ink-3 [&_span]:text-label items-center text-ink-3 flex flex-1 flex-col gap-[7px] justify-center">
               <Icon name="i-clock" />
               <b>还没有播放记录</b>
-              <span>听过的歌会自动出现在这里，只保留最近 7 天</span>
+              <span>听过的歌会自动出现在这里，最多保留 200 首</span>
             </div>
           ) : (
             <>
@@ -2994,7 +3013,7 @@ export function RecentPane({ active = true }: { active?: boolean }) {
                 current={current}
                 selected={null}
                 withTime
-                withSrc
+                withSrc={authed}
                 withAct
                 favs={favs}
                 moreId={menu?.id}
@@ -3006,7 +3025,7 @@ export function RecentPane({ active = true }: { active?: boolean }) {
                 }
                 onSelect={select}
                 onPlay={playRecentRow}
-                onFav={toggleFav}
+                onFav={authed ? toggleFav : undefined}
                 onMore={openMenu}
               />
             </>
@@ -3038,46 +3057,50 @@ export function RecentPane({ active = true }: { active?: boolean }) {
             <Icon name="i-queue" />
             <span>加入播放队列</span>
           </button>
-          {RM_SEP}
-          <button
-            className={RMI}
-            role="menuitem"
-            data-rm="playlist"
-            onClick={() => menuAct('playlist')}
-          >
-            <Icon name="i-list-add" />
-            <span>加入歌单…</span>
-          </button>
-          <button
-            className={`${RMI}${favs.has(menuSong.id) ? ' on' : ''}`}
-            role="menuitem"
-            data-rm="fav"
-            onClick={() => menuAct('fav')}
-          >
-            <Icon name="i-heart" />
-            <span>{favs.has(menuSong.id) ? '取消收藏' : '收藏'}</span>
-          </button>
-          {menuSong.r ? (
-            <button
-              className={RMI}
-              role="menuitem"
-              data-rm="artist"
-              onClick={() => menuAct('artist')}
-            >
-              <Icon name="i-user" />
-              <span>查看歌手：{menuSong.r}</span>
-            </button>
-          ) : null}
-          {menuSong.b ? (
-            <button
-              className={RMI}
-              role="menuitem"
-              data-rm="album"
-              onClick={() => menuAct('album')}
-            >
-              <Icon name="i-disc" />
-              <span>查看专辑：{menuSong.b}</span>
-            </button>
+          {authed ? (
+            <>
+              {RM_SEP}
+              <button
+                className={RMI}
+                role="menuitem"
+                data-rm="playlist"
+                onClick={() => menuAct('playlist')}
+              >
+                <Icon name="i-list-add" />
+                <span>加入歌单…</span>
+              </button>
+              <button
+                className={`${RMI}${favs.has(menuSong.id) ? ' on' : ''}`}
+                role="menuitem"
+                data-rm="fav"
+                onClick={() => menuAct('fav')}
+              >
+                <Icon name="i-heart" />
+                <span>{favs.has(menuSong.id) ? '取消收藏' : '收藏'}</span>
+              </button>
+              {menuSong.r ? (
+                <button
+                  className={RMI}
+                  role="menuitem"
+                  data-rm="artist"
+                  onClick={() => menuAct('artist')}
+                >
+                  <Icon name="i-user" />
+                  <span>查看歌手：{menuSong.r}</span>
+                </button>
+              ) : null}
+              {menuSong.b ? (
+                <button
+                  className={RMI}
+                  role="menuitem"
+                  data-rm="album"
+                  onClick={() => menuAct('album')}
+                >
+                  <Icon name="i-disc" />
+                  <span>查看专辑：{menuSong.b}</span>
+                </button>
+              ) : null}
+            </>
           ) : null}
           {RM_SEP}
           <button
