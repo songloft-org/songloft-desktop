@@ -17,6 +17,17 @@ export const IPC = {
   settingsPatch: 'settings:patch',
   settingsReset: 'settings:reset',
 
+  /**
+   * 退出前的**落盘握手**（主进程 → 渲染层 → 主进程）。
+   *
+   * 渲染层的音量走 400ms 合并写、播放队列走 1500ms 节流，两者都可能还挂在定时器里。
+   * 用户拖完音量立刻关窗时，直接退就等于把最后一次改动丢了 —— 所以关窗前主进程先
+   * `appFlushRequest`，渲染层把挂着的写盘发出去、等主进程写完，再 `appFlushDone` 回执，
+   * 主进程才真的退（另有超时兜底，见 main/index.ts 的 requestFlushThen）。
+   */
+  appFlushRequest: 'app:flush-request',
+  appFlushDone: 'app:flush-done',
+
   // ── 凭据：token 落主进程，渲染层启动时拉一次 ──────────────────────────────
   credentialsGet: 'credentials:get',
   credentialsSet: 'credentials:set',

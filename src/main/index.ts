@@ -474,6 +474,72 @@ function collapseWindow(window: BrowserWindow): void {
 }
 
 /**
+ * 退出握手等渲染层回执的上限（ms）。
+ *
+ * ★ 必须有：渲染进程崩了 / 卡住 / 根本没有监听时，等不到回执的退出就是把窗口永远卡在
+ *   那儿 —— 一个退不掉的应用比丢一次音量糟得多。
+ */
+const FLUSH_TIMEOUT_MS = 400
+
+/** 正在等渲染层回执的那一次收尾（null = 没有在等） */
+let pendingFlush: (() => void) | null = null
+
+/** 渲染层回执到了（也由超时兜底调用）：真正的收尾动作只跑一次 */
+function finishFlush(): void {
+  const done = pendingFlush
+  pendingFlush = null
+  done?.()
+}
+
+/**
+ * 先请渲染层把挂着的写盘落地，再执行 `after`（退出 / 销毁窗口）。
+ *
+ * 为什么要这一趟：渲染层的音量走 400ms 合并写、播放队列走 1500ms 节流，两者都可能还挂在
+ * 定时器里；而窗口一销毁，在途的 invoke 就不再有保证。所以顺序反过来 —— 主进程先拦住
+ * 关闭，拿到回执（或超时）才放行。
+ *
+ * ★ 不能让渲染层在 `beforeunload` 里自己写：那条路也是异步的，窗口照样在写之前销毁。
+ * ★ `after` 只会在握手结束时被调用一次；握手失败（超时）也必须调用 —— 退出优先。
+ */
+function requestFlushThen(window: BrowserWindow, after: () => void): void {
+  // 已经在等回执（连点关闭、托盘退出与窗口关闭同时发生）：不要排第二次收尾
+  if (pendingFlush) return
+  const contents = window.isDestroyed() ? null : window.webContents
+  if (!contents || contents.isDestroyed()) {
+    after()
+    return
+  }
+  const timer = setTimeout(() => {
+    console.warn('[main] 退出前的落盘握手超时，直接放行')
+    finishFlush()
+  }, FLUSH_TIMEOUT_MS)
+  pendingFlush = () => {
+    clearTimeout(timer)
+    after()
+  }
+  try {
+    contents.send(IPC.appFlushRequest, null)
+  } catch {
+    // 帧已经没了（极窄的竞态）：照样放行，别把关闭卡住
+    finishFlush()
+  }
+}
+
+/** 退出应用：先握手落盘，再置 isQuitting 并 app.quit() */
+function requestFlushThenQuit(): void {
+  const target = mainWindow && !mainWindow.isDestroyed() ? mainWindow : null
+  if (!target) {
+    isQuitting = true
+    app.quit()
+    return
+  }
+  requestFlushThen(target, () => {
+    isQuitting = true
+    app.quit()
+  })
+}
+
+/**
  * 托盘双击的判定窗口（ms）：第二击落在这段内就按双击算。
  * GNOME 默认双击间隔 400ms（org.gnome.desktop.peripherals.mouse double-click），取同一档。
  */
@@ -540,13 +606,17 @@ function attachWindowHandlers(window: BrowserWindow): void {
   })
 
   // 关闭即最小化到托盘（默认关）：拦下 close，改成收起（hide / Wayland 下 minimize，见 collapseWindow）。
-  // ★ closeToTray 关闭（或托盘画不出来）时放行 close，但要**主动 app.quit()**：歌词窗还开着的话
+  // ★ closeToTray 关闭（或托盘画不出来）时放行 close，但要**主动退出**：歌词窗还开着的话
   //   window-all-closed 不会触发（它数的是「所有窗口」），应用就会剩一个只有歌词窗的幽灵进程。
   //   macOS 照惯例关窗不退出（点坞图标走 activate 重建窗口）。
+  // ★ 两条路都先拦下这次 close，等渲染层把挂着的写盘落完再走（见 requestFlushThen）：
+  //   窗口一销毁，在途的写入就没了 —— 症状是「拖完音量立刻关窗，下次启动音量回旧值」。
   window.on('close', (event) => {
     if (isQuitting) return
     if (!store.getSettings().closeToTray || !isTraySupported()) {
-      if (process.platform !== 'darwin') app.quit()
+      event.preventDefault()
+      if (process.platform === 'darwin') requestFlushThen(window, () => window.destroy())
+      else requestFlushThenQuit()
       return
     }
     event.preventDefault()
@@ -667,6 +737,11 @@ function registerIpcHandlers(): void {
     broadcastSettings(next, event.sender)
     return next
   })
+  /*
+   * 退出握手的回执（见 requestFlushThen）：渲染层那边是**等主进程写完**这一份设置之后
+   * 才发的，所以这里只管放行收尾，不再读参数。
+   */
+  handle(IPC.appFlushDone, () => finishFlush())
 
   // 凭据
   handle(IPC.credentialsGet, (_event, url: string) => store.getCredentials(url))
@@ -916,8 +991,8 @@ const trayDeps: TrayDeps = {
     click: () => toggleWindowVisibility()
   }),
   onQuit: () => {
-    isQuitting = true
-    app.quit()
+    // 与关窗同一条路：先把播放状态落盘再退（托盘退出同样会丢掉最后 400ms 的音量）
+    requestFlushThenQuit()
   }
 }
 
@@ -1031,8 +1106,19 @@ if (gotTheLock) {
     })
   })
 
-  app.on('before-quit', () => {
-    isQuitting = true
+  app.on('before-quit', (event) => {
+    // 已经是我们自己在收尾（握手完成后的 app.quit）：放行
+    if (isQuitting) return
+    /*
+     * 系统级退出（Cmd+Q、注销、菜单退出）也要落盘 —— 它不经过窗口的 close 事件。
+     * 没有主窗口（例如只剩歌词窗）就没有可落的会话状态，直接退。
+     */
+    if (!mainWindow || mainWindow.isDestroyed()) {
+      isQuitting = true
+      return
+    }
+    event.preventDefault()
+    requestFlushThenQuit()
   })
 
   app.on('will-quit', () => {

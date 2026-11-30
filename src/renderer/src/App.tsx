@@ -35,6 +35,7 @@ import { requireClient, useAuth } from './state/useAuth'
 import { installClientUpdateProgress, useClientUpdate } from './state/useClientUpdate'
 import { usePlaylistCreate } from './state/usePlaylistCreate'
 import {
+  flushSessionState,
   installMediaSessionHandlers,
   installNowPlayingSync,
   primeAudio,
@@ -163,6 +164,22 @@ export function App() {
    * 可能比一次 HMR 重新挂载活得更久 —— 装上就断的话进度会停在那一帧上（看着像卡死了）。
    */
   useEffect(() => installClientUpdateProgress(), [])
+
+  /*
+   * 退出前的落盘握手（契约见 shared/ipc.ts 的 appFlushRequest）：主进程先拦住关闭 / 退出，
+   * 我们把还挂在定时器里的写盘（音量 400ms、队列 1500ms）立刻发出去，**等主进程写完**
+   * 再回执 —— 不回执它就一直等着（超时兜底），回了才真的退。
+   * ★ 不依赖会话与设置是否就位：启动途中被关掉，这两件事同样该落地。
+   */
+  useEffect(
+    () =>
+      window.songloft.app.onFlushRequest(() => {
+        void flushSessionState()
+          .catch(() => undefined)
+          .then(() => window.songloft.app.flushDone())
+      }),
+    []
+  )
 
   /*
    * 上次下载好的安装包：问一次主进程「还在不在、还能不能装」。这条记录跨重启存在，

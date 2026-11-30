@@ -137,6 +137,8 @@ const bridge: SongloftBridge = {
   },
   app: {
     info: () => ipcRenderer.invoke(IPC.appInfo),
+    onFlushRequest: (handler) => subscribe<void>(IPC.appFlushRequest, () => handler()),
+    flushDone: () => ipcRenderer.invoke(IPC.appFlushDone) as Promise<void>,
     checkClientUpdate: (proxies: ClientUpdateProxies) =>
       ipcRenderer.invoke(IPC.clientUpdateCheck, proxies) as Promise<ClientUpdateCheck>,
     downloadClientUpdate: (request: ClientUpdateDownloadRequest) =>

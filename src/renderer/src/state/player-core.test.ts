@@ -119,6 +119,8 @@ function song(id: number, extra: Partial<Song> = {}): Song {
 
 let playerCore: UseBoundStore<StoreApi<PlayerState>>
 let media: MediaElementStub
+/** 退出握手要等的那一次落盘（见 player-core 的 flushSessionState） */
+let flushSessionState: () => Promise<void>
 
 /** 把挂起的微任务与零延时定时器跑完（换源、step 里的 await 都靠它落位） */
 const flush = async (): Promise<void> => {
@@ -131,6 +133,7 @@ beforeAll(async () => {
   // 全局垫片必须在 import 之前装好（见 test-media-stub.ts 的说明）
   const mod = await import('./player-core')
   playerCore = mod.playerCore
+  flushSessionState = mod.flushSessionState
   mod.primeAudio()
 })
 
@@ -146,7 +149,21 @@ beforeEach(() => {
   media.reset()
   // 模块级记账（attempt / consecutiveFailures / pendingSwitch）由 clearQueue 一并复位
   playerCore.getState().clearQueue()
-  playerCore.setState({ error: null, status: null, playing: false, buffering: false })
+  playerCore.setState({
+    error: null,
+    status: null,
+    playing: false,
+    buffering: false,
+    // 音量是模块级状态，别让上一个用例的 setVolume 漏到下一个（「音量钳在 0–1」会改成 0）
+    volume: settingsStub.volume
+  })
+  /*
+   * 模块级的落盘定时器可能在 beforeAll 那一次（primeAudio，当时用的还是真定时器）就挂上了：
+   * 不清掉的话，后面每个用例都会因为 `queueTimer !== null` 而再也不排新的写盘。
+   * flushSessionState 正好是「撤掉那颗定时器 + 立刻写一次」的入口，写完把调用记录抹掉即可。
+   */
+  void flushSessionState()
+  patchSpy.mockClear()
 })
 
 afterEach(() => {
@@ -454,5 +471,54 @@ describe('会话恢复：把一份队列摆回去', () => {
 
     expect(playerCore.getState().queue).toHaveLength(0)
     expect(playerCore.getState().currentSong()).toBeNull()
+  })
+})
+
+describe('落盘节奏', () => {
+  it('只改播放进度不写盘：队列没变就不动配置文件', async () => {
+    await playerCore.getState().playSongs([song(1), song(2)], 0, null)
+    // 起播本身会带来一次队列变化，先让它落地
+    await vi.advanceTimersByTimeAsync(1_500)
+    patchSpy.mockClear()
+
+    // timeupdate 每秒四次地改 currentTime —— 这正是原先写盘风暴的来源
+    for (let at = 1; at <= 12; at += 1) {
+      media.currentTime = at
+      media.emit('timeupdate')
+    }
+    await vi.advanceTimersByTimeAsync(10_000)
+
+    expect(patchSpy).not.toHaveBeenCalled()
+  })
+
+  it('队列变了才写，写的是队列三件套（1500ms 合并）', async () => {
+    await playerCore.getState().playSongs([song(1), song(2)], 1, null)
+    // 起播会顺手记一条「最近播放」，那不属于这里要验的落盘
+    patchSpy.mockClear()
+
+    await vi.advanceTimersByTimeAsync(1_499)
+    expect(patchSpy).not.toHaveBeenCalled()
+
+    await vi.advanceTimersByTimeAsync(1)
+    expect(patchSpy).toHaveBeenCalledWith({
+      lastQueue: [1, 2],
+      lastQueueIndex: 1,
+      lastQueueContext: null
+    })
+  })
+
+  it('flushSessionState 把队列与音量合成一次 patch（退出握手用）', async () => {
+    await playerCore.getState().playSongs([song(3)], 0, null)
+    patchSpy.mockClear()
+
+    await flushSessionState()
+
+    expect(patchSpy).toHaveBeenCalledTimes(1)
+    expect(patchSpy).toHaveBeenCalledWith(
+      expect.objectContaining({ lastQueue: [3], lastQueueIndex: 0, volume: 0.8 })
+    )
+    // 挂着的 1500ms 定时器已经被撤掉，不会再补一次
+    await vi.advanceTimersByTimeAsync(5_000)
+    expect(patchSpy).toHaveBeenCalledTimes(1)
   })
 })

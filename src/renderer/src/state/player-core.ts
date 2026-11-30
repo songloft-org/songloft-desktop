@@ -60,6 +60,7 @@
 
 import { create } from 'zustand'
 
+import type { AppSettings } from '@shared/ipc'
 import type { PlayMode, PlaybackContext, Song } from '@shared/types'
 import { getLyric, getSong, reportPlayed } from '@/api/endpoints'
 import { rememberLocalPath } from '@shared/local-file'
@@ -1632,45 +1633,121 @@ export const playerCore = create<PlayerState>((set, get) => {
   }
 })
 
-/* ─────────────────────── 持久化播放进度 ─────────────────────── */
+/* ─────────────────────── 持久化播放状态（会话还原） ─────────────────────── */
 
-let persistTimer: number | null = null
+/** 队列落盘的节流窗口：用户动作不在这里等，退出 / 暂停时另有 flushSessionState */
+const QUEUE_PERSIST_DEBOUNCE_MS = 1500
+/** 落盘队列的长度上限：再长恢复时就要发几百个请求，而没人会从第 501 首接着听 */
+const MAX_PERSISTED_QUEUE = 500
 
-playerCore.subscribe(() => {
+let queueTimer: number | null = null
+
+/**
+ * 上一次「已排队要写」的三件套。
+ *
+ * ★ 为什么按**引用**比而不是比内容：`timeupdate` 每秒把 `currentTime` 改四次，每次都是一个
+ *   新的 state 对象；而 queue / order / context 只在真的变化时被换成新引用（增删改都走
+ *   「set 一份新数组」）。引用比较 O(1)、零分配，足以把「只是进度在走」的通知全挡掉 ——
+ *   原先的写法是「1500ms 内不排新的」，于是定时器一到就被下一帧 timeupdate 重新排上，
+ *   实际是持续 1.5s 写一次整份 config.json，而队列一个字都没变。
+ */
+let queuedQueueSignature: {
+  queue: Song[]
+  cursor: number
+  context: PlaybackContext | null
+} | null = null
+
+/**
+ * 在线队列那一份记录只属于**已登录的会话**。
+ *
+ * 「上次队列」是在线播放列表在客户端唯一的落点：登录时由 usePlayer.restoreLastQueue
+ * 还原，之后由这里随时覆写。免登录（包括双击文件直接以迷你形态启动的那一趟）答不上
+ * 「在线队列长什么样」，让它写进去的后果是把上一次登录留下的那份抹成空 ——
+ * 表现是「听了几首本地文件，再登录回来，上次的播放队列没了」。
+ */
+function ownsOnlineQueue(): boolean {
+  return useAuth.getState().status === 'authenticated'
+}
+
+function clearQueueTimer(): void {
+  if (queueTimer === null) return
+  window.clearTimeout(queueTimer)
+  queueTimer = null
+}
+
+/**
+ * 组出「上次队列」那三个字段；这一趟不该写时返回 null。
+ *
+ * ★ 只记曲库里的歌：本地文件（id 为负）重启之后是按**路径**重建的（另一份记录，见
+ *   state/useLocalFiles），混进 id 数组只会在下次开机时白跑一批注定失败的请求。
+ * ★ 落盘的游标要按**留下来的那一份**重算：直接写 queue 里的下标，一旦前面有本地文件
+ *   被筛掉，恢复出来的位置就整体前移了（表现是「开机后队列停在了别的歌上」）。
+ */
+function buildQueuePatch(): Pick<
+  AppSettings,
+  'lastQueue' | 'lastQueueIndex' | 'lastQueueContext'
+> | null {
+  const { queue, order, cursor, context } = playerCore.getState()
+  const persisted = queue.filter((song) => song.id > 0).slice(0, MAX_PERSISTED_QUEUE)
   /*
-   * ★ 只有**已登录的那个会话**才拥有「上次队列」这一份记录。
-   *
-   * 「上次队列」是在线播放列表在客户端唯一的落点：登录时由 usePlayer.restoreLastQueue
-   * 还原，之后由这里随时覆写。免登录（包括双击文件直接以迷你形态启动的那一趟）答不上
-   * 「在线队列长什么样」，让它写进去的后果是把上一次登录留下的那份抹成空 ——
-   * 表现是「听了几首本地文件，再登录回来，上次的播放队列没了」。
+   * ★ 队列非空、却一首曲库的歌都没有 = 整队都是本机文件（负 id 只有这一种来源）。
+   *   这一趟不该动落盘那一份：用户在已登录的窗口里双击一个音频文件，把「上次队列」
+   *   清成空，等于用本地播放列表的**内容**改写了在线播放列表 —— 正是要避免的那件事。
+   *   （队列真的空掉是另一回事：那是用户自己清空队列，照记不误。）
    */
-  if (useAuth.getState().status !== 'authenticated') return
-  if (persistTimer !== null) return
-  persistTimer = window.setTimeout(() => {
-    persistTimer = null
-    const { queue, order, cursor, context } = playerCore.getState()
-    /*
-     * 只记曲库里的歌：本地文件（id 为负）重启之后是取不回来的，写进去只会在下次开机时
-     * 白跑一批注定失败的请求。
-     * ★ 落盘的游标要按**留下来的那一份**重算：直接写 queue 里的下标，一旦前面有本地文件
-     *   被筛掉，恢复出来的位置就整体前移了（表现是「开机后队列停在了别的歌上」）。
-     */
-    const persisted = queue.filter((song) => song.id > 0).slice(0, 500)
-    /*
-     * ★ 队列非空、却一首曲库的歌都没有 = 整队都是本机文件（负 id 只有这一种来源）。
-     *   这一趟不该动落盘那一份：用户在已登录的窗口里双击一个音频文件，把「上次队列」
-     *   清成空，等于用本地播放列表的**内容**改写了在线播放列表 —— 正是要避免的那件事。
-     *   （队列真的空掉是另一回事：那是用户自己清空队列，照记不误。）
-     */
-    if (persisted.length === 0 && queue.length > 0) return
-    const current = cursor >= 0 && cursor < order.length ? queue[order[cursor]] : undefined
-    void useSettings.getState().patch({
-      lastQueue: persisted.map((song) => song.id),
-      lastQueueIndex: current && current.id > 0 ? persisted.indexOf(current) : -1,
-      lastQueueContext: context
-    })
-  }, 1500)
+  if (persisted.length === 0 && queue.length > 0) return null
+  const current = cursor >= 0 && cursor < order.length ? queue[order[cursor]] : undefined
+  return {
+    lastQueue: persisted.map((song) => song.id),
+    lastQueueIndex: current && current.id > 0 ? persisted.indexOf(current) : -1,
+    lastQueueContext: context
+  }
+}
+
+/**
+ * 把挂着的写盘立刻发出去（退出握手、暂停 / 拖动进度 / 一首播完都用它）。
+ *
+ * ★ 返回的 promise 在**主进程真的写完**之后 resolve —— 退出握手要等它再回执。
+ * ★ 音量另有 400ms 合并写（拖动时每帧一次，直接写会把主进程拖死）；这里把那颗定时器
+ *   一并撤掉，音量与队列合成**一次** patch，退出只写一次盘。
+ * ★ 投送期间滑条控的是**音箱**音量，不能当成用户的本机偏好存下来（见 setVolume 的说明）。
+ */
+export function flushSessionState(): Promise<void> {
+  const patch: Partial<AppSettings> = {}
+  if (ownsOnlineQueue()) {
+    clearQueueTimer()
+    const queuePatch = buildQueuePatch()
+    if (queuePatch) Object.assign(patch, queuePatch)
+  }
+  if (!castBridge) {
+    if (volumePersistTimer !== null) {
+      window.clearTimeout(volumePersistTimer)
+      volumePersistTimer = null
+    }
+    patch.volume = playerCore.getState().volume
+  }
+  if (Object.keys(patch).length === 0) return Promise.resolve()
+  return useSettings.getState().patch(patch)
+}
+
+playerCore.subscribe((state) => {
+  if (!ownsOnlineQueue()) return
+  const last = queuedQueueSignature
+  if (
+    last &&
+    last.queue === state.queue &&
+    last.cursor === state.cursor &&
+    last.context === state.context
+  ) {
+    return
+  }
+  queuedQueueSignature = { queue: state.queue, cursor: state.cursor, context: state.context }
+  if (queueTimer !== null) return
+  queueTimer = window.setTimeout(() => {
+    queueTimer = null
+    const patch = buildQueuePatch()
+    if (patch) void useSettings.getState().patch(patch)
+  }, QUEUE_PERSIST_DEBOUNCE_MS)
 })
 
 /* ─────────────────────── 系统媒体控件接线 ─────────────────────── */

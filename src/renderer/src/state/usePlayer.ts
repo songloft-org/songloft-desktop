@@ -13,6 +13,7 @@
 
 import {
   audioElement,
+  flushSessionState,
   installMediaSessionHandlers,
   installNowPlayingSync,
   playerCore,
@@ -26,4 +27,10 @@ export type { PlayerState }
 export const usePlayer = playerCore
 
 /* 启动编排要的那几件也从这里转出，好让「进口唯一」在各窗口都成立 */
-export { audioElement, installMediaSessionHandlers, installNowPlayingSync, primeAudio }
+export {
+  audioElement,
+  flushSessionState,
+  installMediaSessionHandlers,
+  installNowPlayingSync,
+  primeAudio
+}

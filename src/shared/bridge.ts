@@ -228,6 +228,15 @@ export interface SongloftBridge {
   app: {
     info(): Promise<AppInfo>
     /**
+     * 退出前的落盘请求（主进程 → 渲染层）。
+     *
+     * 收到后把挂着的写盘（音量 / 队列 / 播放进度）发出去，**等写完**再调 flushDone()。
+     * 主进程在收到回执（或 400ms 超时）之前不会真的退出窗口。
+     */
+    onFlushRequest(handler: () => void): () => void
+    /** 上面那条的回执 */
+    flushDone(): Promise<void>
+    /**
      * 查 GitHub 上有没有新的客户端版本（只查不装）。
      *
      * 两项代理都来自**服务端设置**，老后端没有对应端点时传空串即可。主进程代查是因为渲染层
