@@ -101,6 +101,7 @@ import {
   render as renderTray,
   type TrayDeps
 } from './tray'
+import { isTrustedRendererUrl } from './trusted-frame'
 import { DEV_SERVER_URL, createMainWindow } from './windows'
 import {
   applyFormOnTop,
@@ -637,15 +638,11 @@ function has(obj: object, key: string): boolean {
  *
  * ★ 判据用 `senderFrame` 而不是 `event.sender`：两者都是我们自己的窗口没错，但**帧**才是
  *   真正的来源 —— 同一个 webContents 里挂一个 iframe，`sender` 一样、`frame` 不同。
- * ★ 本应用所有窗口（主窗口 / 迷你窗 / 迷你宿主窗 / 歌词窗）加载的都是同一个
- *   `index.html`（区别只在 hash），所以一条判据就够；开发态换成 electron-vite 的地址。
+ * ★ 判据本身在 `main/trusted-frame.ts`（纯函数、有单测）：这里只负责从事件里取 URL。
  */
 function isTrustedSender(event: Electron.IpcMainInvokeEvent): boolean {
   try {
-    const url = event.senderFrame?.url ?? ''
-    if (!url) return false
-    if (DEV_SERVER_URL && url.startsWith(DEV_SERVER_URL)) return true
-    return url.startsWith('file://') && url.includes('/renderer/index.html')
+    return isTrustedRendererUrl(event.senderFrame?.url ?? '', DEV_SERVER_URL)
   } catch {
     // 帧已经销毁（窗口关掉那一刻在途的 invoke）：按不可信处理，别让异常冒到调用方
     return false
