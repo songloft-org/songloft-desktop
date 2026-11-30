@@ -479,6 +479,12 @@
   .g4 {
     @apply bg-[radial-gradient(circle_at_68%_18%,rgba(255,255,255,.3),transparent_62%),linear-gradient(135deg,#F2958E,#D9706B)];
   }
+  /* 没有当前曲目时控制栏 / 迷你条封面的空态：当前主题色的纯色块。
+     与上面的 g1..g4 刻意分开 —— 那套是「有歌但没封面」的缺省封面，
+     这里是「根本没歌」，一眼要能区分，所以不套渐变、不露 CoverArt 品牌图。 */
+  .cover-empty {
+    @apply bg-accent;
+  }
   .rmenu {
     @apply fixed left-0 top-0 z-[200] w-[214px] p-[5px] flex flex-col gap-[1px] bg-surface border border-solid border-line rounded-menu shadow-[var(--shadow)];
   }

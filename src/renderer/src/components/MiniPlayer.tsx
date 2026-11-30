@@ -240,8 +240,8 @@ export function MiniBar({
      * · 换面判据在 .m-h 自己的 hover 上，见 base.css。
      */
     <div className={MINI_BODY}>
-      <div className={M_COVER}>
-        {radio ? (
+      <div className={`${M_COVER}${songTitle ? '' : ' cover-empty'}`}>
+        {!songTitle ? null : radio ? (
           // 电台播放态：缺省台标与电台列表一致（渐变键来自调用方传的 coverGrad）
           <RadioCover grad={coverGrad ?? 'g1'} className="absolute inset-0" />
         ) : (

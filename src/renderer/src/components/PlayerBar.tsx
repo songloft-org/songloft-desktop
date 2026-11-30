@@ -136,10 +136,13 @@ export function PlayerBar({
    * title 为空）才不给蒙版、不响应点击、也不挂 tooltip。电台播放态也排除：
    * 控制栏显示的是与电台列表一致的缺省台标（RadioCover），大屏的真封面逻辑接不上它。
    */
-  const expandable = !track.radio && Boolean(track.title)
+  const hasTrack = Boolean(track.title)
+  const expandable = !track.radio && hasTrack
+  // 队列空着（EMPTY_TRACK）时露主题色纯色封面；有歌但缺封面仍走 gradOf 品牌渐变
+  const coverClass = hasTrack ? track.cover : 'cover-empty'
   const thumb = (
     <div
-      className={`thumb ${track.cover} relative flex-none h-8.5 w-8.5 overflow-hidden rounded-ctl${expandable ? ' cursor-pointer' : ''}`}
+      className={`thumb ${coverClass} relative flex-none h-8.5 w-8.5 overflow-hidden rounded-ctl${expandable ? ' cursor-pointer' : ''}`}
       onClick={expandable ? onGotoBig : undefined}
     >
       {track.radio ? (
