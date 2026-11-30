@@ -65,8 +65,13 @@ let lastFile: string | null = null
 /** Windows 上不许出现在文件名里的字符（别的平台也一并换掉，产物名本来就是三平台统一的） */
 const ILLEGAL_NAME_CHARS = '\\/:*?"<>|'
 
-/** 资产名只用来拼本地文件名，别让发布里一个奇怪的名字把路径带偏 */
-function safeName(raw: string): string {
+/**
+ * 资产名只用来拼本地文件名，别让发布里一个奇怪的名字把路径带偏。
+ *
+ * ★ 导出只为单测（见 update-download.test.ts）：这道过滤挡的是「发布里塞一个
+ *   `../../.bashrc` 当资产名」——它决定写盘落到哪儿，值得被断言钉住。
+ */
+export function safeName(raw: string): string {
   // 逐字符过滤而不是写正则字符类：控制字符（U+0000–U+001F）放进正则字面量既不好读，
   // 也会被 lint 的 no-control-regex 判为问题
   const name = Array.from(basename(raw))
@@ -83,7 +88,7 @@ function safeName(raw: string): string {
  * 地址来自主进程自己查到的 release（不经渲染层把关），这道校验是纵深防御：即便哪天
  * 调用方换了，也不会让应用去下载任意主机上的任意文件再打开它。
  */
-function validateAssetUrl(raw: string): string {
+export function validateAssetUrl(raw: string): string {
   let url: URL
   try {
     url = new URL(raw)
