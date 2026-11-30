@@ -37,6 +37,7 @@ import {
 import { trackOf } from './lib/track-of'
 import { planBackgroundUpdate } from './lib/update-background'
 import { currentZoom } from './lib/use-free-drag'
+import { useGlobalShortcuts } from './lib/use-global-shortcuts'
 import { subscribeCastState, useDlna } from './state/dlna'
 import { installMediaCommands } from './state/media-commands'
 import { songInfoOf, useSongInfo } from './state/song-info'
@@ -55,6 +56,7 @@ import { usePlaylists } from './state/usePlaylists'
 import { useRenderCacheReconcile } from './state/render-cache'
 import { useSettings, watchSystemTheme } from './state/useSettings'
 import { useSettingsPane } from './state/useSettingsPane'
+import { useSearch } from './state/useSearch'
 import { toast as pushToast } from './state/useToasts'
 import {
   isLibraryRoute,
@@ -470,6 +472,35 @@ export function App() {
       navigate(next)
     })
   }, [navigate, showSurface])
+
+  /*
+   * 全局快捷键（判定在 lib/shortcuts，安装点只管把动作落给 store）。
+   * ★ 只在主窗口装这一份；迷你形态共用同一个 App，所以播放类键在迷你条上也生效。
+   * ★ 动作全部从 getState() 现取，不订阅播放状态 —— 否则每帧时间变化都会重装监听。
+   */
+  useGlobalShortcuts({
+    'play-pause': () => void usePlayer.getState().toggle(),
+    next: () => void usePlayer.getState().next(false),
+    prev: () => void usePlayer.getState().previous(),
+    back: () => useUi.getState().back(),
+    'focus-search': () => {
+      useUi.getState().showSurface('native')
+      useSearch.getState().requestFocus()
+    },
+    'volume-up': () => {
+      const player = usePlayer.getState()
+      player.setVolume(player.volume + 0.05)
+    },
+    'volume-down': () => {
+      const player = usePlayer.getState()
+      player.setVolume(player.volume - 0.05)
+    },
+    favorite: () => {
+      const song = usePlayer.getState().currentSong()
+      if (song) void usePlaylists.getState().toggleFavorite(song)
+    },
+    'toggle-lyrics': () => void window.songloft.subtitle.setOpen(!subtitleWinOpenRef.current)
+  })
 
   /*
    * 歌词快照推流：订阅播放核心，行号变化 / 歌词更换 / 播放状态变化时推一份三行窗口。

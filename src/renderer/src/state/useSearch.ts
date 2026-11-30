@@ -10,14 +10,23 @@ import { create } from 'zustand'
 interface SearchState {
   draft: string
   query: string
+  /**
+   * 「把焦点送进搜索框」的请求序号（Ctrl+F 与标题栏那颗图标共用）。
+   *
+   * 输入框的展开 / 聚焦是 WinTopBar 自己的事（窄窗还要先展开），跨组件只能递一个信号；
+   * 用递增序号而不是布尔，连按两次也能各触发一次。
+   */
+  focusRequest: number
   setDraft: (value: string) => void
   submit: () => boolean
   clear: () => void
+  requestFocus: () => void
 }
 
 export const useSearch = create<SearchState>((set, get) => ({
   draft: '',
   query: '',
+  focusRequest: 0,
   setDraft: (value) => set({ draft: value }),
   submit: () => {
     const keyword = get().draft.trim()
@@ -25,5 +34,6 @@ export const useSearch = create<SearchState>((set, get) => ({
     set({ draft: keyword, query: keyword })
     return true
   },
-  clear: () => set({ draft: '', query: '' })
+  clear: () => set({ draft: '', query: '' }),
+  requestFocus: () => set((state) => ({ focusRequest: state.focusRequest + 1 }))
 }))

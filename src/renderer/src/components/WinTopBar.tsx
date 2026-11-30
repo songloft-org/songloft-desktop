@@ -62,6 +62,21 @@ export function WinTopBar({
     if (expanded) inputRef.current?.focus()
   }, [expanded])
 
+  /*
+   * Ctrl+F 的落点：窄窗时输入框是收起的（`.topbar-search-expanded` 才露出来），
+   * 所以先展开再聚焦；select() 让直接敲新词就替换掉旧关键词。
+   */
+  const focusRequest = useSearch((s) => s.focusRequest)
+  useEffect(() => {
+    if (!focusRequest || !authed) return
+    setExpanded(true)
+    const id = window.requestAnimationFrame(() => {
+      inputRef.current?.focus()
+      inputRef.current?.select()
+    })
+    return () => window.cancelAnimationFrame(id)
+  }, [focusRequest, authed])
+
   const doSubmit = (e?: FormEvent) => {
     e?.preventDefault()
     if (!submit()) {
