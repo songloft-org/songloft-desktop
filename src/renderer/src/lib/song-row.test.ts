@@ -11,6 +11,17 @@ import type { Song } from '@shared/types'
 
 import { radioToRow, rowAddedAt, rowDuration, rowFormat, songToRow } from './song-row'
 
+/**
+ * 按**本机时区**拼一个 ISO 时间。
+ *
+ * `rowAddedAt` 的语义是「转成本地时区显示」，所以断言不能写死某个时区偏移：
+ * 开发机在 UTC+8、CI 跑在 UTC，同一个 `…T08:12:00+08:00` 在两处会得到不同的本地时刻。
+ * 换成「先按本地时区造时刻，再序列化成 UTC 的 ISO」，期望值才与运行环境无关。
+ */
+function localIso(year: number, month: number, day: number, hour: number, minute: number): string {
+  return new Date(year, month - 1, day, hour, minute).toISOString()
+}
+
 /** 只填被测字段；没填的字段按后端可空口径留 null/0 */
 function song(patch: Partial<Song>): Song {
   return {
@@ -37,8 +48,8 @@ function song(patch: Partial<Song>): Song {
     source_cover_url: null,
     is_live: false,
     is_video: false,
-    added_at: '2026-11-21T08:12:00+08:00',
-    updated_at: '2026-11-21T08:12:00+08:00',
+    added_at: localIso(2026, 11, 21, 8, 12),
+    updated_at: localIso(2026, 11, 21, 8, 12),
     ...patch
   }
 }
@@ -75,7 +86,13 @@ describe('rowFormat', () => {
 
 describe('rowAddedAt', () => {
   it('ISO → 本地时区 YYYY-MM-DD HH:mm', () => {
-    expect(rowAddedAt('2026-11-21T08:12:00+08:00')).toBe('2026-11-21 08:12')
+    expect(rowAddedAt(localIso(2026, 11, 21, 8, 12))).toBe('2026-11-21 08:12')
+  })
+  it('带偏移的 ISO 换算成本地时刻，不照搬原串上的小时', () => {
+    // +08:00 的 08:12 在 UTC 机器上是 00:12 —— 断言的是「= 该时刻的本地表示」
+    expect(rowAddedAt('2026-11-21T08:12:00+08:00')).toBe(
+      rowAddedAt(new Date('2026-11-21T00:12:00Z').toISOString())
+    )
   })
   it('解析失败返回 undefined', () => {
     expect(rowAddedAt('不是时间')).toBeUndefined()
