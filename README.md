@@ -20,14 +20,15 @@ Songloft 是「客户端 + 自建 Go 后端」的结构：后端管曲库、标�
 
 > 下面这些图**不是手工截的**：`pnpm run e2e` 每次巡检都会把每个界面状态重拍一遍，
 > `pnpm run shots` 再从那些截图里生成文档用图（含下面这些以及 [全部状态汇总图](docs/e2e-walkthrough.png)）。
-> 改了界面就重跑这两条命令，别手工截图替换 —— 手工图会安静地过期。
+> 改了界面就按 `pnpm run build && pnpm run e2e && pnpm run shots` 重拍一遍
+> （巡检吃的是 `out/` 产物，不吃源码），别手工截图替换 —— 手工图会安静地过期。
 
-| 曲库（表格 + 分面筛选） | 搜索 |
+| 曲库（表格 + 分类浏览） | 搜索 |
 |---|---|
 | ![曲库](docs/screenshots/library.png) | ![搜索](docs/screenshots/search.png) |
 | **插件商店**（扩展面） | **满窗播放** |
 | ![插件商店](docs/screenshots/extensions-store.png) | ![满窗播放](docs/screenshots/full-player.png) |
-| **迷你模式**（条下展开队列） | **登录页**（服务器连不上时） |
+| **迷你模式**（条下可展开队列） | **登录页**（服务器连不上时） |
 | ![迷你模式](docs/screenshots/mini-player.png) | ![登录页](docs/screenshots/login-error.png) |
 
 其余界面的单张图在 [`docs/screenshots/`](docs/screenshots/)（首页 / 歌单 / 歌单详情 / 文件夹 /
