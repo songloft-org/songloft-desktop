@@ -44,7 +44,7 @@ interface ReleasePayload {
  * 只收「有名字 + 有下载地址」的项：GitHub 在资产还没传完时会给出缺字段的记录，
  * 拿它去下载只会得到一个 404。
  */
-function releaseAssets(payload: ReleasePayload): ClientUpdateAsset[] {
+export function releaseAssets(payload: ReleasePayload): ClientUpdateAsset[] {
   const assets: ClientUpdateAsset[] = []
   for (const item of payload.assets ?? []) {
     if (!item.name || !item.browser_download_url) continue
