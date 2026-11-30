@@ -200,6 +200,7 @@ export function App() {
 
   const [pane, setPane] = useState<PaneId>('home')
   const authStatus = useAuth((s) => s.status)
+  const authBaseUrl = useAuth((s) => s.baseUrl)
   const authed = authStatus === 'authenticated'
   /*
    * 免登录是纯本地播放器：没有首页可去，启动/回主界面直接落在曲库（本地档）。
@@ -591,7 +592,11 @@ export function App() {
     }
   }, [])
 
-  // 启动时读盘（服务端项在后台对齐），并接住别的窗口改出来的配置
+  /*
+   * 启动时读盘，并接住别的窗口改出来的配置。
+   * ★ 这里**只读本机 config.json**，一个请求都不发：服务端那几项要 token 才读得到，
+   *   而 App 挂载时 bootstrap 多半还没把 token 装上（见 useSettingsPane.syncServer）。
+   */
   useEffect(() => {
     void useSettingsPane
       .getState()
@@ -602,6 +607,29 @@ export function App() {
     const off = window.songloft.on.settingsChanged((app) => useSettingsPane.getState().apply(app))
     return off
   }, [])
+
+  /*
+   * 会话一就位就把服务端那几项设置对齐一次（服务端是这些项的权威来源）。
+   * ★ 必须等 status 变成 authenticated：那一步在 bootstrap 里排在「装 token → 校验会话」之后，
+   *   此时请求才带得上 Authorization。换服务器（baseUrl 变）或重新登录都要再对齐一次，
+   *   所以拿 baseUrl 当去重键，并在离开登录态时把它清掉。
+   */
+  const syncedServerRef = useRef<string | null>(null)
+  useEffect(() => {
+    if (authStatus !== 'authenticated' || !authBaseUrl) {
+      syncedServerRef.current = null
+      return
+    }
+    if (syncedServerRef.current === authBaseUrl) return
+    syncedServerRef.current = authBaseUrl
+    void useSettingsPane
+      .getState()
+      .syncServer()
+      .catch((error: unknown) => {
+        // 读不到不是错误：本机那份设置照常显示（后端不可达时页面仍然可用）
+        console.warn('[settings] 服务端设置读取失败，沿用本机值', error)
+      })
+  }, [authStatus, authBaseUrl])
 
   /* Esc 收起满窗播放只由 BigScreen 自己的 window 监听处理：
      它要按「队列浮层 → DLNA 对话框 → 退出大屏」的优先级拦截。这里若再挂一份，

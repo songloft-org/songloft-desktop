@@ -241,6 +241,14 @@ export class ApiClient {
   }
 
   async request<T>(path: string, options: RequestOptions = {}): Promise<T> {
+    /*
+     * 这次请求到底带没带 token，决定了 401 的含义：
+     *   · 带了 → 会话失效（该刷新 / 该报失效）
+     *   · 没带 → 只是「还没登录」，不代表存着的那份凭据不能用了
+     * ★ 后者绝不能走 onAuthLost：它会把落盘凭据删掉。启动早期（client 已建、token 还没装上）
+     *   或免登录形态下，一批不带 token 的请求同时 401 就会把用户的登录态一起抹掉。
+     */
+    const sentToken = !options.anonymous && Boolean(this.tokens?.accessToken)
     const response = await this.rawRequest(path, options)
 
     if (response.status === 401 && !options.anonymous) {
@@ -249,7 +257,7 @@ export class ApiClient {
         const retried = await this.rawRequest(path, options)
         return this.unwrap<T>(retried, path)
       }
-      this.hooks.onAuthLost()
+      if (sentToken) this.hooks.onAuthLost()
     }
 
     return this.unwrap<T>(response, path)

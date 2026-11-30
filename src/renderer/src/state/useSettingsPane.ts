@@ -183,7 +183,15 @@ async function pushServer(client: ApiClient, patch: Partial<Settings>): Promise<
   await Promise.all(jobs)
 }
 
-/** 启动时把服务端那几项拉回来，覆盖本地档位（服务端是这些项的权威来源） */
+/**
+ * 把服务端那几项拉回来，覆盖本地档位（服务端是这些项的权威来源）。
+ *
+ * ★ 只能由 `syncServer` 在**会话就位之后**调用（App.tsx 里那条按 authStatus 的 effect）。
+ *   以前它挂在 `load()` 里，而 `load()` 是 App 一挂载就跑的 —— 那时 bootstrap 刚建好
+ *   client、还没装 token（中间夹着 applyServerTlsPolicy 那一趟 IPC），于是这 9 个请求
+ *   全是无 Authorization 的裸请求，浏览器控制台刷出一整屏 401，且 401 会走到
+ *   onAuthLost 把落盘凭据抹掉（下一次启动就成了未登录）。
+ */
 async function pullServer(base: Settings): Promise<Settings> {
   const client = requireClient()
   const [normalize, autoCreate, mode, titleSource, autoScan, fingerprint, writeTags, hls, level] =
@@ -221,7 +229,13 @@ async function pullServer(base: Settings): Promise<Settings> {
 interface SettingsPaneState {
   settings: Settings
   loaded: boolean
+  /** 只读本机 config.json：**不碰网络**，启动即可跑（服务端项走 syncServer） */
   load: () => Promise<void>
+  /**
+   * 把服务端那几项拉回来并落盘。调用方保证「已登录」（App.tsx 按 authStatus 触发）——
+   * 没有会话 / 还没有 token 时发出去只会是 401，见 pullServer 的说明。
+   */
+  syncServer: () => Promise<void>
   update: (patch: Partial<Settings>) => Promise<void>
   reset: () => Promise<void>
   /** 别的窗口改了配置（主进程 settings:changed 推来） */
@@ -246,17 +260,16 @@ export const useSettingsPane = create<SettingsPaneState>((set, get) => ({
     enqueue(async () => {
       const app = await window.songloft.settings.get()
       useSettings.getState().apply(app)
-      let ui = app.uiSettings ?? DEFAULT_SETTINGS
-      set({ settings: ui, loaded: true })
-      // 服务端项在后台对齐；本地模式 / 服务不可达时保留磁盘上的值，不影响页面可用
-      try {
-        ui = await pullServer(ui)
-        const merged = await window.songloft.settings.patch({ uiSettings: ui })
-        useSettings.getState().apply(merged)
-        set({ settings: merged.uiSettings ?? ui })
-      } catch {
-        // 服务端不可达不是加载失败：本地偏好照常显示
-      }
+      set({ settings: app.uiSettings ?? DEFAULT_SETTINGS, loaded: true })
+    }),
+
+  syncServer: () =>
+    enqueue(async () => {
+      // 服务端项在后台对齐；服务不可达时保留磁盘上的值，不影响页面可用
+      const ui = await pullServer(get().settings)
+      const merged = await window.songloft.settings.patch({ uiSettings: ui })
+      useSettings.getState().apply(merged)
+      set({ settings: merged.uiSettings ?? ui, loaded: true })
     }),
 
   update: (patch) =>

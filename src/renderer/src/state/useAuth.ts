@@ -398,9 +398,16 @@ export function resourceContext(): ResourceContext {
   return { baseUrl: '', accessToken: '' }
 }
 
-/** 必须在已登录时调用；拿不到 client 直接抛，避免一堆 `?.` 把真 bug 藏起来 */
+/**
+ * 必须在已登录时调用；拿不到可用会话直接抛，避免一堆 `?.` 把真 bug 藏起来。
+ *
+ * ★ 「有 client」不等于「已登录」：bootstrap 是先建 client（好让界面早点知道服务器地址）、
+ *   再装 token 的（中间还夹着 applyServerTlsPolicy 那一趟 IPC）。这段窗口里拿 client 发出去的
+ *   请求不带 Authorization，必然 401 —— 而 401 又会触发 onAuthLost 抹掉落盘凭据。
+ *   所以这里连 token 一起查：没 token 就当未登录。
+ */
 export function requireClient(): ApiClient {
   const { client } = useAuth.getState()
-  if (!client) throw new ApiError('尚未登录', 401, '', null)
+  if (!client || !client.getAccessToken()) throw new ApiError('尚未登录', 401, '', null)
   return client
 }
