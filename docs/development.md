@@ -32,7 +32,7 @@
 pnpm install              # postinstall 会拉 Electron 二进制
 pnpm dev                  # 开发（渲染层 HMR）
 
-pnpm run check            # ★ 提交前必跑：typecheck + lint + format:check + test
+pnpm run check            # ★ 提交前必跑：typecheck + lint + lint:class + format:check + test
 pnpm run build            # 产出 out/（main + preload + renderer）
 pnpm run e2e              # 端到端 UI 巡检（起 mock 后端 + 截图 + 断言）
 pnpm run shots            # 把巡检截图整理成文档用图（docs/screenshots + 汇总图）
@@ -52,7 +52,8 @@ pnpm run audit            # 依赖安全公告（刻意不进 check 的必过路
 | `build` | 先 `typecheck` 再 `electron-vite build`，产物在 `out/` |
 | `typecheck` | 分别检查主进程侧（`tsconfig.node.json`）与渲染层侧（`tsconfig.web.json`） |
 | `test` | vitest，覆盖 `src/shared` 与 `src/renderer/src/lib` 里的纯函数 |
-| `lint` / `format` | ESLint flat config / Prettier |
+| `lint` / `format` | ESLint flat config / Prettier（`format:check` 是不写盘的那一半） |
+| `lint:class` | 类名护栏：任意值 / 后代变体 / 语义类重复的计数只减不增（基线 `scripts/classnames-baseline.json`，详见 `styling.md` §6） |
 | `audit` | `pnpm audit --audit-level=high`（安全公告会随时新增，不挡构建） |
 | `icons` | 从 `build/icon.svg` 渲染全套尺寸 + 托盘图，并断言渐变没丢 |
 | `pack:*` | electron-builder 打包，输出到 `release/`（`pack:linux` / `pack:deb` / `pack:appimage`；`pack:win` / `pack:mac` 要在对应平台上跑） |
@@ -60,73 +61,35 @@ pnpm run audit            # 依赖安全公告（刻意不进 check 的必过路
 | `desktop:install` / `desktop:uninstall` | 把本应用（或某个 AppImage）注册 / 注销到当前用户桌面目录 —— 为什么需要它见 `README.md` 的「任务栏图标」一节 |
 | `release` | `bumpp`：升版本 → 提交 → 打 `v*` 标签 → 推送，之后由 CI 三平台发布 |
 | `e2e` | 端到端巡检，见第 7 节 |
+| `e2e:smoke` | 打包产物启动冒烟（先 `pnpm run pack:linux`） |
 | `shots` | 把 `.e2e/shots` 里的巡检截图整理成 `docs/screenshots/` 与覆盖图（详见第 7 节） |
+| `shots:baseline` / `shots:diff` | 重建 / 比对视觉基线（`.e2e-baseline/` 不入库，换机器要重建；详见 `styling.md` §6） |
 
 ---
 
 ## 3. 目录结构
 
-```
-src/
-├─ main/          Electron 主进程（Node 环境，唯一持有系统权限的地方）
-│  ├─ index.ts        生命周期、窗口创建、安全策略与 CSP、setDesktopName、userData 覆盖
-│  ├─ windows.ts      BrowserWindow 构造 + 初始形态（?form=mini）
-│  ├─ window-form.ts  主窗口 ↔ 迷你形态的几何与置顶
-│  ├─ local-files.ts  本地文件的收件口（启动参数 / macOS open-file / 对话框；排队 + 摇铃）
-│  ├─ media-protocol.ts 本地文件的媒体协议 songloft-media://（按 Range 读字节）
-│  ├─ app-icon.ts     窗口图标定位（只对 X11 / Windows / macOS 有效；Wayland 那份传不出去）
-│  ├─ media-keys.ts   媒体键（globalShortcut 兜底；优先走 Media Session 自动映射）
-│  ├─ store.ts        本地持久化：设置 / 凭据 / 服务器列表（JSON，落在 userData）
-│  ├─ cache.ts        本机磁盘缓存（Chromium 会话缓存）的占用 / 清理 / 启动上限
-│  ├─ files.ts        导出 / 导入的文本文件对话框（读入限 32MB）
-│  ├─ probe.ts        后端探测与封面取字节（本地解码，避免为它关掉 webSecurity）
-│  ├─ tray.ts         托盘图标与菜单
-│  └─ app-menu.ts     应用菜单（窗口无边框、看不到菜单栏，但它提供全局加速键）
-├─ preload/        contextBridge 白名单 —— 渲染层唯一的对外通道（window.songloft）
-├─ shared/         两侧共用的**纯代码**，无副作用、可直接单测（多数带同名 .test.ts）
-│  ├─ types.ts        后端数据模型（Song / Playlist / Facet…）
-│  ├─ ipc.ts          IPC 频道常量 + 跨进程传输的类型 + 默认设置
-│  ├─ bridge.ts       window.songloft 的接口定义（白名单的唯一事实源）
-│  ├─ bridge-types.ts 桥接层的小类型（放这里避免 shared/bridge 反向依赖主进程代码）
-│  ├─ lyric.ts        歌词四路合并 + 解析 + 当前行/逐字定位
-│  ├─ plugin.ts       JS 插件模型 / 排序纯函数 / 扩展页 URL 拼接 / PLUGIN_PARTITION
-│  ├─ data.ts         两份数据快照是否等价（页面切回时的静默刷新靠它）
-│  ├─ window-role.ts  「这个渲染进程是哪种窗口」的契约（主进程写 hash、渲染层读）
-│  ├─ version.ts      版本号比较（认不出来的写法一律判「不比它新」）
-│  └─ links.ts        对外 URL 常量（本仓库 / 上游）
-└─ renderer/       React 19 + zustand
-   ├─ api/           client.ts（fetch 封装）/ endpoints.ts（端点清单，来自上游 Flutter 实现）/
-   │                 plugins.ts（JS 插件：列表 / 启停 / 卸载 / 顺序 / 商店）
-   ├─ state/         useAuth / usePlayer（真播放器唯一出口）/ usePlaylists / useSettings / useUi /
-   │                 useToasts / player-core（**播放核心**：音频 / 队列 / 歌词，与窗口形态无关）/
-   │                 local-lyrics（本地歌词中转）/ media-commands（托盘 / 媒体键的命令）/
-   │                 usePlugins（已装扩展 + 顺序 + 运行时音频状态，唯一事实源）/
-   │                 useLibrary（曲库数据的版本号 + 后台任务守望）
-   ├─ pages/         10 个页面：Home / Library / Playlists / PlaylistDetail / Favorites /
-   │                 Recent / Search / Settings / Login / Extensions
-   │                 （同目录还有 PluginStore —— 扩展面的「插件商店」那一栏；
-   │                  以及两个页内视图 FoldersView / LocalFilesView —— 「文件夹」与「本地文件」
-   │                  都不是独立页面，是 LibraryPage 一页四份内容里的两份（另外两份是服务器
-   │                  曲库与电台），见 AGENTS.md 第 4 节）
-   ├─ components/    Sidebar / TitleBar / SongTable / PlayerBar / LyricsView / CommandPalette /
-   │                 Panel / ContextMenu / Modal / Toasts / SelectionBar / FullPlayer /
-   │                 MiniPlayer / ExtensionFrame / PluginSurface / RegistrySourcesDialog / …
-   ├─ hooks/         useSongList / useRowWindow（长列表只挂视口附近几十行）/
-   │                 usePlaylistSongs / useAsync / usePageActive /
-   │                 useResponsiveSidebar / useHorizontalScroll
-   ├─ lib/           url / color / accent / format / concurrency / responsive / plugin-actions /
-   │                 window-role（「我在哪个窗口里」+「我是不是宿主」）
-   └─ styles/        tokens.css / base.css / components.css / index.css
-```
+四层职责。**每个文件的用途只维护一份**，在 [`../AGENTS.md`](../AGENTS.md) 第 4 节 ——
+两边各写一遍必然漂移（这里曾经整棵树停在渲染层重建之前），所以本文只给「去哪一层找什么」：
 
-> 两条容易看错的地方：**侧栏只有一个「曲库」入口** —— `LibraryPage` 一页四份内容
-> （服务器的曲库 / 服务器的文件夹 / 电台 / 本机磁盘上的文件），由页头那颗
-> 「本地 / 电台 / 服务器」切换决定看哪一份；「服务器」内部那两种看法（曲库 / 文件夹）
-> 是工具条右端的一对图标钮（曲库那一半在「排序」左边、文件夹那一半在面包屑右端）；
-> 而**「扩展」那一整面不在 `renderRoute` 的 switch 里** —— 它有自己的路由与侧栏，
-> 详见 [`../AGENTS.md`](../AGENTS.md) 第 4 节。
+| 层 | 目录 | 职责 |
+|---|---|---|
+| 主进程 | `src/main/` | 唯一持有系统权限的地方：窗口生命周期、持久化（设置 / 凭据 / 服务器列表）、媒体协议、托盘 / 菜单 / 媒体键、打包与更新 |
+| 桥 | `src/preload/` | `contextBridge` 白名单 —— 渲染层唯一的对外通道 `window.songloft`（接口定义在 `src/shared/bridge.ts`） |
+| 纯逻辑 | `src/shared/` | 两侧共用的无副作用代码（类型、IPC 常量、歌词、插件模型、URL 换算），可直接单测 |
+| 界面 | `src/renderer/src/` | React 19 + zustand：`App.tsx`（外壳与启动编排）/ `components/`（页面与外壳）/ `state/`（「谁拥有事实」）/ `lib/`（可单测的纯逻辑）/ `styles/`（令牌与外壳样式） |
 
-技术栈版本表见 [`../AGENTS.md`](../AGENTS.md) 第 2 节。
+三条容易看错的地方：
+
+* **没有 `pages/` 与 `hooks/` 这两层**：页面本体在 `components/*.tsx`，hook 分散在 `state/`
+  与 `lib/use-*.ts`。
+* **侧栏五项**：首页 / 曲库 / 歌单 / 我的收藏 / 最近播放。曲库一页四份内容（服务器曲库 /
+  服务器文件夹 / 电台 / 本机磁盘文件）由页头那颗「本地 / 电台 / 服务器」切换决定看哪一份，
+  不是四个页面。
+* **「扩展」那一整面不在原生面的渲染分派里**：它有自己的侧栏与内容面，见 `AGENTS.md` §4 与
+  §8.12。
+
+技术栈版本表见 [`../AGENTS.md`](../AGENTS.md) 第 2 节；具体版本以 `package.json` 为准。
 
 ---
 
@@ -247,7 +210,9 @@ Linux 侧有几个会**静默失败**（不报错，但产物在用户机器上�
 pnpm test
 ```
 
-覆盖 `src/shared` 与 `src/renderer/src/lib` 里的纯函数（vitest，7 个文件）：目前最要紧的一批
+覆盖 `src/shared`、`src/renderer/src/lib`、`src/renderer/src/state` 与 `src/main` 里的纯函数
+（vitest，目前 55 个 `*.test.ts`，跟着代码一起长 —— 数量以 `find src -name '*.test.ts'` 为准）：
+目前最要紧的一批
 用例锁的是 `lyric.ts` 的一个**静默丢行**缺陷：后端返回的四路歌词里，`lxlyric`（逐字）常常只
 覆盖副歌，而早先的实现是 `base = wordSource ?? main` —— 一旦有逐字歌词就整份换掉主歌词，于是
 主歌词里其余的行被**整行丢弃**，界面上表现为「歌词莫名其妙少几句」，且没有任何报错。
@@ -262,7 +227,7 @@ pnpm test
 
 ```bash
 pnpm run build        # 巡检跑的是 out/ 里的构建产物，不是 dev server
-pnpm run e2e          # 全量：10 个场景 98 步，约 30–40 秒
+pnpm run e2e          # 全量：10 个场景（步数以 e2e.md / report/summary.md 为准），约 30–40 秒
 pnpm run e2e:smoke    # 打包产物启动冒烟（先 pnpm run pack:linux）
 ```
 
@@ -278,20 +243,9 @@ pnpm run e2e:smoke    # 打包产物启动冒烟（先 pnpm run pack:linux）
 满窗歌词必须出现 10 行（mock 主歌词 10 行、逐字源只覆盖 4 行），并断言类型筛选真的收敛
 （全部 43 → 本地 41 → 网络 2）、分面条目的**文字**确实换成了流派名。
 
-10 个场景（每步一张图）：
-
-| 场景 | 关键判据 |
-|---|---|
-| `00-shell` | 启动落点、侧栏五项、标题栏搜索、两个内容面切换、迷你形态进出 |
-| `10-library` | 43/41/2 的行数收敛、表尾「已经到底」、七档排序、分面条目文字、流派筛选 12 首 |
-| `20-sources` | 服务器 / 文件夹 / 电台 / 本地四份内容；文件夹逐层进入与面包屑；页面槽保活 |
-| `30-playlists` | 3 张歌单、详情 5 首、收藏 6 首、最近 10 条 |
-| `40-search` | 「歌曲 · 12」分组、空态、返回后曲库仍在 |
-| `50-selection` | Ctrl / Shift / 锚点回收、Ctrl+A 两段式（30 → 43）、右键菜单条目与 Esc |
-| `60-playback` | 真实播放状态、队列、满窗歌词 10 行、迷你九键与内联队列 |
-| `70-settings` | 八分区顺序、缓存/代理/快捷键/关于的值、服务端与客户端更新弹窗 |
-| `80-extensions` | 3 个插件与角标、商店四档动作、订阅源弹窗、扩展页 webview |
-| `90-auth` | 退出登录、连不上（无法连接）、重新登录恢复侧栏 |
+10 个场景（每步一张图）：外壳与启动 / 曲库 / 四份内容来源 / 歌单 / 搜索 / 多选 / 播放 /
+设置 / 扩展 / 登录。**每个场景的关键判据与 mock 基线只维护一份**，在
+[`e2e.md`](e2e.md) §3 —— 这里再抄一遍必然与断言漂开。
 
 三条**踩过的坑**记在这里，因为它们的症状都不像缺陷：
 
@@ -315,7 +269,7 @@ pnpm run e2e && pnpm run shots
 | 产物 | 用途 |
 |---|---|
 | `docs/screenshots/*.png` | 主要界面的单张图（1440 宽折到 1080），嵌进 README |
-| `docs/e2e-walkthrough.png` | **全部 98 个状态**的覆盖图：一格一步、带步骤名；用于一屏扫出「哪一格是空的 / 弹窗没关掉」 |
+| `docs/e2e-walkthrough.png` | **全部巡检状态**的覆盖图：一格一步、带步骤名；用于一屏扫出「哪一格是空的 / 弹窗没关掉」 |
 
 它们都是**生成物**：改了界面就重跑这两条命令，不要手工截图替换 —— 手工图会安静地过期，
 而且下一次没人愿意重做。脚本按**步骤名**（不是序号）挑图，序号会随步骤增删而漂。
@@ -328,8 +282,9 @@ pnpm run e2e && pnpm run shots
 
 ## 8. 开发约定
 
-* 提交前至少跑 `pnpm run check`（类型 + lint + 格式 + 单测）；动了界面再加 `pnpm run e2e`，
-  动了打包配置再加 `pnpm run pack:linux` + `pnpm run verify:package`（两者都只覆盖 Linux 产物；
+* 提交前至少跑 `pnpm run check`（类型 + lint + 类名护栏 + 格式 + 单测）；动了界面再加
+  `pnpm run e2e` 与 `pnpm run shots:diff`，动了打包配置再加 `pnpm run pack:linux` +
+  `pnpm run verify:package`（两者都只覆盖 Linux 产物；
   `win:` / `mac:` 段的改法只能在对应平台或 CI 上验证，见 §6.1）。
 * 渲染层**不得**直接 `import electron` / `node:fs` / `node:child_process`，能力一律经 `preload`
   白名单（`window.songloft`）转出 —— ESLint 会拦，理由见上面「安全模型」。
@@ -347,7 +302,9 @@ pnpm run e2e && pnpm run shots
 |---|---|
 | [`../README.md`](../README.md) | 这是什么、有哪些功能、与上游 Flutter 版的差异 |
 | [`../AGENTS.md`](../AGENTS.md) | 面向 AI 编码代理的项目说明：架构地图、命令、约定、雷区 |
-| [`electron-migration-evaluation.md`](electron-migration-evaluation.md) | 换栈评估报告：10 条技术路线横向对比与结论 |
+| [`e2e.md`](e2e.md) | 端到端巡检：判定标准、锚点契约、排障手册（改界面 / 加步骤前必读） |
+| [`styling.md`](styling.md) | 样式规范：令牌表、四层分工、`lint:class` 护栏与视觉回归 |
+| [`electron-migration-evaluation.md`](electron-migration-evaluation.md) | 换栈评估报告：10 条技术路线横向对比与结论（历史决策依据，不随版本更新） |
 | [`screenshots/`](screenshots/) | 主要界面截图（`pnpm run shots` 生成） |
 | [`e2e-walkthrough.png`](e2e-walkthrough.png) | 巡检覆盖的全部界面状态一览 |
 | [`../NOTICE`](../NOTICE) | 第三方组件署名与编解码器许可说明 |
