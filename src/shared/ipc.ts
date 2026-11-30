@@ -899,15 +899,12 @@ export interface AppSettings {
   inkDark: string
   /** 界面缩放倍率 0.75–1.5，1 = 原始大小（权威在 uiSettings，同 accent：store 读盘对齐、toAppPatch 双写） */
   uiScale: number
-  /** 玻璃质感强度 0–100（标题栏 / 侧栏 / 右侧抽屉共用的那层「统一浓度」） */
-  glassIntensity: number
   /**
    * **普通（非迷你）窗口**的整窗不透明度 0–100：100 = 完全实心（默认，观感与改动前一致），
-   * 0 = 整窗消失。也就是设置页里那个「主播放器不透明度」。
+   * 0 = 整窗消失。
    *
-   * ★ 它调的是**整个程序这一层窗口**，与 glassIntensity / lyricPanelOpacity 那种
-   *   「某个面**自己那层底色**」不是一类东西，别混着看：底色浓度只能透出同一窗口里它下面的
-   *   一层，**桌面永远进不来**。
+   * ★ 它调的是**整个程序这一层窗口**，与「某个面**自己那层底色**」那种浓度不是一类东西，
+   *   别混着看：底色浓度只能透出同一窗口里它下面的一层，**桌面永远进不来**。
    *   要让整个客户端透出后面的桌面 / 别的窗口，只能动窗口这一层，且必须**两件事同时成立**：
    *     1. 主进程把窗口做成透明窗口（main/windows.ts 的 `transparent`）——
    *        否则渲染层再淡，也只是与窗口那块不透明底色混在一起，看着像「变暗」而不是「透明」；
@@ -926,25 +923,6 @@ export interface AppSettings {
    */
   miniWindowOpacity: number
   /**
-   * 迷你窗**歌词面板**自己的底色浓度 0–100。
-   *
-   * ★ 它是相对**播放条那层底色**的浓度（样式表里 `color-mix(--mini-tint …)`），所以 100 就是
-   *   「与播放条一致」—— 深浅两个主题下都成立，不必为两边各写一个默认值。
-   * ★ 与 windowOpacity / miniWindowOpacity 不是一回事：那两个调的是**整窗**（桌面会透进来），
-   *   这一个只在窗口内部透 —— 面板淡下去露出的是同一窗口里它下面那层。
-   *   与 lyricPanelOpacity 也不是一个：那个只作用于歌词区域，且只在歌词那边生效。
-   * ★★ 它还牵动**窗口那圈阴影**（面板淡下去之后，围着一块透明区域画阴影就是错的）：
-   *   围着「条 + 面板」那一圈按同一比例淡出，围着播放条自己那一圈按互补比例淡入 ——
-   *   面板透到 0 时，挂件的下边缘就是**条的下边缘**，阴影跟过来围住它。
-   *   两份权重在 components.css 的 .mini-player（--mini-shadow-keep / --mini-shadow-bar），
-   *   两个落点在 .mini-surface 与 .mini-player::before。
-   * ★ 歌词与队列**各存一份**（两块要能分别调）：这里存的是两个候选值，「此刻生效的是哪一份」
-   *   由样式表按 .mini-player 上的 data-panel 挑 —— 挑选需要一个组件上的选择器，JS 不掺和。
-   */
-  miniLyricsPanelOpacity: number
-  /** 迷你窗**播放队列面板**的底色浓度。与 miniLyricsPanelOpacity 同义、各管各的 */
-  miniQueuePanelOpacity: number
-  /**
    * 迷你窗歌词面板的高度 px（用户拖着调的，见 main/mini-window.ts 与 MiniPlayer 底部那根把手）。
    *
    * 存下来是因为「我拖到这么高」是个偏好而不是临时值：迷你窗每次打开都是新窗口，
@@ -955,32 +933,7 @@ export interface AppSettings {
   miniLyricsPanelHeight: number
   /** 迷你窗播放队列面板的高度 px。与 miniLyricsPanelHeight 同义、各管各的 */
   miniQueuePanelHeight: number
-  /**
-   * 迷你窗歌词面板的字号 px（上下限见 MINI_LYRIC_FONT_SIZE_MIN / MAX）。
-   *
-   * ★ 与 lyricFontSize（设置页「歌词」那一栏）**是两个量，刻意不共用**：
-   *   主窗口那几处歌词（底栏抽屉、满窗播放）在整窗尺度上看，迷你窗那一块只有 380px 宽、
-   *   还是挂在屏幕角上的一个挂件 —— 两处的「合适字号」差着一档。共用一个值的结果是
-   *   「调好抽屉、迷你窗就糊成一片；调好迷你窗、抽屉又小得看不清」。
-   *   所以迷你窗右上角那颗钮里的那根滑块只改这一项（只作用在迷你窗那块面板上）。
-   * ★ 默认 15 不是随手挑的：它正是这一块此前**写死**的那个字号（见 components.css 的
-   *   .lyric-line 与紧随其后的 html[data-mini] 那条）—— 于是装上这条设置之后，谁的字号
-   *   都不会当场变样，只有「拖得动」这件事是新的。
-   */
-  miniLyricFontSize: number
-  /** 歌词字号 px */
-  lyricFontSize: number
-  /**
-   * 歌词区域自身底色不透明度 0–100：100 = 完全不透明，0 = 完全透明（默认）。
-   *
-   * 它只是**叠在**宿主（右侧抽屉 / 迷你窗口）玻璃质感之上的一层 —— 0 时完全透出宿主，
-   * 也就是改动前的观感。与 glassIntensity 同为「底色浓度」，但作用于哪个面互不相干。
-   */
-  lyricPanelOpacity: number
-  /** 歌词字体颜色（`#rrggbb`；空串 = 跟随主题文字色） */
-  lyricFontColor: string
-  /** 歌词字体不透明度 0–100。只影响歌词文字，不动上面那层底色 */
-  lyricFontOpacity: number
+
   /*
    * ── 桌面歌词窗的偏好（独立 BrowserWindow 那一块，见 main/subtitle-window.ts）────
    *
@@ -1140,25 +1093,13 @@ export const DEFAULT_SETTINGS: AppSettings = {
   inkLight: '',
   inkDark: '',
   uiScale: 1,
-  glassIntensity: 62,
   // 两个整窗浓度都默认实心：透明窗口只是提供可能，要不要真透由用户拧滑块决定
   windowOpacity: 100,
   // 迷你窗同样默认实心（与主窗各管各的）
   miniWindowOpacity: 100,
-  // 两块面板各自一份；100 = 与播放条一致（相对浓度，见 AppSettings.miniLyricsPanelOpacity 的说明）
-  miniLyricsPanelOpacity: 100,
-  miniQueuePanelOpacity: 100,
   // 两块各自一份高度：默认一样，用户拖过之后才分岔
   miniLyricsPanelHeight: MINI_PANEL_DEFAULT_HEIGHT,
   miniQueuePanelHeight: MINI_PANEL_DEFAULT_HEIGHT,
-  // 15 正是迷你窗歌词这块此前写死的那个字号（见 AppSettings.miniLyricFontSize 的说明）
-  miniLyricFontSize: 15,
-  lyricFontSize: 30,
-  // 默认不铺额外底色：歌词区域透出所在面板的玻璃质感（与改动前一致）
-  lyricPanelOpacity: 0,
-  // 空串 = 跟随主题的文字色
-  lyricFontColor: '',
-  lyricFontOpacity: 100,
   // 桌面歌词窗：背景默认 85（浮在桌面上，微透一点能看出是悬浮层，又不至于看不清字）；
   // 两档颜色默认都「跟随」——自定义色只在用户主动选过之后才写进来
   subtitleBgOpacity: 85,

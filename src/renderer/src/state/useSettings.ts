@@ -16,7 +16,6 @@ import { create } from 'zustand'
 
 import { DEFAULT_SETTINGS, type AppSettings } from '@shared/ipc'
 import { readableTextOn } from '@/lib/color'
-import { isMiniWindow } from '@/lib/window-role'
 
 interface SettingsState {
   settings: AppSettings
@@ -141,37 +140,16 @@ function applyToDocument(settings: AppSettings, coverAccent: string | null): voi
   )
 
   /*
-   * `--glass` 传的是**无单位数字**（0–100）而不是百分比：单位由样式表在使用处补
-   * （模糊要 `* 0.28px`、color-mix 占比要 `* 0.7%`）。这里补上 `%` 会让那两条 calc 双双非法。
-   */
-  root.style.setProperty('--glass', String(settings.glassIntensity))
-
-  /*
    * 两个**整窗**浓度：主窗一个、迷你窗一个 —— 它们喂给 body 的 opacity（styles/base.css），
    * 配合主进程那个透明窗口，整个客户端一起透出后面的桌面。
    * ★ 传 0–1 而不是百分比：直接作为 opacity 的值用。
+   * ★ 这两个是全仓库仅存的两个「外观浓度」变量（2026-11-30 核对）：--glass、
+   *   --mini-*-panel-opacity、--lyric-panel-opacity、--lyric-fg / --lyric-fg-alpha
+   *   在重建样式层后一个消费方都没有，连同设置项一起删了（见 AGENTS.md §8.13）。
+   *   要再加浓度类外观项，先确认样式表里真有规则读它，再由这里写变量。
    */
   root.style.setProperty('--window-opacity', String(settings.windowOpacity / 100))
   root.style.setProperty('--mini-window-opacity', String(settings.miniWindowOpacity / 100))
-
-  /* 迷你窗两块面板各自的底色浓度（相对播放条那层底色，100 = 一致） */
-  root.style.setProperty('--mini-lyrics-panel-opacity', `${settings.miniLyricsPanelOpacity}%`)
-  root.style.setProperty('--mini-queue-panel-opacity', `${settings.miniQueuePanelOpacity}%`)
-
-  /* 歌词区域自己那层底色：与上面两项互不相干，也不参与整窗浓度 */
-  root.style.setProperty('--lyric-panel-opacity', `${settings.lyricPanelOpacity}%`)
-
-  /*
-   * 歌词文字：颜色与不透明度分开给。
-   * ★ 不透明度传 0–1（不是 %），因为样式表里要拿它**乘**各档浓度 —— 百分比之间不能相乘。
-   * ★ 颜色为空时回落到主题墨色：迷你窗的底浓度可以由用户拧低、会透出桌面，
-   *   字色若带 alpha，那几档浓度乘下来会残留一点透明，看着像「文字跟着背景一起变淡」。
-   */
-  root.style.setProperty(
-    '--lyric-fg',
-    settings.lyricFontColor || (isMiniWindow() ? 'var(--color-ink)' : 'var(--color-ink)')
-  )
-  root.style.setProperty('--lyric-fg-alpha', String(settings.lyricFontOpacity / 100))
 }
 
 export const useSettings = create<SettingsState>((set, get) => ({

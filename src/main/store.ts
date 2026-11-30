@@ -311,23 +311,16 @@ export class ConfigStore {
       settings.viewModes = normalizePaneViewModes(persisted.viewModes)
       alignAppearance(settings)
       /*
-       * 迷你窗那两块面板从前**共用**一份底色浓度与高度，现在各存一份（见 AppSettings）：
-       * 老配置里那两个单份的值接给两块 —— 用户拖出来的高度、调好的浓度不该因为这次拆分被打回
-       * 默认值。
+       * 迷你窗那两块面板从前**共用**一份高度，现在各存一份（见 AppSettings）：
+       * 老配置里那个单份的值接给两块 —— 用户拖出来的高度不该因为这次拆分被打回默认值。
        * ★ 逐项只在**对应的新键还没落进配置**时接：旧键拆分之后一直留在文件里（patch 是合并、
-       *   不删键），每次都接一遍的话，用户之后再调出来的值下次启动会被那个旧值盖回去。
-       * ★ 「那两块以前不一样」这种情况不存在，所以一份值接给两块就是等价迁移；接下来各自拖、
-       *   各自拧，两份值从此分岔。
+       *   不删键），每次都接一遍的话，用户之后再拖出来的值下次启动会被那个旧值盖回去。
+       * ★ 「那两块以前不一样」这种情况不存在，所以一份值接给两块就是等价迁移；接下来各自拖，
+       *   两份值从此分岔。
+       * ★ 同批还有一个 miniPanelOpacity（面板底色浓度）：那个设置已随样式层重建删掉
+       *   （2026-11-30），旧值留在文件里没人读，不需要迁移。
        */
-      const legacy = persisted as { miniPanelOpacity?: number; miniPanelHeight?: number }
-      if (typeof legacy.miniPanelOpacity === 'number') {
-        if (persisted.miniLyricsPanelOpacity === undefined) {
-          settings.miniLyricsPanelOpacity = legacy.miniPanelOpacity
-        }
-        if (persisted.miniQueuePanelOpacity === undefined) {
-          settings.miniQueuePanelOpacity = legacy.miniPanelOpacity
-        }
-      }
+      const legacy = persisted as { miniPanelHeight?: number }
       if (typeof legacy.miniPanelHeight === 'number') {
         if (persisted.miniLyricsPanelHeight === undefined) {
           settings.miniLyricsPanelHeight = legacy.miniPanelHeight

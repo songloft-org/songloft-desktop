@@ -756,12 +756,19 @@ query 回退分支）—— 按「像不像外链」判断会让整店退成首�
 同一窗口里它下面的一层，桌面永远进不来。播放条 / 迷你条自己的底色浓度因此写死在样式表里，
 不是设置项：让「整窗」与「底色」两层都能拧，只会让人说不清是哪一层在变。
 
-> ⚠️ **2026-11-30 核对：上面这批「面色」设置目前是空转的。**
-> `useSettings.applyToDocument` 会写 `--glass`、`--mini-lyrics-panel-opacity`、
-> `--mini-queue-panel-opacity`，但 `styles/theme.css` 与 `styles/base.css` 里**没有任何规则读它们**
-> （只有 `--window-opacity` / `--mini-window-opacity` 真正被消费，也没有一处 `backdrop-filter`）。
-> 也就是说「毛玻璃强度」「迷你面板浓度 / 高度」这些滑块拧了不会有任何变化 —— 重建样式层时
-> 要么把消费方补回来，要么把设置项撤掉，不要让两边长期各说各话。
+> ⚠️ **2026-11-30 核对并处理：上面这批「面色」设置是空转的，已经删掉。**
+> 重建后的 `theme.css` / `base.css` 里没有一条规则读 `--glass`、`--mini-*-panel-opacity`、
+> `--lyric-panel-opacity`、`--lyric-fg(-alpha)`，全仓库也没有一处 `backdrop-filter`；设置页里
+> 同样没有这些滑块（外观那一栏只剩主题模式、皮肤卡、自定义颜色）。所以连同字段一起删了：
+> `glassIntensity`、`lyricPanelOpacity`、`lyricFontOpacity`、`lyricFontColor`、`lyricFontSize`、
+> `miniLyricFontSize`、`miniLyricsPanelOpacity`、`miniQueuePanelOpacity` —— `AppSettings`、
+> `DEFAULT_SETTINGS`、`applyToDocument` 与 `store.ts` 里那条 `miniPanelOpacity` 迁移一并清掉
+> （老配置里的旧键留在文件里无害：patch 是合并不删键，也没人再读）。
+> 只有 `--window-opacity` / `--mini-window-opacity` 真被消费（`body` 的 opacity）。
+> 迷你面板**高度**（`miniLyricsPanelHeight` / `miniQueuePanelHeight`）留着：它走的是
+> `mini.resize` 的窗口尺寸，不靠 CSS。
+> 要再加浓度类外观项，**先让样式表真的读它，再从 `applyToDocument` 写变量** —— 顺序反过来
+> 就是这次这种「滑块在、效果没有」的局面。
 >
 > 保留一条**可迁移的教训**（与具体实现无关）：自定义属性「声明在哪就在哪解析」—— 写在 `:root` 上的
 > 派生值拿到的是 `:root` 那一刻的源值，子孙再改那个源变量也影响不到它。要在子孙上按状态挑值，
@@ -774,13 +781,13 @@ query 回退分支）—— 按「像不像外链」判断会让整店退成首�
 （那是 macOS vibrancy / Windows backgroundMaterial 那种系统级能力）。扩展页是 `<webview>`，
 guest 自己的背景不透明，那块也永远透不出来。
 
-### 8.14 `--glass` 是无单位数字（当前没有消费方，见 §8.13 的核对注）
+### 8.14 自定义属性只放裸数字，用它的 `calc` 得自己补单位
 
-`settings.glassIntensity`（0–100）由 `state/useSettings.ts` 写到 `<html>` 的 `--glass` 上；
-重建后的样式表**还没读它**，所以「毛玻璃强度」这个滑块目前拧了不会有任何反应。
+（这一节原来讲的是 `--glass`：`glassIntensity` 写到 `<html>` 的 `--glass` 上，样式表拿它算
+模糊半径与那层底色。那条设置在 2026-11-30 随「空转变量」的清理一起删掉了，见 §8.13；
+下面的结论与具体变量无关，任何「百分比 / 长度型自定义属性」都适用。）
 
-这条仍然值得留着，因为它适用于任何「百分比 / 长度型自定义属性」：`--glass` 本身是裸数字，
-用它的 `calc` **必须自己补单位** —— 写成 `8px + 62 * 0.28` 是「长度 + 数字」、
+规则：源变量只放**裸数字**，单位在使用处补。写成 `8px + 62 * 0.28` 是「长度 + 数字」、
 `100% - 62 * 0.7` 是「百分比 - 数字」，两条都非法。
 
 而自定义属性**不校验**：非法值要到「使用处」才退化，`backdrop-filter` / `background` 各自
