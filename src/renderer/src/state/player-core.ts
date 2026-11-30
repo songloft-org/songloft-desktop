@@ -145,6 +145,15 @@ export interface PlayerState {
   clearQueue: () => void
   jumpTo: (index: number) => Promise<void>
   setActiveTrack: (track: number) => Promise<void>
+  /**
+   * 把一份**现成的队列**摆回去：重建 order、置暂停态、预载音频、拉歌词。
+   *
+   * ★ 会话恢复的唯一入口（在线队列按 id 反查、本机文件按路径重建，都是先拿到 `songs`
+   *   再走这里）：两条恢复路径各自写一遍「重建 order / 置暂停 / 预载」，迟早会漂。
+   * `index` 是**队列下标**（`songs` 里的位置）；-1 = 上次没有正在听的那一首，
+   * 队列照摆、游标留空。
+   */
+  restoreQueue: (songs: Song[], index: number, context: PlaybackContext | null) => void
   restoreLastQueue: () => Promise<void>
   /** 重新拉一次当前歌曲的歌词（歌词加载失败时界面上的「重试」） */
   reloadLyrics: () => Promise<void>
@@ -576,8 +585,8 @@ export const playerCore = create<PlayerState>((set, get) => {
    * `asHls` 由调用方决定，而不是从这里看 URL 后缀：服务端转码的回落地址同样以 `.m3u8`
    * 结尾（`/songs/{id}/play.m3u8?radio_transcode=mp3`），只看后缀会把它又塞回 hls.js。
    *
-   * ★ 这里是**唯一**写 `audio.src` / `expectedSrc` 的地方（另一处是恢复上次队列时的预载，
-   *   它只为普通歌曲服务，见 restoreLastQueue）：HLS 模式下 `audio.src` 归 hls.js 管，
+   * ★ 这里是**唯一**写 `audio.src` / `expectedSrc` 的地方（另一处是恢复会话时的预载，
+   *   它只为普通歌曲服务，见 restoreQueue）：HLS 模式下 `audio.src` 归 hls.js 管，
    *   两边各写一遍必然会互相覆盖。
    *
    * `relay` = 这条 m3u8 交给主进程代取（源站没有 CORS 时唯一的活路，见 shared/hls-relay）。
@@ -1509,6 +1518,87 @@ export const playerCore = create<PlayerState>((set, get) => {
       if (wasPlaying) await audio.play().catch(() => undefined)
     },
 
+    restoreQueue: (songs, index, context) => {
+      if (songs.length === 0) return
+      const settings = useSettings.getState().settings
+      /*
+       * ★ 游标无效（-1 / 越界）时**不能**拉成 0：那等于凭空选中第一首，用户重启后看到的
+       *   「正在播放」是一件他从未播过的事。队列照摆、游标留空是唯一诚实的做法
+       *   （落盘侧写 -1 的两种情形都是「没有当前曲」：整队只剩本机文件、游标本就无效）。
+       */
+      const hasCurrent = index >= 0 && index < songs.length
+      /*
+       * 顺序按**当前播放模式**重建（`primeAudio()` 已在 App 启动编排里先跑过，这里的
+       * playMode 就是设置里那一档）：随机模式下写成 identity，重启后就会「图标是随机、
+       * 下一首却按队列顺序」—— 那是同一个缺陷的另一条入口。
+       */
+      const order = orderForMode(get().playMode, songs.length, hasCurrent ? index : 0)
+      // 恢复会话不是一次「上一轮全放不出来」的延续：连续失败的账从零开始
+      consecutiveFailures = 0
+      set({
+        queue: songs,
+        order,
+        cursor: hasCurrent ? order.indexOf(index) : -1,
+        // ★ 上下文也要一并还原：它标着「这个队列是从哪儿播起来的」，
+        //   Panel 的「来自歌单/歌手」徽标、以及后续 /songs/{id}/played 的上报都读它。
+        //   只恢复 queue/index 而丢掉这一项，等于每次重启都忘了来源。
+        context,
+        // 不自动播放：恢复会话时突然出声是很糟的体验
+        playing: false,
+        currentTime: 0,
+        duration: 0,
+        // 上一轮留下的红字 / 加载态 / 歌词都不属于这份新队列
+        error: null,
+        status: null,
+        buffering: false,
+        lyrics: EMPTY_LYRIC,
+        lyricsLoading: false,
+        lyricFailed: false,
+        tracks: [],
+        activeTrack: -1
+      })
+      if (!hasCurrent) return
+
+      const song = songs[index]
+      hlsChannel.stop()
+      if (isHlsSong(song) || song.is_video) {
+        /*
+         * ★ HLS 电台与视频歌曲**都不预载**：
+         *   · HLS 一挂上就会去拉清单与切片（直播没有「缓冲够了就停」这一说）；
+         *   · 视频那条 `preload=auto` 会成片地往下拉，而这里只是「恢复上次队列、停在
+         *     暂停态」—— 一次启动就替用户白下几百 MB 视频，没有道理。
+         * 地址留给用户点播放时再加载 —— `loadedSongId` 保持 -1，toggle 那边认得出来
+         * 「本机还没载入这一首」。
+         */
+        expectedSrc = ''
+      } else {
+        const url = buildSongUrl(song, resourceContext(), {
+          mediaVideo: song.is_video,
+          quality: settings.quality,
+          normalize: settings.volumeNormalize
+        })
+        // 拿不到地址（这首被删了 / 没有可播源）就只留队列：点播放时走正常的换源链
+        expectedSrc = ''
+        if (url) {
+          audio.src = url
+          // 与 startSong 同一套记账：这里也是「准备好一首但不播」，之后 play() 失败时要能按链换源
+          expectedSrc = audio.src
+        }
+      }
+      currentAttempt = 0
+      audio.volume = settings.volume
+      updateMediaSession(song, false)
+      /*
+       * ★ 与其余几处一样要过「还是这一首吗」：歌词是异步取的，而这段恢复发生在启动
+       *   编排里 —— 用户完全可能在它落地之前就双击了别的歌。少了这道守卫，回来的那份
+       *   歌词会贴到新歌上（症状是「一开机就有歌词，但和正在放的这首对不上」）。
+       */
+      void loadLyrics(song).then(({ parsed, failed }) => {
+        if (get().currentSong()?.id !== song.id) return
+        set({ lyrics: parsed, lyricsLoading: false, lyricFailed: failed })
+      })
+    },
+
     restoreLastQueue: async () => {
       const { settings } = useSettings.getState()
       if (settings.lastQueue.length === 0) return
@@ -1516,68 +1606,25 @@ export const playerCore = create<PlayerState>((set, get) => {
       // 队列里存的都是曲库 id，没有会话就取不回来（免登录时开机照常不恢复，不是错误）
       if (!client) return
       try {
-        const songs = await Promise.all(
-          settings.lastQueue.map((id) => client.request<Song>(`/songs/${id}`).catch(() => null))
+        const wanted = settings.lastQueue
+        const fetched = await Promise.all(
+          wanted.map((id) => client.request<Song>(`/songs/${id}`).catch(() => null))
         )
-        const valid = songs.filter((s): s is Song => s !== null)
-        if (valid.length === 0) return
         /*
-         * 顺序按**当前播放模式**重建（`primeAudio()` 已在 App 启动编排里先跑过，这里的
-         * playMode 就是设置里那一档）：随机模式下写成 identity，重启后就会「图标是随机、
-         * 下一首却按队列顺序」—— 那是同一个缺陷的另一条入口。
+         * ★ 游标按 **id**（也就是落盘时那个下标）重新定位，不能沿用原下标去索引剔过的数组：
+         *   中间只要有一首取不回来（被删 / 请求失败），剔掉它之后整个下标就整体前移，
+         *   恢复出来的「当前曲」会变成另一首 —— 用户看到的是「开机后停在别的歌上」。
          */
-        const currentIndex = Math.min(Math.max(0, settings.lastQueueIndex), valid.length - 1)
-        const order = orderForMode(get().playMode, valid.length, currentIndex)
-        const cursor = order.indexOf(currentIndex)
-        set({
-          queue: valid,
-          order,
-          cursor,
-          // ★ 上下文也要一并还原：它标着「这个队列是从哪儿播起来的」，
-          //   Panel 的「来自歌单/歌手」徽标、以及后续 /songs/{id}/played 的上报都读它。
-          //   只恢复 lastQueue/lastQueueIndex 而丢掉这一项，等于每次重启都忘了来源。
-          context: settings.lastQueueContext,
-          // 不自动播放：恢复会话时突然出声是很糟的体验
-          playing: false,
-          currentTime: 0,
-          duration: 0
+        const wantedIndex = settings.lastQueueIndex
+        const songs: Song[] = []
+        let currentIndex = -1
+        fetched.forEach((song, at) => {
+          if (!song) return
+          if (at === wantedIndex) currentIndex = songs.length
+          songs.push(song)
         })
-        const song = valid[currentIndex]
-        if (song) {
-          const url = buildSongUrl(song, resourceContext(), {
-            mediaVideo: song.is_video,
-            quality: settings.quality,
-            normalize: settings.volumeNormalize
-          })
-          hlsChannel.stop()
-          /*
-           * ★ HLS 电台与视频歌曲**都不预载**：
-           *   · HLS 一挂上就会去拉清单与切片（直播没有「缓冲够了就停」这一说）；
-           *   · 视频那条 `preload=auto` 会成片地往下拉，而这里只是「恢复上次队列、停在
-           *     暂停态」—— 一次启动就替用户白下几百 MB 视频，没有道理。
-           * 地址留给用户点播放时再加载 —— `loadedSongId` 保持 -1，toggle 那边认得出来
-           * 「本机还没载入这一首」。
-           */
-          if (isHlsSong(song) || song.is_video) {
-            expectedSrc = ''
-          } else {
-            audio.src = url
-            // 与 startSong 同一套记账：这里也是「准备好一首但不播」，之后 play() 失败时要能按链换源
-            expectedSrc = audio.src
-          }
-          currentAttempt = 0
-          audio.volume = settings.volume
-          updateMediaSession(song, false)
-          /*
-           * ★ 与其余几处一样要过「还是这一首吗」：歌词是异步取的，而这段恢复发生在启动
-           *   编排里 —— 用户完全可能在它落地之前就双击了别的歌。少了这道守卫，回来的那份
-           *   歌词会贴到新歌上（症状是「一开机就有歌词，但和正在放的这首对不上」）。
-           */
-          void loadLyrics(song).then(({ parsed, failed }) => {
-            if (get().currentSong()?.id !== song.id) return
-            set({ lyrics: parsed, lyricsLoading: false, lyricFailed: failed })
-          })
-        }
+        if (songs.length === 0) return
+        get().restoreQueue(songs, currentIndex, settings.lastQueueContext)
       } catch {
         /* 队列恢复失败不该拦住启动 */
       }

@@ -19,21 +19,42 @@ import { installMediaStubs, type MediaElementStub } from './test-media-stub'
  * ══════════════════════════════════════════════════════════════════════════════
  */
 
-const { fakeClient, settingsStub, trayUpdate, patchSpy, localLyricRef } = vi.hoisted(() => ({
-  trayUpdate: vi.fn(async (_snapshot: unknown): Promise<void> => undefined),
-  patchSpy: vi.fn(async (_patch: unknown): Promise<unknown> => undefined),
-  localLyricRef: { text: null as string | null },
-  settingsStub: {
-    volume: 0.8,
-    playMode: 'loop' as const,
-    quality: 'original' as const,
-    volumeNormalize: false,
-    accentFromCover: false,
-    recentSongIds: [] as number[],
-    recentLocalPaths: [] as string[]
-  },
-  fakeClient: { request: async () => ({ tracks: [] }) }
-}))
+const { fakeClient, settingsStub, trayUpdate, patchSpy, localLyricRef, queueSongs } = vi.hoisted(
+  () => {
+    /** `GET /songs/{id}` 的假后端：missing 里的 id 当 404，其余从 map 取 */
+    const queueSongs = {
+      map: new Map<number, unknown>(),
+      missing: new Set<number>()
+    }
+    return {
+      trayUpdate: vi.fn(async (_snapshot: unknown): Promise<void> => undefined),
+      patchSpy: vi.fn(async (_patch: unknown): Promise<unknown> => undefined),
+      localLyricRef: { text: null as string | null },
+      queueSongs,
+      settingsStub: {
+        volume: 0.8,
+        playMode: 'loop' as const,
+        quality: 'original' as const,
+        volumeNormalize: false,
+        accentFromCover: false,
+        recentSongIds: [] as number[],
+        recentLocalPaths: [] as string[],
+        lastQueue: [] as number[],
+        lastQueueIndex: -1,
+        lastQueueContext: null as { type: string; key: string } | null
+      },
+      fakeClient: {
+        request: async (path: string) => {
+          const match = /^\/songs\/(\d+)$/.exec(path)
+          if (!match) return { tracks: [] }
+          const id = Number(match[1])
+          if (queueSongs.missing.has(id)) throw new Error('404')
+          return queueSongs.map.get(id) ?? { tracks: [] }
+        }
+      }
+    }
+  }
+)
 
 vi.mock('./useSettings', () => ({
   useSettings: {
@@ -117,6 +138,11 @@ beforeEach(() => {
   vi.useFakeTimers()
   vi.clearAllMocks()
   localLyricRef.text = null
+  queueSongs.map.clear()
+  queueSongs.missing.clear()
+  settingsStub.lastQueue = []
+  settingsStub.lastQueueIndex = -1
+  settingsStub.lastQueueContext = null
   media.reset()
   // 模块级记账（attempt / consecutiveFailures / pendingSwitch）由 clearQueue 一并复位
   playerCore.getState().clearQueue()
@@ -360,5 +386,73 @@ describe('播放结束 / 暂停 / 清空队列', () => {
     playerCore.getState().setVolume(-1)
     expect(media.volume).toBe(0)
     expect(playerCore.getState().volume).toBe(0)
+  })
+})
+
+describe('会话恢复：把一份队列摆回去', () => {
+  it('restoreQueue 摆好队列与游标，但不出声、也不进加载态', () => {
+    playerCore.getState().restoreQueue([song(1), song(2), song(3)], 1, { type: 'album', key: '9' })
+
+    const state = playerCore.getState()
+    expect(state.queue.map((s) => s.id)).toEqual([1, 2, 3])
+    expect(state.cursor).toBe(1)
+    expect(state.currentSong()?.id).toBe(2)
+    expect(state.playing).toBe(false)
+    expect(state.buffering).toBe(false)
+    expect(state.context).toEqual({ type: 'album', key: '9' })
+    // 预载：普通歌曲把 src 挂上（点播放不必再要一次地址）
+    expect(media.src).toBe('http://srv/api/v1/songs/2/play?access_token=tk')
+  })
+
+  it('游标 -1：队列照摆，但不凭空选中第一首', () => {
+    playerCore.getState().restoreQueue([song(1), song(2)], -1, null)
+
+    const state = playerCore.getState()
+    expect(state.queue).toHaveLength(2)
+    expect(state.cursor).toBe(-1)
+    expect(state.currentSong()).toBeNull()
+    // 没有当前曲就不预载任何东西
+    expect(media.src).toBe('')
+  })
+
+  it('游标按 id 重定位：中间一首取不回来时仍停在原来那一首', async () => {
+    settingsStub.lastQueue = [11, 12, 13]
+    settingsStub.lastQueueIndex = 2 // 上次停在第三首
+    queueSongs.map.set(11, song(11))
+    queueSongs.missing.add(12) // 中间这首被删了
+    queueSongs.map.set(13, song(13))
+
+    await playerCore.getState().restoreLastQueue()
+
+    const state = playerCore.getState()
+    expect(state.queue.map((s) => s.id)).toEqual([11, 13])
+    expect(state.currentSong()?.id).toBe(13)
+    expect(media.src).toBe('http://srv/api/v1/songs/13/play?access_token=tk')
+  })
+
+  it('落盘游标为 -1 时只恢复队列，不把第一首当成「在听的那首」', async () => {
+    settingsStub.lastQueue = [21, 22]
+    settingsStub.lastQueueIndex = -1
+    queueSongs.map.set(21, song(21))
+    queueSongs.map.set(22, song(22))
+
+    await playerCore.getState().restoreLastQueue()
+
+    const state = playerCore.getState()
+    expect(state.queue.map((s) => s.id)).toEqual([21, 22])
+    expect(state.cursor).toBe(-1)
+    expect(state.currentSong()).toBeNull()
+  })
+
+  it('一首都取不回来时保持原状（不把空队列写进界面）', async () => {
+    settingsStub.lastQueue = [31, 32]
+    settingsStub.lastQueueIndex = 0
+    queueSongs.missing.add(31)
+    queueSongs.missing.add(32)
+
+    await playerCore.getState().restoreLastQueue()
+
+    expect(playerCore.getState().queue).toHaveLength(0)
+    expect(playerCore.getState().currentSong()).toBeNull()
   })
 })
