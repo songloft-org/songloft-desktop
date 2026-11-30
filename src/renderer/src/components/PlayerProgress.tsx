@@ -15,6 +15,7 @@
 import { useRef } from 'react'
 
 import { formatDuration } from '@/lib/format'
+import { useSmoothProgress } from '@/lib/use-smooth-progress'
 
 export interface PlayerProgressProps {
   /** 总时长（秒）。<= 0 时不可拖 */
@@ -77,7 +78,13 @@ export function PlayerProgress({
     onScrub(null)
   }
 
-  const shown = scrub ?? position
+  /*
+   * store 的 currentTime 只在 timeupdate（约 250ms 一次）更新，直接画会一跳一跳；
+   * 播放中在两跳之间按速率外推、每帧刷新（见 use-smooth-progress）。拖动期间外推值
+   * 让位给 scrub（scrub ?? smooth），松手 seek 后 store 值变、基点重设、无缝接上。
+   */
+  const smooth = useSmoothProgress(position, duration)
+  const shown = scrub ?? smooth
   const pct = duration > 0 ? Math.max(0, Math.min(100, (shown / duration) * 100)) : 0
 
   return (

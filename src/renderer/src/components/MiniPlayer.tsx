@@ -2,6 +2,7 @@ import { useRef, useState } from 'react'
 import { CoverArt, Icon, RadioCover } from './ui/Icon'
 import { CoverImg } from './ui/CoverImg'
 import { Slider } from './ui/Slider'
+import { useSmoothProgress } from '@/lib/use-smooth-progress'
 
 /** 播放模式轮换：随机 → 列表循环 → 单曲循环（与原稿全局 script 一致，默认列表循环） */
 const MODES = [
@@ -220,9 +221,12 @@ export function MiniBar({
   /*
    * 进度填充：可拖时用真实比例；**给了时长但为 0**（还没取到元数据 / 直播流无时长）画空条，
    * 不要落回 0.44 —— 那是原型演示的静态填充，真窗口里看着就像「放到一半」。
+   * 比例的分母用平滑位置（timeupdate 之间按速率外推、每帧刷新，与 PlayerProgress 同款），
+   * 原型演示态（position 未传）外推退化为 0，仍走静态 0.44。
    */
+  const smooth = useSmoothProgress(position ?? 0, duration ?? 0)
   const ratio = canScrub
-    ? (scrubRatio ?? Math.max(0, Math.min(1, position / duration)))
+    ? (scrubRatio ?? Math.max(0, Math.min(1, smooth / duration)))
     : duration !== undefined
       ? 0
       : 0.44
