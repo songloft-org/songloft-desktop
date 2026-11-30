@@ -114,18 +114,27 @@ export function PlaylistDetail({
   const client = useAuth((s) => (s.status === 'authenticated' ? s.client : null))
   const [rawSongs, setRawSongs] = useState<ServerSong[]>([])
   const [loadFailed, setLoadFailed] = useState(false)
-  const loadSongs = useCallback(() => {
+  // 请求序号：手动刷新与切页重取可能同时在途，旧响应不许覆盖新响应（也不许冒充成功/失败）
+  const loadReqRef = useRef(0)
+  const loadSongs = useCallback((): Promise<'ok' | 'failed' | 'stale'> => {
+    const token = ++loadReqRef.current
     if (!client) {
       setRawSongs([])
-      return
+      return Promise.resolve('failed')
     }
-    getPlaylistSongs(client, plId, { limit: 500 })
+    return getPlaylistSongs(client, plId, { limit: 500 })
       .then((res) => {
+        if (token !== loadReqRef.current) return 'stale' as const
         markFresh(`playlist:${plId}`)
         setRawSongs(res.songs)
         setLoadFailed(false)
+        return 'ok' as const
       })
-      .catch(() => setLoadFailed(true))
+      .catch(() => {
+        if (token !== loadReqRef.current) return 'stale' as const
+        setLoadFailed(true)
+        return 'failed' as const
+      })
   }, [client, plId])
   useEffect(() => {
     loadSongs()
@@ -145,22 +154,21 @@ export function PlaylistDetail({
   // + 底部居中的黑色 .toast。文案与调用时机不变。
   const notify = (msg: string) => pushToast(msg)
 
-  // 「刷新」= 数据按歌单名重算 + 临时状态归零 + 滚回顶部；720ms 防连点（原稿 pdReload + #pd-refresh）
+  // 「刷新」= 按**当前筛选 / 排序**重取歌单歌曲（不动 q / 排序 / 分类 / 显示隐藏），
+  // 选中集作废（行集可能整个换掉）、滚回顶部；提示按请求结果给，失败别说成成功
   const reload = () => {
     if (refreshing) return
     setRefreshing(true)
-    setQ('')
-    setSortIdx(0)
-    setSortOpen(false)
-    setDim('')
-    setShowHidden(false)
     setPlayId('')
     // 滚动层=page-keep：列表根已切 flow 外滚形态，不再自身可滚
     scrollTop()
-    clearSel() // 重新读取后行集可能整个换掉，选中集一并作废
-    loadSongs() // 真数据源：重新拉一遍歌单歌曲
-    notify('已重新读取「' + playlist.name + '」')
-    window.setTimeout(() => setRefreshing(false), 720)
+    clearSel()
+    void loadSongs().then((result) => {
+      setRefreshing(false)
+      // stale = 这一趟被更新的请求顶掉了，结果由那一趟负责，这里既不报成功也不报失败
+      if (result === 'ok') notify('已重新读取「' + playlist.name + '」')
+      else if (result === 'failed') notify('读取失败，请稍后再试')
+    })
   }
 
   const toggleFav = (id: string) => {

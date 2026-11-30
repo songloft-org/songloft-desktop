@@ -380,15 +380,15 @@ export function LibraryPane({ active = true }: { active?: boolean }) {
   const [stationSongs, setStationSongs] = useState<ServerSong[]>([])
   // 请求序号闸：client 切换 / revision 连发时旧响应不得覆盖新响应（其它加载线都有闸，这里补上）
   const stationReqRef = useRef(0)
-  const loadStations = useCallback(() => {
+  const loadStations = useCallback((): Promise<void> => {
     const token = ++stationReqRef.current
     if (!client) {
       setStations([])
       setStationSongs([])
-      return
+      return Promise.resolve()
     }
     const api = client
-    getSongs(api, { type: 'radio', limit: 500 })
+    return getSongs(api, { type: 'radio', limit: 500 })
       .then((res) => {
         if (token !== stationReqRef.current) return
         markFresh('library:stations')
@@ -465,11 +465,22 @@ export function LibraryPane({ active = true }: { active?: boolean }) {
     if (serverInf.items.length > 0) useSongInfo.getState().putAll(serverInf.items)
   }, [serverInf.items])
 
+  /*
+   * 手动刷新 = 列表 + 页头计数一起重取。列表本身就是按当前筛选（子标签 / 排序 / 显示隐藏）
+   * 取的，但「全部 N 首（本地 x · 网络 y）」那三个 limit=1 轻请求与分面芯片计数各自挂在
+   * 别的 effect 上 —— 只有 refreshTick 变了才会跟着重取，否则刷新后行变了、计数还停在旧值。
+   */
+  const [refreshTick, setRefreshTick] = useState(0)
+  const refreshServerAll = useCallback(() => {
+    refreshServer()
+    setRefreshTick((n) => n + 1)
+  }, [refreshServer])
+
   // 页面保活后的切回：列表过期才静默重拉（refreshServer 保持已加载数量整表重取，页面不闪空）。
   // 首跑跳过 —— 延迟挂载下挂载那一趟 hook 自己拉第一页。收藏集合走 store 的 TTL（loadFavorites）
   useStaleReload(active, [
-    { key: 'library:server', reload: () => refreshServer() },
-    { key: 'library:stations', reload: () => loadStations() }
+    { key: 'library:server', reload: () => refreshServerAll() },
+    { key: 'library:stations', reload: () => void loadStations() }
   ])
 
   // 子标签计数：三个 limit=1 轻请求只拿 total（与老实现同口径）
@@ -495,7 +506,7 @@ export function LibraryPane({ active = true }: { active?: boolean }) {
     return () => {
       alive = false
     }
-  }, [client, showHidden, libraryRevision])
+  }, [client, showHidden, libraryRevision, refreshTick])
 
   // 扫描 / 元数据刷新结束（useLibrary.revision +1）→ 保位刷新服务器列表
   useEffect(() => {
@@ -525,7 +536,7 @@ export function LibraryPane({ active = true }: { active?: boolean }) {
     return () => {
       alive = false
     }
-  }, [client, dimBrowse, showHidden, subType, libraryRevision])
+  }, [client, dimBrowse, showHidden, subType, libraryRevision, refreshTick])
 
   // ── 各 tab 的行集 ────────────────────────────────────────────────────────
   // 本地：本机文件收件箱（双击关联 / 「打开文件」/ 收件线带来的路径都收在这）
@@ -924,12 +935,10 @@ export function LibraryPane({ active = true }: { active?: boolean }) {
     } else if (text === '添加电台') {
       setRadOpen(true)
     } else if (text === '刷新') {
-      if (src === 'server') {
-        refreshServer()
-        notify('已刷新')
-      } else {
-        notify('已刷新')
-      }
+      // 每个来源都必须真发请求：电台档原来只弹了一句 toast，列表一个字节都没重取
+      if (src === 'server') refreshServerAll()
+      else if (src === 'radio') void loadStations()
+      notify('已刷新')
     }
   }
   // 添加成功：真 POST /songs/radio，重拉电台列表，关弹窗，滚到刚加的那条；
@@ -1068,9 +1077,9 @@ export function LibraryPane({ active = true }: { active?: boolean }) {
                   className={`${LIB_LNK} icobtn`}
                   aria-label="刷新列表"
                   onClick={() => {
-                    // 曲库 = 服务器列表整表重取；电台源 = 重拉电台；本地收件箱没有远端数据不显示
-                    if (src === 'server') refreshServer()
-                    else loadStations()
+                    // 曲库 = 服务器列表整表重取（含页头计数）；电台源 = 重拉电台；本地收件箱没有远端数据不显示
+                    if (src === 'server') refreshServerAll()
+                    else void loadStations()
                   }}
                 >
                   <Icon name="i-refresh" />
@@ -1226,7 +1235,7 @@ export function LibraryPane({ active = true }: { active?: boolean }) {
               <Icon name="i-disc" />
               <b>加载失败</b>
               <span>服务器没有按时响应（后端负载过高或网络不稳时会出现）</span>
-              <button className="btn-solid" onClick={() => refreshServer()}>
+              <button className="btn-solid" onClick={() => refreshServerAll()}>
                 <Icon name="i-refresh" />
                 重试
               </button>
