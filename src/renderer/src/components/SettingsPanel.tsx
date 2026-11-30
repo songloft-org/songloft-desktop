@@ -1265,7 +1265,7 @@ export function SettingsPane({
   /** 两个更新弹窗：客户端更新状态在 useClientUpdate，服务端升级在弹窗内部 */
   const [clientUpdateOpen, setClientUpdateOpen] = useState(false)
   const [serverUpgradeOpen, setServerUpgradeOpen] = useState(false)
-  // 检测重复的下拉菜单：portal 到 body fixed 定位（.set-main 滚动会裁 absolute 浮层）
+  // 检测重复的下拉菜单：portal 到 body fixed 定位（.set-xscroll 横滚会裁 absolute 浮层）
   const [dupMenu, setDupMenu] = useState<{ x: number; y: number } | null>(null)
   const dupCaretRef = useRef<HTMLButtonElement | null>(null)
   const mainRef = useRef<HTMLDivElement | null>(null)
@@ -1945,7 +1945,7 @@ export function SettingsPane({
   const crumbSub =
     stuckNav && 'sub' in stuckNav ? stuckNav.sub.find((s) => s.id === activeSub)?.label : undefined
 
-  // 锚点导航：高亮立即到位，再平滑滚动（滚的是 .set-main 自己，算矩形差值最可靠）；
+  // 锚点导航：高亮立即到位，再平滑滚动（滚的是 page-keep，算矩形差值最可靠）；
   // 子锚点从 NAV 反查所属父分区，命中即视为点了子项
   const go = (id: string) => {
     const parent = NAV.find((n) => 'sub' in n && n.sub.some((s) => s.id === id))
@@ -2052,7 +2052,7 @@ export function SettingsPane({
   return (
     <div className="content on flex min-h-full min-w-0 relative" data-pane="settings">
       {/* 设置页嵌入内容区：与首页同一套「页头 + 内容体」结构（外层 .content 包装类提供内边距与段距）；
-          左导航不滚、右栏内部滚动（.set-main 规则见 theme.css）。
+          左导航与右栏内容一起随 page-keep 整页滚动（.set-main 只当内容列锚点，规则见 theme.css）。
           登录状态已移到顶栏头像菜单（WinTopBar），页头只剩标题 */}
       <div className="set-head flex flex-none items-center">
         <div className="text-ink text-head font-bold tracking-[.2px]">设置</div>
@@ -2121,1335 +2121,1348 @@ export function SettingsPane({
             </div>
           ) : null}
 
-          <section id="sec-general" className="set-pane on mb-8" aria-label="常规">
-            <SecTitle label="常规" />
-            {/* 登录状态（常规第一项）：身份信息在左、账号操作在右；
+          {/* 横向滚动兜底层：只包各分区，.set-bar 留在它外面 —— 这一层在窄窗才
+              开 overflow-x，而任何 overflow 非 visible 的元素都会成为最近滚动容器，
+              面包屑若落在里面就会丢掉 page-keep 的 sticky（见 theme.css 的 .set-main 段） */}
+          <div className="set-xscroll">
+            <section id="sec-general" className="set-pane on mb-8" aria-label="常规">
+              <SecTitle label="常规" />
+              {/* 登录状态（常规第一项）：身份信息在左、账号操作在右；
                 不用 Row 组件——标题位是身份卡而非纯文字，但沿用 .set-row 的节奏 */}
-            <div className="set-row">
-              <div className="sr-head">
-                {loggedIn ? (
-                  <>
-                    <span className="acct-id">
-                      <span className="ua-av">{(username ?? '?').charAt(0).toUpperCase()}</span>
-                      <span className="ua-tx">
-                        <b>{username || '已登录'}</b>
-                        <i>{serverName || baseUrl || ''}</i>
+              <div className="set-row">
+                <div className="sr-head">
+                  {loggedIn ? (
+                    <>
+                      <span className="acct-id">
+                        <span className="ua-av">{(username ?? '?').charAt(0).toUpperCase()}</span>
+                        <span className="ua-tx">
+                          <b>{username || '已登录'}</b>
+                          <i>{serverName || baseUrl || ''}</i>
+                        </span>
+                        <i className="ua-tag">已登录</i>
                       </span>
-                      <i className="ua-tag">已登录</i>
-                    </span>
-                    <span className="sr-ctl">
-                      <button
-                        className="btn-soft sm"
-                        onClick={() => {
-                          openLogin()
-                          notify('已回到登录页 · 本机凭据仍在')
-                        }}
-                      >
-                        切换账号
-                      </button>
-                      <button
-                        className="btn-danger sm"
-                        onClick={() => {
-                          void useAuth.getState().logout()
-                          notify('已退出登录 · 本机令牌已作废')
-                        }}
-                      >
-                        退出登录
-                      </button>
-                    </span>
-                  </>
-                ) : (
-                  <>
-                    <span className="acct-id">
-                      <span className="ua-av mute">
-                        <Icon name="i-user" className="h-3 w-3" />
+                      <span className="sr-ctl">
+                        <button
+                          className="btn-soft sm"
+                          onClick={() => {
+                            openLogin()
+                            notify('已回到登录页 · 本机凭据仍在')
+                          }}
+                        >
+                          切换账号
+                        </button>
+                        <button
+                          className="btn-danger sm"
+                          onClick={() => {
+                            void useAuth.getState().logout()
+                            notify('已退出登录 · 本机令牌已作废')
+                          }}
+                        >
+                          退出登录
+                        </button>
                       </span>
-                      <span className="ua-tx">
-                        <b>本地模式</b>
-                        <i>未登录 · 仅播放本机曲库</i>
+                    </>
+                  ) : (
+                    <>
+                      <span className="acct-id">
+                        <span className="ua-av mute">
+                          <Icon name="i-user" className="h-3 w-3" />
+                        </span>
+                        <span className="ua-tx">
+                          <b>本地模式</b>
+                          <i>未登录 · 仅播放本机曲库</i>
+                        </span>
+                        <i className="ua-tag mute">未登录</i>
                       </span>
-                      <i className="ua-tag mute">未登录</i>
-                    </span>
-                    <span className="sr-ctl">
-                      <button className="lib-primary sm" onClick={() => openLogin()}>
-                        登录
-                      </button>
-                    </span>
-                  </>
-                )}
-              </div>
-              <span className="sr-sub">
-                {loggedIn
-                  ? '已登录服务器 · 曲库、歌单与缓存跟随这个账号'
-                  : '登录后曲库与歌单跟随账号；本地模式下与账号无关的设置照常生效'}
-              </span>
-            </div>
-            <Row title="启动时" sub="打开应用时停在哪一页">
-              <div className="sr-ctl">
-                <Select
-                  label="启动时"
-                  value={settings.startup}
-                  options={STARTUP_OPTS}
-                  onChange={set('startup')}
-                />
-              </div>
-            </Row>
-            <Row title="记忆播放进度" sub="从上次听到的位置继续，不从头开始">
-              <Toggle on={settings.rememberProgress} onChange={set('rememberProgress')} />
-            </Row>
-            <Row title="自动播放下一首" sub="当前曲目结束后接着播队列里的下一首">
-              <Toggle on={settings.autoNext} onChange={set('autoNext')} />
-            </Row>
-            <Row title="关闭窗口时最小化到托盘" sub="开启后窗口不会退出，托盘图标继续控制播放">
-              <Toggle on={settings.trayIcon} onChange={set('trayIcon')} />
-            </Row>
-            <Row
-              title="迷你播放器置顶"
-              sub="切成迷你条时浮在其他窗口上层；Wayland 原生会话不支持置顶，需以 X11 后端启动"
-            >
-              <Toggle on={settings.miniAlwaysOnTop} onChange={set('miniAlwaysOnTop')} />
-            </Row>
-            <div className="set-danger">
-              <div>
-                <b>恢复默认设置</b>
-                <span>
-                  所有页面的选项回到初始值
-                  <br />
-                  不影响登录、令牌、曲库与歌单
+                      <span className="sr-ctl">
+                        <button className="lib-primary sm" onClick={() => openLogin()}>
+                          登录
+                        </button>
+                      </span>
+                    </>
+                  )}
+                </div>
+                <span className="sr-sub">
+                  {loggedIn
+                    ? '已登录服务器 · 曲库、歌单与缓存跟随这个账号'
+                    : '登录后曲库与歌单跟随账号；本地模式下与账号无关的设置照常生效'}
                 </span>
               </div>
-              <button className="btn-danger sm" onClick={() => setResetOpen(true)}>
-                恢复默认
-              </button>
-            </div>
-          </section>
-
-          <section id="sec-appearance" className="set-pane on mb-8" aria-label="外观">
-            <SecTitle label="外观" />
-            <Row title="主题模式" sub="跟随系统时随系统的浅色 / 深色偏好实时切换">
-              <div className="sr-ctl">
-                <div className={MODE_SEG} role="group" aria-label="主题模式">
-                  {MODE_OPTS.map((m) => (
-                    <button
-                      key={m.id}
-                      className={settings.themeMode === m.id ? 'active' : ''}
-                      onClick={() => set('themeMode')(m.id)}
-                    >
-                      {m.label}
-                    </button>
-                  ))}
+              <Row title="启动时" sub="打开应用时停在哪一页">
+                <div className="sr-ctl">
+                  <Select
+                    label="启动时"
+                    value={settings.startup}
+                    options={STARTUP_OPTS}
+                    onChange={set('startup')}
+                  />
                 </div>
+              </Row>
+              <Row title="记忆播放进度" sub="从上次听到的位置继续，不从头开始">
+                <Toggle on={settings.rememberProgress} onChange={set('rememberProgress')} />
+              </Row>
+              <Row title="自动播放下一首" sub="当前曲目结束后接着播队列里的下一首">
+                <Toggle on={settings.autoNext} onChange={set('autoNext')} />
+              </Row>
+              <Row title="关闭窗口时最小化到托盘" sub="开启后窗口不会退出，托盘图标继续控制播放">
+                <Toggle on={settings.trayIcon} onChange={set('trayIcon')} />
+              </Row>
+              <Row
+                title="迷你播放器置顶"
+                sub="切成迷你条时浮在其他窗口上层；Wayland 原生会话不支持置顶，需以 X11 后端启动"
+              >
+                <Toggle on={settings.miniAlwaysOnTop} onChange={set('miniAlwaysOnTop')} />
+              </Row>
+              <div className="set-danger">
+                <div>
+                  <b>恢复默认设置</b>
+                  <span>
+                    所有页面的选项回到初始值
+                    <br />
+                    不影响登录、令牌、曲库与歌单
+                  </span>
+                </div>
+                <button className="btn-danger sm" onClick={() => setResetOpen(true)}>
+                  恢复默认
+                </button>
               </div>
-            </Row>
-            {/* 皮肤卡：与原「换肤」浮层同一套 theme-card / tp-* 样式（theme.css），344px 双列。
-                「配色皮肤」信息行已删——卡片自带名字与勾选态，标题行是冗余的。 */}
-            <div className="theme-grid mx-auto grid gap-2.5 w-[344px] max-w-full grid-cols-[1fr_1fr]">
-              {themes.map((t) => (
-                <div
-                  key={t.id}
-                  className={`theme-card${settings.theme === t.id ? ' active' : ''}`}
-                  onClick={() => set('theme')(t.id)}
-                >
-                  <div className={`tp tp-${t.id}${settings.themeMode === 'dark' ? ' dk' : ''}`}>
-                    <div className="tp-top">
-                      <i></i>
-                      <i></i>
-                      <i></i>
-                    </div>
-                    <div className="tp-bd">
-                      <div className="tp-side">
-                        <i></i>
-                        <i></i>
-                        <i></i>
-                      </div>
-                      <div className="tp-main">
-                        <div className="tp-head">
-                          <i className="tp-cv"></i>
-                          <span className="tp-tx">
-                            <i></i>
-                            <i></i>
-                          </span>
-                        </div>
-                        <i className="tp-prog">
-                          <i></i>
-                        </i>
-                        <i className="tp-line"></i>
-                        <i className="tp-line s"></i>
-                      </div>
-                    </div>
-                  </div>
-                  <div className="tn">
-                    {t.label}
-                    <Icon name="i-check" className="check" />
+            </section>
+
+            <section id="sec-appearance" className="set-pane on mb-8" aria-label="外观">
+              <SecTitle label="外观" />
+              <Row title="主题模式" sub="跟随系统时随系统的浅色 / 深色偏好实时切换">
+                <div className="sr-ctl">
+                  <div className={MODE_SEG} role="group" aria-label="主题模式">
+                    {MODE_OPTS.map((m) => (
+                      <button
+                        key={m.id}
+                        className={settings.themeMode === m.id ? 'active' : ''}
+                        onClick={() => set('themeMode')(m.id)}
+                      >
+                        {m.label}
+                      </button>
+                    ))}
                   </div>
                 </div>
-              ))}
-            </div>
-            {/* 自定义颜色：在所选皮肤之上覆盖主题色 / 底色 / 文字色（明暗各存一份），
-                其余层级色由 useSettings 用 color-mix 从生效值派生；留空跟随主题 */}
-            <Row
-              title="自定义颜色"
-              sub="在所选皮肤之上覆盖主题色、底色与文字色，其余层级色自动协调；留空跟随主题"
-              onHeaderClick={() => setCustomOpen((v) => !v)}
-            >
-              <span className="sr-ctl">
-                <span className="sr-val">{customOpen ? '收起' : '展开'}</span>
-              </span>
-            </Row>
-            {customOpen ? (
-              <>
-                {/* 主题色：跟随主题 / 跟随封面 / 自定义三态（互斥 segment）；
-                    取色器块并排在 segment 右侧，选中/虚线态与底色、文字色的自定义块同构 */}
-                <Row
-                  title="主题色"
-                  sub={
-                    settings.accentFromCover
-                      ? coverAccent
-                        ? `当前由封面推导：${coverAccent} —— 换歌时界面色调平滑过渡`
-                        : '播放时从封面提取主色，让界面色调跟着专辑走'
-                      : settings.accent === ''
-                        ? '跟随主题自带的那套强调色'
-                        : `当前指定：${settings.accent}`
-                  }
-                >
-                  <div className="sr-ctl flex items-center gap-1.5">
-                    <div className={MODE_SEG} role="group" aria-label="主题色">
-                      <button
-                        className={
-                          !settings.accentFromCover && settings.accent === '' ? 'active' : ''
-                        }
-                        onClick={() => {
-                          set('accentFromCover')(false)
-                          set('accent')('')
-                        }}
-                      >
-                        跟随主题
-                      </button>
-                      <button
-                        className={settings.accentFromCover ? 'active' : ''}
-                        onClick={() => set('accentFromCover')(true)}
-                      >
-                        跟随封面
-                      </button>
-                      <button
-                        className={
-                          !settings.accentFromCover && settings.accent !== '' ? 'active' : ''
-                        }
-                        onClick={() => {
-                          set('accentFromCover')(false)
-                          if (settings.accent === '') {
-                            // 回填记忆值时**必须同时落 lastAccent**：只写 accent 的话，
-                            // 切到跟随主题/封面时 accent 被清、记忆值还是空 —— 块当场掉色。
-                            // 记忆值也没有时回落**当前皮肤的主色**（而不是写死的暮紫），
-                            // 这样从「跟随主题」进自定义的起点色与界面当前观感一致
-                            const value =
-                              settings.lastAccent || cssVar('--color-accent') || '#7c5cff'
-                            set('lastAccent')(value)
-                            set('accent')(value)
-                          } else if (settings.lastAccent === '') {
-                            // 历史配置里 accent 有值而记忆值缺失（lastAccent 之前不存在）：
-                            // 补记一次，切档才不掉色
-                            set('lastAccent')(settings.accent)
-                          }
-                        }}
-                      >
-                        自定义
-                      </button>
-                    </div>
-                    {(() => {
-                      const isCustom = !settings.accentFromCover && settings.accent !== ''
-                      return (
-                        <label
-                          className="relative flex h-[26px] w-[26px] flex-none cursor-pointer items-center justify-center overflow-hidden rounded-card shadow-[0_0_0_1px_rgba(0,0,0,.06),0_2px_6px_rgba(0,0,0,.28)]"
-                          title="自定义主题色"
-                        >
-                          {/* 常显最近一次自定义的色（settings.lastAccent，持久化）：切到
-                              跟随主题 / 跟随封面也不掉色；无历史色值时为纯透明块（仍可点） */}
-                          <span
-                            className="pointer-events-none absolute inset-0"
-                            style={{
-                              background:
-                                settings.lastAccent ||
-                                (isCustom ? settings.accent : cssVar('--color-accent'))
-                            }}
-                          />
-                          <input
-                            type="color"
-                            aria-label="自定义主题色"
-                            value={settings.lastAccent || settings.accent || '#7c5cff'}
-                            onChange={(event) => {
-                              set('lastAccent')(event.target.value)
-                              set('accentFromCover')(false)
-                              set('accent')(event.target.value)
-                            }}
-                            /* cursor 用 inline 兜底：opacity-0 的原生 color input 上，
-                               cursor-pointer 类在本机 Chromium 下实测不生效（text 光标） */
-                            style={{ cursor: 'pointer' }}
-                            className="pointer-events-auto absolute inset-0 h-full w-full cursor-pointer opacity-0"
-                          />
-                        </label>
-                      )
-                    })()}
-                  </div>
-                </Row>
-                {/* 底色：只给「跟随主题 + 自定义」两态；亮暗形态各自的种子 */}
-                <Row
-                  title="底色"
-                  sub={`面板底色；次级底 / 舞台底 / 边线自动派生 · 正在调整${appearanceDark ? '暗黑' : '明亮'}形态`}
-                >
-                  <div className="sr-ctl flex items-center gap-1.5">
-                    {(() => {
-                      const seed = appearanceDark ? settings.surfaceDark : settings.surfaceLight
-                      const remembered = appearanceDark
-                        ? settings.lastSurfaceDark
-                        : settings.lastSurfaceLight
-                      const write = (v: string) =>
-                        appearanceDark ? set('surfaceDark')(v) : set('surfaceLight')(v)
-                      const writeLast = (v: string) =>
-                        appearanceDark ? set('lastSurfaceDark')(v) : set('lastSurfaceLight')(v)
-                      const isCustom = seed !== ''
-                      return (
-                        <>
-                          <div className={MODE_SEG} role="group" aria-label="底色">
-                            <button
-                              className={seed === '' ? 'active' : ''}
-                              onClick={() => write('')}
-                            >
-                              跟随主题
-                            </button>
-                            <button
-                              className={isCustom ? 'active' : ''}
-                              onClick={() => {
-                                if (!isCustom) {
-                                  // 回填记忆值时同时落记忆字段（同主题色 lastAccent 的教训：
-                                  // 只写种子不写记忆，切回「跟随主题」就掉色）；记忆值也没有
-                                  // 时回落当前皮肤的底色，起点色与界面观感一致
-                                  const value = remembered || cssVar('--color-surface') || '#ffffff'
-                                  writeLast(value)
-                                  write(value)
-                                } else if (remembered === '') {
-                                  // 旧配置迁移：种子有值而记忆值缺失 → 补记（主进程读盘也兜一层）
-                                  writeLast(seed)
-                                }
-                              }}
-                            >
-                              自定义
-                            </button>
+              </Row>
+              {/* 皮肤卡：与原「换肤」浮层同一套 theme-card / tp-* 样式（theme.css），344px 双列。
+                「配色皮肤」信息行已删——卡片自带名字与勾选态，标题行是冗余的。 */}
+              <div className="theme-grid mx-auto grid gap-2.5 w-[344px] max-w-full grid-cols-[1fr_1fr]">
+                {themes.map((t) => (
+                  <div
+                    key={t.id}
+                    className={`theme-card${settings.theme === t.id ? ' active' : ''}`}
+                    onClick={() => set('theme')(t.id)}
+                  >
+                    <div className={`tp tp-${t.id}${settings.themeMode === 'dark' ? ' dk' : ''}`}>
+                      <div className="tp-top">
+                        <i></i>
+                        <i></i>
+                        <i></i>
+                      </div>
+                      <div className="tp-bd">
+                        <div className="tp-side">
+                          <i></i>
+                          <i></i>
+                          <i></i>
+                        </div>
+                        <div className="tp-main">
+                          <div className="tp-head">
+                            <i className="tp-cv"></i>
+                            <span className="tp-tx">
+                              <i></i>
+                              <i></i>
+                            </span>
                           </div>
+                          <i className="tp-prog">
+                            <i></i>
+                          </i>
+                          <i className="tp-line"></i>
+                          <i className="tp-line s"></i>
+                        </div>
+                      </div>
+                    </div>
+                    <div className="tn">
+                      {t.label}
+                      <Icon name="i-check" className="check" />
+                    </div>
+                  </div>
+                ))}
+              </div>
+              {/* 自定义颜色：在所选皮肤之上覆盖主题色 / 底色 / 文字色（明暗各存一份），
+                其余层级色由 useSettings 用 color-mix 从生效值派生；留空跟随主题 */}
+              <Row
+                title="自定义颜色"
+                sub="在所选皮肤之上覆盖主题色、底色与文字色，其余层级色自动协调；留空跟随主题"
+                onHeaderClick={() => setCustomOpen((v) => !v)}
+              >
+                <span className="sr-ctl">
+                  <span className="sr-val">{customOpen ? '收起' : '展开'}</span>
+                </span>
+              </Row>
+              {customOpen ? (
+                <>
+                  {/* 主题色：跟随主题 / 跟随封面 / 自定义三态（互斥 segment）；
+                    取色器块并排在 segment 右侧，选中/虚线态与底色、文字色的自定义块同构 */}
+                  <Row
+                    title="主题色"
+                    sub={
+                      settings.accentFromCover
+                        ? coverAccent
+                          ? `当前由封面推导：${coverAccent} —— 换歌时界面色调平滑过渡`
+                          : '播放时从封面提取主色，让界面色调跟着专辑走'
+                        : settings.accent === ''
+                          ? '跟随主题自带的那套强调色'
+                          : `当前指定：${settings.accent}`
+                    }
+                  >
+                    <div className="sr-ctl flex items-center gap-1.5">
+                      <div className={MODE_SEG} role="group" aria-label="主题色">
+                        <button
+                          className={
+                            !settings.accentFromCover && settings.accent === '' ? 'active' : ''
+                          }
+                          onClick={() => {
+                            set('accentFromCover')(false)
+                            set('accent')('')
+                          }}
+                        >
+                          跟随主题
+                        </button>
+                        <button
+                          className={settings.accentFromCover ? 'active' : ''}
+                          onClick={() => set('accentFromCover')(true)}
+                        >
+                          跟随封面
+                        </button>
+                        <button
+                          className={
+                            !settings.accentFromCover && settings.accent !== '' ? 'active' : ''
+                          }
+                          onClick={() => {
+                            set('accentFromCover')(false)
+                            if (settings.accent === '') {
+                              // 回填记忆值时**必须同时落 lastAccent**：只写 accent 的话，
+                              // 切到跟随主题/封面时 accent 被清、记忆值还是空 —— 块当场掉色。
+                              // 记忆值也没有时回落**当前皮肤的主色**（而不是写死的暮紫），
+                              // 这样从「跟随主题」进自定义的起点色与界面当前观感一致
+                              const value =
+                                settings.lastAccent || cssVar('--color-accent') || '#7c5cff'
+                              set('lastAccent')(value)
+                              set('accent')(value)
+                            } else if (settings.lastAccent === '') {
+                              // 历史配置里 accent 有值而记忆值缺失（lastAccent 之前不存在）：
+                              // 补记一次，切档才不掉色
+                              set('lastAccent')(settings.accent)
+                            }
+                          }}
+                        >
+                          自定义
+                        </button>
+                      </div>
+                      {(() => {
+                        const isCustom = !settings.accentFromCover && settings.accent !== ''
+                        return (
                           <label
                             className="relative flex h-[26px] w-[26px] flex-none cursor-pointer items-center justify-center overflow-hidden rounded-card shadow-[0_0_0_1px_rgba(0,0,0,.06),0_2px_6px_rgba(0,0,0,.28)]"
-                            title="自定义底色"
+                            title="自定义主题色"
                           >
+                            {/* 常显最近一次自定义的色（settings.lastAccent，持久化）：切到
+                              跟随主题 / 跟随封面也不掉色；无历史色值时为纯透明块（仍可点） */}
                             <span
                               className="pointer-events-none absolute inset-0"
                               style={{
                                 background:
-                                  remembered || (isCustom ? seed : cssVar('--color-surface'))
+                                  settings.lastAccent ||
+                                  (isCustom ? settings.accent : cssVar('--color-accent'))
                               }}
                             />
                             <input
                               type="color"
-                              aria-label="自定义底色"
-                              value={remembered || seed || '#ffffff'}
+                              aria-label="自定义主题色"
+                              value={settings.lastAccent || settings.accent || '#7c5cff'}
                               onChange={(event) => {
-                                writeLast(event.target.value)
-                                write(event.target.value)
+                                set('lastAccent')(event.target.value)
+                                set('accentFromCover')(false)
+                                set('accent')(event.target.value)
                               }}
+                              /* cursor 用 inline 兜底：opacity-0 的原生 color input 上，
+                               cursor-pointer 类在本机 Chromium 下实测不生效（text 光标） */
                               style={{ cursor: 'pointer' }}
                               className="pointer-events-auto absolute inset-0 h-full w-full cursor-pointer opacity-0"
                             />
                           </label>
-                        </>
-                      )
-                    })()}
-                  </div>
-                </Row>
-                {/* 文字色：与底色同构（跟随主题 + 自定义两态）；次级 / 弱文字自动派生 */}
+                        )
+                      })()}
+                    </div>
+                  </Row>
+                  {/* 底色：只给「跟随主题 + 自定义」两态；亮暗形态各自的种子 */}
+                  <Row
+                    title="底色"
+                    sub={`面板底色；次级底 / 舞台底 / 边线自动派生 · 正在调整${appearanceDark ? '暗黑' : '明亮'}形态`}
+                  >
+                    <div className="sr-ctl flex items-center gap-1.5">
+                      {(() => {
+                        const seed = appearanceDark ? settings.surfaceDark : settings.surfaceLight
+                        const remembered = appearanceDark
+                          ? settings.lastSurfaceDark
+                          : settings.lastSurfaceLight
+                        const write = (v: string) =>
+                          appearanceDark ? set('surfaceDark')(v) : set('surfaceLight')(v)
+                        const writeLast = (v: string) =>
+                          appearanceDark ? set('lastSurfaceDark')(v) : set('lastSurfaceLight')(v)
+                        const isCustom = seed !== ''
+                        return (
+                          <>
+                            <div className={MODE_SEG} role="group" aria-label="底色">
+                              <button
+                                className={seed === '' ? 'active' : ''}
+                                onClick={() => write('')}
+                              >
+                                跟随主题
+                              </button>
+                              <button
+                                className={isCustom ? 'active' : ''}
+                                onClick={() => {
+                                  if (!isCustom) {
+                                    // 回填记忆值时同时落记忆字段（同主题色 lastAccent 的教训：
+                                    // 只写种子不写记忆，切回「跟随主题」就掉色）；记忆值也没有
+                                    // 时回落当前皮肤的底色，起点色与界面观感一致
+                                    const value =
+                                      remembered || cssVar('--color-surface') || '#ffffff'
+                                    writeLast(value)
+                                    write(value)
+                                  } else if (remembered === '') {
+                                    // 旧配置迁移：种子有值而记忆值缺失 → 补记（主进程读盘也兜一层）
+                                    writeLast(seed)
+                                  }
+                                }}
+                              >
+                                自定义
+                              </button>
+                            </div>
+                            <label
+                              className="relative flex h-[26px] w-[26px] flex-none cursor-pointer items-center justify-center overflow-hidden rounded-card shadow-[0_0_0_1px_rgba(0,0,0,.06),0_2px_6px_rgba(0,0,0,.28)]"
+                              title="自定义底色"
+                            >
+                              <span
+                                className="pointer-events-none absolute inset-0"
+                                style={{
+                                  background:
+                                    remembered || (isCustom ? seed : cssVar('--color-surface'))
+                                }}
+                              />
+                              <input
+                                type="color"
+                                aria-label="自定义底色"
+                                value={remembered || seed || '#ffffff'}
+                                onChange={(event) => {
+                                  writeLast(event.target.value)
+                                  write(event.target.value)
+                                }}
+                                style={{ cursor: 'pointer' }}
+                                className="pointer-events-auto absolute inset-0 h-full w-full cursor-pointer opacity-0"
+                              />
+                            </label>
+                          </>
+                        )
+                      })()}
+                    </div>
+                  </Row>
+                  {/* 文字色：与底色同构（跟随主题 + 自定义两态）；次级 / 弱文字自动派生 */}
+                  <Row
+                    title="文字色"
+                    sub={`主文字色；次级 / 弱文字自动派生 · 正在调整${appearanceDark ? '暗黑' : '明亮'}形态`}
+                  >
+                    <div className="sr-ctl flex items-center gap-1.5">
+                      {(() => {
+                        const seed = appearanceDark ? settings.inkDark : settings.inkLight
+                        const remembered = appearanceDark
+                          ? settings.lastInkDark
+                          : settings.lastInkLight
+                        const write = (v: string) =>
+                          appearanceDark ? set('inkDark')(v) : set('inkLight')(v)
+                        const writeLast = (v: string) =>
+                          appearanceDark ? set('lastInkDark')(v) : set('lastInkLight')(v)
+                        const isCustom = seed !== ''
+                        return (
+                          <>
+                            <div className={MODE_SEG} role="group" aria-label="文字色">
+                              <button
+                                className={seed === '' ? 'active' : ''}
+                                onClick={() => write('')}
+                              >
+                                跟随主题
+                              </button>
+                              <button
+                                className={isCustom ? 'active' : ''}
+                                onClick={() => {
+                                  if (!isCustom) {
+                                    // 同底色：回填必须同时落记忆值；记忆值空时回落当前皮肤墨色
+                                    const value = remembered || cssVar('--color-ink') || '#2c2b33'
+                                    writeLast(value)
+                                    write(value)
+                                  } else if (remembered === '') {
+                                    // 旧配置迁移：种子有值而记忆值缺失 → 补记
+                                    writeLast(seed)
+                                  }
+                                }}
+                              >
+                                自定义
+                              </button>
+                            </div>
+                            <label
+                              className="relative flex h-[26px] w-[26px] flex-none cursor-pointer items-center justify-center overflow-hidden rounded-card shadow-[0_0_0_1px_rgba(0,0,0,.06),0_2px_6px_rgba(0,0,0,.28)]"
+                              title="自定义文字色"
+                            >
+                              <span
+                                className="pointer-events-none absolute inset-0"
+                                style={{
+                                  background:
+                                    remembered || (isCustom ? seed : cssVar('--color-ink'))
+                                }}
+                              />
+                              <input
+                                type="color"
+                                aria-label="自定义文字色"
+                                value={remembered || seed || '#2c2b33'}
+                                onChange={(event) => {
+                                  writeLast(event.target.value)
+                                  write(event.target.value)
+                                }}
+                                style={{ cursor: 'pointer' }}
+                                className="pointer-events-auto absolute inset-0 h-full w-full cursor-pointer opacity-0"
+                              />
+                            </label>
+                          </>
+                        )
+                      })()}
+                    </div>
+                  </Row>
+                </>
+              ) : null}
+              <Row
+                title="界面缩放"
+                sub="整体放大或缩小界面（75%–150%），列表、字号、间距与滚动条一起走；即时生效"
+              >
+                <div className="sr-ctl flex items-center gap-2.5">
+                  <Slider
+                    /* 0.75–1.5 映射到 0–75（每 1 = 1%），onChange 量化到 5% 一档（0.05） */
+                    value={settings.uiScale - 0.75}
+                    max={0.75}
+                    onChange={(raw) => set('uiScale')(Math.round((0.75 + raw) * 20) / 20)}
+                    ariaLabel="界面缩放"
+                    className="w-40"
+                  />
+                  <span className="sr-val w-9 text-right">
+                    {Math.round(settings.uiScale * 100)}%
+                  </span>
+                </div>
+              </Row>
+            </section>
+
+            <section id="sec-play" className="set-pane on mb-8" aria-label="播放">
+              <SecTitle label="播放" />
+              <Row title="音质上限" sub="只有后端配了对应转码等级才有效；「原始」表示不做任何处理">
+                <div className="sr-ctl">
+                  <Select
+                    label="音质上限"
+                    value={settings.quality}
+                    options={QUALITY_OPTS}
+                    onChange={set('quality')}
+                  />
+                </div>
+              </Row>
+              <Row
+                title="音量均衡"
+                tag
+                sub="启用 EBU R128 响度均衡，消除不同音源之间的音量差异。需要 ffmpeg，会增加 CPU 和首次播放延迟"
+              >
+                <Toggle on={settings.normalize} onChange={set('normalize')} />
+              </Row>
+            </section>
+
+            <section id="sec-library" className="set-pane on mb-8" aria-label="音乐库">
+              <SecTitle label="音乐库" now={secNow('sec-library')} />
+              <div id="lib-scan" className="set-sec">
+                <div className="sec-head">
+                  <h5>扫描</h5>
+                </div>
+                {/* 副标题跟着选中档走：弹层里的 desc 与行内说明同源，选什么显示什么 */}
                 <Row
-                  title="文字色"
-                  sub={`主文字色；次级 / 弱文字自动派生 · 正在调整${appearanceDark ? '暗黑' : '明亮'}形态`}
+                  title="扫描后自动创建歌单"
+                  tag
+                  sub={AUTO_PLAYLIST_OPTS.find((o) => o.value === settings.autoPlaylist)?.desc}
                 >
-                  <div className="sr-ctl flex items-center gap-1.5">
-                    {(() => {
-                      const seed = appearanceDark ? settings.inkDark : settings.inkLight
-                      const remembered = appearanceDark
-                        ? settings.lastInkDark
-                        : settings.lastInkLight
-                      const write = (v: string) =>
-                        appearanceDark ? set('inkDark')(v) : set('inkLight')(v)
-                      const writeLast = (v: string) =>
-                        appearanceDark ? set('lastInkDark')(v) : set('lastInkLight')(v)
-                      const isCustom = seed !== ''
-                      return (
-                        <>
-                          <div className={MODE_SEG} role="group" aria-label="文字色">
-                            <button
-                              className={seed === '' ? 'active' : ''}
-                              onClick={() => write('')}
-                            >
-                              跟随主题
-                            </button>
-                            <button
-                              className={isCustom ? 'active' : ''}
-                              onClick={() => {
-                                if (!isCustom) {
-                                  // 同底色：回填必须同时落记忆值；记忆值空时回落当前皮肤墨色
-                                  const value = remembered || cssVar('--color-ink') || '#2c2b33'
-                                  writeLast(value)
-                                  write(value)
-                                } else if (remembered === '') {
-                                  // 旧配置迁移：种子有值而记忆值缺失 → 补记
-                                  writeLast(seed)
-                                }
-                              }}
-                            >
-                              自定义
-                            </button>
-                          </div>
-                          <label
-                            className="relative flex h-[26px] w-[26px] flex-none cursor-pointer items-center justify-center overflow-hidden rounded-card shadow-[0_0_0_1px_rgba(0,0,0,.06),0_2px_6px_rgba(0,0,0,.28)]"
-                            title="自定义文字色"
-                          >
-                            <span
-                              className="pointer-events-none absolute inset-0"
-                              style={{
-                                background: remembered || (isCustom ? seed : cssVar('--color-ink'))
-                              }}
-                            />
-                            <input
-                              type="color"
-                              aria-label="自定义文字色"
-                              value={remembered || seed || '#2c2b33'}
-                              onChange={(event) => {
-                                writeLast(event.target.value)
-                                write(event.target.value)
-                              }}
-                              style={{ cursor: 'pointer' }}
-                              className="pointer-events-auto absolute inset-0 h-full w-full cursor-pointer opacity-0"
-                            />
-                          </label>
-                        </>
-                      )
-                    })()}
+                  <div className="sr-ctl">
+                    <Select
+                      label="扫描后自动创建歌单"
+                      value={settings.autoPlaylist}
+                      options={AUTO_PLAYLIST_OPTS}
+                      onChange={set('autoPlaylist')}
+                    />
                   </div>
                 </Row>
-              </>
-            ) : null}
-            <Row
-              title="界面缩放"
-              sub="整体放大或缩小界面（75%–150%），列表、字号、间距与滚动条一起走；即时生效"
-            >
-              <div className="sr-ctl flex items-center gap-2.5">
-                <Slider
-                  /* 0.75–1.5 映射到 0–75（每 1 = 1%），onChange 量化到 5% 一档（0.05） */
-                  value={settings.uiScale - 0.75}
-                  max={0.75}
-                  onChange={(raw) => set('uiScale')(Math.round((0.75 + raw) * 20) / 20)}
-                  ariaLabel="界面缩放"
-                  className="w-40"
-                />
-                <span className="sr-val w-9 text-right">{Math.round(settings.uiScale * 100)}%</span>
-              </div>
-            </Row>
-          </section>
-
-          <section id="sec-play" className="set-pane on mb-8" aria-label="播放">
-            <SecTitle label="播放" />
-            <Row title="音质上限" sub="只有后端配了对应转码等级才有效；「原始」表示不做任何处理">
-              <div className="sr-ctl">
-                <Select
-                  label="音质上限"
-                  value={settings.quality}
-                  options={QUALITY_OPTS}
-                  onChange={set('quality')}
-                />
-              </div>
-            </Row>
-            <Row
-              title="音量均衡"
-              tag
-              sub="启用 EBU R128 响度均衡，消除不同音源之间的音量差异。需要 ffmpeg，会增加 CPU 和首次播放延迟"
-            >
-              <Toggle on={settings.normalize} onChange={set('normalize')} />
-            </Row>
-          </section>
-
-          <section id="sec-library" className="set-pane on mb-8" aria-label="音乐库">
-            <SecTitle label="音乐库" now={secNow('sec-library')} />
-            <div id="lib-scan" className="set-sec">
-              <div className="sec-head">
-                <h5>扫描</h5>
-              </div>
-              {/* 副标题跟着选中档走：弹层里的 desc 与行内说明同源，选什么显示什么 */}
-              <Row
-                title="扫描后自动创建歌单"
-                tag
-                sub={AUTO_PLAYLIST_OPTS.find((o) => o.value === settings.autoPlaylist)?.desc}
-              >
-                <div className="sr-ctl">
-                  <Select
-                    label="扫描后自动创建歌单"
-                    value={settings.autoPlaylist}
-                    options={AUTO_PLAYLIST_OPTS}
-                    onChange={set('autoPlaylist')}
-                  />
-                </div>
-              </Row>
-              <Row
-                title="标题来源"
-                tag
-                sub="改完要用「全量扫描」再扫一次才生效（那一档会重读已入库文件的元数据）"
-              >
-                <div className="sr-ctl">
-                  <Select
-                    label="标题来源"
-                    value={settings.titleSource}
-                    options={TITLE_SOURCE_OPTS}
-                    onChange={set('titleSource')}
-                  />
-                </div>
-              </Row>
-              <Row
-                title="自动扫描间隔"
-                tag
-                sub="每隔这么久自动扫一次新文件；选「关闭」就只在手动点「重新扫描」时扫"
-              >
-                <div className="sr-ctl">
-                  <Select
-                    label="自动扫描间隔"
-                    value={settings.scanInterval}
-                    options={SCAN_INTERVAL_OPTS}
-                    onChange={set('scanInterval')}
-                  />
-                </div>
-              </Row>
-              <Row
-                title="扫描后自动计算音频指纹"
-                tag
-                sub="指纹只用于重复歌曲检测，大批量开启后会长时间占用 CPU；关着也能在「曲库维护」里手动算"
-              >
-                <Toggle on={settings.fingerprint} onChange={set('fingerprint')} />
-              </Row>
-              <Row
-                title="编辑元数据时回写音频文件"
-                tag
-                sub="关闭后只改数据库，本地文件的标签保持不变"
-              >
-                <Toggle on={settings.writeTags} onChange={set('writeTags')} />
-              </Row>
-              <Row
-                title="排除目录"
-                tag
-                sub="扫描时跳过这些目录；三种排除的作用范围不同，切页查看说明"
-                onHeaderClick={() => {
-                  if (exDirty) {
-                    notify('先保存或撤销排除配置的修改，再收起')
-                    return
-                  }
-                  setExOpen((v) => !v)
-                }}
-                extra={
-                  /* 折叠容器：grid 0fr→1fr 过渡（与导航子锚点 .nav-sub 同一手法），
+                <Row
+                  title="标题来源"
+                  tag
+                  sub="改完要用「全量扫描」再扫一次才生效（那一档会重读已入库文件的元数据）"
+                >
+                  <div className="sr-ctl">
+                    <Select
+                      label="标题来源"
+                      value={settings.titleSource}
+                      options={TITLE_SOURCE_OPTS}
+                      onChange={set('titleSource')}
+                    />
+                  </div>
+                </Row>
+                <Row
+                  title="自动扫描间隔"
+                  tag
+                  sub="每隔这么久自动扫一次新文件；选「关闭」就只在手动点「重新扫描」时扫"
+                >
+                  <div className="sr-ctl">
+                    <Select
+                      label="自动扫描间隔"
+                      value={settings.scanInterval}
+                      options={SCAN_INTERVAL_OPTS}
+                      onChange={set('scanInterval')}
+                    />
+                  </div>
+                </Row>
+                <Row
+                  title="扫描后自动计算音频指纹"
+                  tag
+                  sub="指纹只用于重复歌曲检测，大批量开启后会长时间占用 CPU；关着也能在「曲库维护」里手动算"
+                >
+                  <Toggle on={settings.fingerprint} onChange={set('fingerprint')} />
+                </Row>
+                <Row
+                  title="编辑元数据时回写音频文件"
+                  tag
+                  sub="关闭后只改数据库，本地文件的标签保持不变"
+                >
+                  <Toggle on={settings.writeTags} onChange={set('writeTags')} />
+                </Row>
+                <Row
+                  title="排除目录"
+                  tag
+                  sub="扫描时跳过这些目录；三种排除的作用范围不同，切页查看说明"
+                  onHeaderClick={() => {
+                    if (exDirty) {
+                      notify('先保存或撤销排除配置的修改，再收起')
+                      return
+                    }
+                    setExOpen((v) => !v)
+                  }}
+                  extra={
+                    /* 折叠容器：grid 0fr→1fr 过渡（与导航子锚点 .nav-sub 同一手法），
                      收起时 visibility 保证 Tab 穿不进去 */
-                  <div className={`ex-body${exOpen ? ' open' : ''}`}>
-                    <div>
-                      {/* 页签行：保存按钮已移到头部（有修改时出现「撤销/保存」对） */}
-                      <div className="ex-bar">
-                        <div className="ex-tabs" role="tablist">
-                          {['名称排除', '路径排除', '歌单排除'].map((label, i) => (
-                            <button
-                              key={label}
-                              className={settings.exTab === i ? 'active' : ''}
-                              role="tab"
-                              aria-selected={settings.exTab === i}
-                              onClick={() => set('exTab')(i)}
-                            >
-                              {label}
-                            </button>
+                    <div className={`ex-body${exOpen ? ' open' : ''}`}>
+                      <div>
+                        {/* 页签行：保存按钮已移到头部（有修改时出现「撤销/保存」对） */}
+                        <div className="ex-bar">
+                          <div className="ex-tabs" role="tablist">
+                            {['名称排除', '路径排除', '歌单排除'].map((label, i) => (
+                              <button
+                                key={label}
+                                className={settings.exTab === i ? 'active' : ''}
+                                role="tab"
+                                aria-selected={settings.exTab === i}
+                                onClick={() => set('exTab')(i)}
+                              >
+                                {label}
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+                        <span className="ex-tip">{EX_TIPS[settings.exTab]}</span>
+                        <div className="ex-input">
+                          <input
+                            type="text"
+                            placeholder={EX_PLACEHOLDERS[settings.exTab]}
+                            autoComplete="off"
+                            spellCheck={false}
+                            value={exInput}
+                            onChange={(e) => setExInput(e.target.value)}
+                            onKeyDown={(e) => {
+                              if (e.key === 'Enter') {
+                                e.preventDefault()
+                                addEx()
+                              }
+                            }}
+                          />
+                          <button onClick={addEx}>
+                            <Icon name="i-plus" className="h-3 w-3" />
+                            添加
+                          </button>
+                        </div>
+                        <div className="ex-tags">
+                          {exTags[settings.exTab].map((t) => (
+                            <span key={t} className="ex-tag">
+                              {t}
+                              <Tooltip content="移除">
+                                <button aria-label={`移除 ${t}`} onClick={() => delEx(t)}>
+                                  <Icon name="i-close" className="h-[11px] w-[11px]" />
+                                </button>
+                              </Tooltip>
+                            </span>
                           ))}
                         </div>
-                      </div>
-                      <span className="ex-tip">{EX_TIPS[settings.exTab]}</span>
-                      <div className="ex-input">
-                        <input
-                          type="text"
-                          placeholder={EX_PLACEHOLDERS[settings.exTab]}
-                          autoComplete="off"
-                          spellCheck={false}
-                          value={exInput}
-                          onChange={(e) => setExInput(e.target.value)}
-                          onKeyDown={(e) => {
-                            if (e.key === 'Enter') {
-                              e.preventDefault()
-                              addEx()
-                            }
-                          }}
-                        />
-                        <button onClick={addEx}>
-                          <Icon name="i-plus" className="h-3 w-3" />
-                          添加
-                        </button>
-                      </div>
-                      <div className="ex-tags">
-                        {exTags[settings.exTab].map((t) => (
-                          <span key={t} className="ex-tag">
-                            {t}
-                            <Tooltip content="移除">
-                              <button aria-label={`移除 ${t}`} onClick={() => delEx(t)}>
-                                <Icon name="i-close" className="h-[11px] w-[11px]" />
-                              </button>
-                            </Tooltip>
-                          </span>
-                        ))}
-                      </div>
-                      {/* 路径排除独有：目录树点选，勾选即加入/移出上方的路径列表 */}
-                      {settings.exTab === 1 ? (
-                        <div className="ex-tree">
-                          <div className="ex-tree-head">
-                            点文件夹加入/移出排除：{exTreeRootName || '音乐根目录'}
-                          </div>
-                          {exTreeRoot === null ? (
-                            <div className="ex-tree-node">正在读取目录…</div>
-                          ) : exTreeRoot.length === 0 ? (
-                            <div className="ex-tree-node">
-                              没有读到子目录（尚未登录服务器，或根目录下没有子文件夹）
+                        {/* 路径排除独有：目录树点选，勾选即加入/移出上方的路径列表 */}
+                        {settings.exTab === 1 ? (
+                          <div className="ex-tree">
+                            <div className="ex-tree-head">
+                              点文件夹加入/移出排除：{exTreeRootName || '音乐根目录'}
                             </div>
-                          ) : (
-                            renderTreeNodes(exTreeRoot, 0)
-                          )}
+                            {exTreeRoot === null ? (
+                              <div className="ex-tree-node">正在读取目录…</div>
+                            ) : exTreeRoot.length === 0 ? (
+                              <div className="ex-tree-node">
+                                没有读到子目录（尚未登录服务器，或根目录下没有子文件夹）
+                              </div>
+                            ) : (
+                              renderTreeNodes(exTreeRoot, 0)
+                            )}
+                          </div>
+                        ) : null}
+                      </div>
+                    </div>
+                  }
+                >
+                  {/* 头部右侧：无修改=「收起/展开」指示（整行头部可点）；
+                    有未保存修改=换成「撤销/保存」对（阻止冒泡），点完才能收起 */}
+                  {exDirty ? (
+                    <span className="ex-head-acts" onClick={(e) => e.stopPropagation()}>
+                      <Tooltip content="放弃未保存的修改">
+                        <button className="btn-soft sm" onClick={revertEx}>
+                          撤销
+                        </button>
+                      </Tooltip>
+                      <Tooltip content="保存排除配置">
+                        <button className="lib-primary sm" onClick={saveEx}>
+                          <Icon name="i-check" className="h-3 w-3" />
+                          保存
+                        </button>
+                      </Tooltip>
+                    </span>
+                  ) : (
+                    <span className={`ex-toggle${exOpen ? ' open' : ''}`} aria-hidden="true">
+                      {exOpen ? '收起' : '展开'}
+                      <Icon name="i-chev-down" className="h-[11px] w-[11px]" />
+                    </span>
+                  )}
+                </Row>
+                <Row
+                  title="扫描进度"
+                  tag
+                  sub={
+                    scan
+                      ? scanning
+                        ? `${scan.status} · ${scan.scanned_files}/${scan.total_files} · 导入 ${scan.imported_files} / 跳过 ${scan.skipped_files} / 失败 ${scan.failed_files}`
+                        : `上次扫描：导入 ${scan.imported_files} / 跳过 ${scan.skipped_files} / 失败 ${scan.failed_files}`
+                      : '尚未登录服务器，或还没有扫描记录'
+                  }
+                  extra={
+                    <>
+                      {scanning && scan && scan.total_files > 0 ? (
+                        <div
+                          className="lib-prog"
+                          role="progressbar"
+                          aria-valuenow={Math.floor((scan.scanned_files * 100) / scan.total_files)}
+                          aria-valuemin={0}
+                          aria-valuemax={100}
+                        >
+                          <i
+                            style={{
+                              width: `${Math.floor((scan.scanned_files * 100) / scan.total_files)}%`
+                            }}
+                          ></i>
                         </div>
                       ) : null}
-                    </div>
-                  </div>
-                }
-              >
-                {/* 头部右侧：无修改=「收起/展开」指示（整行头部可点）；
-                    有未保存修改=换成「撤销/保存」对（阻止冒泡），点完才能收起 */}
-                {exDirty ? (
-                  <span className="ex-head-acts" onClick={(e) => e.stopPropagation()}>
-                    <Tooltip content="放弃未保存的修改">
-                      <button className="btn-soft sm" onClick={revertEx}>
-                        撤销
-                      </button>
-                    </Tooltip>
-                    <Tooltip content="保存排除配置">
-                      <button className="lib-primary sm" onClick={saveEx}>
-                        <Icon name="i-check" className="h-3 w-3" />
-                        保存
-                      </button>
-                    </Tooltip>
-                  </span>
-                ) : (
-                  <span className={`ex-toggle${exOpen ? ' open' : ''}`} aria-hidden="true">
-                    {exOpen ? '收起' : '展开'}
-                    <Icon name="i-chev-down" className="h-[11px] w-[11px]" />
-                  </span>
-                )}
-              </Row>
-              <Row
-                title="扫描进度"
-                tag
-                sub={
-                  scan
-                    ? scanning
-                      ? `${scan.status} · ${scan.scanned_files}/${scan.total_files} · 导入 ${scan.imported_files} / 跳过 ${scan.skipped_files} / 失败 ${scan.failed_files}`
-                      : `上次扫描：导入 ${scan.imported_files} / 跳过 ${scan.skipped_files} / 失败 ${scan.failed_files}`
-                    : '尚未登录服务器，或还没有扫描记录'
-                }
-                extra={
-                  <>
-                    {scanning && scan && scan.total_files > 0 ? (
-                      <div
-                        className="lib-prog"
-                        role="progressbar"
-                        aria-valuenow={Math.floor((scan.scanned_files * 100) / scan.total_files)}
-                        aria-valuemin={0}
-                        aria-valuemax={100}
-                      >
-                        <i
-                          style={{
-                            width: `${Math.floor((scan.scanned_files * 100) / scan.total_files)}%`
-                          }}
-                        ></i>
-                      </div>
-                    ) : null}
-                    <div className="lib-btns">
-                      <Tooltip content="扫描尚未入库的新文件（已在库里的按修改时间跳过）">
-                        <button
-                          className="lib-primary"
-                          disabled={act !== null || scanning}
-                          onClick={() => rescan(false)}
-                        >
-                          <Icon
-                            name="i-refresh"
-                            className={`h-3 w-3${act === 'scan' ? ' animate-spin' : ''}`}
-                          />
-                          重新扫描
-                        </button>
-                      </Tooltip>
-                      <Tooltip content="忽略缓存：已入库的文件也重新读一遍元数据（改了「标题来源」就该跑它），慢">
-                        <button
-                          className="btn-soft"
-                          disabled={act !== null || scanning}
-                          onClick={() => rescan(true)}
-                        >
-                          全量扫描
-                        </button>
-                      </Tooltip>
-                    </div>
-                  </>
-                }
-              />
-            </div>
-
-            <div id="lib-meta" className="set-sec">
-              <div className="sec-head">
-                <h5>元数据维护</h5>
-              </div>
-              <Row title="使用标签覆盖标题" tag sub="网络歌曲元数据刷新时用音频标签覆盖标题">
-                <Toggle on={settings.useTagTitle} onChange={set('useTagTitle')} />
-              </Row>
-              <Row
-                title="刷新进度"
-                tag
-                sub={
-                  meta
-                    ? refreshing
-                      ? `刷新中 · 已完成 ${meta.processed}/${meta.total}${
-                          meta.failed > 0 ? `，失败 ${meta.failed}` : ''
-                        }`
-                      : meta.status === 'idle'
-                        ? '尚未刷新过 · 重新探测元数据缺失的歌曲，只补空缺'
-                        : `上次刷新${REFRESH_STATUS_LABEL[meta.status] ?? meta.status}：成功 ${Math.max(
-                            0,
-                            meta.processed - meta.failed
-                          )} 首${meta.failed > 0 ? `，失败 ${meta.failed} 首` : ''}`
-                    : '尚未登录服务器'
-                }
-                extra={
-                  refreshing && meta && meta.total > 0 ? (
-                    <div
-                      className="lib-prog"
-                      role="progressbar"
-                      aria-valuenow={Math.floor((meta.processed * 100) / meta.total)}
-                      aria-valuemin={0}
-                      aria-valuemax={100}
-                    >
-                      <i
-                        style={{ width: `${Math.floor((meta.processed * 100) / meta.total)}%` }}
-                      ></i>
-                    </div>
-                  ) : (
-                    <button
-                      className="lib-primary wide"
-                      disabled={act !== null}
-                      onClick={refreshMeta}
-                    >
-                      <Icon
-                        name="i-refresh"
-                        className={`h-3 w-3${act === 'refresh' ? ' animate-spin' : ''}`}
-                      />
-                      刷新元数据
-                    </button>
-                  )
-                }
-              />
-            </div>
-
-            <div id="lib-maint" className="set-sec">
-              <div className="sec-head">
-                <h5>曲库维护</h5>
-              </div>
-              <Row
-                title="清理失效歌曲"
-                tag
-                sub="把数据库里文件已经不存在的记录清掉（不动任何文件）"
-              >
-                <button className="btn-soft sm" disabled={act !== null} onClick={cleanMissing}>
-                  <Icon name="i-trash" className="h-3 w-3" />
-                  开始清理
-                </button>
-              </Row>
-              <Row
-                title="重复歌曲检测"
-                tag
-                sub={
-                  fpRunning
-                    ? `指纹计算中 ${fpPercent}% · 已算 ${fpProg?.computed ?? 0}/${fpTotal}${
-                        fpProg && fpProg.failed > 0 ? ` · 失败 ${fpProg.failed}` : ''
-                      }`
-                    : fpStatus && !fpStatus.chromaprint_available
-                      ? '后端未安装带 chromaprint 的 ffmpeg，算不出指纹 —— 检测重复与重建指纹都不可用'
-                      : '同一段音频的不同副本指纹相同，靠它才能认出改过名的重复。指纹没算完时检测结果不完整。'
-                }
-                extra={
-                  fpRunning ? (
-                    /* 跑起来就换成进度条 + 中断：「检测重复」此刻结果不可信，菜单里的
-                       重试/重算也没意义 —— 整组收起来（口径同「扫描进度」那一行） */
-                    <>
-                      <div
-                        className="lib-prog"
-                        role="progressbar"
-                        aria-valuenow={fpPercent}
-                        aria-valuemin={0}
-                        aria-valuemax={100}
-                      >
-                        <i style={{ width: `${fpPercent}%` }}></i>
-                      </div>
-                      {/* 自然宽度的琥珀警示钮：w-full 的描边软按钮铺满整行时看
-                         起来像空输入框，不像按钮（2026-11-28 反馈） */}
-                      <div className="lib-btns justify-end">
-                        <button className="btn-warn" disabled={act !== null} onClick={cancelFp}>
-                          <Icon name="i-close" className="h-3 w-3" />
-                          {act === 'fp-cancel' ? '正在中断…' : '中断计算'}
-                        </button>
-                      </div>
-                    </>
-                  ) : (
-                    <>
-                      {/* 全宽变体：四项统计一行排开，与下方全宽按钮组对齐（数字来自指纹状态接口） */}
-                      <div className="lib-stat wide">
-                        <div>
-                          <span>本地歌曲</span>
-                          <b>{fpStatus ? fpStatus.total : '—'}</b>
-                        </div>
-                        <div>
-                          <span>已算指纹</span>
-                          <b>{fpStatus ? fpStatus.computed : '—'}</b>
-                        </div>
-                        <div>
-                          <span>待计算</span>
-                          <b>{fpStatus ? fpStatus.missing : '—'}</b>
-                        </div>
-                        <div>
-                          <span>失败</span>
-                          <b className={fpStatus && fpStatus.failed > 0 ? 'bad' : ''}>
-                            {fpStatus ? fpStatus.failed : '—'}
-                          </b>
-                        </div>
-                      </div>
-                      <div className="lib-btns split">
-                        <button
-                          className="lib-primary join"
-                          disabled={checkingDup || act !== null}
-                          onClick={checkDup}
-                        >
-                          <Icon
-                            name="i-fingerprint"
-                            className={`h-3 w-3${checkingDup ? ' animate-spin' : ''}`}
-                          />
-                          检测重复
-                        </button>
-                        <Tooltip content="更多检测选项">
+                      <div className="lib-btns">
+                        <Tooltip content="扫描尚未入库的新文件（已在库里的按修改时间跳过）">
                           <button
-                            ref={dupCaretRef}
-                            className={`lib-caret${dupMenu ? ' open' : ''}`}
-                            aria-label="更多检测选项"
-                            aria-expanded={!!dupMenu}
-                            onClick={() => {
-                              if (dupMenu) {
-                                setDupMenu(null)
-                                return
-                              }
-                              const r = dupCaretRef.current!.getBoundingClientRect()
-                              setDupMenu({ x: r.right, y: r.bottom + 4 })
-                            }}
+                            className="lib-primary"
+                            disabled={act !== null || scanning}
+                            onClick={() => rescan(false)}
                           >
-                            <Icon name="i-chev-down" className="h-3 w-3" />
+                            <Icon
+                              name="i-refresh"
+                              className={`h-3 w-3${act === 'scan' ? ' animate-spin' : ''}`}
+                            />
+                            重新扫描
+                          </button>
+                        </Tooltip>
+                        <Tooltip content="忽略缓存：已入库的文件也重新读一遍元数据（改了「标题来源」就该跑它），慢">
+                          <button
+                            className="btn-soft"
+                            disabled={act !== null || scanning}
+                            onClick={() => rescan(true)}
+                          >
+                            全量扫描
                           </button>
                         </Tooltip>
                       </div>
                     </>
-                  )
-                }
-              />
-            </div>
-
-            <div id="lib-backup" className="set-sec">
-              <div className="sec-head">
-                <h5>歌单备份</h5>
+                  }
+                />
               </div>
-              <Row title="导出歌单" tag sub="把全部歌单（含曲目顺序）打包成一个 JSON 文件存到本地">
-                <button
-                  className="lib-primary sm"
-                  disabled={act !== null}
-                  onClick={exportPlaylistsToFile}
-                >
-                  <Icon
-                    name="i-download"
-                    className={`h-3 w-3${act === 'export' ? ' animate-spin' : ''}`}
-                  />
-                  导出
-                </button>
-              </Row>
-              <Row
-                title="导入歌单"
-                tag
-                sub="从导出的 JSON 文件恢复；同名歌单默认合并，不覆盖已有条目"
-              >
-                <button
-                  className="btn-soft sm"
-                  disabled={act !== null}
-                  onClick={importPlaylistsFromFile}
-                >
-                  <Icon
-                    name="i-upload"
-                    className={`h-3 w-3${act === 'import' ? ' animate-spin' : ''}`}
-                  />
-                  导入
-                </button>
-              </Row>
-            </div>
-          </section>
 
-          <section id="sec-cache" className="set-pane on mb-8" aria-label="缓存">
-            <SecTitle label="缓存" now={secNow('sec-cache')} />
-            <div id="cache-server" className="set-sec">
-              <div className="sec-head">
-                <h5>服务器缓存</h5>
-                <button
-                  className="btn-soft sm ml-auto"
-                  onClick={() => {
-                    loadServerCache()
-                    notify('缓存统计已刷新')
-                  }}
-                >
-                  <Icon name="i-refresh" className="h-3 w-3" />
-                  刷新
-                </button>
-              </div>
-              <Row
-                title="占用"
-                tag
-                sub={
-                  serverStats
-                    ? `${formatCount(serverStats.file_count)} 个文件${
-                        serverStats.max_size > 0
-                          ? `，已用 ${Math.min(100, Math.round((serverStats.total_size / serverStats.max_size) * 100))}%`
-                          : '，未设上限'
-                      }`
-                    : '尚未登录服务器'
-                }
-                extra={
-                  <>
-                    <div className="lib-stat tall">
-                      <div>
-                        <span>已用</span>
-                        <b>{serverStats ? formatBytes(serverStats.total_size) : '—'}</b>
-                      </div>
-                      <div>
-                        <span>上限</span>
-                        <b>{serverStats ? cacheMaxLabel(serverStats.max_size) : '—'}</b>
-                      </div>
-                      <div>
-                        <span>文件数</span>
-                        <b>{serverStats ? formatCount(serverStats.file_count) : '—'}</b>
-                      </div>
-                    </div>
-                    {serverStats && serverStats.max_size > 0 ? (
+              <div id="lib-meta" className="set-sec">
+                <div className="sec-head">
+                  <h5>元数据维护</h5>
+                </div>
+                <Row title="使用标签覆盖标题" tag sub="网络歌曲元数据刷新时用音频标签覆盖标题">
+                  <Toggle on={settings.useTagTitle} onChange={set('useTagTitle')} />
+                </Row>
+                <Row
+                  title="刷新进度"
+                  tag
+                  sub={
+                    meta
+                      ? refreshing
+                        ? `刷新中 · 已完成 ${meta.processed}/${meta.total}${
+                            meta.failed > 0 ? `，失败 ${meta.failed}` : ''
+                          }`
+                        : meta.status === 'idle'
+                          ? '尚未刷新过 · 重新探测元数据缺失的歌曲，只补空缺'
+                          : `上次刷新${REFRESH_STATUS_LABEL[meta.status] ?? meta.status}：成功 ${Math.max(
+                              0,
+                              meta.processed - meta.failed
+                            )} 首${meta.failed > 0 ? `，失败 ${meta.failed} 首` : ''}`
+                      : '尚未登录服务器'
+                  }
+                  extra={
+                    refreshing && meta && meta.total > 0 ? (
                       <div
                         className="lib-prog"
                         role="progressbar"
-                        aria-valuenow={Math.min(
-                          100,
-                          Math.round((serverStats.total_size / serverStats.max_size) * 100)
-                        )}
+                        aria-valuenow={Math.floor((meta.processed * 100) / meta.total)}
                         aria-valuemin={0}
                         aria-valuemax={100}
                       >
                         <i
-                          style={{
-                            width: `${Math.min(100, Math.round((serverStats.total_size / serverStats.max_size) * 100))}%`
-                          }}
+                          style={{ width: `${Math.floor((meta.processed * 100) / meta.total)}%` }}
                         ></i>
                       </div>
-                    ) : null}
-                  </>
-                }
-              />
-              <Row
-                title="最大缓存大小"
-                tag
-                sub="超出后按最近最少使用淘汰旧文件；选「不限」缓存会一直长下去"
-              >
-                <div className="sr-ctl">
-                  {/* 直接以字节为值读写 /cache-manage/config：服务端存着档位外的值时补一个当前值选项，别让它显示成别的档 */}
-                  <Select
-                    label="最大缓存大小"
-                    value={serverCfg?.max_size ?? 0}
-                    options={
-                      serverCfg &&
-                      !(CACHE_MAX_BYTES as readonly number[]).includes(serverCfg.max_size)
-                        ? [
-                            ...CACHE_MAX_OPTS.map((o, i) => ({
-                              value: CACHE_MAX_BYTES[i],
-                              label: o.label
-                            })),
-                            { value: serverCfg.max_size, label: formatBytes(serverCfg.max_size) }
-                          ]
-                        : CACHE_MAX_OPTS.map((o, i) => ({
-                            value: CACHE_MAX_BYTES[i],
-                            label: o.label
-                          }))
-                    }
-                    onChange={(bytes) =>
-                      writeCacheConfig(
-                        { max_size: bytes },
-                        bytes === 0 ? '已改为不限' : '缓存上限已保存'
-                      )
-                    }
-                  />
+                    ) : (
+                      <button
+                        className="lib-primary wide"
+                        disabled={act !== null}
+                        onClick={refreshMeta}
+                      >
+                        <Icon
+                          name="i-refresh"
+                          className={`h-3 w-3${act === 'refresh' ? ' animate-spin' : ''}`}
+                        />
+                        刷新元数据
+                      </button>
+                    )
+                  }
+                />
+              </div>
+
+              <div id="lib-maint" className="set-sec">
+                <div className="sec-head">
+                  <h5>曲库维护</h5>
                 </div>
-              </Row>
-              <Row
-                title="缓存目录"
-                tag
-                sub={
-                  serverCfg
-                    ? serverCfg.cache_dir || `${serverCfg.default_cache_dir}（默认）`
-                    : '尚未登录服务器'
-                }
-              >
-                <div className="sr-ctl">
-                  {/* 验证 / 恢复默认 / 保存都收进弹窗，行内只留一个入口 */}
+                <Row
+                  title="清理失效歌曲"
+                  tag
+                  sub="把数据库里文件已经不存在的记录清掉（不动任何文件）"
+                >
+                  <button className="btn-soft sm" disabled={act !== null} onClick={cleanMissing}>
+                    <Icon name="i-trash" className="h-3 w-3" />
+                    开始清理
+                  </button>
+                </Row>
+                <Row
+                  title="重复歌曲检测"
+                  tag
+                  sub={
+                    fpRunning
+                      ? `指纹计算中 ${fpPercent}% · 已算 ${fpProg?.computed ?? 0}/${fpTotal}${
+                          fpProg && fpProg.failed > 0 ? ` · 失败 ${fpProg.failed}` : ''
+                        }`
+                      : fpStatus && !fpStatus.chromaprint_available
+                        ? '后端未安装带 chromaprint 的 ffmpeg，算不出指纹 —— 检测重复与重建指纹都不可用'
+                        : '同一段音频的不同副本指纹相同，靠它才能认出改过名的重复。指纹没算完时检测结果不完整。'
+                  }
+                  extra={
+                    fpRunning ? (
+                      /* 跑起来就换成进度条 + 中断：「检测重复」此刻结果不可信，菜单里的
+                       重试/重算也没意义 —— 整组收起来（口径同「扫描进度」那一行） */
+                      <>
+                        <div
+                          className="lib-prog"
+                          role="progressbar"
+                          aria-valuenow={fpPercent}
+                          aria-valuemin={0}
+                          aria-valuemax={100}
+                        >
+                          <i style={{ width: `${fpPercent}%` }}></i>
+                        </div>
+                        {/* 自然宽度的琥珀警示钮：w-full 的描边软按钮铺满整行时看
+                         起来像空输入框，不像按钮（2026-11-28 反馈） */}
+                        <div className="lib-btns justify-end">
+                          <button className="btn-warn" disabled={act !== null} onClick={cancelFp}>
+                            <Icon name="i-close" className="h-3 w-3" />
+                            {act === 'fp-cancel' ? '正在中断…' : '中断计算'}
+                          </button>
+                        </div>
+                      </>
+                    ) : (
+                      <>
+                        {/* 全宽变体：四项统计一行排开，与下方全宽按钮组对齐（数字来自指纹状态接口） */}
+                        <div className="lib-stat wide">
+                          <div>
+                            <span>本地歌曲</span>
+                            <b>{fpStatus ? fpStatus.total : '—'}</b>
+                          </div>
+                          <div>
+                            <span>已算指纹</span>
+                            <b>{fpStatus ? fpStatus.computed : '—'}</b>
+                          </div>
+                          <div>
+                            <span>待计算</span>
+                            <b>{fpStatus ? fpStatus.missing : '—'}</b>
+                          </div>
+                          <div>
+                            <span>失败</span>
+                            <b className={fpStatus && fpStatus.failed > 0 ? 'bad' : ''}>
+                              {fpStatus ? fpStatus.failed : '—'}
+                            </b>
+                          </div>
+                        </div>
+                        <div className="lib-btns split">
+                          <button
+                            className="lib-primary join"
+                            disabled={checkingDup || act !== null}
+                            onClick={checkDup}
+                          >
+                            <Icon
+                              name="i-fingerprint"
+                              className={`h-3 w-3${checkingDup ? ' animate-spin' : ''}`}
+                            />
+                            检测重复
+                          </button>
+                          <Tooltip content="更多检测选项">
+                            <button
+                              ref={dupCaretRef}
+                              className={`lib-caret${dupMenu ? ' open' : ''}`}
+                              aria-label="更多检测选项"
+                              aria-expanded={!!dupMenu}
+                              onClick={() => {
+                                if (dupMenu) {
+                                  setDupMenu(null)
+                                  return
+                                }
+                                const r = dupCaretRef.current!.getBoundingClientRect()
+                                setDupMenu({ x: r.right, y: r.bottom + 4 })
+                              }}
+                            >
+                              <Icon name="i-chev-down" className="h-3 w-3" />
+                            </button>
+                          </Tooltip>
+                        </div>
+                      </>
+                    )
+                  }
+                />
+              </div>
+
+              <div id="lib-backup" className="set-sec">
+                <div className="sec-head">
+                  <h5>歌单备份</h5>
+                </div>
+                <Row
+                  title="导出歌单"
+                  tag
+                  sub="把全部歌单（含曲目顺序）打包成一个 JSON 文件存到本地"
+                >
                   <button
                     className="lib-primary sm"
+                    disabled={act !== null}
+                    onClick={exportPlaylistsToFile}
+                  >
+                    <Icon
+                      name="i-download"
+                      className={`h-3 w-3${act === 'export' ? ' animate-spin' : ''}`}
+                    />
+                    导出
+                  </button>
+                </Row>
+                <Row
+                  title="导入歌单"
+                  tag
+                  sub="从导出的 JSON 文件恢复；同名歌单默认合并，不覆盖已有条目"
+                >
+                  <button
+                    className="btn-soft sm"
+                    disabled={act !== null}
+                    onClick={importPlaylistsFromFile}
+                  >
+                    <Icon
+                      name="i-upload"
+                      className={`h-3 w-3${act === 'import' ? ' animate-spin' : ''}`}
+                    />
+                    导入
+                  </button>
+                </Row>
+              </div>
+            </section>
+
+            <section id="sec-cache" className="set-pane on mb-8" aria-label="缓存">
+              <SecTitle label="缓存" now={secNow('sec-cache')} />
+              <div id="cache-server" className="set-sec">
+                <div className="sec-head">
+                  <h5>服务器缓存</h5>
+                  <button
+                    className="btn-soft sm ml-auto"
                     onClick={() => {
-                      setCachePathDraft(serverCfg?.cache_dir ?? '')
-                      setCacheCheck(null)
-                      setCacheDlgOpen(true)
+                      loadServerCache()
+                      notify('缓存统计已刷新')
                     }}
                   >
-                    <Icon name="i-pencil" className="h-3 w-3" />
-                    修改
+                    <Icon name="i-refresh" className="h-3 w-3" />
+                    刷新
                   </button>
                 </div>
-              </Row>
-              <Row
-                title="缓存转码格式"
-                tag
-                sub="网络歌曲落盘时统一转成这个格式；「原始」按上游原格式存。转码需要后端有 ffmpeg"
-              >
-                <div className="sr-ctl">
-                  {/* 值直传后端（swagger：format ∈ mp3/m4a/ogg/flac/wav，空 = 不转码） */}
-                  <Select
-                    label="缓存转码格式"
-                    value={serverCfg?.transcode_format ?? ''}
-                    options={TRANSCODE_FORMAT_OPTS}
-                    onChange={(format) =>
-                      writeCacheConfig(
-                        // 从有损切走时把码率一并清掉：非法码率后端会回落「最高质量」
-                        {
-                          transcode_format: format,
-                          transcode_quality: LOSSY_FORMATS.has(format)
-                            ? (serverCfg?.transcode_quality ?? '')
-                            : ''
-                        },
-                        format === '' ? '已改为不转码 · 按上游原格式落盘' : '缓存转码格式已保存'
-                      )
-                    }
-                  />
-                </div>
-              </Row>
-              {serverCfg && LOSSY_FORMATS.has(serverCfg.transcode_format) ? (
                 <Row
-                  title="转码码率"
+                  title="占用"
                   tag
-                  sub="只对 MP3 / M4A / OGG 生效；「最高质量」交给编码器自行决定"
+                  sub={
+                    serverStats
+                      ? `${formatCount(serverStats.file_count)} 个文件${
+                          serverStats.max_size > 0
+                            ? `，已用 ${Math.min(100, Math.round((serverStats.total_size / serverStats.max_size) * 100))}%`
+                            : '，未设上限'
+                        }`
+                      : '尚未登录服务器'
+                  }
+                  extra={
+                    <>
+                      <div className="lib-stat tall">
+                        <div>
+                          <span>已用</span>
+                          <b>{serverStats ? formatBytes(serverStats.total_size) : '—'}</b>
+                        </div>
+                        <div>
+                          <span>上限</span>
+                          <b>{serverStats ? cacheMaxLabel(serverStats.max_size) : '—'}</b>
+                        </div>
+                        <div>
+                          <span>文件数</span>
+                          <b>{serverStats ? formatCount(serverStats.file_count) : '—'}</b>
+                        </div>
+                      </div>
+                      {serverStats && serverStats.max_size > 0 ? (
+                        <div
+                          className="lib-prog"
+                          role="progressbar"
+                          aria-valuenow={Math.min(
+                            100,
+                            Math.round((serverStats.total_size / serverStats.max_size) * 100)
+                          )}
+                          aria-valuemin={0}
+                          aria-valuemax={100}
+                        >
+                          <i
+                            style={{
+                              width: `${Math.min(100, Math.round((serverStats.total_size / serverStats.max_size) * 100))}%`
+                            }}
+                          ></i>
+                        </div>
+                      ) : null}
+                    </>
+                  }
+                />
+                <Row
+                  title="最大缓存大小"
+                  tag
+                  sub="超出后按最近最少使用淘汰旧文件；选「不限」缓存会一直长下去"
                 >
                   <div className="sr-ctl">
-                    {/* 后端对非法码率的处理就是回落最高质量，这里照样显示成最高质量 */}
+                    {/* 直接以字节为值读写 /cache-manage/config：服务端存着档位外的值时补一个当前值选项，别让它显示成别的档 */}
                     <Select
-                      label="转码码率"
-                      value={
-                        ['320', '192', '128'].includes(serverCfg.transcode_quality)
-                          ? serverCfg.transcode_quality
-                          : ''
+                      label="最大缓存大小"
+                      value={serverCfg?.max_size ?? 0}
+                      options={
+                        serverCfg &&
+                        !(CACHE_MAX_BYTES as readonly number[]).includes(serverCfg.max_size)
+                          ? [
+                              ...CACHE_MAX_OPTS.map((o, i) => ({
+                                value: CACHE_MAX_BYTES[i],
+                                label: o.label
+                              })),
+                              { value: serverCfg.max_size, label: formatBytes(serverCfg.max_size) }
+                            ]
+                          : CACHE_MAX_OPTS.map((o, i) => ({
+                              value: CACHE_MAX_BYTES[i],
+                              label: o.label
+                            }))
                       }
-                      options={TRANSCODE_QUALITY_OPTS}
-                      onChange={(quality) =>
-                        writeCacheConfig({ transcode_quality: quality }, '转码码率已保存')
+                      onChange={(bytes) =>
+                        writeCacheConfig(
+                          { max_size: bytes },
+                          bytes === 0 ? '已改为不限' : '缓存上限已保存'
+                        )
                       }
                     />
                   </div>
                 </Row>
-              ) : null}
-              <Row
-                title="清理缓存"
-                tag
-                sub="删除已落盘的缓存文件；曲库、歌单与播放记录都不受影响，下次播放重新拉取"
-              >
-                <button
-                  className="btn-danger sm"
-                  disabled={act !== null}
-                  onClick={cleanServerCache}
+                <Row
+                  title="缓存目录"
+                  tag
+                  sub={
+                    serverCfg
+                      ? serverCfg.cache_dir || `${serverCfg.default_cache_dir}（默认）`
+                      : '尚未登录服务器'
+                  }
                 >
-                  <Icon name="i-trash" className="h-3 w-3" />
-                  清理
-                </button>
-              </Row>
-            </div>
-            <div id="cache-client" className="set-sec">
-              <div className="sec-head">
-                <h5>客户端缓存</h5>
-                <button
-                  className="btn-soft sm ml-auto"
-                  onClick={() => {
-                    void window.songloft.cache
-                      .stats()
-                      .then(setClientStats)
-                      .catch(() => undefined)
-                    notify('缓存统计已刷新')
-                  }}
+                  <div className="sr-ctl">
+                    {/* 验证 / 恢复默认 / 保存都收进弹窗，行内只留一个入口 */}
+                    <button
+                      className="lib-primary sm"
+                      onClick={() => {
+                        setCachePathDraft(serverCfg?.cache_dir ?? '')
+                        setCacheCheck(null)
+                        setCacheDlgOpen(true)
+                      }}
+                    >
+                      <Icon name="i-pencil" className="h-3 w-3" />
+                      修改
+                    </button>
+                  </div>
+                </Row>
+                <Row
+                  title="缓存转码格式"
+                  tag
+                  sub="网络歌曲落盘时统一转成这个格式；「原始」按上游原格式存。转码需要后端有 ffmpeg"
                 >
-                  <Icon name="i-refresh" className="h-3 w-3" />
-                  刷新
-                </button>
-              </div>
-              <Row
-                title="占用"
-                sub={
-                  clientStats
-                    ? `${
-                        clientStats.maxSize > 0
-                          ? `已用 ${Math.min(100, Math.round((clientStats.size / clientStats.maxSize) * 100))}% · `
-                          : '未设上限 · '
-                      }封面图与接口响应缓存在本机磁盘上（Chromium 的会话缓存）`
-                    : '正在统计本机缓存占用…'
-                }
-                extra={
-                  <>
-                    <div className="lib-stat tall">
-                      <div>
-                        <span>已用</span>
-                        <b>{clientStats ? formatBytes(clientStats.size) : '—'}</b>
-                      </div>
-                      <div>
-                        <span>上限</span>
-                        <b>{clientStats ? cacheMaxLabel(clientStats.maxSize) : '—'}</b>
-                      </div>
-                    </div>
-                    {clientStats && clientStats.maxSize > 0 ? (
-                      <div
-                        className="lib-prog"
-                        role="progressbar"
-                        aria-valuenow={Math.min(
-                          100,
-                          Math.round((clientStats.size / clientStats.maxSize) * 100)
-                        )}
-                        aria-valuemin={0}
-                        aria-valuemax={100}
-                      >
-                        <i
-                          style={{
-                            width: `${Math.min(100, Math.round((clientStats.size / clientStats.maxSize) * 100))}%`
-                          }}
-                        ></i>
-                      </div>
-                    ) : null}
-                  </>
-                }
-              />
-              <Row
-                title="最大缓存大小"
-                sub="超出上限后 Chromium 按最近最少使用淘汰文件；重启应用后生效"
-              >
-                <div className="sr-ctl">
-                  <Select
-                    label="最大缓存大小"
-                    value={settings.clientCacheMax}
-                    options={CLIENT_CACHE_MAX_OPTS}
-                    onChange={set('clientCacheMax')}
-                  />
-                </div>
-              </Row>
-              <Row
-                title="清理缓存"
-                sub="封面图与接口响应会被清掉，下次用到时重新从服务器拉取；曲库数据、登录状态与设置都不受影响"
-              >
-                <button className="btn-danger sm" onClick={cleanClientCache}>
-                  <Icon name="i-trash" className="h-3 w-3" />
-                  清理
-                </button>
-              </Row>
-            </div>
-          </section>
-
-          <section id="sec-network" className="set-pane on mb-8" aria-label="网络">
-            <SecTitle label="网络" now={secNow('sec-network')} />
-            <div id="net-proxy" className="set-sec">
-              <div className="sec-head">
-                <h5>代理</h5>
-              </div>
-              <Row
-                title="HTTP 代理"
-                tag
-                sub={
-                  proxies.http
-                    ? `当前：${proxies.http}`
-                    : proxies.http === null
-                      ? '尚未登录服务器'
-                      : '未设置（直连）。填了之后后端访问外链（如导入歌单、抓取封面）都走它'
-                }
-              >
-                <button className="btn-soft sm" onClick={() => openProxyEdit('http')}>
-                  <Icon name="i-pencil" className="h-3 w-3" />
-                  修改
-                </button>
-              </Row>
-              <Row
-                title="GitHub 加速代理"
-                tag
-                sub={
-                  proxies.github
-                    ? `当前：${proxies.github}`
-                    : proxies.github === null
-                      ? '尚未登录服务器'
-                      : '未设置。只在检查服务器更新时用到'
-                }
-              >
-                <button className="btn-soft sm" onClick={() => openProxyEdit('github')}>
-                  <Icon name="i-pencil" className="h-3 w-3" />
-                  修改
-                </button>
-              </Row>
-              <Row
-                title="私网代理白名单"
-                tag
-                sub={
-                  proxies.allow && proxies.allow.length > 0
-                    ? `已放行 ${proxies.allow.length} 条：${proxies.allow.join('、')}`
-                    : proxies.allow === null
-                      ? '尚未登录服务器'
-                      : '未设置。后端默认拒绝纯代理私网/回环地址（这是 SSRF 防护），要代理内网资源才需要在这里放行'
-                }
-              >
-                <button className="btn-soft sm" onClick={() => openProxyEdit('allow')}>
-                  <Icon name="i-pencil" className="h-3 w-3" />
-                  修改
-                </button>
-              </Row>
-              <Row title="HLS 代理" tag sub="播放 m3u8 时由服务端代理切片，解决跨域与防盗链">
-                <Toggle on={settings.hlsProxy} onChange={set('hlsProxy')} />
-              </Row>
-            </div>
-            <div id="net-security" className="set-sec">
-              <div className="sec-head">
-                <h5>安全</h5>
-              </div>
-              <Row
-                title="忽略 SSL 证书校验"
-                sub="自签证书或内网证书才需要打开。开启后任何证书都会被接受，中间人能读到与服务器之间的全部内容"
-              >
-                <Toggle on={settings.skipTlsVerify} onChange={set('skipTlsVerify')} />
-              </Row>
-            </div>
-          </section>
-
-          <section id="sec-keys" className="set-pane on mb-8" aria-label="快捷键">
-            <SecTitle label="快捷键" />
-            {SHORTCUTS.map((s) => (
-              <Row key={s.title} title={s.title} sub={s.sub}>
-                <Keys keys={s.keys} />
-              </Row>
-            ))}
-          </section>
-
-          <section id="sec-about" className="set-pane on" aria-label="关于">
-            <SecTitle label="关于" now={secNow('sec-about')} />
-            <div id="about-version" className="set-sec">
-              <div className="sec-head">
-                <h5>版本与更新</h5>
-              </div>
-              <Row title="服务器版本" sub="后端服务的版本与更新提示，升级方式随版本说明给出">
-                <div className="sr-ctl">
-                  <span className="sr-val">
-                    {backendVersion ? formatVersion(backendVersion) : '—'}
-                  </span>
-                  <button className="btn-soft sm" onClick={openServerUpgrade}>
-                    检查更新
-                  </button>
-                </div>
-              </Row>
-              <Row title="客户端版本" sub="桌面端版本与更新状态">
-                <div className="sr-ctl">
-                  <span className="sr-val">{appInfo ? formatVersion(appInfo.version) : '—'}</span>
-                  <button className="btn-soft sm" onClick={() => setClientUpdateOpen(true)}>
-                    检查更新
-                  </button>
-                </div>
-              </Row>
-              <Row
-                title="客户端更新方式"
-                sub="关闭更新 = 不再联网检查；自动下载 = 后台下好，退出时安装"
-              >
-                <div className="sr-ctl">
-                  <Select
-                    label="客户端更新方式"
-                    value={settings.updateMode}
-                    options={UPDATE_MODE_OPTS}
-                    onChange={set('updateMode')}
-                  />
-                </div>
-              </Row>
-            </div>
-            <div id="about-log" className="set-sec">
-              <div className="sec-head">
-                <h5>日志</h5>
-              </div>
-              <Row title="日志等级" sub="决定导出的日志里记多细；调高一档会多占磁盘" tag>
-                <div className="sr-ctl">
-                  <Select
-                    label="日志等级"
-                    value={settings.logLevel}
-                    options={LOG_LEVEL_OPTS}
-                    onChange={set('logLevel')}
-                  />
-                </div>
-              </Row>
-              <Row
-                title="导出日志"
-                sub={
-                  <>
-                    导出后端最近 10 MiB 落盘日志（纯文本，已逐行脱敏，不含音频内容）
-                    <br />
-                    报障时连同上面的版本号一起发过来
-                  </>
-                }
-              >
-                <div className="sr-ctl">
-                  <button className="btn-soft sm" disabled={act !== null} onClick={exportLogs}>
-                    <Icon
-                      name="i-download"
-                      className={`h-3 w-3${act === 'log-export' ? ' animate-spin' : ''}`}
+                  <div className="sr-ctl">
+                    {/* 值直传后端（swagger：format ∈ mp3/m4a/ogg/flac/wav，空 = 不转码） */}
+                    <Select
+                      label="缓存转码格式"
+                      value={serverCfg?.transcode_format ?? ''}
+                      options={TRANSCODE_FORMAT_OPTS}
+                      onChange={(format) =>
+                        writeCacheConfig(
+                          // 从有损切走时把码率一并清掉：非法码率后端会回落「最高质量」
+                          {
+                            transcode_format: format,
+                            transcode_quality: LOSSY_FORMATS.has(format)
+                              ? (serverCfg?.transcode_quality ?? '')
+                              : ''
+                          },
+                          format === '' ? '已改为不转码 · 按上游原格式落盘' : '缓存转码格式已保存'
+                        )
+                      }
                     />
-                    导出日志
-                  </button>
-                </div>
-              </Row>
-            </div>
-            <div id="about-license" className="set-sec">
-              <div className="sec-head">
-                <h5>许可与构建</h5>
-              </div>
-              <Row
-                title="开源许可"
-                sub={`SONGLOFT ${appInfo?.version ?? ''} · 图标来自 Lucide（ISC）`}
-              >
-                <div className="sr-ctl">
-                  <span className="sr-val">MIT</span>
-                  {/* 只给本仓库的 GitHub 地址，主进程 shell 打开系统浏览器 */}
-                  <button
-                    className="btn-soft sm"
-                    onClick={() => void window.songloft.shell.openExternal(REPO_URL)}
+                  </div>
+                </Row>
+                {serverCfg && LOSSY_FORMATS.has(serverCfg.transcode_format) ? (
+                  <Row
+                    title="转码码率"
+                    tag
+                    sub="只对 MP3 / M4A / OGG 生效；「最高质量」交给编码器自行决定"
                   >
-                    <Icon name="i-link" className="h-3 w-3" />
-                    本仓库
+                    <div className="sr-ctl">
+                      {/* 后端对非法码率的处理就是回落最高质量，这里照样显示成最高质量 */}
+                      <Select
+                        label="转码码率"
+                        value={
+                          ['320', '192', '128'].includes(serverCfg.transcode_quality)
+                            ? serverCfg.transcode_quality
+                            : ''
+                        }
+                        options={TRANSCODE_QUALITY_OPTS}
+                        onChange={(quality) =>
+                          writeCacheConfig({ transcode_quality: quality }, '转码码率已保存')
+                        }
+                      />
+                    </div>
+                  </Row>
+                ) : null}
+                <Row
+                  title="清理缓存"
+                  tag
+                  sub="删除已落盘的缓存文件；曲库、歌单与播放记录都不受影响，下次播放重新拉取"
+                >
+                  <button
+                    className="btn-danger sm"
+                    disabled={act !== null}
+                    onClick={cleanServerCache}
+                  >
+                    <Icon name="i-trash" className="h-3 w-3" />
+                    清理
+                  </button>
+                </Row>
+              </div>
+              <div id="cache-client" className="set-sec">
+                <div className="sec-head">
+                  <h5>客户端缓存</h5>
+                  <button
+                    className="btn-soft sm ml-auto"
+                    onClick={() => {
+                      void window.songloft.cache
+                        .stats()
+                        .then(setClientStats)
+                        .catch(() => undefined)
+                      notify('缓存统计已刷新')
+                    }}
+                  >
+                    <Icon name="i-refresh" className="h-3 w-3" />
+                    刷新
                   </button>
                 </div>
-              </Row>
-            </div>
-          </section>
+                <Row
+                  title="占用"
+                  sub={
+                    clientStats
+                      ? `${
+                          clientStats.maxSize > 0
+                            ? `已用 ${Math.min(100, Math.round((clientStats.size / clientStats.maxSize) * 100))}% · `
+                            : '未设上限 · '
+                        }封面图与接口响应缓存在本机磁盘上（Chromium 的会话缓存）`
+                      : '正在统计本机缓存占用…'
+                  }
+                  extra={
+                    <>
+                      <div className="lib-stat tall">
+                        <div>
+                          <span>已用</span>
+                          <b>{clientStats ? formatBytes(clientStats.size) : '—'}</b>
+                        </div>
+                        <div>
+                          <span>上限</span>
+                          <b>{clientStats ? cacheMaxLabel(clientStats.maxSize) : '—'}</b>
+                        </div>
+                      </div>
+                      {clientStats && clientStats.maxSize > 0 ? (
+                        <div
+                          className="lib-prog"
+                          role="progressbar"
+                          aria-valuenow={Math.min(
+                            100,
+                            Math.round((clientStats.size / clientStats.maxSize) * 100)
+                          )}
+                          aria-valuemin={0}
+                          aria-valuemax={100}
+                        >
+                          <i
+                            style={{
+                              width: `${Math.min(100, Math.round((clientStats.size / clientStats.maxSize) * 100))}%`
+                            }}
+                          ></i>
+                        </div>
+                      ) : null}
+                    </>
+                  }
+                />
+                <Row
+                  title="最大缓存大小"
+                  sub="超出上限后 Chromium 按最近最少使用淘汰文件；重启应用后生效"
+                >
+                  <div className="sr-ctl">
+                    <Select
+                      label="最大缓存大小"
+                      value={settings.clientCacheMax}
+                      options={CLIENT_CACHE_MAX_OPTS}
+                      onChange={set('clientCacheMax')}
+                    />
+                  </div>
+                </Row>
+                <Row
+                  title="清理缓存"
+                  sub="封面图与接口响应会被清掉，下次用到时重新从服务器拉取；曲库数据、登录状态与设置都不受影响"
+                >
+                  <button className="btn-danger sm" onClick={cleanClientCache}>
+                    <Icon name="i-trash" className="h-3 w-3" />
+                    清理
+                  </button>
+                </Row>
+              </div>
+            </section>
+
+            <section id="sec-network" className="set-pane on mb-8" aria-label="网络">
+              <SecTitle label="网络" now={secNow('sec-network')} />
+              <div id="net-proxy" className="set-sec">
+                <div className="sec-head">
+                  <h5>代理</h5>
+                </div>
+                <Row
+                  title="HTTP 代理"
+                  tag
+                  sub={
+                    proxies.http
+                      ? `当前：${proxies.http}`
+                      : proxies.http === null
+                        ? '尚未登录服务器'
+                        : '未设置（直连）。填了之后后端访问外链（如导入歌单、抓取封面）都走它'
+                  }
+                >
+                  <button className="btn-soft sm" onClick={() => openProxyEdit('http')}>
+                    <Icon name="i-pencil" className="h-3 w-3" />
+                    修改
+                  </button>
+                </Row>
+                <Row
+                  title="GitHub 加速代理"
+                  tag
+                  sub={
+                    proxies.github
+                      ? `当前：${proxies.github}`
+                      : proxies.github === null
+                        ? '尚未登录服务器'
+                        : '未设置。只在检查服务器更新时用到'
+                  }
+                >
+                  <button className="btn-soft sm" onClick={() => openProxyEdit('github')}>
+                    <Icon name="i-pencil" className="h-3 w-3" />
+                    修改
+                  </button>
+                </Row>
+                <Row
+                  title="私网代理白名单"
+                  tag
+                  sub={
+                    proxies.allow && proxies.allow.length > 0
+                      ? `已放行 ${proxies.allow.length} 条：${proxies.allow.join('、')}`
+                      : proxies.allow === null
+                        ? '尚未登录服务器'
+                        : '未设置。后端默认拒绝纯代理私网/回环地址（这是 SSRF 防护），要代理内网资源才需要在这里放行'
+                  }
+                >
+                  <button className="btn-soft sm" onClick={() => openProxyEdit('allow')}>
+                    <Icon name="i-pencil" className="h-3 w-3" />
+                    修改
+                  </button>
+                </Row>
+                <Row title="HLS 代理" tag sub="播放 m3u8 时由服务端代理切片，解决跨域与防盗链">
+                  <Toggle on={settings.hlsProxy} onChange={set('hlsProxy')} />
+                </Row>
+              </div>
+              <div id="net-security" className="set-sec">
+                <div className="sec-head">
+                  <h5>安全</h5>
+                </div>
+                <Row
+                  title="忽略 SSL 证书校验"
+                  sub="自签证书或内网证书才需要打开。开启后任何证书都会被接受，中间人能读到与服务器之间的全部内容"
+                >
+                  <Toggle on={settings.skipTlsVerify} onChange={set('skipTlsVerify')} />
+                </Row>
+              </div>
+            </section>
+
+            <section id="sec-keys" className="set-pane on mb-8" aria-label="快捷键">
+              <SecTitle label="快捷键" />
+              {SHORTCUTS.map((s) => (
+                <Row key={s.title} title={s.title} sub={s.sub}>
+                  <Keys keys={s.keys} />
+                </Row>
+              ))}
+            </section>
+
+            <section id="sec-about" className="set-pane on" aria-label="关于">
+              <SecTitle label="关于" now={secNow('sec-about')} />
+              <div id="about-version" className="set-sec">
+                <div className="sec-head">
+                  <h5>版本与更新</h5>
+                </div>
+                <Row title="服务器版本" sub="后端服务的版本与更新提示，升级方式随版本说明给出">
+                  <div className="sr-ctl">
+                    <span className="sr-val">
+                      {backendVersion ? formatVersion(backendVersion) : '—'}
+                    </span>
+                    <button className="btn-soft sm" onClick={openServerUpgrade}>
+                      检查更新
+                    </button>
+                  </div>
+                </Row>
+                <Row title="客户端版本" sub="桌面端版本与更新状态">
+                  <div className="sr-ctl">
+                    <span className="sr-val">{appInfo ? formatVersion(appInfo.version) : '—'}</span>
+                    <button className="btn-soft sm" onClick={() => setClientUpdateOpen(true)}>
+                      检查更新
+                    </button>
+                  </div>
+                </Row>
+                <Row
+                  title="客户端更新方式"
+                  sub="关闭更新 = 不再联网检查；自动下载 = 后台下好，退出时安装"
+                >
+                  <div className="sr-ctl">
+                    <Select
+                      label="客户端更新方式"
+                      value={settings.updateMode}
+                      options={UPDATE_MODE_OPTS}
+                      onChange={set('updateMode')}
+                    />
+                  </div>
+                </Row>
+              </div>
+              <div id="about-log" className="set-sec">
+                <div className="sec-head">
+                  <h5>日志</h5>
+                </div>
+                <Row title="日志等级" sub="决定导出的日志里记多细；调高一档会多占磁盘" tag>
+                  <div className="sr-ctl">
+                    <Select
+                      label="日志等级"
+                      value={settings.logLevel}
+                      options={LOG_LEVEL_OPTS}
+                      onChange={set('logLevel')}
+                    />
+                  </div>
+                </Row>
+                <Row
+                  title="导出日志"
+                  sub={
+                    <>
+                      导出后端最近 10 MiB 落盘日志（纯文本，已逐行脱敏，不含音频内容）
+                      <br />
+                      报障时连同上面的版本号一起发过来
+                    </>
+                  }
+                >
+                  <div className="sr-ctl">
+                    <button className="btn-soft sm" disabled={act !== null} onClick={exportLogs}>
+                      <Icon
+                        name="i-download"
+                        className={`h-3 w-3${act === 'log-export' ? ' animate-spin' : ''}`}
+                      />
+                      导出日志
+                    </button>
+                  </div>
+                </Row>
+              </div>
+              <div id="about-license" className="set-sec">
+                <div className="sec-head">
+                  <h5>许可与构建</h5>
+                </div>
+                <Row
+                  title="开源许可"
+                  sub={`SONGLOFT ${appInfo?.version ?? ''} · 图标来自 Lucide（ISC）`}
+                >
+                  <div className="sr-ctl">
+                    <span className="sr-val">MIT</span>
+                    {/* 只给本仓库的 GitHub 地址，主进程 shell 打开系统浏览器 */}
+                    <button
+                      className="btn-soft sm"
+                      onClick={() => void window.songloft.shell.openExternal(REPO_URL)}
+                    >
+                      <Icon name="i-link" className="h-3 w-3" />
+                      本仓库
+                    </button>
+                  </div>
+                </Row>
+              </div>
+            </section>
+          </div>
         </div>
 
         {/* 恢复默认确认：全局弹窗（portal 到 body + fixed 全屏遮罩，见 .set-mask 注释） */}
@@ -3683,7 +3696,7 @@ export function SettingsPane({
             )
           : null}
 
-        {/* 检测重复的下拉菜单：portal 到 body，caret 按钮右下角对齐（fixed 不受 .set-main 裁切） */}
+        {/* 检测重复的下拉菜单：portal 到 body，caret 按钮右下角对齐（fixed 不受 .set-xscroll 裁切） */}
         {dupMenu
           ? createPortal(
               <div

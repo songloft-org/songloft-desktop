@@ -923,7 +923,7 @@
      auto 外边距会取代 stretch，让这一列收缩成 fit-content（实测只有 637px），
      1280px 上限就永远碰不到。下限也不下放到整页：窄窗时整页 min-width 会把
      内容挤出 win 的 overflow-hidden 被裁掉；窄窗兜底由内容列自己的 min-width
-     + set-main 横向滚动承担（页头只是标题+头像块，不需要护）。 */
+     + .set-xscroll 横向滚动承担（页头只是标题+头像块，不需要护）。 */
   .content[data-pane='settings'] {
     width: 100%;
     max-width: 1280px;
@@ -934,8 +934,8 @@
   }
   .set-pane.on {
     display: block;
-    /* 窄窗下限 380px：低于下限时靠 .set-main 的横向滚动条兜底，
-       而不是把行内容压扁；宽度上限由整页护栏（上方 768px）自然给出 */
+    /* 窄窗下限 380px：低于下限时靠 .set-xscroll 的横向滚动条兜底，
+       而不是把行内容压扁；宽度上限由整页护栏（上方 1280px）自然给出 */
     min-width: 380px;
   }
   .set-row {
@@ -1272,18 +1272,20 @@
     letter-spacing: 0;
   }
   /* 放进 .set-main 顶部当 sticky（对 page-keep 生效）：负外边距抵消 set-main 的
-     pl-4/pr-1.5，让面包屑盖满内容列宽度；不占文档流的做法已随内滚一起作废。 */
+     pl-4(16px)/pr-1.5(6px)，让面包屑盖满内容列宽度；不占文档流的做法已随内滚一起作废。
+     左右不对称是因为两侧 padding 本来就不等 —— 写对称值会让右端多铺 10px，
+     宽窗被 page-keep 的 overflow-x-hidden 裁掉看不出，窄窗则会多出一截横滚行程。 */
   .set-bar {
     align-items: center;
     background: var(--color-surface);
     border-bottom: 1px solid var(--color-line);
     display: flex;
     height: 30px;
-    margin: 0 -16px 0 -16px;
+    margin: 0 -6px 0 -16px;
     padding: 0 16px;
     position: sticky;
     top: 0;
-    width: calc(100% + 32px);
+    width: calc(100% + 22px);
     z-index: 30;
   }
   .set-bar .crumb {
@@ -1338,43 +1340,50 @@
 
   /* ---- 长内容页（设置）滚动 ----
      滚动层已上移到 App.tsx 的 page-keep（滚动条贴视口右缘）；.set-main 只做
-     内容列锚点，不能再声明 overflow —— 否则它会变成滚动容器，sticky 面包屑
-     和 page-keep 的滚动联动都会失效。窄窗才给横向滚动兜底（内容列 380px 下限）。 */
+     内容列锚点，**永远不许声明 overflow**：任一轴不是 visible 它就成了最近的
+     滚动容器，sticky 面包屑会从 page-keep 那儿被抢过来，而它自身高度由内容撑开、
+     纵向永不滚动，于是 sticky 没有吸附行程，窄窗下面包屑随内容一起滚出视口。
+     狭窗横向滚动兜底（内容列 380px 下限）因此下放到内层 .set-xscroll：它只包
+     section，面包屑留在它外面，横滚与吸顶各归各层，互不干扰。 */
   .set-main {
     min-height: 0;
   }
+  .set-xscroll {
+    min-width: 0;
+  }
   @media (max-width: 900px) {
-    .set-main {
+    .set-xscroll {
       /* 窄窗低于下限时出横向滚动条，而不是无声裁掉行右侧的控件 */
       overflow-x: auto;
       scrollbar-color: transparent transparent;
       scrollbar-width: thin;
     }
   }
-  .set-main::-webkit-scrollbar {
+  .set-xscroll::-webkit-scrollbar {
+    height: 7px;
     width: 7px;
   }
-  .set-main::-webkit-scrollbar-button {
+  .set-xscroll::-webkit-scrollbar-button {
     display: none;
   }
-  .set-main::-webkit-scrollbar-corner,
-  .set-main::-webkit-scrollbar-track {
+  .set-xscroll::-webkit-scrollbar-corner,
+  .set-xscroll::-webkit-scrollbar-track {
     background: transparent;
   }
-  .set-main::-webkit-scrollbar-thumb {
+  .set-xscroll::-webkit-scrollbar-thumb {
     background: transparent;
     background-clip: padding-box;
     border: 2px solid transparent;
     border-radius: 4px;
     transition: background 0.18s;
   }
-  .set-main:hover::-webkit-scrollbar-thumb {
+  .set-xscroll:hover::-webkit-scrollbar-thumb {
     background: rgba(120, 115, 140, 0.34);
   }
-  .set-main:hover::-webkit-scrollbar-track {
+  .set-xscroll:hover::-webkit-scrollbar-track {
     background: rgba(120, 115, 140, 0.08);
   }
-  .set-main:hover {
+  .set-xscroll:hover {
     scrollbar-color: rgba(120, 115, 140, 0.34) transparent;
   }
 

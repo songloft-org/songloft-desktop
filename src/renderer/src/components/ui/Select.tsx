@@ -16,7 +16,7 @@ export type SelectOption<T = number> = {
  * 统一下拉组件：全项目的 <select> 都走这一个出口。
  * 触发器沿用原 .set-pane select 的度量（146px / 11px / 圆角 6 / surface-2 底），
  * 弹层对齐账号菜单 .sa-menu 的浮层视觉（surface 底 + line 边 + 8px 圆角）。
- * 弹层经 portal 挂到 body 用 fixed 定位：.set-main 自身滚动（overflow:auto）
+ * 弹层经 portal 挂到 body 用 fixed 定位：滚动容器（如设置页的 .set-xscroll）
  * 会裁掉 absolute 浮层，fixed + 触发器矩形定位不受任何祖先裁切。
  *
  * ★ 泛型：默认 number（设置档位），直接写服务的字符串档位用 SelectOption<string>。
@@ -91,7 +91,7 @@ export function Select<T extends number | string>({
         setOpen(false)
       }
     }
-    // 任意滚动（.set-main 内滚、窗口滚）都收起：fixed 定位不跟随滚动容器
+    // 任意滚动（内容区横滚、page-keep 纵滚、窗口滚）都收起：fixed 定位不跟随滚动容器
     const onScroll = (e: Event) => {
       if (!popRef.current?.contains(e.target as Node)) setOpen(false)
     }
