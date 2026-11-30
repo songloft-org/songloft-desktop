@@ -10,6 +10,7 @@
 
 import { create } from 'zustand'
 
+import { mergeSongKeepFilled } from '@shared/metadata'
 import type { Song } from '@shared/types'
 
 interface SongInfoState {
@@ -19,16 +20,28 @@ interface SongInfoState {
   putAll: (songs: readonly Song[]) => void
 }
 
+/*
+ * ★ 写入是**合并**，不是整份盖（mergeSongKeepFilled）：曲库列表 / refreshCurrentSong 送来的
+ *   服务器副本不知道客户端补齐过什么 —— 整份盖会把 iTunes 补到的封面擦回空，
+ *   播放条 / 队列当场退回缺省渐变。incoming 有值的字段照常以它为准（服务器更新传播），
+ *   留空的保留旧记录里的值（多半是客户端补齐的）。
+ */
 export const useSongInfo = create<SongInfoState>((set) => ({
   byId: {},
-  put: (song) => set((state) => ({ byId: { ...state.byId, [song.id]: song } })),
+  put: (song) =>
+    set((state) => {
+      const merged = mergeSongKeepFilled(song, state.byId[song.id])
+      if (merged === state.byId[song.id]) return state
+      return { byId: { ...state.byId, [song.id]: merged } }
+    }),
   putAll: (songs) =>
     set((state) => {
       const next = { ...state.byId }
       let changed = false
       for (const song of songs) {
-        if (next[song.id] === song) continue
-        next[song.id] = song
+        const merged = mergeSongKeepFilled(song, next[song.id])
+        if (next[song.id] === merged) continue
+        next[song.id] = merged
         changed = true
       }
       return changed ? { byId: next } : state

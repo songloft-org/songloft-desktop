@@ -16,6 +16,7 @@ import {
   findMetadataGaps,
   mergeMetadata,
   mergeRemoteSongMeta,
+  mergeSongKeepFilled,
   metaQueryFromSong,
   songCoverUrl
 } from './metadata'
@@ -141,6 +142,53 @@ describe('mergeMetadata', () => {
   it('id 不一致时原样返回（防串歌）', () => {
     const current = song({ id: 7 })
     expect(mergeMetadata(current, song({ id: 8 }))).toBe(current)
+  })
+})
+
+describe('mergeSongKeepFilled', () => {
+  it('没有旧记录时原样返回（引用不变）', () => {
+    const incoming = song({ id: 7, cover_url: null })
+    expect(mergeSongKeepFilled(incoming, undefined)).toBe(incoming)
+  })
+
+  it('id 不一致时原样返回（防串歌）', () => {
+    const incoming = song({ id: 7 })
+    expect(mergeSongKeepFilled(incoming, song({ id: 8, cover_url: 'http://x/a.jpg' }))).toBe(
+      incoming
+    )
+  })
+
+  it('incoming 留空的字段保留旧记录里的值（客户端补齐的封面不被服务器副本擦掉）', () => {
+    const stored = song({ id: 7, cover_url: 'http://itunes/a.jpg', artist: '远程歌手' })
+    const incoming = song({ id: 7, cover_url: null, artist: null })
+    const merged = mergeSongKeepFilled(incoming, stored)
+    expect(merged.cover_url).toBe('http://itunes/a.jpg')
+    expect(merged.artist).toBe('远程歌手')
+  })
+
+  it('incoming 有值的字段照常以它为准（服务器的更新要能传播）', () => {
+    const stored = song({ id: 7, cover_url: 'http://itunes/a.jpg' })
+    const incoming = song({ id: 7, cover_url: '/api/v1/songs/7/cover', artist: '服务器新歌手' })
+    const merged = mergeSongKeepFilled(incoming, stored)
+    expect(merged.cover_url).toBe('/api/v1/songs/7/cover')
+    expect(merged.artist).toBe('服务器新歌手')
+  })
+
+  it('什么都没保留时返回 incoming 本身（引用稳定）', () => {
+    const incoming = song({ id: 7 })
+    expect(mergeSongKeepFilled(incoming, song({ id: 7 }))).toBe(incoming)
+  })
+
+  it('updated_at 恒取 incoming 的（缓存键跟着服务器版本走）', () => {
+    const stored = song({ id: 7, cover_url: 'http://itunes/a.jpg', updated_at: '2026-01-01' })
+    const incoming = song({ id: 7, cover_url: null, updated_at: '2026-02-02' })
+    expect(mergeSongKeepFilled(incoming, stored).updated_at).toBe('2026-02-02')
+  })
+
+  it('数字字段 incoming 为零值时保留旧记录的', () => {
+    const stored = song({ id: 7, duration: 240 })
+    const incoming = song({ id: 7, duration: 0 })
+    expect(mergeSongKeepFilled(incoming, stored).duration).toBe(240)
   })
 })
 

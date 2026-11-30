@@ -32,4 +32,18 @@ describe('歌曲信息集中状态', () => {
     expect(songInfoOf(fakeSong(1, null)).cover_url).toBe('b.jpg')
     expect(songInfoOf(fakeSong(2, null)).cover_url).toBeNull()
   })
+
+  it('写回服务器副本不会擦掉客户端补齐的封面（远程查询结果不被曲库刷新冲掉）', () => {
+    // 客户端补齐：iTunes 的封面进了集中状态
+    useSongInfo.getState().put(fakeSong(1, 'http://itunes/a.jpg'))
+    // 之后曲库翻页 / 静默刷新把服务器原始副本（封面空）送回来
+    useSongInfo.getState().putAll([fakeSong(1, null)])
+    expect(songInfoOf(fakeSong(1, null)).cover_url).toBe('http://itunes/a.jpg')
+  })
+
+  it('服务器副本有值的字段照常覆盖（服务器的更新要能传播）', () => {
+    useSongInfo.getState().put(fakeSong(1, 'old.jpg'))
+    useSongInfo.getState().put(fakeSong(1, 'server-new.jpg'))
+    expect(songInfoOf(fakeSong(1, null)).cover_url).toBe('server-new.jpg')
+  })
 })

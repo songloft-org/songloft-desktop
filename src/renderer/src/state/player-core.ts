@@ -65,7 +65,7 @@ import { getLyric, getSong, reportPlayed } from '@/api/endpoints'
 import { rememberLocalPath } from '@shared/local-file'
 import { fetchCoverAccentFor } from '@/lib/accent'
 import { parseLyrics, type ParsedLyric } from '@shared/lyric'
-import { filled, songCoverUrl } from '@shared/metadata'
+import { filled, mergeMetadata, songCoverUrl } from '@shared/metadata'
 import { buildCoverUrl, buildSongUrl, prefetchSongPath } from '@/lib/url'
 import { displayArtist } from '@/lib/format'
 import {
@@ -1271,13 +1271,18 @@ export const playerCore = create<PlayerState>((set, get) => {
          * 只换队列里那一个对象，别的一律不动：
          *   · 不碰 audio —— 变的是元数据（标题/封面/时长），正在播的那一轨不该被打断；
          *   · 不动 order / cursor —— 队列顺序与位置是用户的东西，跟元数据没关系。
+         * 换法是 mergeMetadata（只补缺、不覆盖）：队列里那份副本可能带着客户端补齐的
+         * 封面（iTunes 那条路，服务器不知道），整份换成 fresh 会把它擦回空。
          * 拉不到就维持原样（多半是这首歌刚被删掉）：播放器自己会走「播不了」那条路，
          * 这里不替它做决定。
          */
-        useSongInfo.getState().put(fresh)
-        set((state) => ({
-          queue: state.queue.map((item) => (item.id === fresh.id ? fresh : item))
-        }))
+        const merged = mergeMetadata(song, fresh)
+        useSongInfo.getState().put(merged)
+        if (merged !== song) {
+          set((state) => ({
+            queue: state.queue.map((item) => (item.id === merged.id ? merged : item))
+          }))
+        }
       } catch {
         // 静默：这是后台同步，失败不值得打断用户
       }

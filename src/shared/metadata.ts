@@ -132,6 +132,41 @@ export function mergeMetadata(current: Song, fresh: Song): Song {
 }
 
 /**
+ * 集中状态（useSongInfo）的写入合并：**新来的副本为准，另一份里补齐过的字段不丢**。
+ *
+ * useSongInfo 按 id 存「每首歌的最新一份」，写它的来源有两类：
+ *   · 服务器数据（曲库列表 / GET /songs/{id}）—— 它不知道客户端补齐过什么，整份盖会把
+ *     iTunes 补到的 `cover_url` 擦回空，播放条 / 队列当场退回缺省渐变；
+ *   · 客户端补齐结果（远程查询 / 本地元数据）—— 字段本来就齐全，原样落。
+ * 口径：incoming **有值**的字段一律以它为准（服务器的更新照常传播）；incoming **留空**
+ * 的字段保留 stored 的值（多半是客户端补齐的；少数是服务器旧版给的 —— 「服务器主动清空
+ * 某字段」这个方向不传播，可接受的代价）。`updated_at` 恒取 incoming 的：缓存键跟着
+ * 服务器版本走，不因保留补齐字段而漂移。
+ *
+ * 什么都没保留时返回 incoming 本身（引用稳定：调用方据引用判断要不要动界面）。
+ */
+export function mergeSongKeepFilled(incoming: Song, stored: Song | undefined): Song {
+  if (!stored || stored.id !== incoming.id) return incoming
+
+  const next: Song = { ...incoming }
+  let kept = false
+
+  for (const field of PATCHABLE_TEXT_FIELDS) {
+    if (filled(incoming[field]) || !filled(stored[field])) continue
+    next[field] = stored[field] as string
+    kept = true
+  }
+
+  for (const field of PATCHABLE_NUMBER_FIELDS) {
+    if (incoming[field] > 0 || stored[field] <= 0) continue
+    next[field] = stored[field]
+    kept = true
+  }
+
+  return kept ? next : incoming
+}
+
+/**
  * 封面地址：后端封面缺失时退到**原始音源封面**。
  *
  * 后端的两个字段是分开的：`cover_url` 是它自己出图（内嵌封面 / 缓存的本地图），
