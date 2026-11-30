@@ -33,7 +33,7 @@ function hostNow(): { platform: string; arch: string; appImage: boolean } {
  * ★ 不能让这份可改的 JSON 把 `shell.openPath` 引到任意路径上 —— 那等于给了一个
  *   「打开 / 执行任意文件」的口子。记录只该指向我们当初下载的那一处。
  */
-function insideUpdatesDir(target: string): boolean {
+export function insideUpdatesDir(target: string): boolean {
   const dir = resolve(updatesDir())
   const rel = relative(dir, resolve(target))
   return rel !== '' && !rel.startsWith('..') && !isAbsolute(rel)
