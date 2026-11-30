@@ -26,22 +26,28 @@ Songloft 音乐播放器的 **Electron 桌面客户端**。
 
 ## 2. 技术栈
 
-| 层 | 选型 | 版本 |
+| 层 | 选型 | 版本在哪 |
 |---|---|---|
-| 运行时 | Node.js | `>= 22.12.0` |
-| 包管理 | pnpm | `12.4.1`（`packageManager` 已锁） |
-| 容器 | Electron | `44.7.0` |
-| 构建 | electron-vite / vite | `5.0.0` / `7.3.7` |
-| 界面 | React + TypeScript | `19.3.0` / `6.0.3` |
-| 状态 | zustand | `5.0.15` |
-| 音频 | hls.js（**只给电台 HLS 用，动态加载**） | `1.7.4` |
-| 样式 | Tailwind CSS 4 + `@tailwindcss/vite`（只接渲染层） | `4.3.5` |
-| 组件 | `@headlessui/react`（换肤面板那几颗控件用） | `2.2.10` |
-| 测试 | vitest | `5.0.4` |
-| 打包 | electron-builder | `26.15.3` |
-| 规范 | ESLint（flat config）/ Prettier | `10.12.0` / `3.9.10` |
+| 运行时 | Node.js | `engines.node` |
+| 包管理 | pnpm | `packageManager`（已锁） |
+| 容器 | Electron | `devDependencies.electron` |
+| 构建 | electron-vite / vite | `devDependencies` 同名两项 |
+| 界面 | React + TypeScript | `devDependencies` 同名两项 |
+| 状态 | zustand | `dependencies.zustand` |
+| 音频 | hls.js（**只给电台 HLS 用，动态加载**） | `dependencies['hls.js']` |
+| 样式 | Tailwind CSS 4 + `@tailwindcss/vite`（只接渲染层） | `devDependencies` 同名两项 |
+| 组件 | `@headlessui/react`（换肤面板那几颗控件用） | `dependencies['@headlessui/react']` |
+| 测试 | vitest | `devDependencies.vitest` |
+| 打包 | electron-builder | `devDependencies['electron-builder']` |
+| 规范 | ESLint（flat config）/ Prettier | `devDependencies` 同名两项 |
 
-**运行期依赖只有 `zustand`、`hls.js` 与 `@headlessui/react` 三个** —— 其余全在 `devDependencies`。
+★ 这里**刻意不写死版本号**：这张表每升一次依赖就漂一次（曾整表落后两个 minor，Electron 那
+一格还停在旧大版本上）。要查具体版本看 `package.json`；要判断「某个 API 能不能用」，以实际
+装的那一份（`pnpm why <pkg>`）为准。
+
+**运行期依赖只有五个**：`zustand`、`hls.js`、`@headlessui/react`、`clsx` 与 `tailwind-merge`
+—— 其余全在 `devDependencies`。后两个是 `lib/cn.ts`（唯一的类名合并出口）的底座，
+别在组件里另起一套字符串拼接。
 hls.js 只为「Chromium 桌面版不支持 `<audio>` 直接播 HLS」而存在（见 §5.3），
 且走**动态 import**：普通歌曲一个字节都不加载它。加新依赖前先问自己能不能不加。
 
@@ -964,7 +970,7 @@ Linux 的文件关联把路径追加在 argv 里）、macOS 的 `open-file` 事�
 
 为什么必须在主进程而不是渲染层：SSDP 要往 `239.255.255.250:1900` 发 **UDP 组播**，
 渲染层是浏览器上下文，开不了 socket。主进程就是 Node，`dgram` + `fetch` 够用，
-不需要任何原生依赖（运行期依赖只有 zustand 与 hls.js 两条，后者与投送无关）。
+不需要任何原生依赖（运行期依赖共五个，见 §2；其中没有一个是原生模块，hls.js 与投送无关）。
 
 ★ 那音箱拉的流从哪来：**就是那条一直存在的播放地址**（`/songs/{id}/play?access_token=…`，
 `<audio>` 一直用的同一条）。所以音频地址由**渲染层**用 `buildSongUrl` 拼好再经 IPC 传给主进程 ——

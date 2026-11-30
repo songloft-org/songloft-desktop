@@ -308,7 +308,7 @@ else
       || bad "resources/apparmor/$EXECUTABLE 缺失（AppImage 首次运行要手动装 profile）"
 
     # AppImage 顶层的 .desktop 是给集成工具看的（GNOME 看不到挂载点里的它，
-    # 运行期靠 src/main/desktop-entry.ts 自建一份用户级条目）
+    # 要进任务栏得由用户跑一次 scripts/desktop-integration.sh 写用户级条目）
     AI_DESKTOP="$(find "$APPDIR" -maxdepth 1 -name '*.desktop' | head -1)"
     if [ -z "$AI_DESKTOP" ]; then
       bad "AppImage 内没有 .desktop"
