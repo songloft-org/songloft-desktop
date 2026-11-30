@@ -244,7 +244,10 @@ src/
    │                 全选模式下余下的由 loadAll 在后台补齐后接在队尾 —— 播放不等整份列表就位。
    │                 ★ 全选的 id 在路上时各页用**空数组哨兵**乐观置位 selectAllIds，
    │                 此刻操作条就得按全选口径行动，否则「提示已全选 → 立刻点播放」
-   │                 会被当成行选中只播已加载的那一页且永不补齐）/
+   │                 会被当成行选中只播已加载的那一页且永不补齐。
+   │                 ★ 四个消费方：曲库 / 歌单详情 / 我的收藏 / 最近播放。选中语义只有一份
+   │                 （`lib/row-select.ts` 的 explorerSelect）。缩略图卡：左上角选择框 = Ctrl+点击，
+   │                 单击是选中，双击与封面中央的播放钮才起播（播放钮不改选中集））/
    │                 ExtendedMode（扩展主框架：自绘顶栏 + 侧栏 + 更多菜单 + webview 画布）/
    │                 ExtensionsManage / ExtensionsPane / ExtensionsStore / ExtDetailModal /
    │                 RegistrySourcesModal / DlnaDialog / PendingUpdateModal / ConfirmDialog /

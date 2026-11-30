@@ -1,5 +1,9 @@
 /**
- * 多选操作条（旧 renderer SelectionBar 的同款形态；当前唯一消费方是歌单详情）。
+ * 多选操作条（旧 renderer SelectionBar 的同款形态）。
+ *
+ * 消费方是「启用了 Ctrl/Shift 多选」的四个页面：曲库、歌单详情、我的收藏、最近播放。
+ * 四处共用同一个组件，差异全部体现在 props 上（收藏页的「收藏」方向恒为取消收藏、
+ * 最近播放的移除文案不同），不要再按页面各抄一份。
  *
  * 与旧版的两点差异，都是架构使然：
  * · 歌单详情一次拉全（≤500 首，无限滚动只是渐进渲染），不存在「全选了还有 id 没拉到」
@@ -8,7 +12,7 @@
  *
  * ★ 选中 ≥ 2 才出现（由调用方把关）：只选一项时行上 hover 出来的按钮 / 右键菜单都拿得到，
  *   这条一出现就盖住列表最后几行，纯噪声。
- * ★ 位置是滚动层里的 sticky bottom：歌单详情的滚动层是 page-keep（滚动条贴视口右缘），
+ * ★ 位置是滚动层里的 sticky bottom：滚动层是 page-keep（滚动条贴视口右缘），
  *   滚动时这条钉在窗底，滚到哪都够得着。
  */
 
@@ -29,6 +33,7 @@ export function SelectionBar({
   onQueue,
   onFav,
   onRemove,
+  removeLabel = '从歌单移除',
   onClear
 }: {
   /** 选中数量口径（全选模式给筛选总数，不是 ids 长度） */
@@ -43,6 +48,8 @@ export function SelectionBar({
   onFav?: () => void
   /** 移除/删除动作：不传就不摆这颗按钮（曲库页的批量删除另走确认框，暂未接） */
   onRemove?: () => void
+  /** 移除按钮的文案：歌单是「从歌单移除」，最近播放是「从最近播放移除」 */
+  removeLabel?: string
   onClear: () => void
 }) {
   return (
@@ -81,7 +88,7 @@ export function SelectionBar({
         {onRemove ? (
           <button type="button" className={ACT_DANGER} onClick={onRemove}>
             <Icon name="i-trash" />
-            从歌单移除
+            {removeLabel}
           </button>
         ) : null}
       </div>

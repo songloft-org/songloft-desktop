@@ -2318,6 +2318,52 @@ export function LikedPane({ active = true }: { active?: boolean }) {
     const byId = new Map(likedSongs.map((s) => [String(s.id), s]))
     return songs.map((r) => byId.get(r.id)).filter((s): s is ServerSong => s !== undefined)
   }, [songs, likedSongs])
+
+  // ── 多选（与曲库 / 歌单详情同一套模型：选中集 + 「全选」一态；列表与缩略图共用）──
+  // 收藏整表已在内存（useInfinite 只是渲染切片），全选不需要 loadAll：allPicked 一开即整份。
+  const [selIds, setSelIds] = useState<Set<string>>(new Set())
+  const [allPicked, setAllPicked] = useState(false)
+  const clearSel = useCallback(() => {
+    setSelIds(new Set())
+    setAllPicked(false)
+  }, [])
+  const handleSelectionChange = useCallback((ids: string[]) => {
+    setAllPicked(false)
+    setSelIds(new Set(ids))
+  }, [])
+  // 身份变化即清空：页签 / 子标签 / 隐藏开关（排序是本地纯重排，id 语义仍成立，不清）
+  const selScopeKey = `${tab}:${sub}:${showHidden}`
+  useEffect(clearSel, [selScopeKey, clearSel])
+  // 选中集是**推导**而不是快照：allPicked 时直接含整份行，之后渲染出来的分页天然在范围内
+  const pickedIds = useMemo(
+    () => (allPicked ? new Set(songs.map((s) => s.id)) : selIds),
+    [allPicked, songs, selIds]
+  )
+  const pickedRows = useMemo(() => songs.filter((s) => pickedIds.has(s.id)), [songs, pickedIds])
+  /** 选中集的原始歌（顺序同 rawSorted，播放 / 入队要歌本身） */
+  const pickedRaw = useMemo(
+    () => rawSorted.filter((s) => pickedIds.has(String(s.id))),
+    [rawSorted, pickedIds]
+  )
+  /* 这一页的行本身就是收藏集合：选中了东西 = 全是已收藏，操作条的方向恒为「取消收藏」 */
+  const pickedFavAll = pickedRows.length > 0
+
+  /*
+   * Ctrl/⌘+A 两段式（lib/use-select-all-shortcut，曲库同款）：第一击选已加载的行，
+   * 3 秒内第二击扩到整份收藏 —— 整表在内存，第二击直接置 allPicked，不必 loadAll。
+   */
+  useSelectAllShortcut({
+    active: active && tab === 'server' && !(dimBrowse && dim),
+    loaded: inf.loaded,
+    total: songs.length,
+    hasMore: !inf.done,
+    onSelectAllRows: () => {
+      setAllPicked(false)
+      setSelIds(new Set(inf.items.map((s) => s.id)))
+    },
+    onSelectAllIds: () => setAllPicked(true),
+    tip: notify
+  })
   const playLikedRow = (id: string) => {
     const idx = songs.findIndex((r) => r.id === id)
     if (idx < 0) return
@@ -2331,6 +2377,37 @@ export function LikedPane({ active = true }: { active?: boolean }) {
     }
     playAt(rawSorted, 0, likedPlayCtx)
   }
+
+  // ── 多选操作条的动作（顺序 = 可见行序；收藏页的「收藏」方向恒为取消收藏）──
+  const playPicked = () => {
+    if (!pickedRows.length) return
+    const idx = songs.findIndex((s) => s.id === pickedRows[0].id)
+    playAt(rawSorted, Math.max(0, idx), likedPlayCtx)
+    notify('播放选中的 ' + pickedRows.length + ' 首 · 从「' + pickedRows[0].t + '」开始')
+  }
+  const queuePicked = () => {
+    if (!pickedRaw.length) return
+    usePlayer.getState().addToQueue(pickedRaw, 'end')
+    notify('已把选中的 ' + pickedRows.length + ' 首加入播放队列')
+  }
+  const unfavPicked = () => {
+    if (!pickedRows.length) return
+    const ids = pickedRows.map((r) => Number(r.id))
+    // 逐条打接口、**只**重拉一次列表：循环里调 unFav 会刷屏 30 条 toast、拉 30 次收藏
+    void Promise.all(
+      ids.map((id) =>
+        usePlaylists
+          .getState()
+          .setFavorite(id, false)
+          .catch(() => undefined)
+      )
+    ).then(() => {
+      notify('已取消收藏选中的 ' + ids.length + ' 首')
+      loadLiked()
+    })
+    clearSel()
+  }
+  const selCount = allPicked ? songs.length : pickedRows.length
   // 收藏电台：行没有 id，按流地址对回原始歌；单台起播；正在播的台点击 = 暂停
   const playLikedRadio = (r: RadioRow & { vid?: boolean }, play: boolean) => {
     const raw = favRadioSongs.find((s) => (s.source_url || s.url || '') === r.url)
@@ -2617,6 +2694,9 @@ export function LikedPane({ active = true }: { active?: boolean }) {
                 view={view}
                 current={current}
                 selected={null}
+                /* 多选与曲库/歌单详情同一套语义；选中集在本页，列表与缩略图共用 */
+                selection={pickedIds}
+                onSelectionChange={handleSelectionChange}
                 withSrc
                 withAct
                 favAll
@@ -2631,6 +2711,19 @@ export function LikedPane({ active = true }: { active?: boolean }) {
             </>
           )}
         </div>
+        {/* 多选操作条：≥2 首才出现（单项时行上的红心 / 右键菜单都够用），
+            sticky 在滚动层（page-keep）底部，滚到哪都钉在窗底 */}
+        {pickedRows.length > 1 || (allPicked && selCount > 1) ? (
+          <SelectionBar
+            count={selCount}
+            selectAll={allPicked}
+            favAll={pickedFavAll}
+            onPlay={playPicked}
+            onQueue={queuePicked}
+            onFav={unfavPicked}
+            onClear={clearSel}
+          />
+        ) : null}
       </div>
       {menu && menuSong ? (
         <div
@@ -2888,6 +2981,31 @@ export function RecentPane({ active = true }: { active?: boolean }) {
     select(id)
     playAt(recRaw, idx, recentPlayCtx)
   }
+
+  // ── 多选（曲库/歌单详情同款模型；列表与缩略图共用一份选中集）──
+  const [selIds, setSelIds] = useState<Set<string>>(new Set())
+  const [allPicked, setAllPicked] = useState(false)
+  const clearSel = useCallback(() => {
+    setSelIds(new Set())
+    setAllPicked(false)
+  }, [])
+  const handleSelectionChange = useCallback((ids: string[]) => {
+    setAllPicked(false)
+    setSelIds(new Set(ids))
+  }, [])
+  // 身份变化即清空：登录态换了、播放记录本身变了（idsKey 是记录串），选中集都作废
+  const selScopeKey = `${authed}:${idsKey}`
+  useEffect(clearSel, [selScopeKey, clearSel])
+  const pickedIds = useMemo(
+    () => (allPicked ? new Set(songs.map((s) => s.id)) : selIds),
+    [allPicked, songs, selIds]
+  )
+  const pickedRows = useMemo(() => songs.filter((s) => pickedIds.has(s.id)), [songs, pickedIds])
+  /** 选中集的原始歌（顺序同 recRaw = 最近优先） */
+  const pickedRaw = useMemo(
+    () => recRaw.filter((s) => pickedIds.has(String(s.id))),
+    [recRaw, pickedIds]
+  )
   const songById = (id: string) => recList.find((s) => s.id === id) || null
   const menuSong = menu ? songById(menu.id) : null
   const openMenu = (id: string, e: MouseEvent<HTMLElement>) => {
@@ -2935,6 +3053,70 @@ export function RecentPane({ active = true }: { active?: boolean }) {
       recentSongIds: recentIds.filter((x) => !remove.has(x))
     })
     notify('已从最近播放移除')
+  }
+
+  /* 收藏状态（操作条方向）：免登录没有服务器收藏态，这颗按钮整个不摆 */
+  const pickedFavAll = authed && pickedRows.length > 0 && pickedRows.every((s) => favs.has(s.id))
+  const selCount = allPicked ? songs.length : pickedRows.length
+
+  /*
+   * Ctrl/⌘+A 两段式（曲库同款）：记录 ≤200、整份都在内存，第二击直接置 allPicked。
+   * 免登录那份（recentLocalPaths 重建的本地歌）同样适用 —— 列表在手就能一次圈完。
+   */
+  useSelectAllShortcut({
+    active: active && !empty,
+    loaded: inf.loaded,
+    total: songs.length,
+    hasMore: !inf.done,
+    onSelectAllRows: () => {
+      setAllPicked(false)
+      setSelIds(new Set(inf.items.map((s) => s.id)))
+    },
+    onSelectAllIds: () => setAllPicked(true),
+    tip: notify
+  })
+
+  // ── 多选操作条的动作（顺序 = 可见行序）──
+  const playPicked = () => {
+    if (!pickedRows.length) return
+    const idx = songs.findIndex((s) => s.id === pickedRows[0].id)
+    playAt(recRaw, Math.max(0, idx), recentPlayCtx)
+    notify('播放选中的 ' + pickedRows.length + ' 首 · 从「' + pickedRows[0].t + '」开始')
+  }
+  const queuePicked = () => {
+    if (!pickedRaw.length) return
+    usePlayer.getState().addToQueue(pickedRaw, 'end')
+    notify('已把选中的 ' + pickedRows.length + ' 首加入播放队列')
+  }
+  const favPicked = () => {
+    if (!client || !pickedRows.length) return
+    const target = !pickedFavAll
+    void Promise.all(
+      pickedRows.map((r) =>
+        usePlaylists
+          .getState()
+          .setFavorite(Number(r.id), target)
+          .catch(() => undefined)
+      )
+    ).then(() => {
+      notify(target ? '已收藏选中的 ' + pickedRows.length + ' 首' : '已取消收藏选中的歌曲')
+    })
+  }
+  /* 批量移出记录：合并成**一次** patch —— 循环调 removeRecent 会写 N 次盘、拉 N 次列表 */
+  const removePicked = () => {
+    if (!pickedRaw.length) return
+    if (!authed) {
+      const paths = new Set(pickedRaw.map((s) => s.file_path).filter((p): p is string => !!p))
+      const next = useSettings.getState().settings.recentLocalPaths.filter((p) => !paths.has(p))
+      void useSettings.getState().patch({ recentLocalPaths: next })
+    } else {
+      const remove = new Set(pickedRaw.map((s) => Number(s.id)))
+      void useSettings.getState().patch({
+        recentSongIds: recentIds.filter((x) => !remove.has(x))
+      })
+    }
+    notify('已从最近播放移除 ' + pickedRaw.length + ' 首')
+    clearSel()
   }
   const menuAct = (k: string) => {
     if (!menu) return
@@ -3049,6 +3231,9 @@ export function RecentPane({ active = true }: { active?: boolean }) {
                 view={view}
                 current={current}
                 selected={null}
+                /* 多选与曲库/歌单详情同一套语义；选中集在本页，列表与缩略图共用 */
+                selection={pickedIds}
+                onSelectionChange={handleSelectionChange}
                 withTime
                 withSrc={authed}
                 withAct
@@ -3068,6 +3253,20 @@ export function RecentPane({ active = true }: { active?: boolean }) {
             </>
           )}
         </div>
+        {/* 多选操作条：≥2 首才出现；sticky 在滚动层（page-keep）底部 */}
+        {pickedRows.length > 1 || (allPicked && selCount > 1) ? (
+          <SelectionBar
+            count={selCount}
+            selectAll={allPicked}
+            favAll={pickedFavAll}
+            onPlay={playPicked}
+            onQueue={queuePicked}
+            onFav={authed ? favPicked : undefined}
+            onRemove={removePicked}
+            removeLabel="从最近播放移除"
+            onClear={clearSel}
+          />
+        ) : null}
       </div>
       {menu && menuSong ? (
         <div
