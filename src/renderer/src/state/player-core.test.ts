@@ -19,15 +19,17 @@ import { installMediaStubs, type MediaElementStub } from './test-media-stub'
  * ══════════════════════════════════════════════════════════════════════════════
  */
 
-const { fakeClient, settingsStub, trayUpdate } = vi.hoisted(() => ({
+const { fakeClient, settingsStub, trayUpdate, patchSpy } = vi.hoisted(() => ({
   trayUpdate: vi.fn(async (_snapshot: unknown): Promise<void> => undefined),
+  patchSpy: vi.fn(async (_patch: unknown): Promise<unknown> => undefined),
   settingsStub: {
     volume: 0.8,
     playMode: 'loop' as const,
     quality: 'original' as const,
     volumeNormalize: false,
     accentFromCover: false,
-    recentSongIds: [] as number[]
+    recentSongIds: [] as number[],
+    recentLocalPaths: [] as string[]
   },
   fakeClient: { request: async () => ({ tracks: [] }) }
 }))
@@ -36,7 +38,7 @@ vi.mock('./useSettings', () => ({
   useSettings: {
     getState: () => ({
       settings: settingsStub,
-      patch: async () => settingsStub,
+      patch: patchSpy,
       setCoverAccent: () => undefined
     })
   }
@@ -136,6 +138,16 @@ describe('起播：地址与状态落到媒体元素上', () => {
     expect(playerCore.getState().playing).toBe(true)
     expect(playerCore.getState().buffering).toBe(false)
     expect(playerCore.getState().status).toBeNull()
+  })
+
+  it('本地文件出声后记路径到最近播放，不走服务端', async () => {
+    const local = song(-1, { type: 'local', file_path: '/music/夜曲.flac' })
+    await playerCore.getState().playSongs([local], 0, null)
+    media.emit('playing')
+    await flush()
+
+    expect(patchSpy).toHaveBeenCalledWith({ recentLocalPaths: ['/music/夜曲.flac'] })
+    expect(settingsStub.recentSongIds).toEqual([])
   })
 
   it('换歌重新挂 src（不是复用同一个地址）', async () => {

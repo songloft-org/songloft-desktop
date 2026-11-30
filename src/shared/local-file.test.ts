@@ -20,6 +20,8 @@ import {
   isLocalFileUrl,
   localFileUrl,
   localSongId,
+  RECENT_LOCAL_LIMIT,
+  rememberLocalPath,
   parseByteRange,
   pathFromLocalFileUrl,
   pickAudioPaths,
@@ -211,5 +213,31 @@ describe('songFromLocalFile', () => {
     expect(song.lyric_url).toBeNull()
     expect(song.source_url).toBeNull()
     expect(song.duration).toBe(0)
+  })
+})
+
+describe('rememberLocalPath', () => {
+  it('最新置顶，同路径只留一条', () => {
+    expect(rememberLocalPath(['/a.mp3', '/b.mp3'], '/c.mp3')).toEqual([
+      '/c.mp3',
+      '/a.mp3',
+      '/b.mp3'
+    ])
+    expect(rememberLocalPath(['/a.mp3', '/b.mp3'], '/b.mp3')).toEqual(['/b.mp3', '/a.mp3'])
+  })
+
+  it('原数组不被改动，空路径原样返回', () => {
+    const old = ['/a.mp3']
+    expect(rememberLocalPath(old, '/b.mp3')).not.toBe(old)
+    expect(old).toEqual(['/a.mp3'])
+    expect(rememberLocalPath(old, '')).toEqual(old)
+  })
+
+  it('最多留 200 条，丢掉最旧的', () => {
+    const many = Array.from({ length: RECENT_LOCAL_LIMIT }, (_, i) => `/${i}.mp3`)
+    const next = rememberLocalPath(many, '/new.mp3')
+    expect(next).toHaveLength(RECENT_LOCAL_LIMIT)
+    expect(next[0]).toBe('/new.mp3')
+    expect(next.at(-1)).toBe(`/${RECENT_LOCAL_LIMIT - 2}.mp3`)
   })
 })

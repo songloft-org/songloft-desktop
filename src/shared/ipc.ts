@@ -919,6 +919,8 @@ export interface AppSettings {
   lastQueueContext: { type: string; key: string } | null
   /** 最近播放（本地，最多 200 条，最新在前） */
   recentSongIds: number[]
+  /** 最近播放的本地文件（绝对路径，最多 200 条，最新在前；不上传、不进后端） */
+  recentLocalPaths: string[]
   /**
    * 从「GitHub 发现」装上的插件：`entryPath → 来源（仓库 id + 版本）`。
    *
@@ -1020,6 +1022,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   lastQueueIndex: -1,
   lastQueueContext: null,
   recentSongIds: [],
+  recentLocalPaths: [],
   // 没装过任何 GitHub 插件时是空的；老配置读回来由 { ...DEFAULT_SETTINGS, ...persisted } 补齐
   githubInstalls: {},
   // 默认开启：与改造之前的行为一致（那时它无条件参与聚合搜索）

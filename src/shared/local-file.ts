@@ -136,6 +136,19 @@ export function localSongId(absolutePath: string): number {
   return -(fnv1a(absolutePath) % 0x7fffffff) - 1
 }
 
+/** 最近播放的本地文件记录上限（与 recentSongIds 同口径） */
+export const RECENT_LOCAL_LIMIT = 200
+
+/**
+ * 本地文件播放记录：按路径去重、最新置顶、超出上限丢最旧的。
+ *
+ * ★ 与主进程无关：纯函数，返回新数组，方便单测，也免得 patch 时误改 store 里的原数组。
+ */
+export function rememberLocalPath(paths: readonly string[], path: string): string[] {
+  if (!path) return [...paths]
+  return [path, ...paths.filter((p) => p !== path)].slice(0, RECENT_LOCAL_LIMIT)
+}
+
 /* ─────────────────── 按区间读文件（协议处理器用）─────────────────── */
 
 export interface ByteRange {

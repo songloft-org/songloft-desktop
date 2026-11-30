@@ -65,6 +65,7 @@ import { create } from 'zustand'
 
 import type { PlayMode, PlaybackContext, Song } from '@shared/types'
 import { getLyric, getSong, reportPlayed } from '@/api/endpoints'
+import { rememberLocalPath } from '@shared/local-file'
 import { fetchCoverAccentFor } from '@/lib/accent'
 import { parseLyrics, type ParsedLyric } from '@shared/lyric'
 import { songCoverUrl } from '@shared/metadata'
@@ -334,6 +335,13 @@ function rememberRecent(songId: number): void {
   void patch({ recentSongIds: next })
 }
 
+/** 本地文件（id 为负）出声后记路径：与服务器歌曲的最近播放分开存，互不污染 */
+function rememberLocalRecent(song: Song): void {
+  if (song.id >= 0 || !song.file_path) return
+  const { settings, patch } = useSettings.getState()
+  void patch({ recentLocalPaths: rememberLocalPath(settings.recentLocalPaths, song.file_path) })
+}
+
 /* ─────────────────────── 系统媒体控件 ─────────────────────── */
 
 function updateMediaSession(song: Song, playing: boolean): void {
@@ -422,6 +430,8 @@ function scheduleVolumePersist(volume: number, immediate = false): void {
  *     悄悄退回原唱；undefined = 交给后端决定默认轨（换一首歌就归位）。
  *   · `accountedSong` —— 这一次收听（首次 + 它的所有换源）已经记过账了没有。换源会重跑一遍
  *     startSong 的成功路径，不拦一下的话一次收听会往服务端报好几次播放。
+ *     ★ 空值用 NaN 不用 -1：本地文件的 id 本身就是负数（路径散列取负，可能是 -1），
+ *       用 -1 当「没记账」会把那一首的播放记录永远吞掉。
  *   · `consecutiveFailures` —— 连续几首「切满仍不出声」。这已经不是某一首歌的问题了
  *     （后端不可达 / 音源全挂），再往下跳只是把队列刷完、把错误刷掉。
  *   · `sourceTimer` —— 「起播后多久还没出声」的那一下。换歌 / 清队列要把它撤掉，否则会往
@@ -432,7 +442,7 @@ function scheduleVolumePersist(volume: number, immediate = false): void {
 let currentAttempt = 0
 let expectedSrc = ''
 let requestedTrack: number | undefined
-let accountedSong = -1
+let accountedSong = Number.NaN
 let consecutiveFailures = 0
 let sourceTimer: number | null = null
 let pendingSwitch: { songId: number; attempt: number; timer: number } | null = null
@@ -497,9 +507,9 @@ export const playerCore = create<PlayerState>((set, get) => {
    *
    * ★ 一次收听只记一次：首次失败、重试才出声时，成功的是第二次调用，账要记在这一次上；
    *   反过来，能出声之后又重试（不该发生，但真发生了也别重复报）。
-   * ★ 只对**曲库里的歌**成立，两个条件缺一不可：有会话（没登录时后端不认识我们）、
-   *   id 为正（本地文件 id 是负的，拿负数去问后端只会 404；最近播放同理 ——
-   *   那个列表靠 id 反查曲库，放进去只会得到一行「已从曲库删除」）。
+   * ★ 上报只对**曲库里的歌**成立，两个条件缺一不可：有会话（没登录时后端不认识我们）、
+   *   id 为正（本地文件 id 是负的，拿负数去问后端只会 404）。本地文件另记路径到
+   *   `recentLocalPaths`，与曲库歌曲的最近播放分开，免得反查后端得到「已从曲库删除」。
    * ★ 投送路径也调它：投送是一次真实的收听，只是声音不从本机出。
    */
   function markPlayed(song: Song, ctx: PlaybackContext | null): void {
@@ -512,6 +522,8 @@ export const playerCore = create<PlayerState>((set, get) => {
     if (client && song.id > 0) {
       void reportPlayed(client, song.id, { type: 'play', context: ctx }).catch(() => undefined)
       rememberRecent(song.id)
+    } else {
+      rememberLocalRecent(song)
     }
     // 这一首已经有出声的路了，才轮到「让下一首别再等」—— 失败/换源途中不预热，免得雪上加霜
     prefetchUpcoming()
@@ -609,7 +621,7 @@ export const playerCore = create<PlayerState>((set, get) => {
       loadToken += 1
       hlsChannel.stop()
       requestedTrack = undefined
-      accountedSong = -1
+      accountedSong = Number.NaN
       set({
         error: null,
         status: null,
@@ -648,7 +660,7 @@ export const playerCore = create<PlayerState>((set, get) => {
     if (attempt === 0) {
       requestedTrack = undefined
       // 「换个出口继续」不算新的一次收听：不重置记账，历史里就不会为同一首再记一条
-      if (options.account !== false) accountedSong = -1
+      if (options.account !== false) accountedSong = Number.NaN
     }
     /*
      * ★ 电台 HLS 的两条路（见文件头）：第一次交给 hls.js 自己解；之后（hls.js 已经失败过）
@@ -1368,7 +1380,7 @@ export const playerCore = create<PlayerState>((set, get) => {
         audio.removeAttribute('src')
         currentAttempt = 0
         requestedTrack = undefined
-        accountedSong = -1
+        accountedSong = Number.NaN
         return
       }
 
@@ -1407,7 +1419,7 @@ export const playerCore = create<PlayerState>((set, get) => {
       expectedSrc = ''
       currentAttempt = 0
       requestedTrack = undefined
-      accountedSong = -1
+      accountedSong = Number.NaN
       consecutiveFailures = 0
       set({
         queue: [],
