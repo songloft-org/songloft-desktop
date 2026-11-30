@@ -234,6 +234,35 @@ function normalizeUiSettings(raw: Partial<ClientUiSettings> | undefined): Client
   return out
 }
 
+/**
+ * 外观几项**以 `uiSettings` 为权威**，`AppSettings` 顶层只是消费镜像。
+ *
+ * ★ 为什么要有这么一步、而且要「每次合并完都做」：顶层那一份是给播放核心与
+ *   `useSettings.applyToDocument`（`<html>` 上 data-theme / data-mode 的唯一写入者）读的，
+ *   而它自己不会跟着 uiSettings 动 —— 只 patch `uiSettings` 的调用（例如从服务端拉回偏好、
+ *   见渲染层 useSettingsPane 的 load）不会顺带写顶层，于是皮肤 / 明暗会停在旧值上，
+ *   表现为「服务端换了皮肤，本地界面不变，重启才跟上」。
+ * ★ 老配置里顶层 accent 还可能残留旧 UI「自定义主题色」的值：权威在 uiSettings（归一后
+ *   默认空 = 跟随皮肤），这里对齐顺带把它清掉 —— 否则它会作为幽灵值在启动瞬间 inline
+ *   钉死 accent 三色，切皮肤时图标 / tag / 播放条全不跟随。
+ * ★ 顶层的旧键留在文件里无害 —— patch 是合并不删键，且已没有按旧语义读它的路径。
+ */
+function alignAppearance(settings: AppSettings): void {
+  // 皮肤与明暗：与渲染层 useSettingsPane.toAppPatch 的那两行是同一条映射
+  settings.skin = settings.uiSettings.theme
+  settings.theme =
+    settings.uiSettings.themeMode === 'auto' ? 'system' : settings.uiSettings.themeMode
+  // 主题色 / 跟随封面 / 界面缩放
+  settings.accent = settings.uiSettings.accent
+  settings.accentFromCover = settings.uiSettings.accentFromCover
+  settings.uiScale = settings.uiSettings.uiScale
+  // 自定义底色 / 文字色种子
+  settings.surfaceLight = settings.uiSettings.surfaceLight
+  settings.surfaceDark = settings.uiSettings.surfaceDark
+  settings.inkLight = settings.uiSettings.inkLight
+  settings.inkDark = settings.uiSettings.inkDark
+}
+
 export class ConfigStore {
   private readonly file: string
   private data: ConfigFile
@@ -280,22 +309,7 @@ export class ConfigStore {
        * 逐键剔（如手改配置把 liked 写成 'fold'）—— 消费端只面对合法值（见 shared/ipc.ts）。
        */
       settings.viewModes = normalizePaneViewModes(persisted.viewModes)
-      /*
-       * 外观三项（主题色 / 跟随封面 / 界面缩放）**以 uiSettings 为权威**，顶层只是播放器与
-       * 外观模块消费的镜像（双写见渲染层 useSettingsPane.toAppPatch）。
-       * 老配置里顶层 accent 可能残留旧 UI「自定义主题色」的值：新 UI 的权威在 uiSettings
-       * （读盘归一后默认空 = 跟随皮肤），这里对齐顺带把它清掉 —— 否则它会作为幽灵值在
-       * 启动瞬间 inline 钉死 accent 三色，切皮肤时图标 / tag / 播放条全不跟随。
-       * 顶层的旧键留在文件里无害 —— patch 是合并不删键，且已没有按旧语义读它的路径。
-       */
-      settings.accent = settings.uiSettings.accent
-      settings.accentFromCover = settings.uiSettings.accentFromCover
-      settings.uiScale = settings.uiSettings.uiScale
-      // 自定义底色 / 文字色种子同口径：权威在 uiSettings，顶层是消费镜像
-      settings.surfaceLight = settings.uiSettings.surfaceLight
-      settings.surfaceDark = settings.uiSettings.surfaceDark
-      settings.inkLight = settings.uiSettings.inkLight
-      settings.inkDark = settings.uiSettings.inkDark
+      alignAppearance(settings)
       /*
        * 迷你窗那两块面板从前**共用**一份底色浓度与高度，现在各存一份（见 AppSettings）：
        * 老配置里那两个单份的值接给两块 —— 用户拖出来的高度、调好的浓度不该因为这次拆分被打回
@@ -379,7 +393,21 @@ export class ConfigStore {
 
   patchSettings(patch: Partial<AppSettings>): AppSettings {
     this.mutate((data) => {
-      data.settings = { ...data.settings, ...patch }
+      data.settings = {
+        ...data.settings,
+        ...patch,
+        /*
+         * uiSettings 是外观的权威，而 IPC 入参不受类型系统保护（它来自页面）：合并之后
+         * 过一遍归一，缺项按现有值补、非法档位整键剔除 —— 与读盘那条路同一口径。
+         */
+        ...(patch.uiSettings
+          ? {
+              uiSettings: normalizeUiSettings({ ...data.settings.uiSettings, ...patch.uiSettings })
+            }
+          : {})
+      }
+      // 只 patch uiSettings 的调用也要把顶层镜像带过来（见 alignAppearance 的说明）
+      if (patch.uiSettings) alignAppearance(data.settings)
     })
     return this.getSettings()
   }

@@ -36,7 +36,7 @@ import { usePlaylistCreate } from './state/usePlaylistCreate'
 import { primeAudio, usePlayer } from './state/usePlayer'
 import { usePlaylists } from './state/usePlaylists'
 import { useRenderCacheReconcile } from './state/render-cache'
-import { useSettings } from './state/useSettings'
+import { useSettings, watchSystemTheme } from './state/useSettings'
 import { useSettingsPane } from './state/useSettingsPane'
 import { toast as pushToast } from './state/useToasts'
 import { useUi } from './state/useUi'
@@ -583,25 +583,16 @@ export function App() {
   }
   const closeSearch = () => setPane(searchFrom.current)
 
-  // 皮肤 = data-theme（6 款）；明暗 = data-mode（auto 时由系统偏好解析）
-  useEffect(() => {
-    document.documentElement.dataset.theme = settings.theme
-  }, [settings.theme])
-
-  useEffect(() => {
-    const root = document.documentElement
-    if (settings.themeMode !== 'auto') {
-      root.dataset.mode = settings.themeMode
-      return
-    }
-    const media = window.matchMedia('(prefers-color-scheme: dark)')
-    const apply = () => {
-      root.dataset.mode = media.matches ? 'dark' : 'light'
-    }
-    apply()
-    media.addEventListener('change', apply)
-    return () => media.removeEventListener('change', apply)
-  }, [settings.themeMode])
+  /*
+   * ★ `<html>` 上的 data-theme / data-mode 与全部外观变量**只有一个写入者**：
+   *   useSettings 的 applyToDocument（见 state/useSettings.ts）。这里原先还有两份重复的
+   *   effect —— 从 useSettingsPane 的 ClientUiSettings 读 theme / themeMode 再写一遍。
+   *   两个事实源各写一半，最终值取决于谁后跑；而皮肤、明暗、主题色本来就是同一份配置的
+   *   两个视图（`store.ts` 读盘时已把顶层对齐过），不需要在界面上再解析一遍。
+   * ★ 系统明暗切换仍要跟：watchSystemTheme 是那条链的既有实现（本地会话的迷你宿主窗也用它），
+   *   `theme === 'system'` 时重跑一次 applyToDocument。
+   */
+  useEffect(() => watchSystemTheme(), [])
 
   useEffect(() => {
     document.documentElement.dataset.form = windowForm

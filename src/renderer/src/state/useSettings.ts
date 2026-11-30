@@ -180,9 +180,21 @@ export const useSettings = create<SettingsState>((set, get) => ({
   coverAccent: null,
 
   load: async () => {
-    const settings = await window.songloft.settings.get()
-    set({ settings, loaded: true })
-    applyToDocument(settings, get().coverAccent)
+    try {
+      const settings = await window.songloft.settings.get()
+      set({ settings, loaded: true })
+      applyToDocument(settings, get().coverAccent)
+    } catch (error) {
+      /*
+       * 读不到配置也要把界面先摆对（按内存里那份默认值），然后把错误抛回给调用方去记日志。
+       * ★ 这条兜底不是可选的：`<html>` 上的 data-theme / data-mode 现在只有 applyToDocument
+       *   一个写入者（App 里那两份重复的 effect 已撤），这里不兜就等于「读盘失败时暗色
+       *   用户看到一帧亮色，而且再也不会被纠正」。
+       */
+      applyToDocument(get().settings, get().coverAccent)
+      set({ loaded: true })
+      throw error
+    }
   },
 
   patch: async (patch) => {
