@@ -332,14 +332,17 @@ src/
   换成透明底 —— 满窗播放时这两块要的是**同一张**底色，各画一份「看着差不多」的糊封面
   在接缝处一定对不上。切去扩展面时它跟着一起被藏，切回来原样还在；
   底下的页面一直挂着没被卸载，收起后仍是离开时那一页。
-* **迷你播放器**（底栏那颗按钮，`components/MiniPlayer.tsx` + `MiniApp.tsx`）：它是**另一个
-  BrowserWindow**（`main/mini-window.ts`），主窗口一点都不动 —— 这也是它没有走 `surface`
-  也没有走满窗播放那套「藏起来」的原因：它压根不在这个窗口里。
-  ★ 这个窗口有两种**身份**（由 URL 的 hash 定，见 §8.17 与 `shared/window-role.ts`）：
-  · **跟随者**（普通会话）：主窗口推**播放状态快照**过来（轻的一半跟进度走、重的一半带队列与
-    歌词和封面的 token），它把动作变成**遥控命令**发回去（`state/mini-host.ts` ↔
-    `state/remotePlayer.ts`）；
-  · **宿主**（**本地文件会话**：双击音频文件起的那一趟，那里没有主窗口）：它**自己就是播放器**。
+* **迷你播放器**（底栏那颗按钮，`components/MiniPlayer.tsx`）：**同一个 BrowserWindow** 缩成
+  条块（`useUi.windowForm === 'mini'`，窗口几何见 `main/window-form.ts`）—— 主窗口的 React 树
+  不卸载，只是主形态那一层被 `data-hidden` 藏起来，所以切回来还是离开时那一页。
+  ★ 另有**独立的**迷你窗（`main/mini-window.ts`，`#mini` / `#mini-host` 两个 hash）：它只服务
+  **本地文件会话**（双击音频文件起的那一趟，没有主窗口）。普通会话里**没有任何入口**打开
+  `#mini` —— `mini.setOpen(true)` 全仓库没有调用方（只有主进程那半边的「开」分支）。
+  ★ 那个独立窗口本来有两种身份（见 §8.17 与 `shared/window-role.ts`）：
+  · **宿主**（`#mini-host`）：它**自己就是播放器**（`installLocalSession`）；
+  · **跟随者**（`#mini`）：设计上由主窗口推**播放状态快照**（`state/mini-host.ts` ↔
+    `state/remotePlayer.ts`），但如上，目前没有入口，属**未接通的遗留路径** —— 要么给它加
+    一个入口（例如「弹成独立迷你窗」），要么连同 `installMiniBridge` 一起删掉。
   播放的核心（`state/player-core.ts`：音频 / 队列 / 歌词 / 音轨 / 音量）因此**不知道自己在哪个
   窗口里**，`state/usePlayer.ts` 是一个**分流器** —— 谁当宿主谁拿到核心，另一侧拿到镜像。
   于是 `QueuePanel` 这类组件读的都是同一个 `usePlayer`，一个分支都不必分。
