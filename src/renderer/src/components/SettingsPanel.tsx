@@ -48,6 +48,7 @@ import { toast } from '@/state/useToasts'
 import { Icon } from './ui/Icon'
 import { Select, type SelectOption } from './ui/Select'
 import { Slider } from './ui/Slider'
+import { StatRow } from './ui/StatRow'
 import { Tooltip } from './ui/Tooltip'
 import { DEFAULT_SETTINGS, type Settings } from '@/lib/settings'
 import type { AppInfo, LocalCacheStats } from '@shared/ipc'
@@ -627,16 +628,6 @@ const INSTALLER_EXTENSIONS = ['.exe', '.dmg', '.deb'] as const
 function isInstallerFile(name: string): boolean {
   const lower = name.toLowerCase()
   return INSTALLER_EXTENSIONS.some((ext) => lower.endsWith(ext))
-}
-
-/** 弹窗里共用的「标题 + 值」统计行 */
-function StatRow({ label, value }: { label: string; value: ReactNode }) {
-  return (
-    <div className="flex justify-between gap-3 border-b border-line py-1 text-body text-ink-2 last:border-b-0">
-      <span className="flex-none">{label}</span>
-      <span className="min-w-0 truncate text-right text-ink">{value}</span>
-    </div>
-  )
 }
 
 /** 客户端更新：查 → 下 → 交给系统安装；状态全在 useClientUpdate，弹窗只是它的观察窗 */
