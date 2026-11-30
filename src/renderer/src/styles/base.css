@@ -671,8 +671,8 @@ html[data-form='mini'] body {
      边框色由 JSX 按标题栏显隐切换（藏起切透明），跟着渐变别瞬隐 */
   transition: border-color 250ms ease;
 }
-/* 内容区的底色层：始终按用户值（0 = 完全透明，不留地板）。改值 / 标题栏淡出
-   都在同一档渐变上，不会猛跳 */
+/* 内容区的底色层：悬停（菜单没开）不透明，菜单开着（调透明度时实时预览）与
+   鼠标移出按用户值（0 = 完全透明，不留地板）。改值 / 进出各态都在同一档渐变上 */
 .subtitle-content {
   transition:
     background-color 250ms ease,

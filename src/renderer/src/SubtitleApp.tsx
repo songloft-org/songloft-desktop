@@ -80,10 +80,11 @@ function currentZoom(): number {
  *   事件永远流动，「鼠标在不在这个窗口上」才有可靠的电平信号（hovered）。
  *
  * ★ 标题栏与歌词区是**两个独立区域、两块底色**：字幕卡只画边框不铺底，标题栏背景
- *   只铺在标题栏上、内容区背景只铺在歌词区上，互不叠加。内容区**永远按用户的
- *   subtitleBgOpacity 原样渲染**（0 就是完全透明，不留地板）；标题栏那块自成一档
- *   ——显示期间不透明（按钮与歌名底下要干净）、藏起后整条完全透明（.is-hidden 的
- *   opacity:0）。只动背景，文字永远 100% 实色。
+ *   只铺在标题栏上、内容区背景只铺在歌词区上，互不叠加。标题栏那块自成一档 ——
+ *   显示期间不透明（按钮与歌名底下要干净）、藏起后整条完全透明（.is-hidden 的
+ *   opacity:0）。内容区三档：悬停（菜单没开）不透明 / 菜单开着按用户值（调透明度
+ *   时实时预览）/ 鼠标移出按用户值（0 = 完全透明，不留地板）。只动背景，文字永远
+ *   100% 实色。
  *
  * ★ 标题栏显隐状态机（自动隐藏的**唯一触发条件 = 鼠标离开窗口**）：
  *   hovered（鼠标在窗口上，DOM mouseenter/mouseleave 电平，块体 no-drag 后任何
@@ -181,6 +182,15 @@ export function SubtitleApp() {
    * 字号与行数自动算出。
    */
   const [dragWidth, setDragWidth] = useState<number | null>(null)
+  /**
+   * 拖「背景透明度」滑条时的预览值（null = 没在拖，用设置值）。
+   *
+   * ★ 为什么不每动一像素就 patch：`useSettings.patch` 每次都是一趟 IPC，主进程的
+   *   `mutate` 还要**现读现写**整份配置文件（见 main/store.ts）—— 拖动时每帧一次
+   *   写盘既慢又毫无意义。拖动期间内容区跟着这份**本地值**走（零延迟的实时预览），
+   *   松手才提交一次。
+   */
+  const [bgDraft, setBgDraft] = useState<number | null>(null)
 
   /* 窗口失焦（点了别的应用 / 本应用其它窗口）时主动退出编辑态并收起菜单：输入框
      的 DOM focus 还挂着，:focus 底线不会自己灭，必须手动 blur（触发 onBlur 提交清理）。
@@ -222,6 +232,13 @@ export function SubtitleApp() {
     return () => clearTimeout(timer)
   }, [titlebarShown])
 
+  /* 菜单收起时清掉未提交的透明度预览值：正常路径松手就已提交（SubtitleSettings
+     的 commitBg），这里只兜底「拖到一半窗口失焦、菜单被关掉」—— 留着会让内容区
+     一直停在预览值上，且下次开菜单滑条显示一个并不存在的档位。 */
+  useEffect(() => {
+    if (!settingsOpen) setBgDraft(null)
+  }, [settingsOpen])
+
   /* 设置菜单的点外关闭：开着时监听 document pointerdown（捕获），点在菜单与齿轮
      按钮之外就收起。块体永久 no-drag（见 base.css），歌词区 / 舞台的点击天然
      能到达 DOM，不再需要任何前置转 no-drag 的铺垫。 */
@@ -252,16 +269,20 @@ export function SubtitleApp() {
   const stageWidth =
     dragWidth ?? clamp(settings.subtitleWidth, SUBTITLE_WIDTH_MIN, SUBTITLE_WIDTH_MAX)
 
-  const userBg = clamp(settings.subtitleBgOpacity, 0, 100) / 100
-  /* 两块背景各自独立：
-     · 内容区：**始终按用户值原样渲染**（0 = 完全透明）。不留地板 —— 用户把滑杆
-       拉到 0 就是在说「不要这块底」，任何「可读性下限」都会让 0% 形同虚设。
-     · 标题栏：显示期间完全不透明（按钮与歌名底下最干净），藏起时整条 opacity:0
-       （.is-hidden 兜底）—— 它与用户的背景透明度无关，那不是标题栏的配置。
-     两块背景各有 250ms background-color 渐变（见 base.css），改值 / 进出显隐态
+  /* 拖动预览值优先于设置值：滑条一动内容区就跟着走，不等 IPC 回来 */
+  const userBg = clamp(bgDraft ?? settings.subtitleBgOpacity, 0, 100) / 100
+  /* 两块背景各自独立。标题栏只有显隐两档（它不是 transparency 配置的对象）；
+     内容区按「鼠标在不在窗口上 + 菜单开没开」三档渲染：
+     · 悬停 / 拖动 / 编辑偏移量（常显态）且**菜单没开**：完全不透明 —— 鼠标在
+       界面上时窗口整体拉满，按钮与文字底下最干净。
+     · 菜单开着（正在调透明度）：按用户值渲染 —— 滑条每动一下都能立刻看到效果，
+       松手后也保持（否则刚拖到底就变回不透明，等于看不到自己调成什么样）。
+       菜单收起即回到上面两条规则，这正是「收起后听鼠标的」。
+     · 静止态（鼠标移出、标题栏藏起）：按用户值原样渲染（0 = 完全透明，不留地板）。
+     两块背景各有 250ms background-color 渐变（见 base.css），改值 / 进出各态
      都是平滑过渡，不会猛跳一档。 */
   const titlebarBg = titlebarShown ? 1 : 0
-  const contentBg = userBg
+  const contentBg = titlebarShown && !settingsOpen ? 1 : userBg
   const fs = clamp(settings.subtitleFontSize, SUBTITLE_FONT_SIZE_MIN, SUBTITLE_FONT_SIZE_MAX)
   /* 显示行数：1 = 仅当前句；2 = 当前句 + 下一句；3 = 上一句 + 当前句 + 下一句 */
   const lines = clamp(settings.subtitleLyricLines, SUBTITLE_LINES_MIN, SUBTITLE_LINES_MAX)
@@ -463,7 +484,8 @@ export function SubtitleApp() {
       {/* 字幕卡片：标题栏（整行）+ 歌词区，两个独立区域。卡片自己**不铺底** ——
           底色由两块区域各画各的（标题栏画标题栏的、歌词区画歌词区的），互不叠加；
           卡片是永久 no-drag 的普通 DOM（悬浮信号的载体，见舞台注）。标题栏显示期间
-          标题栏背景不透明，内容区始终按用户值（0 就全透），文字永远实色；
+          标题栏背景不透明；内容区悬停（菜单没开）不透明、菜单开着与鼠标移出时按
+          用户值（见 contentBg 注），文字永远实色；
           不带阴影 ——
           窗口 = 舞台尺寸，阴影必然被边缘裁掉，带了只会在菜单撑高窗口时露下半圈。
           标题栏藏起后边框一并淡出（borderColor 切透明 + 250ms 渐变，见 base.css）
@@ -589,8 +611,8 @@ export function SubtitleApp() {
         {/* 歌词区（内容区）：按 subtitleLyricLines 显示 1–3 行（上一句 / 当前句 /
             下一句），当前句略大一号；行数少了窗口随之变矮（舞台高度由内容撑出）。
             三行都不省略号截断 —— 宽度装不下就在容器宽度内自动换行（LyricLine）。
-            底色画在这一层自己身上（与标题栏两块独立底色、互不叠加）：**永远**按
-            用户配置值原样渲染（0 = 完全透明，不留任何地板）；
+            底色画在这一层自己身上（与标题栏两块独立底色、互不叠加）：悬停（菜单
+            没开）时不透明，菜单开着 / 鼠标移出时按用户值（0 = 完全透明，不留地板）；
             藏起后还整块补 10px 全圆角（.subtitle-tb-hidden，见 base.css）——
             卡片的 overflow 圆角只裁最外圈，裁不到这块的顶角。 */}
         <div
@@ -693,7 +715,12 @@ export function SubtitleApp() {
             borderColor: 'rgba(var(--lyr-brd-rgb), 0.08)'
           }}
         >
-          <SubtitleSettings settings={settings} onPatch={patch} />
+          <SubtitleSettings
+            settings={settings}
+            onPatch={patch}
+            bgDraft={bgDraft}
+            setBgDraft={setBgDraft}
+          />
         </div>
       ) : null}
     </div>
@@ -786,12 +813,36 @@ function FollowRow(props: {
 /** 歌词窗自己的设置面板（gear 拉出来的悬浮菜单，挂在 SubtitleApp 的菜单浮块里） */
 function SubtitleSettings(props: {
   settings: AppSettings
-  onPatch: (patch: Partial<AppSettings>) => void
+  onPatch: (patch: Partial<AppSettings>) => Promise<void>
+  /** 拖动透明度滑条时的预览值（null = 没在拖；父组件据此实时渲染内容区） */
+  bgDraft: number | null
+  setBgDraft: React.Dispatch<React.SetStateAction<number | null>>
 }) {
-  const { settings, onPatch } = props
+  const { settings, onPatch, bgDraft, setBgDraft } = props
   const fs = clamp(settings.subtitleFontSize, SUBTITLE_FONT_SIZE_MIN, SUBTITLE_FONT_SIZE_MAX)
   const bg = clamp(settings.subtitleBgOpacity, 0, 100)
+  /* 滑条显示的永远是「正在看的那个值」：拖动中是本地预览值，其余按设置 */
+  const shownBg = bgDraft ?? bg
   const lines = clamp(settings.subtitleLyricLines, SUBTITLE_LINES_MIN, SUBTITLE_LINES_MAX)
+
+  /*
+   * 透明度滑条的拖动预览（用户明令：拖动时窗体实时跟随，以便即时预览）。
+   *
+   * ★ 拖动期间只改本地 bgDraft（内容区零延迟跟着变），**松手才提交一次设置** ——
+   *   patch 每走一趟都要现读现写配置文件（main/store.ts 的 mutate），按像素提交
+   *   既慢又白写。键盘（方向键）没有 pointerdown，bgDraft 为 null 时直接落设置。
+   * ★ 提交完成前不清 bgDraft：patch 不是乐观更新，先清会让内容区闪回旧透明度、
+   *   等 IPC 回来再跳到新值。
+   */
+  const bgDraftRef = useRef<number | null>(null)
+  const commitBg = (): void => {
+    const v = bgDraftRef.current
+    if (v == null) return
+    bgDraftRef.current = null
+    void onPatch({ subtitleBgOpacity: v }).finally(() =>
+      setBgDraft((cur) => (cur === v ? null : cur))
+    )
+  }
 
   /*
    * 进度微调数值框（用户定稿：可直接编辑输入）—— 与标题栏那颗同一套草稿模式：
@@ -848,11 +899,28 @@ function SubtitleSettings(props: {
             type="range"
             min={0}
             max={100}
-            value={bg}
+            value={shownBg}
             className="h-[3px] w-[110px] cursor-pointer accent-accent [&::-webkit-slider-thumb]:cursor-pointer"
-            onChange={(e) => onPatch({ subtitleBgOpacity: Number(e.target.value) })}
+            onPointerDown={() => {
+              // 按下即进入预览态：此后的移动只改本地值，内容区实时跟随
+              bgDraftRef.current = shownBg
+              setBgDraft(shownBg)
+            }}
+            onChange={(e) => {
+              const v = Number(e.target.value)
+              if (bgDraftRef.current == null) {
+                // 键盘（方向键）/ 无指针路径：没有预览态，直接落设置
+                void onPatch({ subtitleBgOpacity: v })
+                return
+              }
+              bgDraftRef.current = v
+              setBgDraft(v)
+            }}
+            onPointerUp={commitBg}
+            onPointerCancel={commitBg}
+            onLostPointerCapture={commitBg}
           />
-          <span className="w-6.5 text-right text-label font-semibold text-accent">{bg}</span>
+          <span className="w-6.5 text-right text-label font-semibold text-accent">{shownBg}</span>
         </div>
       </div>
 
