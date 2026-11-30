@@ -14,6 +14,11 @@ export type Track = {
    * （RadioCover，与电台列表同一套渐变 + 台标），封面优先级高于 coverUrl。
    */
   radio?: boolean
+  /**
+   * 视频歌曲 / 视频电台（后端 `is_video`）：满窗播放整块换成画面（见 `VideoStage`）。
+   * 底栏、队列、迷你条仍按封面显示 —— 与原版桌面端一致。
+   */
+  video?: boolean
 }
 
 export const recentTracks: Track[] = [

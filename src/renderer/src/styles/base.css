@@ -478,19 +478,89 @@ html[data-form='mini'] body {
 }
 
 /* ── 视频画面 ───────────────────────────────────────────────────────────────
-   黑底 + contain（letterbox）：与「视频播放器」的常规观感一致；
-   流里没有视频轨时它就是一块黑底，刻意不另加提示。 */
+   ★ 只搬不建：画面是播放核心那颗 `<video>` 被 append 到这里（见 components/VideoStage）。
+     它离开文档会被 Chromium 暂停，所以卸载时是挪回 .media-holder，不是 remove。
+   ★ 黑底 + contain（letterbox）：与「视频播放器」的常规观感一致；
+     流里没有视频轨时它就是一块黑底，刻意不另加提示。
+   ★ 只出现在满窗播放里；底栏 / 队列 / 迷你条仍显示封面。 */
 .video-stage {
   position: relative;
+  display: grid;
+  place-items: center;
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
   background: #000;
 }
 
-.video-stage video {
+.video-stage > video {
   display: block;
   width: 100%;
   height: 100%;
   background: #000;
   object-fit: contain;
+}
+
+/* 视频时整屏黑底：画面四周露出糊封面会很脏（.big-ambient 是那层氛围背景） */
+.bigscreen[data-video='true'] {
+  background: #000;
+}
+
+.bigscreen[data-video='true'] .big-ambient {
+  display: none;
+}
+
+/* 视频那一支要贴满内容区：大屏平时给封面 + 歌词留的左右 padding 在这里撤掉 */
+.bigscreen[data-video='true'] .big-main {
+  padding-right: 0;
+  padding-bottom: 0;
+  padding-left: 0;
+}
+
+/*
+ * 字幕：当前歌词行叠在画面底边（原版 video_subtitle_overlay 的口径 —— 白字 + 描边，
+ * 逐字高亮沿用强调色）。它盖在画面上，不接收点击（误触一次就 seek 很难受）。
+ */
+.video-subtitle {
+  position: absolute;
+  right: 5%;
+  bottom: 24px;
+  left: 5%;
+  display: flex;
+  justify-content: center;
+  pointer-events: none;
+  text-align: center;
+  color: #fff;
+  text-shadow:
+    0 0 2px rgba(0, 0, 0, 0.9),
+    0 1px 3px rgba(0, 0, 0, 0.9),
+    0 0 12px rgba(0, 0, 0, 0.7);
+}
+
+/* 歌词页那套字号 / accent 高亮 / 行距在字幕里都不适用，逐条压回去 */
+.video-subtitle .bl {
+  font-size: clamp(15px, 1.7vw, 24px);
+  font-weight: 600;
+  line-height: 1.4;
+  color: #fff;
+  transition: none;
+}
+
+/* 未唱的字在歌词页是 ink（浅色主题下很深），压在画面上必须转白 */
+.video-subtitle .bl .text-ink {
+  color: #fff;
+}
+
+/* 译文 / 音译退一级，别和正在唱的那句抢视线 */
+.video-subtitle .bl > div {
+  color: rgba(255, 255, 255, 0.86);
+}
+
+/* 逐字高亮：白字压在任意画面上，强调色比透明度更稳 */
+.video-subtitle .bl .text-accent {
+  color: var(--color-accent);
 }
 
 /*

@@ -23,6 +23,8 @@ export function trackOf(song: Song): Track {
     // 封面存原始值：媒体端点要 ?access_token=，由消费端的 CoverImg 统一解析（曲库同口径）
     coverUrl: song.cover_url || song.source_cover_url || undefined,
     // 电台播放态判据与播放核心的 isLive 一致（type=radio 或外链直播流）
-    radio: song.type === 'radio' || song.is_live === true || undefined
+    radio: song.type === 'radio' || song.is_live === true || undefined,
+    // 视频出画只看后端声明（播放核心已按它拼 URL / 走 HLS 中继）
+    video: song.is_video === true || undefined
   }
 }
