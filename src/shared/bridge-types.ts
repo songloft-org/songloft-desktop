@@ -14,5 +14,15 @@ export interface StoredCredentials {
    * （见 `ConfigStore.setCredentials`），整条覆盖会把用户名抹掉。
    */
   username?: string
+  /**
+   * 登录这台服务器时，「允许无效 TLS 证书」是不是开着。
+   *
+   * TLS 放行是**每台服务器**的事：自签名的那台要开，公网那台不该开。跟着凭据存下来，
+   * 登录页选中它时把开关还原成当时的值（切到手动输入则关掉，见 LoginPage）。
+   *
+   * ⚠️ 可选：旧版本存下的凭据没有这一项，读出来按 false 处理 —— 别在读取处写
+   * `verified === true` 之外的判断（undefined 与 false 语义相同）。
+   */
+  skipTlsVerify?: boolean
   savedAt: number
 }

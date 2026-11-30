@@ -19,8 +19,9 @@ import { create } from 'zustand'
 import { ApiError, ApiClient, type TokenPair } from '@/api/client'
 import { getSongs, login as loginRequest, logout as logoutRequest } from '@/api/endpoints'
 import type { ResourceContext } from '@/lib/url'
-import type { ServerEntry, ServerProbeResult } from '@shared/ipc'
+import { DEFAULT_UI_SETTINGS, type ServerEntry, type ServerProbeResult } from '@shared/ipc'
 import { useSettings } from './useSettings'
+import { useSettingsPane } from './useSettingsPane'
 
 export type AuthStatus = 'booting' | 'unauthenticated' | 'authenticated'
 
@@ -78,6 +79,23 @@ interface AuthState {
   closeLogin: () => void
   switchServer: (url: string) => Promise<void>
   forgetServer: (url: string) => Promise<void>
+}
+
+/**
+ * 把一台服务器记着的「允许无效 TLS 证书」应用到本机设置。
+ *
+ * ★ 先确保设置读过一次盘：`useSettingsPane.update` 是「内存里的整份设置 + 本次 patch」
+ *   写回，设置还没读出来时内存里是默认值 —— 直接 update 会把用户的其他配置一起改成默认。
+ * ★ 这里只调 `settings.get()`，不走 `useSettingsPane.load()`：后者会顺带拉服务端设置，
+ *   而那是**要过 TLS 的请求**，正是这一步要修的东西（自签名服务器会先握不上手）。
+ */
+async function applyServerTlsPolicy(skipTlsVerify: boolean): Promise<void> {
+  if (!useSettingsPane.getState().loaded) {
+    const app = await window.songloft.settings.get()
+    useSettings.getState().apply(app)
+    useSettingsPane.setState({ settings: app.uiSettings ?? DEFAULT_UI_SETTINGS, loaded: true })
+  }
+  await useSettingsPane.getState().update({ skipTlsVerify })
 }
 
 function createClient(baseUrl: string): ApiClient {
@@ -162,6 +180,13 @@ export const useAuth = create<AuthState>((set, get) => ({
       return
     }
 
+    /*
+     * 先恢复这台服务器的 TLS 放行，再发任何请求：自签名的那台没开它，刷新与
+     * verifySession 都会卡在握手阶段。走设置面板那条通道（双写 uiSettings 与
+     * allowInsecureTls），登录页上的开关因此也一起对着。
+     */
+    await applyServerTlsPolicy(stored.skipTlsVerify === true)
+
     client.setTokens({
       accessToken: stored.accessToken,
       refreshToken: stored.refreshToken,
@@ -222,8 +247,13 @@ export const useAuth = create<AuthState>((set, get) => ({
       client.setTokens(tokens)
 
       const account = username.trim()
-      // 用户名跟着凭据一起落盘：后端不回「我是谁」，下次启动只能靠它把账号名显示出来
-      await window.songloft.credentials.set(normalized, { ...tokens, username: account })
+      // 用户名与「当时是否放行无效证书」跟着凭据一起落盘：后端不回「我是谁」，下次启动
+      // 只能靠 user 那一项把账号名显示出来；TLS 是每台服务器的事，下次选中它要还原
+      await window.songloft.credentials.set(normalized, {
+        ...tokens,
+        username: account,
+        skipTlsVerify: useSettingsPane.getState().settings.skipTlsVerify
+      })
       const servers = await window.songloft.servers.upsert({
         url: normalized,
         name: serverName?.trim() || new URL(normalized).host,
@@ -298,6 +328,9 @@ export const useAuth = create<AuthState>((set, get) => ({
       set({ status: 'unauthenticated', username: null, accessToken: '' })
       return
     }
+    // 与 bootstrap 同一条：这台服务器记着当时是否放行无效证书，先恢复再发请求
+    await applyServerTlsPolicy(stored.skipTlsVerify === true)
+
     client.setTokens({
       accessToken: stored.accessToken,
       refreshToken: stored.refreshToken,

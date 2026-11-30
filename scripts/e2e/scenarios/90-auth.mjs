@@ -19,6 +19,21 @@ const SUBMIT_LOGIN = `(() => {
   return 'OK'
 })()`
 
+/*
+ * 确保停在设置页。
+ *
+ * ★ 不能直接点齿轮：`openSettings` 是 toggle —— 顶栏那颗钮在「已经在设置页」时会把
+ *   内容切回上一页。登录成功之后内容页会恢复到登录前的 pane（本场景登录前就在设置），
+ *   再点一下正好切走。这里先看设置面板在不在，不在才点。
+ */
+const ENSURE_SETTINGS = `(() => {
+  if (document.querySelector('.set-head')) return 'OK'
+  const btn = document.querySelector('.win .titlebar use[href="#i-gear"]')?.closest('button')
+  if (!btn) return 'NOT_FOUND:settings-button'
+  btn.click()
+  return 'OK'
+})()`
+
 export default {
   id: '90-auth',
   title: '退出登录与重新登录',
@@ -59,9 +74,11 @@ export default {
     },
     {
       id: 'type-good-url',
-      title: '改回 mock 地址并重新填账号',
-      run: "(() => { const a = window.__t.typeLabel('服务器地址', 'http://127.0.0.1:58091'); if (a !== 'OK') return a; const b = window.__t.type('#login-user', 'admin'); if (b !== 'OK') return b; return window.__t.type('#login-pass', 'admin') })()",
-      expect: { loginForm: exactly(1) }
+      title: '改回 mock 地址、重新填账号并打开 TLS 放行',
+      /* 顺手把「允许无效 TLS 证书」打开再登录：这一步会跟着凭据存下来，
+         末尾的 switch-account 拿它验证「开关跟随保存的登录信息」 */
+      run: "(() => { const a = window.__t.typeLabel('服务器地址', 'http://127.0.0.1:58091'); if (a !== 'OK') return a; const b = window.__t.type('#login-user', 'admin'); if (b !== 'OK') return b; const c = window.__t.type('#login-pass', 'admin'); if (c !== 'OK') return c; return window.__t.click('[aria-label=\"忽略证书校验\"]') })()",
+      expect: { loginForm: exactly(1), loginTls: exactly('true') }
     },
     {
       id: 'login-success',
@@ -72,6 +89,25 @@ export default {
         loginForm: exactly(0),
         navs: atLeast(5),
         auth: exactly('authenticated')
+      }
+    },
+    {
+      id: 'settings-after-login',
+      title: '重新登录后停在设置页',
+      run: ENSURE_SETTINGS,
+      expect: { setTitle: exactly('设置') }
+    },
+    {
+      id: 'switch-account',
+      title: '切换账号 → 账号与 TLS 都跟着保存的登录信息',
+      run: "window.__t.click('#sec-general button', '切换账号')",
+      expect: {
+        loginForm: exactly(1),
+        /* 凭据还在、账号名跟着凭据存着 —— 这一格不能是空的（历史 bug：
+           自动选中当前服务器时只填了地址与备注名，漏了账号） */
+        loginUser: exactly('admin'),
+        /* TLS 放行同样是每台服务器的事：登录时开着，选中它就该还原成开 */
+        loginTls: exactly('true')
       }
     }
   ]

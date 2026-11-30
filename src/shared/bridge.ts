@@ -19,6 +19,7 @@ import type {
   MediaCommand,
   MiniWindowLayout,
   RenderCacheReconcileResult,
+  ServerCredentialSummary,
   ServerEntry,
   ServerProbeResult,
   SubtitleLayout,
@@ -57,8 +58,11 @@ export interface SongloftBridge {
     upsert(entry: ServerEntry): Promise<ServerEntry[]>
     remove(url: string): Promise<ServerEntry[]>
     probe(url: string): Promise<ServerProbeResult>
-    /** 服务器 URL → 该服务器上登录过的账号名（没登录过的没有这一项） */
-    accounts(): Promise<Record<string, string>>
+    /**
+     * 服务器 URL → 本机还记得的登录信息（账号名 + 当时的 TLS 放行设置）。
+     * 键集就是「哪些服务器还有凭据」—— 没登录过的没有这一项。
+     */
+    accounts(): Promise<Record<string, ServerCredentialSummary>>
   }
   window: {
     /**

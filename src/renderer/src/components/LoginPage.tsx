@@ -21,7 +21,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { Switch } from '@headlessui/react'
 import { createPortal } from 'react-dom'
 
-import type { ServerEntry } from '@shared/ipc'
+import type { ServerCredentialSummary, ServerEntry } from '@shared/ipc'
 
 import { useAuth } from '@/state/useAuth'
 import { useSettings } from '@/state/useSettings'
@@ -104,8 +104,8 @@ function ServerSelect({
   onManual
 }: {
   servers: ServerEntry[]
-  /** 服务器 URL → 本机保存的账号名（面板副行、免密判据） */
-  accounts: Record<string, string>
+  /** 服务器 URL → 本机保存的登录信息（面板副行、免密判据、TLS 开关的还原值） */
+  accounts: Record<string, ServerCredentialSummary>
   selectedUrl: string | null
   /** 触发器 input 的当前值（受控，地址在父组件是唯一事实） */
   url: string
@@ -276,7 +276,7 @@ function ServerSelect({
               </div>
             ) : null}
             {servers.map((server, i) => {
-              const account = accounts[server.url]
+              const account = accounts[server.url]?.username
               return (
                 <div
                   key={server.url}
@@ -410,8 +410,8 @@ export function LoginPage() {
   const [probing, setProbing] = useState(false)
   const [probeResult, setProbeResult] = useState<Awaited<ReturnType<typeof probe>> | null>(null)
   const [localError, setLocalError] = useState<string | null>(null)
-  /** 各已保存服务器上登录过的账号名（服务器 URL → 账号名） */
-  const [accounts, setAccounts] = useState<Record<string, string>>({})
+  /** 各已保存服务器上登录过的账号名与当时的 TLS 放行设置（服务器 URL → 摘要） */
+  const [accounts, setAccounts] = useState<Record<string, ServerCredentialSummary>>({})
 
   /*
    * 服务器字段是 combobox：既能从面板选已保存的服务器（saved），也能直接键入新地址
@@ -459,13 +459,49 @@ export function LoginPage() {
       .catch(() => undefined)
   }, [servers])
 
+  /*
+   * 账号名要在**凭据快照到达之后**补填。
+   *
+   * accounts 是异步读回来的，而「自动选中当前服务器」那一步往往比它早 —— 只在自动选中里
+   * setUsername 的话，从设置「切换账号」进来时账号框是空的（凭据在，账号名还没到）。
+   * ★ 只在用户没动过账号框时补：清空重填是明确动作，不能被一次迟到的快照盖掉。
+   */
+  const usernameTouchedRef = useRef(false)
+  useEffect(() => {
+    if (mode !== 'saved' || !selectedUrl || usernameTouchedRef.current) return
+    const account = accounts[selectedUrl]?.username
+    if (account && account !== username) setUsername(account)
+  }, [accounts, mode, selectedUrl, username])
+
+  /*
+   * 「允许无效 TLS 证书」跟着保存的登录信息走：选中一台已保存的服务器时恢复它上次登录
+   * 时的值；手动输入是一台新服务器，一律关掉（由 pickManual / editUrl 负责）。
+   * ★ appliedTlsRef 记「已经按哪台服务器对过一次」：accounts 重读或用户当场改开关后，
+   *   不该再把值拽回去。
+   */
+  const appliedTlsRef = useRef<string | null>(null)
+  useEffect(() => {
+    if (mode !== 'saved' || !selectedUrl) {
+      appliedTlsRef.current = null
+      return
+    }
+    const summary = accounts[selectedUrl]
+    if (!summary || appliedTlsRef.current === selectedUrl) return
+    appliedTlsRef.current = selectedUrl
+    if (summary.skipTlsVerify !== settings.skipTlsVerify) {
+      void update({ skipTlsVerify: summary.skipTlsVerify })
+    }
+  }, [accounts, mode, selectedUrl, settings.skipTlsVerify, update])
+
   /** 选定一台已保存服务器：填表（地址、备注名、已知的账号名）+ 切 saved 模式 */
   const pickSaved = (server: (typeof servers)[number]): void => {
     setMode('saved')
     setSelectedUrl(server.url)
     setUrl(server.url)
     setName(server.name)
-    const account = accounts[server.url]
+    // 换了服务器，「用户改过账号框」这件事不再适用：让下面那条 effect 去补账号名
+    usernameTouchedRef.current = false
+    const account = accounts[server.url]?.username
     if (account) setUsername(account)
     setProbeResult(null)
     setLocalError(null)
@@ -478,6 +514,9 @@ export function LoginPage() {
     setUrl('')
     setName('')
     setUsername('')
+    usernameTouchedRef.current = false
+    // 新服务器不该继承上一台的 TLS 放行
+    if (tlsOn) void update({ skipTlsVerify: false })
     setProbeResult(null)
     setLocalError(null)
   }
@@ -489,6 +528,8 @@ export function LoginPage() {
       setMode('manual')
       setSelectedUrl(null)
       setName('')
+      usernameTouchedRef.current = false
+      if (tlsOn) void update({ skipTlsVerify: false })
     }
     setProbeResult(null)
     setLocalError(null)
@@ -791,7 +832,11 @@ export function LoginPage() {
                 placeholder="请输入账号"
                 autoComplete="username"
                 disabled={hasCreds || busy}
-                onChange={(event) => setUsername(event.target.value)}
+                onChange={(event) => {
+                  // 用户自己动过账号框：此后不再用凭据里的账号名去覆盖它
+                  usernameTouchedRef.current = true
+                  setUsername(event.target.value)
+                }}
               />
             </div>
           </div>

@@ -357,6 +357,11 @@ window.__t = (() => {
         /* 账号 */
         loginForm: vis('#login-user').length ? 1 : 0,
         loginText: (document.querySelector('#login-user')?.closest('form')?.innerText || '').slice(0, 2000),
+        /** 账号框当前的值：「切换账号」进来时应当已预填本机记着的账号 */
+        loginUser: document.querySelector('#login-user')?.value ?? '',
+        /** 「允许无效 TLS 证书」开关（Headless UI 的 Switch → role=switch）：'true' / 'false' */
+        loginTls:
+          document.querySelector('[aria-label="忽略证书校验"]')?.getAttribute('aria-checked') ?? '',
 
         /* 提示 */
         toasts: texts('.toast')

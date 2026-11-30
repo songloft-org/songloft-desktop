@@ -946,3 +946,15 @@ export interface ServerEntry {
   name: string
   lastUsedAt: number
 }
+
+/**
+ * 本机关于一台服务器还记得的登录信息（登录页的「已保存的登录」用它）。
+ *
+ * 刻意**不含 token**：登录页只需要显示账号名、判断这台还有没有凭据、以及把当时那个
+ * 「允许无效 TLS 证书」的开关还原回来。键集本身就是「哪些服务器还有凭据」。
+ */
+export interface ServerCredentialSummary {
+  username: string
+  /** 登录这台服务器时是否放行了无效 TLS 证书（旧凭据里没有这一项，按 false） */
+  skipTlsVerify: boolean
+}

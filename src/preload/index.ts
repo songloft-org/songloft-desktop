@@ -23,6 +23,7 @@ import type {
   LocalCacheStats,
   MediaCommand,
   RenderCacheReconcileResult,
+  ServerCredentialSummary,
   ServerEntry,
   SubtitleLayout,
   SubtitleLyricState,
@@ -57,7 +58,8 @@ const bridge: SongloftBridge = {
     upsert: (entry) => ipcRenderer.invoke(IPC.serversUpsert, entry) as Promise<ServerEntry[]>,
     remove: (url) => ipcRenderer.invoke(IPC.serversRemove, url) as Promise<ServerEntry[]>,
     probe: (url) => ipcRenderer.invoke(IPC.serversProbe, url),
-    accounts: () => ipcRenderer.invoke(IPC.serversAccounts) as Promise<Record<string, string>>
+    accounts: () =>
+      ipcRenderer.invoke(IPC.serversAccounts) as Promise<Record<string, ServerCredentialSummary>>
   },
   window: {
     minimize: () => ipcRenderer.invoke(IPC.windowMinimize) as Promise<void>,
