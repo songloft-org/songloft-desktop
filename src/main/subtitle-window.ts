@@ -141,7 +141,9 @@ export function isSubtitleWindowOpen(): boolean {
  * ★ 摆完之后窗口是**固定尺寸**的（min = max），整套三步顺序与形态窗的
  *   applyBounds 完全一样：先松下限 → 摆上限 → 摆尺寸再收下限。歌词窗是浮在桌面上的
  *   挂件，被平铺 / 贴边拉伸都不成立。
- * ★ 位置不动：字号变大、面板展开都只让窗口**向下**长，用户把它拖到哪儿就一直在那儿。
+ * ★ 位置基本不动：字号变大、面板展开都只让窗口**向下**长，用户把它拖到哪儿就一直在
+ *   那儿。唯一的例外是**横向**：宽度没有配置上限（能拖到屏幕宽），宽到右缘要出屏时
+ *   把左缘推回工作区内 —— 否则宽度手柄会跑到窗口（= 屏幕）外面，鼠标再也抓不回来。
  */
 function applyBounds(layout: SubtitleLayout): void {
   const win = subtitleWindow
@@ -150,11 +152,17 @@ function applyBounds(layout: SubtitleLayout): void {
   const width = Math.max(160, Math.round(layout.width))
   const height = Math.max(60, Math.round(layout.height))
 
-  const [x, y] = win.getPosition()
-  const { workArea } = screen.getDisplayNearestPoint({ x, y })
+  const [rawX, y] = win.getPosition()
+  const { workArea } = screen.getDisplayNearestPoint({ x: rawX, y })
   // 工作区兜底：字号开到最大 / 面板展开时窗口不该比屏幕还大
   const targetW = Math.min(width, workArea.width)
   const targetH = Math.min(height, workArea.height)
+  /*
+   * 横向夹进工作区：宽度可以拖到屏幕宽（用户明说不要上限），而窗口左缘原本不动 ——
+   * 宽度一变大右缘就出屏，右缘那颗宽度手柄跟着跑到屏幕外，鼠标再也抓不回来。
+   * 宽度不超工作区时这一步是恒等变换（rawX 本来就在该区间内）。
+   */
+  const x = Math.max(workArea.x, Math.min(rawX, workArea.x + workArea.width - targetW))
 
   /* 平时 resizable:false（xdg_toplevel min=max 写死，合成器不提供边缘缩放 ——
      见构造注），编程改尺寸在这份「写死」下会被 WM 挡回去（形态窗踩过的

@@ -247,15 +247,15 @@ export interface MiniWindowLayout {
  *
  * ★ 520 不是随手挑的：桌面歌词要整句可读，一句十来字的歌词在 28px 字号下约占 400px，
  *   长句折行也要折得体面 —— 太窄每行两三个字，太宽浮在屏幕上像条横幅。
- * ★ 真实宽度由用户拖右缘的手柄调整（subtitleWidth 设置，范围见 SUBTITLE_WIDTH_MIN /
- *   MAX），这个值只是出厂默认与开窗瞬间的兜底；调好落盘记住，之后宽度锁定不变。
+ * ★ 真实宽度由用户拖右缘的手柄调整（subtitleWidth 设置，下限见 SUBTITLE_WIDTH_MIN，
+ *   **没有配置上限** —— 能拖多宽由屏幕决定），这个值只是出厂默认与开窗瞬间的兜底；
+ *   调好落盘记住，之后宽度锁定不变。
  * ★ 高度**不在**几何设置里：歌词窗高度永远由字号与行数（内容）自动撑出，
  *   不提供任何拖高的手段。
  */
 export const SUBTITLE_WIDTH = 520
-/** 歌词窗宽度可拖拽调整的范围（px） */
+/** 歌词窗宽度可拖拽调整的下限（px）。宽度**没有上限**：拖多宽由窗口所在显示器决定 */
 export const SUBTITLE_WIDTH_MIN = 240
-export const SUBTITLE_WIDTH_MAX = 960
 /** 歌词字号范围（px）。下限是「桌面上隔着一步还能读」的下限，上限受窗口宽度约束（同 miniLyricFontSize 的思路） */
 export const SUBTITLE_FONT_SIZE_MIN = 16
 export const SUBTITLE_FONT_SIZE_MAX = 64
@@ -768,9 +768,9 @@ export interface AppSettings {
   /** 歌词窗字号 px（范围见 SUBTITLE_FONT_SIZE_MIN / MAX）。与主窗/迷你窗歌词字号各存一份，互不影响 */
   subtitleFontSize: number
   /**
-   * 歌词窗宽度 px（SUBTITLE_WIDTH_MIN–MAX）。右缘的手柄拖拽调整，落盘持久；
-   * 调好之后宽度锁定，文字只在宽度内自动换行。高度不在设置里 —— 由字号与
-   * 行数自动算出，不给拖的余地。
+   * 歌词窗宽度 px（≥ SUBTITLE_WIDTH_MIN，**无上限**：能拖到屏幕宽）。右缘的手柄
+   * 拖拽调整，落盘持久；调好之后宽度锁定，文字只在宽度内自动换行。高度不在设置里
+   * —— 由字号与行数自动算出，不给拖的余地。
    */
   subtitleWidth: number
   /**

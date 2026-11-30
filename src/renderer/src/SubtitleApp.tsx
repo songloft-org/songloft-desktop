@@ -8,7 +8,6 @@ import {
   SUBTITLE_LINES_MAX,
   SUBTITLE_LINES_MIN,
   SUBTITLE_TITLEBAR_HIDE_DELAY,
-  SUBTITLE_WIDTH_MAX,
   SUBTITLE_WIDTH_MIN,
   type AppSettings,
   type SubtitleLyricState
@@ -45,6 +44,22 @@ const MENU_GAP = 4
 /** 当前 CSS zoom（uiScale）：尺寸上报要在这个倍率上换算 */
 function currentZoom(): number {
   return Number.parseFloat(getComputedStyle(document.documentElement).zoom || '1') || 1
+}
+
+/**
+ * 舞台宽度（CSS px）能到多宽：**没有配置上限**（用户明说要自由拖），唯一的边界是
+ * 窗口所在显示器的屏幕宽。
+ *
+ * ★ 这个上限是物理的、不是审美的：比屏幕还宽的窗口没有意义（主进程的 applyBounds
+ *   还会再钳一次到工作区）。渲染层在这里钳住是为了让**舞台与窗口始终同宽** ——
+ *   否则拖过屏幕宽度后舞台比窗口宽，右缘的宽度手柄跑到窗口外，鼠标再也抓不到。
+ * ★ screen.width 是设备无关像素，而舞台宽度是 CSS 像素（uiScale 会把布局整体 zoom），
+ *   所以要除掉当前 zoom。量不到（0）就不设限，交给主进程那一层钳。
+ */
+function maxStageWidth(): number {
+  const avail = window.screen?.width ?? 0
+  if (!(avail > 0)) return Number.POSITIVE_INFINITY
+  return Math.max(SUBTITLE_WIDTH_MIN, Math.floor(avail / currentZoom()))
 }
 
 /**
@@ -265,9 +280,9 @@ export function SubtitleApp() {
   const settings = useSettings((s) => s.settings)
 
   /* 舞台宽度：拖宽手柄期间用实时值，其余时候用设置值（clamp 防旧数据越界）。
+     上限只有屏幕宽（maxStageWidth），**没有配置上限** —— 见那里的注。
      高度不在其中 —— 由字号与行数撑出，主进程按上报值钉死 min=max，不可拖。 */
-  const stageWidth =
-    dragWidth ?? clamp(settings.subtitleWidth, SUBTITLE_WIDTH_MIN, SUBTITLE_WIDTH_MAX)
+  const stageWidth = dragWidth ?? clamp(settings.subtitleWidth, SUBTITLE_WIDTH_MIN, maxStageWidth())
 
   /* 拖动预览值优先于设置值：滑条一动内容区就跟着走，不等 IPC 回来 */
   const userBg = clamp(bgDraft ?? settings.subtitleBgOpacity, 0, 100) / 100
@@ -383,7 +398,7 @@ export function SubtitleApp() {
     })
   }
 
-  /* 宽度手柄（卡片右缘竖条）：按下记起点，move 里换算新宽度（clamp 到设置范围）
+  /* 宽度手柄（卡片右缘竖条）：按下记起点，move 里换算新宽度（只钳屏幕宽，无配置上限）
      写进 dragWidth —— 舞台宽度变、RO 随之把新宽度上报、窗口跟着指针长 / 缩。
      松手落盘 subtitleWidth，等设置真正落回 store 再撤拖宽覆盖（见 dragWidth 注，
      settings.patch 走 IPC 不是乐观更新，立即撤会让舞台闪回旧宽、窗口抖两下）。
@@ -398,7 +413,7 @@ export function SubtitleApp() {
   const onResizeMove = (e: React.PointerEvent<HTMLDivElement>): void => {
     const s = dragStartRef.current
     if (!s) return
-    setDragWidth(clamp(s.w + (e.clientX - s.x), SUBTITLE_WIDTH_MIN, SUBTITLE_WIDTH_MAX))
+    setDragWidth(clamp(s.w + (e.clientX - s.x), SUBTITLE_WIDTH_MIN, maxStageWidth()))
   }
   const onResizeEnd = (): void => {
     const s = dragStartRef.current
@@ -604,6 +619,17 @@ export function SubtitleApp() {
               onClick={() => void window.songloft.subtitle.pin()}
             >
               <Icon name="i-pin" />
+            </button>
+          </Tooltip>
+          {/* 关闭歌词窗（标题栏最右）：走既有的 subtitleClose IPC —— 主进程只认
+              #subtitle 这一窗发来的请求，关掉后自己的 'closed' 会把主窗口那颗
+              字幕按钮的高亮一起复位。 */}
+          <Tooltip content="关闭字幕">
+            <button
+              className="text-[var(--lyr-btn)] hover:text-[#E5534B]"
+              onClick={() => void window.songloft.subtitle.close()}
+            >
+              <Icon name="i-close" />
             </button>
           </Tooltip>
         </div>
