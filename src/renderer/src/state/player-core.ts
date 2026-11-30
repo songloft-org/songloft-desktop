@@ -71,6 +71,16 @@ import { parseLyrics, type ParsedLyric } from '@shared/lyric'
 import { songCoverUrl } from '@shared/metadata'
 import { buildCoverUrl, buildSongUrl, prefetchSongPath } from '@/lib/url'
 import { displayArtist } from '@/lib/format'
+import {
+  classifyPlayRejection,
+  decideAfterFailure,
+  describeMediaError,
+  isCurrentSourceError,
+  loadingText,
+  MAX_CONSECUTIVE_FAILURES,
+  sourceSwitchBackoffFor,
+  sourceTimeoutFor
+} from './playback-policy'
 import { orderForMode } from './play-order'
 import { appendToQueue, insertNextToQueue, removeQueueIndexes } from './queue-ops'
 import { resourceContext, useAuth } from './useAuth'
@@ -444,60 +454,10 @@ let loadToken = 0
  */
 let switchingSource = false
 
-/**
- * 起播后多久还没出声，就认定这个音源不行。
- *
- * ★ 首次给 12 秒：慢插件解析本来就要 9 秒上下（后端注释里写着「B站 music/url 解析要 ~9s」），
- *   早先那个 3 秒等于给慢源判了死刑 —— 每次都被我们自己的表掐断，然后重发一次同样慢的请求，
- *   四次尝试全部撞死在同一个地方。HTMLAudioElement 不像 libmpv / 小爱音箱那样有「几秒无数据
- *   就断连」的硬上限，给足时间是**没有代价**的。
- * ★ 换源之后（attempt ≥ 1）给 8 秒：解析路径没变，重来一次通常一样慢，但也不能再回到 3 秒。
+/*
+ * 起播时限、换源退避、最多换几次、连续几首终止 —— 全在 state/playback-policy.ts，
+ * 与这里的接线分开（那几条是「数字与顺序」，错了不报错，值得被单测钉住）。
  */
-const FIRST_ATTEMPT_TIMEOUT_MS = 12_000
-const RETRY_ATTEMPT_TIMEOUT_MS = 8_000
-
-/** 本地文件读不出来：只再试一次，而且很快就该有结论（IO 抖动而已） */
-const LOCAL_ATTEMPT_TIMEOUT_MS = 5_000
-
-/**
- * 第 N 次换源前的等待（N = 1, 2, 3），**递增**。
- *
- * ★ 为什么必须等：后端解析失败时只是**同步**回一个 502，真正的换源是**后台**做的
- *   （`serveRemote` 里的 AsyncReassign：跨插件找候选、候选之间还有 3s 间隔、成功后才回写
- *   数据库）。刚报错就重发，命中的几乎必然是同一个还没被换掉的坏源 —— 以前那四次「切换
- *   音源」大多是这样白白烧掉的。递增的等待正是留给它落地的时间。
- * ★ 为什么不能更久：再长用户就是在盯一个不动的播放条。三条加起来最坏也就十来秒。
- */
-const SOURCE_SWITCH_BACKOFF_MS = [2_000, 4_000, 6_000]
-
-/** 本地文件没有「换源」这回事，重试只是确认不是瞬时抖动，等半秒就够 */
-const LOCAL_SWITCH_BACKOFF_MS = 500
-
-/**
- * 一次收听最多**切换**几次音源（首次要来的那个不算）。切满还不出声就跳到下一首。
- *
- * ★ 次数没变（还是 3 次），变的是每次之间的节奏：见上面的超时与退避。最坏总时长 ≈
- *   12 + 2+8 + 4+8 + 6+8 = 48s，只有「后端一直挂着不回应」才会走到；真到那一步前面的
- *   连续失败计数也会先把它拦下来。
- */
-const MAX_SOURCE_SWITCHES = 3
-
-/** 本地文件没有别的音源可换：读不出来只再试一次（确认不是瞬时 IO 抖动） */
-const MAX_LOCAL_PLAY_ATTEMPTS = 2
-
-/**
- * 连续几首都切满仍不出声，就**终止播放**（不再一首首往下跳）。
- *
- * ★ 判据是「连续」：中间只要有一首真的出声了，计数就归零（见 startSong 的记账那一段）。
- * ★ 3 首：最常见的那条路（后端直接 4xx/502 快速失败）每首只花十来秒，三首就是半分钟以上
- *   没有任何声音 —— 足够了；真遇上后端一直挂着不回应，本来就该由用户在底栏那句话上叫停。
- */
-const MAX_CONSECUTIVE_FAILURES = 3
-
-/** 这一次收听最多试几个音源（首次 + 切换） */
-function maxAttemptsFor(song: Song): number {
-  return song.type === 'local' ? MAX_LOCAL_PLAY_ATTEMPTS : MAX_SOURCE_SWITCHES + 1
-}
 
 /**
  * 这一首要不要走 HLS 通道。
@@ -510,20 +470,6 @@ function isHlsSong(song: Song): boolean {
   return isHlsUrl(song.url ?? song.source_url ?? '')
 }
 
-/**
- * 底栏此刻该说的那句话（进度性的、不判死的那句）。
- *
- * ★ `attempt` 是「正在试第几个音源」（0 = 首次要来的那个）：首次说「正在获取」；之后每一次
- *   都是上一次失败了换来的，所以直说「播放失败，正在切换第 N 个音源」。
- * ★ 本地文件没有「音源」可切换，别给它安一个不存在的动作。
- */
-function loadingText(song: Song, attempt: number): string {
-  if (song.type === 'local') {
-    return attempt === 0 ? '正在读取音频文件…' : '播放失败，正在重试…'
-  }
-  return attempt === 0 ? '正在获取音源…' : `播放失败，正在切换第 ${attempt + 1} 个音源…`
-}
-
 function clearSourceTimer(): void {
   if (sourceTimer !== null) {
     window.clearTimeout(sourceTimer)
@@ -531,37 +477,10 @@ function clearSourceTimer(): void {
   }
 }
 
-/** 这一次尝试最多等多久（本地文件与网络源、首次与换源的预算都不同，见上面三条常量） */
-function sourceTimeoutFor(song: Song, attempt: number): number {
-  if (song.type === 'local') return LOCAL_ATTEMPT_TIMEOUT_MS
-  return attempt === 0 ? FIRST_ATTEMPT_TIMEOUT_MS : RETRY_ATTEMPT_TIMEOUT_MS
-}
-
-/** 第 `nextAttempt` 次尝试之前要等多久（见 SOURCE_SWITCH_BACKOFF_MS） */
-function sourceSwitchBackoffFor(song: Song, nextAttempt: number): number {
-  if (song.type === 'local') return LOCAL_SWITCH_BACKOFF_MS
-  const index = Math.min(nextAttempt - 1, SOURCE_SWITCH_BACKOFF_MS.length - 1)
-  return SOURCE_SWITCH_BACKOFF_MS[Math.max(0, index)]
-}
-
 function cancelPendingSwitch(): void {
   if (pendingSwitch === null) return
   window.clearTimeout(pendingSwitch.timer)
   pendingSwitch = null
-}
-
-/** `MediaError.code` → 一句能放在播放条上短话（底栏那一行放不下完整原因） */
-function describeMediaError(code: number | undefined): string {
-  switch (code) {
-    case 2:
-      return '网络中断'
-    case 3:
-      return '音频无法解码'
-    case 4:
-      return '源不可用或无法解码'
-    default:
-      return '资源加载失败'
-  }
 }
 
 export const playerCore = create<PlayerState>((set, get) => {
@@ -825,18 +744,19 @@ export const playerCore = create<PlayerState>((set, get) => {
       return
     }
 
-    // 预算内还没出声就算这个音源不行（见 sourceTimeoutFor）
+    // 预算内还没出声就算这个音源不行（见 playback-policy 的 sourceTimeoutFor）
     armSourceTimer(song, attempt)
 
     try {
       await audio.play()
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error)
+      const rejection = classifyPlayRejection(message)
       /*
        * NotAllowedError 只会在「没有用户手势」时出现，属于程序问题而非资源问题 ——
        * 这一条**不换源**（换个地址照样会被拦），也不该把它算进尝试次数里。
        */
-      if (message.includes('NotAllowed')) {
+      if (rejection === 'not-allowed') {
         clearSourceTimer()
         set({
           buffering: false,
@@ -853,7 +773,7 @@ export const playerCore = create<PlayerState>((set, get) => {
        * 此时状态归新的那一次加载所有（它自己会设 buffering）—— 只有在「用户按了暂停」
        * 这一种情况下才需要我们把加载态收掉，否则会一直转圈。
        */
-      if (message.includes('Abort') || message.includes('interrupted')) {
+      if (rejection === 'aborted') {
         // 用户自己按的暂停：加载态与那句提示都该跟着收掉（新的加载会自己重新上表）
         if (audio.paused) {
           clearSourceTimer()
@@ -959,7 +879,7 @@ export const playerCore = create<PlayerState>((set, get) => {
    *   （它才有插件、才有跨插件搜索），`retry` 参数保证这次请求不被浏览器缓存吃掉。
    * ★ 切满之前**不判死**：底栏说的是「正在切换第 N 个音源」，不是「无法播放」。一次瞬时失败
    *   （直链过期 / 后端正在换源 / IO 抖动）很常见，切一两次往往就回来了。
-   * ★ 换源**不在这一下立刻发生**（见 SOURCE_SWITCH_BACKOFF_MS）：等一段递增的时间再要新
+   * ★ 换源**不在这一下立刻发生**（见 playback-policy 的 SOURCE_SWITCH_BACKOFF_MS）：等一段递增的时间再要新
    *   地址 —— 一来给后端后台换源留出落地的时间（它才是真正会换源的那一方），二来保证同一
    *   时刻只有一次尝试在飞（以前是每 3s 再叠一层，四次尝试等于四个并行解析）。
    *   `pendingSwitch` 同时是「已经安排过了」的闸，迟到的错误不会再叠一次。
@@ -975,13 +895,16 @@ export const playerCore = create<PlayerState>((set, get) => {
     if (pendingSwitch?.songId === song.id) return
     clearSourceTimer()
 
-    const nextAttempt = currentAttempt + 1
+    // 「换源 / 判死 / 终止」的判定在 playback-policy（纯函数、有单测），这里只执行
+    const decision = decideAfterFailure(song, currentAttempt, consecutiveFailures)
+    consecutiveFailures = decision.consecutiveFailures
 
-    if (nextAttempt < maxAttemptsFor(song)) {
+    if (decision.action === 'switch') {
       /*
        * 状态先摆出来：退避期间底栏要如实显示「正在换源」，而不是停在那儿一动不动。
        * 文案与 startSong 里那一句一致（loadingText 是唯一口径）。
        */
+      const nextAttempt = decision.nextAttempt
       set({ status: loadingText(song, nextAttempt), buffering: true, error: null })
       pendingSwitch = {
         songId: song.id,
@@ -1007,20 +930,19 @@ export const playerCore = create<PlayerState>((set, get) => {
       return
     }
 
-    consecutiveFailures += 1
     set({ buffering: false, playing: false, status: null, error: `无法播放：${detail}` })
 
     /*
-     * 连续几首都切满仍不出声 —— 这不是「某首歌的源坏了」，而是整条路都断了（后端不可达 /
+     * stop：连续几首都切满仍不出声 —— 这不是「某首歌的源坏了」，而是整条路都断了（后端不可达 /
      * 音源配置全失效）。继续自动往下跳只会一首首地试、把用户晾在跳动的界面上。停下来，
      * 把结论留在底栏上（红字），由用户决定什么时候再试。
      */
-    if (consecutiveFailures >= MAX_CONSECUTIVE_FAILURES) {
+    if (decision.action === 'stop') {
       set({ error: `连续 ${MAX_CONSECUTIVE_FAILURES} 首歌曲无法播放，终止播放` })
       return
     }
 
-    // 队列里只有这一首：没有「下一首」可跳，就把上面那句留在底栏
+    // give-up：队列里只有这一首就没有「下一首」可跳，把上面那句留在底栏
     if (get().order.length <= 1) return
     // force：单曲循环下也要真的换一首，否则坏源会在原地无限重放（见 step 的说明）
     void step(1, true, true)
@@ -1120,17 +1042,18 @@ export const playerCore = create<PlayerState>((set, get) => {
   })
   audio.addEventListener('error', () => {
     /*
-     * 重试时旧地址的失败会迟到：只认「此刻期望在放的那一个」（见 expectedSrc 的说明）。
-     * ★ HLS 通道下 `audio.src` 是 MSE 给的 blob:，跟逻辑地址比不出东西 —— 那条路上的致命
-     *   错误由 hls.js 自己报（见 applySource 的 onFatal），这里只守普通 `src` 这一条路。
+     * 这笔错误要不要算到当前这一首头上 —— 判据（迟到地址 / code 1 / HLS 通道）在
+     * playback-policy 的 isCurrentSourceError 里，带单测；这里只把三个事实喂进去。
      */
-    if (!hlsChannel.isActive() && expectedSrc && audio.src !== expectedSrc) return
-
-    /*
-     * code 1 = MEDIA_ERR_ABORTED：加载是被**我们自己**中止的（换 src / 切歌 / 暂停），
-     * 不是源坏了。重试换地址时它几乎必然出现一次，算成失败就会把重试链一次烧掉。
-     */
-    if (audio.error?.code === 1) return
+    if (
+      !isCurrentSourceError({
+        code: audio.error?.code,
+        expectedSrc,
+        actualSrc: audio.src,
+        hlsActive: hlsChannel.isActive()
+      })
+    )
+      return
 
     const song = get().currentSong()
     if (!song) return
