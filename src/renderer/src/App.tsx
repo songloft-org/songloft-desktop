@@ -365,9 +365,15 @@ export function App() {
   const onToggle = () => void usePlayer.getState().toggle()
   const onPrev = () => void usePlayer.getState().previous()
   const onNext = () => void usePlayer.getState().next()
-  const onPlayIdx = (index: number) => void usePlayer.getState().jumpTo(playOrder[index] ?? index)
-  const onRemoveIdx = (index: number) =>
-    usePlayer.getState().removeFromQueue([playOrder[index] ?? index])
+  /*
+   * ★ 队列面板的行序是**队列顺序**（`queue` 由 playQueue.map 得来），不是播放顺序：
+   *   行上的「当前项」判据也是队列下标（curIdx = playOrder[cursor]）。所以这两个回调拿到的
+   *   已经是队列下标，原样交给 jumpTo / removeFromQueue 即可。
+   *   曾经在这里再套一层 `playOrder[index]`：非随机模式下 order 恒等看不出问题，一旦切到
+   *   随机（order 是洗牌排列），点一行会播另一首、删一行会删另一首。
+   */
+  const onPlayIdx = (index: number) => void usePlayer.getState().jumpTo(index)
+  const onRemoveIdx = (index: number) => usePlayer.getState().removeFromQueue([index])
   const onMode = () => {
     const next = PROTO_MODES[(mode + 1) % PROTO_MODES.length]
     void usePlayer.getState().setPlayMode(next)
