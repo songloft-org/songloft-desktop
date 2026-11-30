@@ -267,14 +267,13 @@ export const SUBTITLE_LINES_MAX = 3
 /**
  * 字幕窗两块背景的显隐透明度规则（显示 / 隐藏两态**相互独立**，各自一个常量锚点）：
  *
- * · 显示态（标题栏可见）：标题栏背景与内容区背景**各自**有不透明度地板（%）——
- *   配置值更低也按地板渲染。标题栏 70%（拖动把手 / 按钮要一直看得清、抓得住），
- *   内容区 50%（透过头字底下的桌面就花了看不清字）。只动背景 —— 文字永远 100%
- *   实色。两块背景互不叠加（标题栏、内容区各画各的底色，见 SubtitleApp / base.css）。
- * · 隐藏态（标题栏淡出）：标题栏整体 opacity:0 完全隐藏（.is-hidden）；内容区
- *   **不强制**任何地板，按用户配置的 subtitleBgOpacity 原样渲染。
+ * · 常显态（hovered / 拖动中 / 菜单 / 编辑偏移量，与标题栏显隐同一判据）：标题栏与
+ *   内容区背景**完全不透明** —— 悬停时窗口整体拉满，按钮与文字底下最干净。
+ * · 隐藏态（标题栏淡出）：标题栏整体 opacity:0 完全隐藏（.is-hidden）；内容区钳在
+ *   地板之上（%）—— 配置值更低也按地板渲染（50%：透过头字底下的桌面就花了看不清字）。
+ *   只动背景 —— 文字永远 100% 实色。两块背景互不叠加（标题栏、内容区各画各的底色，
+ *   见 SubtitleApp / base.css）。
  */
-export const SUBTITLE_TITLEBAR_OPACITY_FLOOR = 70
 export const SUBTITLE_CONTENT_OPACITY_FLOOR = 50
 /**
  * 歌词窗失焦后标题栏的隐藏延迟（ms）：窗口失去焦点开始计时，3 秒后标题栏
@@ -773,9 +772,8 @@ export interface AppSettings {
    *   「档位 ↔ 实值」的映射。
    */
   /**
-   * 歌词窗背景不透明度 0–100（**内容区**的配置值）。标题栏显示期间内容区钳到不低于
-   * SUBTITLE_CONTENT_OPACITY_FLOOR、标题栏背景钳到不低于 SUBTITLE_TITLEBAR_OPACITY_FLOOR；
-   * 标题栏隐藏后内容区按此值原样渲染（不设下限）。
+   * 歌词窗背景不透明度 0–100（**内容区**的配置值）。标题栏隐藏期间内容区钳到不低于
+   * SUBTITLE_CONTENT_OPACITY_FLOOR；常显态（hovered 等）两块背景都不透明，此值不生效。
    */
   subtitleBgOpacity: number
   /** 歌词窗字号 px（范围见 SUBTITLE_FONT_SIZE_MIN / MAX）。与主窗/迷你窗歌词字号各存一份，互不影响 */

@@ -9,7 +9,6 @@ import {
   SUBTITLE_LINES_MIN,
   SUBTITLE_CONTENT_OPACITY_FLOOR,
   SUBTITLE_TITLEBAR_HIDE_DELAY,
-  SUBTITLE_TITLEBAR_OPACITY_FLOOR,
   SUBTITLE_WIDTH_MAX,
   SUBTITLE_WIDTH_MIN,
   type AppSettings,
@@ -256,14 +255,14 @@ export function SubtitleApp() {
 
   const userBg = clamp(settings.subtitleBgOpacity, 0, 100) / 100
   /* 显隐两态的透明度规则相互独立：
-     · 显示态：标题栏 / 内容区两块背景**各画各的、互不叠加**（见 .subtitle-card
-       结构与文件头 ★ 注），各自钳在地板之上（用户值更高就随用户）
-     · 隐藏态：标题栏整体 opacity:0 完全隐藏（.is-hidden 兜底）；内容区不设地板、
-       按用户值原样渲染
-     地板切换发生在 .is-hidden 置位那一刻，与标题栏淡出同步（两块背景各有 250ms
-     background-color 渐变，见 base.css），不会猛跳一档。 */
-  const titlebarBg = Math.max(userBg, SUBTITLE_TITLEBAR_OPACITY_FLOOR / 100)
-  const contentBg = titlebarHidden ? userBg : Math.max(userBg, SUBTITLE_CONTENT_OPACITY_FLOOR / 100)
+     · 常显态（hovered / 拖动 / 菜单 / 编辑偏移量，与标题栏显隐同一判据）：
+       两块背景**完全不透明** —— 鼠标悬停时窗口整体拉满，按钮与文字底下最干净
+     · 隐藏态：标题栏整体 opacity:0 完全隐藏（.is-hidden 兜底）；内容区钳在地板
+       之上（用户值更高就随用户）
+     两块背景各有 250ms background-color 渐变（见 base.css），进出常显态在两种
+     透明度之间平滑过渡，不会猛跳一档。 */
+  const titlebarBg = titlebarShown ? 1 : 0
+  const contentBg = titlebarShown ? 1 : Math.max(userBg, SUBTITLE_CONTENT_OPACITY_FLOOR / 100)
   const fs = clamp(settings.subtitleFontSize, SUBTITLE_FONT_SIZE_MIN, SUBTITLE_FONT_SIZE_MAX)
   /* 显示行数：1 = 仅当前句；2 = 当前句 + 下一句；3 = 上一句 + 当前句 + 下一句 */
   const lines = clamp(settings.subtitleLyricLines, SUBTITLE_LINES_MIN, SUBTITLE_LINES_MAX)
