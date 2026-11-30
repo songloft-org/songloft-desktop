@@ -171,18 +171,22 @@ const TONE = { accent: 'bg-accent', danger: 'bg-danger' } as const
 
    | 规则 | 判据 | 当前 |
    |---|---|---|
-   | A | 单条 `className` 原子数 > 12 | 105 |
+   | A | 单条 `className` 原子数 > 12 | 103 |
    | B | `[&_.icon]` 后代变体（该用 `Icon size` / 语义类） | 169 |
    | C | 非令牌的字号 / 圆角任意值 | 3 |
    | D | 语义类与它的原子重复书写 | 2 |
-   | E | 单串 `[&_` 变体 > 2 | 52 |
-   | F | 类名常量单条 > 400 字符 | 35 |
+   | E | 单串 `[&_` 变体 > 2 | 50 |
+   | F | 类名常量单条 > 400 字符 | 34 |
+
+   这六个数**不要背**：以 `scripts/classnames-baseline.json` 为准（它是护栏的比较基准），
+   本表只用于说明量级。
 
    减少之后跑 `node scripts/lint-classnames.mjs --update` 把基线压低；**任何一次改动只要让
    某个计数变多，`check` 就会红** —— 这就是防回潮的全部机制。
 
 2. **视觉回归**（`pnpm run shots:baseline` / `pnpm run shots:diff`）
-   22 张主要界面截图 + ImageMagick 的 AE 比对。纯重构批次要求「全部 ≤ 0.5%」（实测同代码
+   主要界面截图（当前 23 张，清单以 `scripts/e2e/shots-baseline.mjs` 的 `STEPS` 为准）+
+   ImageMagick 的 AE 比对。纯重构批次要求「全部 ≤ 0.5%」（实测同代码
    两轮的噪声上限是 0.11%）；**允许改观感的批次**放宽到 `TOL=6 pnpm run shots:diff`，
    然后逐张看 `.e2e-diff/<时间戳>/` 里的差异图，确认后重建基线。
    ⚠️ `.e2e-baseline/` 不入库：它绑定当轮的构建产物与字体渲染。
@@ -215,13 +219,14 @@ const TONE = { accent: 'bg-accent', danger: 'bg-danger' } as const
 
 **还欠着**（按收益排序，逐条都可独立提交）：
 
-1. `lib/wbui.ts` 的 8 条常量（13.7KB → 10.2KB，仍有单条 3KB）搬进 `theme.css` 的
+1. `lib/wbui.ts` 的 8 条常量（13.7KB → 约 9.9KB，仍有单条 3KB）搬进 `theme.css` 的
    `.lt` / `.lt-row` / `.gs` / `.gs-card` / `.gs-cv` / `.pl` / `.pl-art` 等语义类 ——
    这是「规则写在 TS 里」那一条根因的最后一块。
 2. 原语补齐：`IconButton`（19px / 21px 两档）、`Chip`、`EmptyState`、`Field`（设置行）、
    `Modal`（统一 `rc-mask` + `rc-dlg` 骨架）。每加一个，就把它出现的所有调用点换过去。
 3. `[&_.icon]:h-3` 剩下的 169 处：优先让 `.btn-soft` 一类语义类承担，其次才是 `<Icon size>`。
-4. `SettingsPanel` / `MusicPanes` 里少数仍超过 12 个原子的串（护栏 A 规则的 105 处）。
+4. `SettingsPanel` / `MusicPanes` 里少数仍超过 12 个原子的串（护栏 A 规则的 103 处）。
 
-**注意**：`scripts/e2e/drive.mjs` 整体仍绑旧 DOM（99 步里 83 步点击落空），
-本轮只修了迷你播放器那一段。修它属于「重写端到端断言」，与样式治理分开做。
+**注意**：巡检（`scripts/e2e/`）已按当前 DOM 重写，锚点契约见 [`e2e.md`](e2e.md) §5 ——
+改界面时同步改 `scripts/e2e/lib/dom.mjs` 的 `counts()` 与 `scripts/e2e/scenarios/_prelude.mjs`
+的前置，不要退回视觉类名。
