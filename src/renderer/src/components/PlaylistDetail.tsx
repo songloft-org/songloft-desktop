@@ -2,7 +2,8 @@ import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent } fr
 import type { PlaybackContext, Song as ServerSong } from '@shared/types'
 import { getPlaylistSongs } from '@/api/endpoints'
 import { sec as secOf } from '@/lib/format'
-import { songToRow, type LibraryRow } from '@/lib/song-row'
+import { useSongRows } from '@/lib/use-song-rows'
+import type { LibraryRow } from '@/lib/song-row'
 import { useAuth } from '@/state/useAuth'
 import { usePlayer } from '@/state/usePlayer'
 import { usePlaylists } from '@/state/usePlaylists'
@@ -131,7 +132,7 @@ export function PlaylistDetail({
   }, [loadSongs])
   // 页面保活后的切回：歌单内容过期才静默重拉（上传封面等写操作已同步更新，TTL 内零请求）
   useStaleReload(Boolean(active), [{ key: `playlist:${plId}`, reload: () => loadSongs() }])
-  const songs = useMemo(() => rawSongs.map(songToRow), [rawSongs])
+  const songs = useSongRows(rawSongs)
   const favoriteIds = usePlaylists((s) => s.favoriteIds)
   const favs = useMemo(() => new Set(Array.from(favoriteIds, String)), [favoriteIds])
 

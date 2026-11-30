@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import type { MouseEvent } from 'react'
 import type { Song as ServerSong } from '@shared/types'
 import { getSongs } from '@/api/endpoints'
-import { songToRow } from '@/lib/song-row'
+import { useSongRows } from '@/lib/use-song-rows'
 import { useAuth } from '@/state/useAuth'
 import { usePlayer } from '@/state/usePlayer'
 import { usePlaylists, regularPlaylists } from '@/state/usePlaylists'
@@ -88,7 +88,7 @@ export function SearchPane({
   }, [active, client, query, attempt])
 
   const reload = useCallback(() => setAttempt((n) => n + 1), [])
-  const rows = useMemo(() => songs.map(songToRow), [songs])
+  const rows = useSongRows(songs)
   const favs = useMemo(() => new Set(Array.from(favoriteIds, String)), [favoriteIds])
   const matchedPlaylists = useMemo(() => {
     const k = query.trim().toLowerCase()

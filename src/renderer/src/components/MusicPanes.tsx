@@ -3,7 +3,8 @@ import type { MouseEvent } from 'react'
 import type { PlaybackContext, SongSortField, Song as ServerSong } from '@shared/types'
 import type { Song } from '@/lib/data'
 import type { RadioRow } from '@/lib/dataset'
-import { radioToRow, songToRow } from '@/lib/song-row'
+import { radioToRow } from '@/lib/song-row'
+import { useSongRows } from '@/lib/use-song-rows'
 import { hiddenSongsTail, splitHidden } from '@/lib/row-visibility'
 import { formatBytes } from '@/lib/format'
 import { resolveRecentSongs } from '@/lib/recent'
@@ -529,10 +530,11 @@ export function LibraryPane({ active = true }: { active?: boolean }) {
   // ── 各 tab 的行集 ────────────────────────────────────────────────────────
   // 本地：本机文件收件箱（双击关联 / 「打开文件」/ 收件线带来的路径都收在这）
   const localFiles = useLocalFiles((s) => s.songs)
-  const localRows = useMemo(() => localFiles.map(songToRow), [localFiles])
+  const localRows = useSongRows(localFiles)
   const localSize = formatBytes(localFiles.reduce((sum, s) => sum + (s.file_size || 0), 0))
-  // 服务器：显示行从原始 Song 派生；播放/入队用 serverInf.items 里的原始歌
-  const serverRows = useMemo(() => serverInf.items.map(songToRow), [serverInf.items])
+  // 服务器：显示行从原始 Song 派生（useSongRows 顺带 overlay 补齐结果 + 后台补齐）；
+  // 播放/入队用 serverInf.items 里的原始歌
+  const serverRows = useSongRows(serverInf.items)
   const localBase = src === 'local' ? localRows : []
   const localEmpty = src === 'local' && !localBase.length
   const subFiltered = src === 'server' ? serverRows : localBase
@@ -2213,7 +2215,7 @@ export function LikedPane({ active = true }: { active?: boolean }) {
     if (delCtx) delCancelRef.current?.focus() // 默认焦点落在「取消」上，回车不会误删
   }, [delCtx])
 
-  const libSongs = useMemo(() => likedSongs.map(songToRow), [likedSongs])
+  const libSongs = useSongRows(likedSongs)
   const songById = (id: string) => libSongs.find((s) => s.id === id) || null
   // 菜单/双击要歌本身：原始 likedSongs 里按 id 对回
   const rawSongById = (id: string) => likedSongs.find((s) => String(s.id) === id) ?? null
@@ -2968,7 +2970,7 @@ export function RecentPane({ active = true }: { active?: boolean }) {
   // 页面保活后的切回：播放记录过期才静默重拉（手动刷新按钮直接调 loadRecent）
   useStaleReload(Boolean(active), [{ key: 'recent:songs', reload: () => loadRecent() }])
 
-  const recList = useMemo(() => recRaw.map(songToRow), [recRaw])
+  const recList = useSongRows(recRaw)
   const songs = recList
   // 无限滚动分页：recList 是可变列表（移除 / 清空），loaded 由 hook 按 length 收敛，无需 resetKey
   const inf = useInfinite(songs)
