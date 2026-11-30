@@ -21,8 +21,6 @@ import {
   type ClientUpdateDownloadRequest,
   type ClientUpdateProxies,
   type MediaCommand,
-  type MiniCommand,
-  type MiniPlayerSnapshot,
   type MiniWindowLayout,
   type ServerEntry,
   type SubtitleLayout,
@@ -76,7 +74,6 @@ import {
   installMiniWindow,
   isMiniWindowOpen,
   openMiniWindow,
-  sendMiniSnapshot,
   sendToMiniWindow,
   setMiniWindowOpen,
   showMiniWindow
@@ -771,37 +768,20 @@ function registerIpcHandlers(): void {
     }
   })
 
-  // ── 迷你窗口（几何与转发都在 mini-window.ts 里，见那里的说明）───────────────
+  // ── 独立迷你窗（几何在 mini-window.ts 里，见那里的说明）─────────────────────
+  /*
+   * 只认「关」、且只认迷你窗自己：那个窗口**只有本地文件会话**会开，开窗由主进程
+   * （openMiniWindow）决定，渲染层没有「再开一个」这条需求。
+   * 关掉这一窗在本地会话里 = 退出应用（见 installMiniWindow 的 onOpenChanged）。
+   */
   handle(IPC.miniSetOpen, (event, open: boolean) => {
     const sender = senderWindow(event)
-    if (!sender) return
-    const fromMain = sender === mainWindow
-    /*
-     * 「开」只认主窗口：本应用只有主界面能开迷你窗，迷你窗自己不该再开一个。
-     * 「关」必须也认迷你窗自己 —— 它那条「还原」按钮走的就是 mini.setOpen(false)，
-     * 之前只认主窗口的来源检查把这条 IPC 直接丢掉，点了还原毫无反应。
-     */
-    const fromMini = !fromMain && sender.webContents.getURL().includes('#mini')
-    if (open && !fromMain) return
-    if (!open && !fromMain && !fromMini) return
-    setMiniWindowOpen(open)
-    if (!open) {
-      // 关掉浮窗后把主界面露出来并给焦点，才算真正「还原为主播放器」
-      mainWindow?.show()
-      mainWindow?.focus()
-    }
+    if (!sender || open) return
+    if (!sender.webContents.getURL().includes('#mini-host')) return
+    setMiniWindowOpen(false)
   })
-  /*
-   * 「迷你窗此刻开着没有」：窗口是主进程开的，这个事实只有它知道（见 IPC.miniIsOpen 的说明）。
-   * 不限定来源 —— 主窗口与迷你窗问到的都是同一个答案，为一个查询分来源没有意义。
-   */
-  handle(IPC.miniIsOpen, () => isMiniWindowOpen())
   handle(IPC.miniResize, (_event, layout: MiniWindowLayout) => handleMiniResize(layout))
   handle(IPC.miniReady, () => handleMiniReady())
-  handle(IPC.miniPush, (_event, snapshot: MiniPlayerSnapshot) => sendMiniSnapshot(snapshot))
-  handle(IPC.miniCommand, (_event, command: MiniCommand) => {
-    sendToRenderer(IPC.onMiniCommand, command)
-  })
 
   // ── 桌面歌词窗（几何与转发都在 subtitle-window.ts 里，见那里的说明）────────────
   /*
@@ -812,7 +792,7 @@ function registerIpcHandlers(): void {
     if (senderWindow(event) !== mainWindow) return
     setSubtitleWindowOpen(open)
   })
-  /* 「歌词窗此刻开着没有」：与 miniIsOpen 同一条理由（窗口是主进程开的，事实只有它知道）。 */
+  /* 「歌词窗此刻开着没有」：窗口是主进程开的，这个事实只有它知道（能问就别指望推）。 */
   handle(IPC.subtitleIsOpen, () => isSubtitleWindowOpen())
   handle(IPC.subtitleLayout, (_event, layout: SubtitleLayout) => handleSubtitleLayout(layout))
   handle(IPC.subtitleReady, () => handleSubtitleReady())
@@ -1022,31 +1002,17 @@ if (gotTheLock) {
     installAppMenu(() => mainWindow)
 
     /*
-     * 迷你窗的接线：跟随时它要的三样东西分别是「通知主窗口开/关」「问主窗口要一份状态」
-     * 「把遥控命令交给主窗口执行」—— 全是转发，主进程自己一个播放状态都不持有。
-     * ★ 必须**早于**下面开窗那两句：本地会话里 openMiniWindow 当场就会问它要第一份状态
-     *   （见 onRequestSnapshot），接线晚一步那一窗只能等 1.5 秒的兜底才露面。
+     * 独立迷你窗的接线：只剩「开 / 关」一件事 —— 它只服务本地文件会话，那一窗自己就是播放器，
+     * 没有状态要过桥（普通会话里的迷你播放器是主窗口的一个形态，不在这个窗口里）。
      */
     installMiniWindow(store, {
       onOpenChanged: (open) => {
-        sendToRenderer(IPC.onMiniOpen, open)
         /*
          * ★ 本地文件会话里「关掉迷你条」= 退出应用：那一趟只有这一个界面，留着它只剩一个
-         *   看不见的进程（音频照放、托盘之外没有任何入口）。普通会话不这么做 —— 迷你条只是
-         *   主界面旁边的一条挂件，关掉它不该把整个应用带走（那是 closeToTray 的事）。
+         *   看不见的进程（音频照放、托盘之外没有任何入口）。
          */
         if (!open && localSession) app.quit()
-      },
-      onRequestSnapshot: () => {
-        /*
-         * 迷你窗在要第一份状态：普通会话转问主窗口 —— 主窗口推回来，窗口随之露面。
-         * ★ 本地会话里**没有人在推**（那一窗自己就是播放器），所以直接让它露面，
-         *   别让它干等 handleMiniReady 那 1.5 秒的兜底。
-         */
-        if (mainWindow) sendToRenderer(IPC.onMiniRequest, null)
-        else showMiniWindow()
-      },
-      onCommand: (command) => sendToRenderer(IPC.onMiniCommand, command)
+      }
     })
 
     /*
@@ -1071,7 +1037,7 @@ if (gotTheLock) {
      *     见上面 trayDeps 的 windowItem）。
      */
     if (localSession) {
-      openMiniWindow('mini-host')
+      openMiniWindow()
     } else {
       const boot = (): void => {
         mainWindow = createMainWindow(store)
@@ -1096,7 +1062,7 @@ if (gotTheLock) {
     app.on('activate', () => {
       // 本地会话：唯一那个窗口就是迷你条，唤回它（它关掉就等于退出，见上面那一段）
       if (localSession) {
-        openMiniWindow('mini-host')
+        openMiniWindow()
         return
       }
       if (BrowserWindow.getAllWindows().length === 0) {

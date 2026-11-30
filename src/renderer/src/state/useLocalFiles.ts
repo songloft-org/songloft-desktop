@@ -122,7 +122,7 @@ export async function pickLocalFiles(): Promise<void> {
 }
 
 /**
- * 装上收件线。App 启动时调一次（与 installMiniHost 那几条同一个位置）。
+ * 装上收件线。主窗口启动时调一次（见 renderer/src/main.tsx）。
  *
  * 两件事：**开机取一次**（双击关联启动 / 命令行带文件进来的那批，主进程已经替我们排好队），
  * 以及**每次收到摇铃再取一次**。摇铃本身不带路径 —— 它是「来取一下」的信号，而不是那批

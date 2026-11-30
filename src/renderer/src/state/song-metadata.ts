@@ -208,7 +208,7 @@ export async function ensureSongMetadata(song: Song): Promise<void> {
 }
 
 /**
- * 装上「起播即补齐」的守望。App 启动时调一次（与 installMiniHost 那几条同一处）。
+ * 装上「起播即补齐」的守望。主窗口启动时调一次（与 installLocalFileIntake 那几条同一处）。
  *
  * ★ 判据是 `playing || buffering` 而不是「当前曲目变了」：`restoreLastQueue` 会在启动时
  *   恢复上次的队列但**不自动播放**，那时去补齐是白花一次请求（用户可能一整天都不碰它）。

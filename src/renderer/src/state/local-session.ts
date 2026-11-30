@@ -26,7 +26,7 @@
  *   设置里的音量与播放模式。
  *
  * ★ 这里不建会话、不 bootstrap、不发任何业务请求：本地文件读的是本机磁盘（见 useAuth 的
- *   guest / mirroredMedia 那两段说明，迷你窗不持有 ApiClient 是刻意的）。
+ *   guest 那段说明，迷你窗不持有 ApiClient 是刻意的）。
  */
 
 import { installMediaCommands } from './media-commands'

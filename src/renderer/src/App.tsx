@@ -29,11 +29,16 @@ import { trackOf } from './lib/track-of'
 import { planBackgroundUpdate } from './lib/update-background'
 import { currentZoom } from './lib/use-free-drag'
 import { subscribeCastState, useDlna } from './state/dlna'
-import { installMiniHost } from './state/mini-host'
+import { installMediaCommands } from './state/media-commands'
 import { requireClient, useAuth } from './state/useAuth'
 import { installClientUpdateProgress, useClientUpdate } from './state/useClientUpdate'
 import { usePlaylistCreate } from './state/usePlaylistCreate'
-import { primeAudio, usePlayer } from './state/usePlayer'
+import {
+  installMediaSessionHandlers,
+  installNowPlayingSync,
+  primeAudio,
+  usePlayer
+} from './state/usePlayer'
 import { usePlaylists } from './state/usePlaylists'
 import { useRenderCacheReconcile } from './state/render-cache'
 import { useSettings, watchSystemTheme } from './state/useSettings'
@@ -157,14 +162,6 @@ export function App() {
    * 可能比一次 HMR 重新挂载活得更久 —— 装上就断的话进度会停在那一帧上（看着像卡死了）。
    */
   useEffect(() => installClientUpdateProgress(), [])
-
-  /*
-   * 迷你窗那一路（独立 BrowserWindow）：它只显示、不持有播放器 —— 状态由这里推出去，
-   * 它按下的按钮变成遥控命令回到这里执行（见 state/mini-host.ts）。
-   * ★ 与上面那条同一个理由：装在**不带一次性守卫**的 effect 里，HMR 重新挂载 / 渲染层刷新之后
-   *   不会漏装 —— 漏了的话迷你窗还开着，却再也收不到新状态（冻在上一帧）。
-   */
-  useEffect(() => installMiniHost(), [])
 
   /*
    * 上次下载好的安装包：问一次主进程「还在不在、还能不能装」。这条记录跨重启存在，
@@ -317,6 +314,29 @@ export function App() {
   // 桌面歌词窗（独立 BrowserWindow，见 main/subtitle-window.ts）：这里只管
   // 「开 / 关 + 把歌词快照推过去」—— 窗口自己不持有任何播放状态。
   const [subtitleWinOpen, setSubtitleWinOpen] = useState(false)
+  // 供不随渲染重跑的接线读当下状态（媒体命令的 toggleLyrics 用它，见下面那条 effect）
+  const subtitleWinOpenRef = useRef(false)
+  subtitleWinOpenRef.current = subtitleWinOpen
+
+  /*
+   * 系统媒体控件（Media Session → Chromium 自动映射成 Linux 的 MPRIS / Windows 的 SMTC）
+   * 与托盘命令的落点。★ 这两条是「正在播放的那个窗口」的义务：主进程的托盘命令一律
+   * `sendToHost`（只送当宿主的那一个窗口），而普通会话里当宿主的正是这里。
+   * ★ 这三条曾经**没有任何地方装** —— MPRIS、SMTC、托盘的播放控制在主窗口全是哑的
+   *   （本地文件会话有 local-session 装，主窗口漏了）。「toggleLyrics」开的是桌面歌词窗。
+   * ★ 装/摘配对，随设置 / 会话就位跑一次即可；HMR 重挂也安全（cleanup 先摘）。
+   */
+  useEffect(() => {
+    if (!authReady || !settingsReady) return
+    const disposers = [
+      installMediaSessionHandlers(),
+      installNowPlayingSync(),
+      installMediaCommands({
+        toggleLyrics: () => void window.songloft.subtitle.setOpen(!subtitleWinOpenRef.current)
+      })
+    ]
+    return () => disposers.forEach((dispose) => dispose())
+  }, [authReady, settingsReady])
 
   /*
    * 歌词快照推流：订阅播放核心，行号变化 / 歌词更换 / 播放状态变化时推一份三行窗口。
@@ -329,7 +349,7 @@ export function App() {
    * ★ 当前句带逐字时间轴时**每个 tick 都推**（position 在变，亮起跟着走）；
    *   纯文本歌词维持原来的「行变了才推」。
    * ★ 窗口的接线可能比窗口晚到（HMR / 渲染层刷新重装）：挂载时主动问一句开着没
-   *   （与 miniIsOpen 同一条理由），开着就立刻补一份快照。
+   *   （能问就别指望推），开着就立刻补一份快照。
    */
   useEffect(() => {
     let pushedLine = Number.NaN

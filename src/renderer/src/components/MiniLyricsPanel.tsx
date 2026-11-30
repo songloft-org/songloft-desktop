@@ -18,8 +18,7 @@ import { usePlayer } from '@/state/usePlayer'
  * ★ 行的渲染与满窗播放共用 `LyricRow`（逐字填充、译/音比例各只一份）；这里只负责
  *   「算当前行 + 把它滚到中间 + 点一行跳过去」，不做拖动预览（面板只有几行高，
  *   拖动定位在这么大的尺度上没意义，滚轮交给列表本身）。
- * ★ 迷你窗里 `usePlayer` 是**镜像**（跟随者）或**宿主**（本地文件会话），这里不必区分 ——
- *   分流器已经决定了读到的是哪一份。
+ * ★ 这一窗（本地文件会话）自己就是宿主，`usePlayer` 读到的就是真播放器，没有镜像层。
  */
 export function MiniLyricsPanel({ height, onClose }: { height: number; onClose?: () => void }) {
   const lyrics = usePlayer((s) => s.lyrics)

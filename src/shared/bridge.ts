@@ -17,8 +17,6 @@ import type {
   FileSaveResult,
   LocalCacheStats,
   MediaCommand,
-  MiniCommand,
-  MiniPlayerSnapshot,
   MiniWindowLayout,
   RenderCacheReconcileResult,
   ServerEntry,
@@ -94,38 +92,18 @@ export interface SongloftBridge {
     nudge(): Promise<void>
   }
   /**
-   * 迷你窗口（独立 BrowserWindow，见 main/mini-window.ts）。
+   * 独立迷你窗（**只有本地文件会话**会开，见 main/mini-window.ts）。
    *
-   * 两边各用一半：主窗口用它开关 + 推状态，迷你窗用它报尺寸 + 收状态 + 发遥控命令。
-   * 为什么全要经主进程中转：两个渲染层之间没有直接通道，而播放的唯一事实源在主窗口那边。
+   * ★ 普通会话里的迷你播放器是主窗口的一个形态（`windowForm`），与这个窗口无关 ——
+   *   所以这里没有任何「推状态 / 发遥控命令」的通道：那一窗自己就是播放器。
    */
   mini: {
-    /** 主窗口：开 / 关迷你窗 */
+    /** 迷你窗：关掉自己（本地会话里 = 退出应用） */
     setOpen(open: boolean): Promise<void>
-    /**
-     * 主窗口：迷你窗**此刻**开着没有。
-     *
-     * ★ 与下面的 onOpen 不是一回事：那条只在开合的那一刻响一次，而这段接线可能比窗口晚到
-     *   （HMR 重新挂载、渲染层刷新都会重装它）——重装时没有事件可听，只能主动问一句
-     *   （见 IPC.miniIsOpen）。
-     */
-    isOpen(): Promise<boolean>
     /** 迷你窗：报一下此刻的布局（条 / 面板 / 菜单），主进程据此算窗口高度 */
     resize(layout: MiniWindowLayout): Promise<void>
-    /** 迷你窗：界面与设置都就绪了 —— 主进程据此显示窗口，并请主窗口推一份状态过来 */
+    /** 迷你窗：界面与设置都就绪了 —— 主进程据此显示窗口 */
     ready(): Promise<void>
-    /** 主窗口：推一份播放状态（主进程转给迷你窗） */
-    push(snapshot: MiniPlayerSnapshot): Promise<void>
-    /** 迷你窗：发一条遥控命令（主进程转给主窗口执行） */
-    command(command: MiniCommand): Promise<void>
-    /** 主窗口：迷你窗开没开（按钮高亮、要不要继续推送都看它） */
-    onOpen(handler: (open: boolean) => void): () => void
-    /** 迷你窗：收到播放状态快照 */
-    onState(handler: (snapshot: MiniPlayerSnapshot) => void): () => void
-    /** 主窗口：迷你窗在要状态，请立刻推一份完整快照 */
-    onRequest(handler: () => void): () => void
-    /** 主窗口：收到一条遥控命令 */
-    onCommand(handler: (command: MiniCommand) => void): () => void
   }
   /**
    * 桌面歌词窗（独立 BrowserWindow，见 main/subtitle-window.ts）。

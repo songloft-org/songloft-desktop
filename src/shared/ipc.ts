@@ -6,9 +6,8 @@
  */
 
 import type { GithubInstalls } from './github-discovery'
-import type { ParsedLyric } from './lyric'
 import type { RenderCacheTarget } from './render-cache'
-import type { PlayMode, Song } from './types'
+import type { PlayMode } from './types'
 import type { ClientUpdateAsset } from './update'
 
 export const IPC = {
@@ -65,7 +64,7 @@ export const IPC = {
    * ★ 为什么是「取」而不是「推」：路径可能在任何时刻产生（启动参数、macOS 的 open-file、
    *   第二次启动），而渲染层可能还没装好监听。只推送的话那几条消息会直接消失（用户双击了
    *   文件却什么都没发生）；排队 + 取走，则「早到晚到都只处理一次」。
-   *   与 miniIsOpen 是同一条理由（见那条的说明）。
+   *   与 subtitleIsOpen 是同一条理由：能问就别指望推。
    */
   localFilesTakePending: 'localfile:take-pending',
   /** 本机磁盘缓存（Chromium 的 HTTP 缓存）占用。服务端缓存那套走 HTTP 接口，这个是本机自己的 */
@@ -112,32 +111,17 @@ export const IPC = {
    */
   githubDiscovery: 'github:discover',
 
-  // ── 迷你窗口（独立 BrowserWindow，见 main/mini-window.ts）──────────────────
+  // ── 迷你窗（独立 BrowserWindow，**只有本地文件会话**会开，见 main/mini-window.ts）
   //
-  // 四个来回都经过主进程转手，原因只有一条：**两个渲染层之间没有直接通道**
-  // （contextIsolation + 各自独立的 webContents），而播放的唯一事实源在主窗口那边。
-  // 主进程在这里只做「转发 + 算窗口尺寸」，不碰任何播放状态。
-  /** 主窗口 → 主进程：开 / 关迷你窗 */
+  // ★ 普通会话里的「迷你播放器」不是这个窗口 —— 它只是主窗口的一个形态
+  //   （`useUi.windowForm === 'mini'`，见 main/window-form.ts）。这一组通道服务的是
+  //   **双击音频文件起的那一趟**：那里没有主窗口，这一窗自己就是播放器，所以没有状态要过桥。
+  /** 迷你窗 → 主进程：关掉自己（本地会话里 = 退出应用，见 main/index.ts 的 onOpenChanged） */
   miniSetOpen: 'mini:set-open',
   /** 迷你窗 → 主进程：报一下此刻的布局（条 / 面板 / 菜单），由它算窗口高度 */
   miniResize: 'mini:resize',
-  /** 迷你窗 → 主进程：界面与设置都就绪了（主进程据此显示窗口，并把请求转给主窗口） */
+  /** 迷你窗 → 主进程：界面与设置都就绪了（主进程据此显示窗口） */
   miniReady: 'mini:ready',
-  /** 主窗口 → 主进程：推一份播放状态（转给迷你窗） */
-  miniPush: 'mini:push',
-  /** 迷你窗 → 主进程：发一条遥控命令（转给主窗口执行） */
-  miniCommand: 'mini:command',
-  /**
-   * 主窗口 → 主进程：迷你窗**此刻**开着没有。
-   *
-   * ★ 已经有 onMiniOpen 那条推送了，为什么还要这一条问的通道：那条只在**开合的那一刻**响一次，
-   *   而主窗口那两份接线可能比窗口晚到 —— dev 的 HMR 重新挂载、渲染层刷新（Ctrl+R）或崩溃重载
-   *   都会把它们重装一遍，那时迷你窗还开着，却再没有任何事件会告诉新装上的那一份。
-   *   不问一句的话它会一直以为「没开」——而那个布尔量正是「要不要推状态」的闸门，
-   *   于是迷你窗冻在重载前的那一帧上（还显示着，就是不动了）。
-   * ★ 窗口是主进程开的，「开着没有」也只有它说了算（见 main/mini-window.ts 的 isMiniWindowOpen）。
-   */
-  miniIsOpen: 'mini:is-open',
 
   // ── 桌面歌词窗（独立 BrowserWindow，见 main/subtitle-window.ts）──────────────
   //
@@ -158,7 +142,7 @@ export const IPC = {
   /**
    * 主窗口 → 主进程：歌词窗**此刻**开着没有。
    *
-   * 与 miniIsOpen 同一条理由：onSubtitleOpen 只在开合那一刻响一次，而主窗口的接线
+   * onSubtitleOpen 只在开合那一刻响一次，而主窗口的接线
    * （推流那一份）可能比窗口晚到 —— HMR、渲染层刷新都会把它重装一遍。
    */
   subtitleIsOpen: 'subtitle:is-open',
@@ -199,14 +183,6 @@ export const IPC = {
   onNavigate: 'app:navigate',
   /** 有本地文件等着被打开（推给主窗口：来取一下，见 localFilesTakePending） */
   onLocalFilesPending: 'localfile:pending',
-  /** 迷你窗开没开（推给主窗口：那颗按钮的高亮、以及要不要继续推送状态都看它） */
-  onMiniOpen: 'mini:open',
-  /** 播放状态快照（推给迷你窗） */
-  onMiniState: 'mini:state',
-  /** 迷你窗在要状态（推给主窗口：请立刻推一份完整快照） */
-  onMiniRequest: 'mini:request',
-  /** 遥控命令（推给主窗口：落到真播放器上） */
-  onMiniCommand: 'mini:command',
   /** 歌词窗开没开（推给主窗口：那颗按钮的高亮、以及要不要推歌词快照都看它） */
   onSubtitleOpen: 'subtitle:open',
   /** 歌词快照（推给歌词窗：主窗口算好的三行） */
@@ -318,89 +294,6 @@ export interface MiniWindowLayout {
    */
   stage?: { width: number; height: number }
 }
-
-/**
- * 迷你窗要显示的播放状态 —— **轻的那一半**，跟着播放进度走（约每秒几次）。
- *
- * 拆成轻 / 重两半不是为了省几个字节，而是为了让「每秒四次的推送」不必带上队列与歌词
- * （队列最多 500 首、歌词可能上百行，都塞进每秒四次的包里纯属白烧）。
- */
-export interface MiniPlayerLight {
-  /** 当前曲目在 order 里的游标；-1 = 还没开始播 */
-  cursor: number
-  playing: boolean
-  position: number
-  duration: number
-  volume: number
-  muted: boolean
-  playMode: PlayMode
-  /** 当前曲目收没收藏（主窗口那份收藏表是唯一事实源） */
-  favorite: boolean
-  /** 主窗口按封面取出的主题色。迷你窗自己算不了（那要 canvas + 主进程代取字节） */
-  accent: string | null
-  /**
-   * 播放条上那句状态（见 PlayerState 的 `status` / `error`）：正在获取音源、正在切换第 N 个
-   * 音源、缓冲中、以及真的放不出来时的那句结论。
-   *
-   * ★ 文案本身**由主窗口的播放核心写**（state/player-core 的状态机），迷你窗只负责显示 ——
-   *   两边各写一套措辞迟早会漂成两句不一样的话。它俩跟 `accent` 一样属于「主窗口知道、
-   *   迷你窗算不出」的那一类。
-   */
-  status: string | null
-  error: string | null
-}
-
-/**
- * **重的那一半**：只在队列 / 歌词真的变了时才发（换歌时也会重发 —— 歌词跟着换）。
- *
- * ★ 顺序要紧：两者同时变化时**先发这一份、再发 light**。反过来的话，迷你窗会拿新 cursor 去
- *   查旧 queue，取到的是另一首歌（或 undefined）。
- * ★ media 也在这里：封面是交给 `img` 直接请求的，地址里得带 `access_token`，而迷你窗**没有
- *   会话**（见 MiniApp 的说明）——服务器地址与 token 只能由主窗口喂过来。
- * ★ 字段与 state/usePlayer 的 PlayerState 一一对应，迷你窗那边的镜像 store 直接照着贴。
- */
-export interface MiniPlayerHeavy {
-  queue: Song[]
-  order: number[]
-  lyrics: ParsedLyric
-  lyricsLoading: boolean
-  lyricFailed: boolean
-  media: { baseUrl: string; accessToken: string }
-}
-
-export interface MiniPlayerSnapshot {
-  light: MiniPlayerLight
-  heavy: MiniPlayerHeavy
-}
-
-/**
- * 迷你窗发来的**遥控命令**。
- *
- * 命名与 PlayerState 上的方法一一对应，主窗口那份执行器于是就是一张直白的 switch
- * （见 renderer 的 state/mini-host.ts）—— 换一套名字只会多出一层翻译。
- *
- * ★ 这里刻意**没有**「播放某一批歌」「加入队列」这类带歌曲数组的命令：迷你窗里没有能触发它
- *   们的入口（曲库、歌单、搜索都在主窗口那边），凭空多一条通道等于多一份要维护的语义。
- *   真需要时再加，别顺手补全。
- */
-export type MiniCommand =
-  | { kind: 'toggle' }
-  | { kind: 'pause' }
-  | { kind: 'next'; auto: boolean }
-  | { kind: 'previous' }
-  | { kind: 'seek'; seconds: number }
-  | { kind: 'seek-by'; delta: number }
-  | { kind: 'set-volume'; volume: number }
-  | { kind: 'flush-volume' }
-  | { kind: 'toggle-mute' }
-  | { kind: 'cycle-play-mode' }
-  | { kind: 'set-play-mode'; mode: PlayMode }
-  | { kind: 'toggle-favorite' }
-  | { kind: 'jump-to'; index: number }
-  | { kind: 'remove-from-queue'; indexes: number[] }
-  | { kind: 'move-in-queue'; from: number; to: number }
-  | { kind: 'clear-queue' }
-  | { kind: 'reload-lyrics' }
 
 /** 迷你窗里那两个面板装什么（与主窗口抽屉的 PanelTab 同一套语义，只是少一个「正在播放」） */
 export type MiniPanel = 'lyrics' | 'queue'

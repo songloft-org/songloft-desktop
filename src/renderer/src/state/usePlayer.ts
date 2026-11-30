@@ -1,34 +1,18 @@
 /**
- * 播放器 store 的**分流器**：同一个名字，在不同窗口里指向不同的东西。
+ * 播放器 store 的**唯一出口**：所有窗口读到的都是同一个真播放器（`state/player-core.ts`）。
  *
- * 「谁是宿主」只有一个判据 —— 窗口角色（见 lib/window-role.ts、@shared/window-role）：
+ * 谁在用它、凭什么成立：
+ *   · **主窗口**（含缩小后的迷你形态 —— 那是同一个 BrowserWindow 的另一个形态，不是另一个窗口）；
+ *   · **本地文件会话的迷你窗**（`#mini-host`）：那一趟里没有主窗口，它自己就是宿主；
+ *   · 歌词窗（`#subtitle`）**不** import 它 —— 那一窗连播放状态都不持有，只画主窗口推来的三行。
  *
- *   · 宿主窗口（**主窗口**、以及本地文件会话里的**迷你宿主窗**）
- *       → state/player-core.ts 里那个真的播放器（音频、队列、歌词都在它手里）；
- *   · 跟随者（普通的**迷你窗**）
- *       → state/remotePlayer.ts 里那份**镜像**（宿主推来什么就显示什么，界面上的动作
- *         变成遥控命令发过去）。
- *
- * ★ 为什么按「窗口角色」而不是按「是不是主窗口」分：播放的核心**与窗口形态无关** ——
- *   双击一个音频文件起的那一趟里根本没有主窗口，迷你窗就是播放器（见 AGENTS.md 的
- *   「本地文件会话」）。核心（player-core）因此不读任何窗口相关的东西，谁当宿主谁 import 它。
- *
- * ★ 为什么要分而不是各写一份界面：Queue / LyricsView 这些组件读的就是 `usePlayer`，
- *   两边共用同一份组件、同一份行为（拖拽排序、歌词跟随、点行跳转）才是我们想要的 ——
- *   分出去的那一份迟早只有一处还记得某个细节。分流放在 store 这一层，组件不必知道
- *   自己跑在哪个窗口里。
- *
- * ★ 分流是**模块加载时**定的，不是运行期可切的：一个渲染进程的角色由 URL 的 hash 定死
- *   （见 lib/window-role.ts），终身不换。
- *
- * ★ 在跟随者那一边，player-core 这个模块**仍会被求值**（静态 import）：它会建一个不用的
- *   <audio>、挂几个监听 —— 都不会出声（那个 store 在那一边没有任何人写它）。换来的是
- *   「所有 `import { usePlayer }` 的地方一个字都不用改」。
+ * ★ 这里曾经是一个**分流器**：普通会话里还能再开一个独立迷你窗（`#mini`），那一边拿到的是
+ *   `state/remotePlayer` 那份镜像（主窗口推快照、它发遥控命令回来）。2026-11-30 拆掉了：
+ *   那个窗口从任何入口都打不开（底栏那颗按钮走的是 `useUi.windowForm` 切形态），
+ *   镜像与推流两端一起删。**别再按「窗口角色」分出一份假播放器** —— 两份状态迟早不一致，
+ *   而「条上显示的与在放的不是同一首歌」是最难查的那种不一致。
  */
 
-import type { StoreApi, UseBoundStore } from 'zustand'
-
-import { windowRole } from '@/lib/window-role'
 import {
   audioElement,
   installMediaSessionHandlers,
@@ -37,23 +21,11 @@ import {
   primeAudio,
   type PlayerState
 } from './player-core'
-import { remotePlayer } from './remotePlayer'
 
 export type { PlayerState }
 
-/**
- * 这个窗口是不是**播放器所在的那个窗口**（宿主）。迷你宿主窗用它决定要装哪一套接线。
- *
- * ★ 必须**点名**宿主角色，不能写「!== 'mini'」：歌词窗（subtitle）也不是宿主 ——
- * 它是纯显示窗，连播放状态都不持有。将来再加新窗口角色时，先来这一行报到。
- */
-export const isPlayerHost = windowRole() === 'main' || windowRole() === 'mini-host'
+/** 当前窗口的那一份（现在只有一个：真播放器） */
+export const usePlayer = playerCore
 
-/** 当前窗口的那一份（宿主 = 真播放器，跟随者 = 镜像） */
-export const usePlayer: UseBoundStore<StoreApi<PlayerState>> = isPlayerHost
-  ? playerCore
-  : remotePlayer
-
-/* 下面这几个只在宿主窗口里被调用（主窗口是 App 的启动编排，迷你宿主窗是 state/local-session）。
-   在跟随者那边没人调它们，但仍然从这里转出去，好让「进口唯一」这件事在各窗口都成立。 */
+/* 启动编排要的那几件也从这里转出，好让「进口唯一」在各窗口都成立 */
 export { audioElement, installMediaSessionHandlers, installNowPlayingSync, primeAudio }

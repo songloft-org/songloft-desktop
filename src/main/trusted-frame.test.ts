@@ -8,7 +8,7 @@ const PACKAGED = 'file:///opt/Songloft%20Desktop/resources/app.asar/out/renderer
 describe('isTrustedRendererUrl', () => {
   describe('打包态', () => {
     it('本应用的产物页面（含四种窗口的 hash）都放行', () => {
-      for (const hash of ['', '#mini', '#mini-host', '#subtitle']) {
+      for (const hash of ['', '#mini-host', '#subtitle']) {
         expect(isTrustedRendererUrl(`${PACKAGED}${hash}`)).toBe(true)
       }
     })

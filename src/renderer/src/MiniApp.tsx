@@ -9,8 +9,7 @@ import type { Track } from './lib/data'
 import { rowDuration } from './lib/song-row'
 import { trackOf } from './lib/track-of'
 import { installLocalSession } from './state/local-session'
-import { installMiniBridge, toggleFavoriteRemote } from './state/remotePlayer'
-import { isPlayerHost, usePlayer } from './state/usePlayer'
+import { usePlayer } from './state/usePlayer'
 import { selectPanelHeight, useMiniView } from './state/useMiniView'
 import { useSettings } from './state/useSettings'
 
@@ -27,25 +26,21 @@ const EMPTY_TRACK: Track = {
 const PROTO_MODES: PlayMode[] = ['random', 'loop', 'single']
 
 /**
- * 迷你窗的根（`#mini` / `#mini-host` 两个 hash 都挂它）。
+ * 迷你窗的根（`#mini-host`）。
  *
- * 这个窗口有两种身份（见 lib/window-role 与 state/usePlayer 的分流）：
- *   · **跟随者**（`#mini`，普通会话）：播放器在主窗口那边，这里只显示 + 发遥控命令
- *     （`state/remotePlayer.ts` 的镜像 ↔ 主窗口的 `state/mini-host.ts`）；
- *   · **宿主**（`#mini-host`，双击音频文件起的那一趟）：这里没有主窗口，它自己就是播放器
- *     （`state/local-session.ts` 起播 + 系统媒体控件 + 托盘 / 媒体键 + 本地文件收件）。
- *
- * ★ 两种身份**共用同一套界面**：条是 `components/MiniForm`（与主窗口缩成迷你形态时同一份），
- *   队列是 `components/QueuePanel` —— 它们读的都是 `usePlayer`，由分流器决定读到的是哪一份。
- *   `standalone` 只做一件事：藏掉投送与歌词窗两颗钮（这两条路在独立迷你窗里不存在）。
- * ★ 版式照原型 s-mini 的「方案 A」：迷你条在上、队列浮层向下展开、与条同宽。
+ * ★ 这是**本地文件会话**专用的窗口：双击一个音频文件起的那一趟里没有主窗口，这一窗自己就是
+ *   播放器（`state/local-session.ts`：起播 + 系统媒体控件 + 托盘 / 媒体键 + 本地文件收件）。
+ *   普通会话里的「迷你播放器」**不在这里** —— 那是主窗口的一个形态（`useUi.windowForm`），
+ *   同一个 BrowserWindow、同一棵 React 树，见 App.tsx 的 `form-mini`。
+ * ★ 界面与主窗口缩成迷你形态时**共用** `components/MiniForm` 与两块面板（队列 / 歌词）：
+ *   它们读的都是同一个 `usePlayer`，没有「镜像」这一层。
+ * ★ 版式照原型 s-mini 的「方案 A」：迷你条在上、面板向下展开、与条同宽。
  *   主进程按 `mini.resize` 报上来的尺寸摆窗口，`mini.ready()` 之后才显示 ——
  *   展开/收起都走同一句 resize，窗口只会向下长，位置不动。
  */
 export function MiniApp() {
   const panel = useMiniView((s) => s.panel)
   const panelHeight = useMiniView(selectPanelHeight)
-  const favorite = useMiniView((s) => s.favorite)
 
   const playing = usePlayer((s) => s.playing)
   const playMode = usePlayer((s) => s.playMode)
@@ -58,9 +53,9 @@ export function MiniApp() {
   const curSong = curIdx >= 0 ? (queue[curIdx] ?? null) : null
 
   /*
-   * 挂线：**先把设置读完**，再装宿主 / 镜像，最后 ready。
-   * · 顺序不能换：本地会话的 primeAudio 与随后那次起播都要吃设置里的音量 / 播放模式；
-   * · ready 是「界面就绪」的信号：主进程据此显示窗口，并请主窗口推第一份快照。
+   * 挂线：**先把设置读完**，再装本地会话，最后 ready。
+   * · 顺序不能换：primeAudio 与随后那次起播都要吃设置里的音量 / 播放模式；
+   * · ready 是「界面就绪」的信号：主进程据此显示窗口（这一窗没有别人推状态，它自己就是播放器）。
    */
   useEffect(() => {
     let disposed = false
@@ -80,7 +75,7 @@ export function MiniApp() {
         lyrics: settings.miniLyricsPanelHeight,
         queue: settings.miniQueuePanelHeight
       })
-      dispose = isPlayerHost ? installLocalSession() : installMiniBridge()
+      dispose = installLocalSession()
       await window.songloft.mini.ready()
     })()
     return () => {
@@ -128,14 +123,9 @@ export function MiniApp() {
         /* 同一个 cc 图标：主窗口形态开桌面歌词窗，这里展开下方歌词面板 */
         subtitleOn={panel === 'lyrics'}
         onSubtitle={() => togglePanel('lyrics')}
-        /*
-         * 收藏是主窗口那边的表（迷你窗只拿到一个布尔镜像），所以这里发一条遥控命令过去；
-         * 本地文件会话里没有账号，也就没有收藏这回事 —— 那一下什么都不做。
-         */
-        liked={favorite}
-        onLike={() => {
-          if (!isPlayerHost) toggleFavoriteRemote()
-        }}
+        /* 本地文件会话里没有账号，也就没有收藏这回事：这颗心由 standalone 一并摘掉 */
+        liked={false}
+        onLike={() => undefined}
         onRestore={() => void window.songloft.mini.setOpen(false)}
         standalone
       />

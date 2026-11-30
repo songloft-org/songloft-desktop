@@ -22,8 +22,6 @@ import type {
   FileSaveResult,
   LocalCacheStats,
   MediaCommand,
-  MiniCommand,
-  MiniPlayerSnapshot,
   MiniWindowLayout,
   RenderCacheReconcileResult,
   ServerEntry,
@@ -73,18 +71,9 @@ const bridge: SongloftBridge = {
   },
   mini: {
     setOpen: (open) => ipcRenderer.invoke(IPC.miniSetOpen, open) as Promise<void>,
-    isOpen: () => ipcRenderer.invoke(IPC.miniIsOpen) as Promise<boolean>,
     resize: (layout: MiniWindowLayout) =>
       ipcRenderer.invoke(IPC.miniResize, layout) as Promise<void>,
-    ready: () => ipcRenderer.invoke(IPC.miniReady) as Promise<void>,
-    push: (snapshot: MiniPlayerSnapshot) =>
-      ipcRenderer.invoke(IPC.miniPush, snapshot) as Promise<void>,
-    command: (command: MiniCommand) =>
-      ipcRenderer.invoke(IPC.miniCommand, command) as Promise<void>,
-    onOpen: (handler) => subscribe<boolean>(IPC.onMiniOpen, handler),
-    onState: (handler) => subscribe<MiniPlayerSnapshot>(IPC.onMiniState, handler),
-    onRequest: (handler) => subscribe<void>(IPC.onMiniRequest, () => handler()),
-    onCommand: (handler) => subscribe<MiniCommand>(IPC.onMiniCommand, handler)
+    ready: () => ipcRenderer.invoke(IPC.miniReady) as Promise<void>
   },
   subtitle: {
     setOpen: (open) => ipcRenderer.invoke(IPC.subtitleSetOpen, open) as Promise<void>,

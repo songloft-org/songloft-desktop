@@ -114,7 +114,8 @@ export function MiniBar({
   castOn,
   onCast,
   showCast = true,
-  showSubtitle = true
+  showSubtitle = true,
+  showLike = true
 }: {
   initialPlaying: boolean
   queueOn: boolean
@@ -189,6 +190,8 @@ export function MiniBar({
    */
   showCast?: boolean
   showSubtitle?: boolean
+  /** 收藏那颗心：本地文件会话里没有收藏表，传 false 摘掉（点了没反应比没有更糟） */
+  showLike?: boolean
 }) {
   const [localModeIdx, setLocalModeIdx] = useState(1)
   const [localPlaying, setLocalPlaying] = useState(initialPlaying)
@@ -323,9 +326,11 @@ export function MiniBar({
       {/* 控制层：九颗按钮一行 —— 收藏 / 音量 / 播放顺序 / DLNA 透明占位（opacity 0），
           .m-h hover 时淡入（判据在 base.css）；分隔线与后五颗常显 */}
       <div className={M_H}>
-        <button className={`${M_BTN_LIKE}${likedOn ? ' on' : ''}`} onClick={toggleLike}>
-          <Icon name="i-heart" />
-        </button>
+        {showLike ? (
+          <button className={`${M_BTN_LIKE}${likedOn ? ' on' : ''}`} onClick={toggleLike}>
+            <Icon name="i-heart" />
+          </button>
+        ) : null}
         <div className={M_VOL}>
           <button className={`${M_MUTE}${muteOn ? ' on' : ''}`} onClick={() => onToggleMute?.()}>
             <Icon name={muteIcon ?? 'i-volume'} />

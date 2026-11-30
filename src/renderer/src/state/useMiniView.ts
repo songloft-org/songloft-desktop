@@ -1,14 +1,15 @@
 /**
- * 迷你窗自己那几个界面量（**只在迷你窗里用**）。
+ * 迷你窗自己那两个界面量（**只在独立迷你窗里用**）。
  *
  * 为什么不复用 useUi：那一份是主窗口的路由与抽屉（nativeRoute / panelOpen / fullPlayer…），
- * 两个窗口各有一份，混着用只会让「这一项到底是谁的状态」变得含糊。这里只放迷你窗独有的几件：
+ * 两个窗口各有一份，混着用只会让「这一项到底是谁的状态」变得含糊。这里只放迷你窗独有的两件：
  *
- *   favorite    当前曲目收没收藏 —— 收藏表在主窗口那边（usePlaylists），这里是**镜像**，
- *               由播放状态快照喂进来（见 state/remotePlayer.ts）
  *   panel       下方那块面板装什么（null = 收起），与主窗口抽屉的 PanelTab 同一套语义
  *   heights     两块面板**各自**的高度（歌词一份、队列一份），由底部那根把手拖着改；
  *               松手时落盘到 settings.miniLyricsPanelHeight / miniQueuePanelHeight
+ *
+ * ★ 注意「迷你窗」指的是**本地文件会话**那个独立 BrowserWindow（`#mini-host`）；
+ *   主窗口缩成的迷你形态用的是 App.tsx 里自己的 state，与这份无关。
  *
  * ★ 高度为什么要按面板存两份：这两块是「同一个位置上的两种内容」，用户对它们的期待本来就不同
  *   （歌词看几句就够、队列常要多看几首）。共用一份的话，拖高歌词再切去队列，队列也跟着变——
@@ -26,11 +27,9 @@ import { create } from 'zustand'
 import { MINI_PANEL_DEFAULT_HEIGHT, type MiniPanel } from '@shared/ipc'
 
 export interface MiniViewState {
-  favorite: boolean
   panel: MiniPanel | null
   /** 两块面板各自的高度（px）：拖谁改谁，切来切去各自记住自己那一份 */
   heights: Record<MiniPanel, number>
-  setFavorite: (favorite: boolean) => void
   /** 与底栏抽屉的 togglePanel 同一套语义：点同一颗就是收起，点另一颗是换内容 */
   togglePanel: (panel: MiniPanel) => void
   /** 拖把手：改的是**当前那一块**的高度（见 MiniPlayer 底部那根把手） */
@@ -46,12 +45,10 @@ const DEFAULT_HEIGHTS: Record<MiniPanel, number> = {
 }
 
 export const useMiniView = create<MiniViewState>((set) => ({
-  favorite: false,
   // 默认收起：进迷你窗的人多半只是要挂一条播放条，歌词/队列要了再点
   panel: null,
   heights: DEFAULT_HEIGHTS,
 
-  setFavorite: (favorite) => set({ favorite }),
   togglePanel: (panel) => set((state) => ({ panel: state.panel === panel ? null : panel })),
   /*
    * 面板收起时（panel 为 null）落到歌词那一份上：那根把手只在面板展开时才渲染，所以这条

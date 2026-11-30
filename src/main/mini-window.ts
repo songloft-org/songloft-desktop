@@ -1,25 +1,14 @@
 /**
- * 迷你播放器窗口：**独立的一个 BrowserWindow**，不是主窗口缩小出来的形态。
+ * 独立迷你窗（`#mini-host`）：**只有本地文件会话**会打开它。
  *
- * ★ 为什么是独立窗口（这是与以前最大的不同）：
- *   迷你条要的是「挂在屏幕一角、主界面该干嘛干嘛」—— 而「把主窗口缩成 380×64」做不到这一点：
- *   主窗口一缩，里面的列表、扩展 webview、正在出声的页面全都被迫按 380px 重排一次，
- *   用户想同时看曲库与迷你条更是无从谈起。独立窗口之后，两边各是一棵独立的界面树。
+ * ★ 普通会话里的「迷你播放器」**不是**这个窗口 —— 那是主窗口的一个形态
+ *   （`useUi.windowForm === 'mini'`，几何见 main/window-form.ts），同一个 BrowserWindow、
+ *   同一棵 React 树。这里曾经还有一档「跟随者」（`#mini`：镜像主窗口的播放状态、发遥控命令
+ *   回去），2026-11-30 删掉了：那个窗口从任何入口都打不开，留着只是两份状态互相漂。
  *
- * ★★ 同一个窗口有两种**身份**（由渲染层的 hash 定，见 @shared/window-role）：
- *     · 跟随者（`#mini`）—— 普通会话里的一条播放条：主窗口在旁边持着播放，它只显示镜像，
- *       把遥控命令发回主窗口执行；
- *     · 宿主（`#mini-host`）—— **本地文件会话**：双击音频文件起的那一趟里没有主窗口，
- *       这一窗自己就是播放器（见 main/index.ts 的 localOnly）。
- *   两种身份下，本文件做的事完全一样（开窗、算几何、转发），所以只有加载地址那一处分岔。
- *
- * ★ 代价是**状态要过桥**（跟随者那一侧才有这座桥）：两个渲染层之间没有直接通道，而播放的
- *   事实源在主窗口那边（音频元素、队列、歌词都在它手里，见 renderer/state/usePlayer）。所以：
- *     · 主窗口把「播放状态快照」推给主进程 → 主进程转给迷你窗；
- *     · 迷你窗把「遥控命令」发给主进程 → 主进程转给主窗口执行。
- *   本文件只做**转发与窗口几何**，一个播放状态都不持有（谁也别在这里缓存播放数据：
- *   两份状态迟早不一致，而「迷你条显示的与在放的不是同一首歌」是最难查的那种不一致）。
- *   宿主那一侧不走这座桥：它自己就是那份状态，快照与命令都无处可去（也不必去）。
+ * ★ 为什么还需要这个独立窗口：双击一个音频文件起的那一趟里**没有主窗口**
+ *   （见 index.ts 的 localOnly），总得有个窗口把播放器摆出来。它自己就是宿主，
+ *   所以本文件**不持有任何播放状态**，也不转发任何播放数据 —— 只负责开窗与几何。
  *
  * ★ 几何（宽度固定、高度按布局算）为什么在主进程：面板高度是用户拖出来的（渲染层知道），
  *   但「真窗口有多高」只能在这里改；而且屏幕工作区的钳制也只有这里做得到。
@@ -30,16 +19,13 @@ import { BrowserWindow, screen, shell } from 'electron'
 import { join } from 'node:path'
 
 import {
-  IPC,
   MINI_BAR_HEIGHT,
   MINI_MENU_HEIGHT,
   MINI_PANEL_MIN_HEIGHT,
   MINI_WINDOW_WIDTH,
-  type MiniCommand,
-  type MiniPlayerSnapshot,
   type MiniWindowLayout
 } from '@shared/ipc'
-import { hashForRole, type WindowRole } from '@shared/window-role'
+import { hashForRole } from '@shared/window-role'
 import { loadAppIcon } from './app-icon'
 import type { ConfigStore } from './store'
 import { DEV_SERVER_URL } from './windows'
@@ -48,44 +34,22 @@ import { DEV_SERVER_URL } from './windows'
 const MARGIN = 16
 
 /**
- * ready 之后等这么久还没等到第一份状态，就先把窗口显示出来（见 handleMiniReady）。
- * 取值只是「比一次 IPC 来回长得多、又短到用户察觉不到」—— 正常路上它永远不会被用到。
- */
-const SHOW_FALLBACK_MS = 1500
-
-/**
  * 「渲染层迟迟不报 ready」的兜底时限（见 openMiniWindow 末尾那一段）。
  *
- * 比 SHOW_FALLBACK_MS 宽得多：那条管的是「ready 报到了、状态还没来」这一小段时间差，
- * 而这条管的是**页面压根没加载起来**（加载失败、渲染进程起来就崩）—— 真出错时也要给
- * 重载与慢机器留够时间，否则每次开机都先亮一下空窗。
+ * 迷你窗是 `show: false` 起的（设置要读回来才知道长什么样，先显示会闪一下深色底），
+ * 而它 invoke 的 ready 是唯一可靠的「可以露面」信号。真出错时（加载失败、渲染进程起来就崩）
+ * 也要给重载与慢机器留够时间，但不能永远不亮 —— 那一趟里它是唯一的界面。
  */
 const LOAD_FALLBACK_MS = 8000
 
-/** 迷你窗的两种身份（见 @shared/window-role 的 WindowRole） */
-type MiniRole = Extract<WindowRole, 'mini' | 'mini-host'>
-
 export interface MiniWindowBridge {
-  /** 迷你窗开 / 关了：告诉主窗口（按钮高亮、要不要继续推状态都看它） */
+  /** 迷你窗开 / 关了（本地会话里「关」= 退出应用，见 index.ts） */
   onOpenChanged: (open: boolean) => void
-  /** 迷你窗在要状态：转问主窗口 */
-  onRequestSnapshot: () => void
-  /** 迷你窗发来的遥控命令：转给主窗口执行 */
-  onCommand: (command: MiniCommand) => void
 }
 
 let store: ConfigStore | null = null
 let bridge: MiniWindowBridge | null = null
 let miniWindow: BrowserWindow | null = null
-
-/**
- * 迷你窗那边的界面挂好没有（它 invoke 过 ready）。
- *
- * 只有这时候推过去的状态才会被接住（订阅是它挂载后装的），也只有这时候才谈得上「让窗口
- * 跟着第一份状态露面」—— 早于此的推送落在还没有听众的一页上，用它去触发 show 只会让窗口
- * 先空着出现（见 sendMiniSnapshot / handleMiniReady）。
- */
-let rendererReady = false
 
 /** 「渲染层迟迟没报 ready」那个兜底定时器（见 LOAD_FALLBACK_MS） */
 let loadFallback: NodeJS.Timeout | null = null
@@ -178,18 +142,13 @@ export function applyMiniWindowOnTop(): void {
  * ★ skipTaskbar: 它是挂在屏幕角上的挂件，不该在任务栏里再占一格（主窗口那格管着整个应用）。
  *   从屏幕上看不见它时要靠托盘唤回主界面 —— 那条路本来就有。
  */
-export function openMiniWindow(role: MiniRole = 'mini'): void {
+export function openMiniWindow(): void {
   if (isMiniWindowOpen()) {
-    /*
-     * 已经开着：再点一次是「把它唤回来」（可能被最小化了，或压在别的窗口下面）。
-     * role 在这一路上无关紧要：窗口的身份在**加载那一刻**就定了，而且一个进程里只会有
-     * 一种身份（主窗口与本地文件会话互斥，见 index.ts 的 localOnly）。
-     */
+    /* 已经开着：再调一次是「把它唤回来」（可能被最小化，或压在别的窗口下面） */
     showMiniWindow()
     return
   }
   if (!store) return
-  rendererReady = false
 
   const { workArea } = screen.getPrimaryDisplay()
   const win = new BrowserWindow({
@@ -270,7 +229,6 @@ export function openMiniWindow(role: MiniRole = 'mini'): void {
    */
   win.on('closed', () => {
     if (miniWindow === win) miniWindow = null
-    rendererReady = false
     clearLoadFallback()
     bridge?.onOpenChanged(false)
   })
@@ -280,9 +238,8 @@ export function openMiniWindow(role: MiniRole = 'mini'): void {
   /*
    * 界面靠 hash 分流（见 renderer/src/main.tsx）：同一个入口文件，迷你窗取自己那一段。
    * 不另做一份 html 入口是因为几者共用全部样式与组件 —— 多一个入口就等于多一处要同步。
-   * ★ 跟随者与宿主的差别**只在这一段 hash 上**（见 @shared/window-role）。
    */
-  const hash = hashForRole(role)
+  const hash = hashForRole('mini-host')
   if (DEV_SERVER_URL) {
     void win.loadURL(`${DEV_SERVER_URL}#${hash}`)
   } else {
@@ -320,8 +277,8 @@ export function setMiniWindowOpen(open: boolean): void {
 /**
  * 让迷你窗露面。
  *
- * 两条路进来：第一份快照到了（跟随者，见 sendMiniSnapshot）；以及**宿主**那一边 ——
- * 它没有主窗口给推快照，报到 ready 之后就该直接露面（见 index.ts 的 onRequestSnapshot）。
+ * 两条路进来：渲染层报到 ready（界面与设置都到位了，见 handleMiniReady）；以及兜底定时器
+ * （页面压根没加载起来时的最后一道保险）。
  */
 export function showMiniWindow(): void {
   const win = miniWindow
@@ -342,45 +299,24 @@ export function sendToMiniWindow(channel: string, payload: unknown): void {
 }
 
 /**
- * 把主窗口推来的播放状态转给迷你窗（**只有跟随者那一侧会收到**）。
- *
- * ★ 第一份快照顺带**把窗口显示出来**（见 handleMiniReady 里为什么先露面）。这样用户看到的
- *   第一帧就带着歌名 / 歌词，而不是先闪一下「未在播放」再换过来。
- */
-export function sendMiniSnapshot(snapshot: MiniPlayerSnapshot): void {
-  sendToMiniWindow(IPC.onMiniState, snapshot)
-  if (rendererReady) showMiniWindow()
-}
-
-/**
  * 迷你窗报来的布局 / 就绪信号 —— 从 index.ts 的 IPC 里转过来。
  *
- * 分成两件是因为它们的副作用完全不同：resize 只动窗口几何，ready 还要向主窗口要一份状态。
+ * 两件事的副作用完全不同：resize 只动窗口几何，ready 才让窗口露面。
  */
 export function handleMiniResize(layout: MiniWindowLayout): void {
   applyBounds(layout)
 }
 
 /**
- * 迷你窗的界面与设置都到位了：**要一份状态，然后等它到了再露面**（见 sendMiniSnapshot）。
+ * 迷你窗的界面与设置都到位了：**直接露面**。
  *
- * ★ 为什么不在这里 show：那一刻这一窗里还没有任何歌曲信息（渲染层刚挂上、状态还在路上），
- *   直接显示就是「先闪一下空的条」。让它跟着第一份快照一起出现，用户看到的第一帧就是对的。
- * ★ 兜底那 1.5 秒是必要的：主窗口要是因为什么原因没能推过来（它自己崩了、正卡在某个
- *   同步操作里），这一窗就永远不显示了 —— 而「点开迷你播放器什么都没出现、也关不掉」
- *   是最糟的失败方式。到点无论如何先让它露面，那时的空白条至少还能被关掉（底栏那颗按钮
- *   与它右上角那颗都还在）。
+ * ★ 以前这里要等主窗口推第一份快照才 show（普通会话那档「跟随者」窗口），所以还留了一条
+ *   1.5 秒兜底。跟随者删掉之后，这一窗自己就是播放器：ready 时玩家状态已经在本地，
+ *   没有人在路上，等下去只会白等一秒半。
  */
 export function handleMiniReady(): void {
-  const win = miniWindow
-  if (!win || win.isDestroyed()) return
   clearLoadFallback()
-  rendererReady = true
-  bridge?.onRequestSnapshot()
-
-  setTimeout(() => {
-    if (!win.isDestroyed() && !win.isVisible()) win.show()
-  }, SHOW_FALLBACK_MS)
+  showMiniWindow()
 }
 
 /** mini-window 的接线。index.ts 在 ready 时调一次（与其他模块的接线同一条路）。 */
