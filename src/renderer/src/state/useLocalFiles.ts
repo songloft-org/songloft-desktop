@@ -17,11 +17,12 @@
 
 import { create } from 'zustand'
 
-import { songFromLocalFile } from '@shared/local-file'
+import { localSongId, songFromLocalFile } from '@shared/local-file'
 import type { Song } from '@shared/types'
 import { mapLimit } from '@/lib/concurrency'
 import { useAuth } from './useAuth'
 import { setLocalLyric } from './local-lyrics'
+import { useSettings } from './useSettings'
 import { useSongInfo } from './song-info'
 import { usePlayer } from './usePlayer'
 import { useUi } from './useUi'
@@ -164,6 +165,41 @@ export function playLocalFiles(paths: readonly string[]): void {
   const songs = useLocalFiles.getState().songs
   const at = songs.findIndex((song) => song.file_path === paths[0])
   playLocalFileAt(at < 0 ? 0 : at)
+}
+
+/**
+ * 恢复上次的**本机文件**队列（免登录 / 双击文件那一趟的会话还原）。
+ *
+ * ★ 为什么放在这一层而不是 player-core：player-core 不许 import 本模块（那会成环，见它
+ *   文件头的说明），而「路径 → Song」的编排本来就在这里（见 playLocalFiles）。
+ * ★ 先 `add` 再取：add 会把路径收进收件箱并排上后台元数据补齐，随后取的 Song 与列表里
+ *   那份是同一个对象 —— 标题 / 封面 / 歌词到货后自动反映到播放条与队列上。
+ * ★ 只重建**收件箱里还在**的那些：主进程启动时已经把不存在 / 非音频的路径挡在白名单外，
+ *   这里再按收件箱过滤一遍；顺序仍按落盘的顺序。
+ * ★ 游标按 id（= 路径散列）重新定位：落盘的下标是原队列里的位置，少了几首之后沿用下标
+ *   就会停到别的歌上 —— 与在线队列那条是同一个坑。
+ */
+export async function restoreLocalQueue(): Promise<void> {
+  const { settings } = useSettings.getState()
+  const paths = settings.lastLocalQueue
+  if (paths.length === 0) return
+  useLocalFiles.getState().add(paths)
+  const byPath = new Map(
+    useLocalFiles
+      .getState()
+      .songs.filter((song) => song.file_path)
+      .map((song) => [song.file_path as string, song])
+  )
+  const songs = paths.map((path) => byPath.get(path)).filter((song): song is Song => !!song)
+  if (songs.length === 0) return
+  const wanted = settings.lastLocalQueueIndex
+  const targetId = wanted >= 0 && wanted < paths.length ? localSongId(paths[wanted]) : null
+  const index = targetId === null ? -1 : songs.findIndex((song) => song.id === targetId)
+  // 进度由 restoreQueue 判（开关关着 / 歌对不上时它自己会忽略）
+  usePlayer.getState().restoreQueue(songs, index, LOCAL_CONTEXT, {
+    songId: settings.lastPositionSongId,
+    seconds: settings.lastPosition
+  })
 }
 
 /**

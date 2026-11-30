@@ -60,7 +60,7 @@
 
 import { create } from 'zustand'
 
-import type { AppSettings } from '@shared/ipc'
+import { SESSION_QUEUE_LIMIT, type AppSettings } from '@shared/ipc'
 import type { PlayMode, PlaybackContext, Song } from '@shared/types'
 import { getLyric, getSong, reportPlayed } from '@/api/endpoints'
 import { rememberLocalPath } from '@shared/local-file'
@@ -1615,11 +1615,11 @@ export const playerCore = create<PlayerState>((set, get) => {
         }
       }
       /*
-       * 上次听到哪儿：只有记录对应的**正是这一首**时才采纳（队列换过、歌被删过都会对不上）。
-       * HLS / 视频不预载，位置无处可落，这两类跳过。
+       * 上次听到哪儿：只有「记忆播放进度」开着、记录对应的**正是这一首**时才采纳
+       * （队列换过、歌被删过都会对不上）。HLS / 视频不预载，位置无处可落，这两类跳过。
        */
       const restored =
-        position && position.songId === song.id && canRestorePosition(song)
+        position && remembersProgress() && position.songId === song.id && canRestorePosition(song)
           ? restoredPositionFor(position.seconds, song.duration)
           : 0
       if (restored > 0) {
@@ -1668,18 +1668,11 @@ export const playerCore = create<PlayerState>((set, get) => {
           songs.push(song)
         })
         if (songs.length === 0) return
-        /*
-         * 进度与队列一起还原：`rememberProgress` 关掉时**不传**位置（既不恢复、也不再
-         * 拿旧记录去猜 —— 那份记录可能来自上一次开启的时候）。
-         */
-        get().restoreQueue(
-          songs,
-          currentIndex,
-          settings.lastQueueContext,
-          remembersProgress()
-            ? { songId: settings.lastPositionSongId, seconds: settings.lastPosition }
-            : null
-        )
+        // 进度与队列一起还原；「记忆播放进度」那个开关由 restoreQueue 自己判
+        get().restoreQueue(songs, currentIndex, settings.lastQueueContext, {
+          songId: settings.lastPositionSongId,
+          seconds: settings.lastPosition
+        })
       } catch {
         /* 队列恢复失败不该拦住启动 */
       }
@@ -1691,8 +1684,6 @@ export const playerCore = create<PlayerState>((set, get) => {
 
 /** 队列落盘的节流窗口：用户动作不在这里等，退出 / 暂停时另有 flushSessionState */
 const QUEUE_PERSIST_DEBOUNCE_MS = 1500
-/** 落盘队列的长度上限：再长恢复时就要发几百个请求，而没人会从第 501 首接着听 */
-const MAX_PERSISTED_QUEUE = 500
 
 let queueTimer: number | null = null
 
@@ -1730,19 +1721,20 @@ function clearQueueTimer(): void {
 }
 
 /**
- * 组出「上次队列」那三个字段；这一趟不该写时返回 null。
+ * 在线队列那一份：只记曲库里的歌；这一趟不该写时返回 null。
  *
- * ★ 只记曲库里的歌：本地文件（id 为负）重启之后是按**路径**重建的（另一份记录，见
- *   state/useLocalFiles），混进 id 数组只会在下次开机时白跑一批注定失败的请求。
+ * ★ 本地文件（id 为负）重启之后是按**路径**重建的（另一份记录，见 buildLocalQueuePatch），
+ *   混进 id 数组只会在下次开机时白跑一批注定失败的请求。
  * ★ 落盘的游标要按**留下来的那一份**重算：直接写 queue 里的下标，一旦前面有本地文件
  *   被筛掉，恢复出来的位置就整体前移了（表现是「开机后队列停在了别的歌上」）。
  */
-function buildQueuePatch(): Pick<
+function buildOnlineQueuePatch(): Pick<
   AppSettings,
   'lastQueue' | 'lastQueueIndex' | 'lastQueueContext'
 > | null {
+  if (!ownsOnlineQueue()) return null
   const { queue, order, cursor, context } = playerCore.getState()
-  const persisted = queue.filter((song) => song.id > 0).slice(0, MAX_PERSISTED_QUEUE)
+  const persisted = queue.filter((song) => song.id > 0).slice(0, SESSION_QUEUE_LIMIT)
   /*
    * ★ 队列非空、却一首曲库的歌都没有 = 整队都是本机文件（负 id 只有这一种来源）。
    *   这一趟不该动落盘那一份：用户在已登录的窗口里双击一个音频文件，把「上次队列」
@@ -1756,6 +1748,42 @@ function buildQueuePatch(): Pick<
     lastQueueIndex: current && current.id > 0 ? persisted.indexOf(current) : -1,
     lastQueueContext: context
   }
+}
+
+/**
+ * 本机文件那一份：整队都是本机文件时才写（与在线那一份互斥，谁也不覆盖谁）。
+ *
+ * ★ 双击文件那一刻整队就换成本机文件了，哪怕当前是登录态 —— 这一份仍该记下来，
+ *   否则「拿本机文件听了一晚上，第二天免登录启动时队列是空的」。
+ * ★ 「清空队列」要不要清这一份，取决于会话：免登录时那是用户真的清空了它；登录态下
+ *   清空的是在线播放列表，不该顺带把上一份本机记录抹掉。
+ */
+function buildLocalQueuePatch(): Pick<
+  AppSettings,
+  'lastLocalQueue' | 'lastLocalQueueIndex'
+> | null {
+  const { queue, order, cursor } = playerCore.getState()
+  const allLocal = queue.length > 0 && queue.every((song) => song.id < 0 && !!song.file_path)
+  if (!allLocal && !(queue.length === 0 && !ownsOnlineQueue())) return null
+  const current = cursor >= 0 && cursor < order.length ? queue[order[cursor]] : undefined
+  return {
+    lastLocalQueue: queue.slice(0, SESSION_QUEUE_LIMIT).map((song) => song.file_path ?? ''),
+    // order[cursor] 就是这一首在**队列**里的下标，正是 lastLocalQueue 要的口径
+    lastLocalQueueIndex: current && current.id < 0 && current.file_path ? order[cursor] : -1
+  }
+}
+
+/**
+ * 会话队列的一次性补丁：在线 + 本机两份合成一次写（合并后退出时也只写一次盘）。
+ * 两份各自的写入条件见上面两条注释；都不该写时返回 null。
+ */
+function buildQueuePatch(): Partial<AppSettings> | null {
+  const patch: Partial<AppSettings> = {}
+  const online = buildOnlineQueuePatch()
+  if (online) Object.assign(patch, online)
+  const local = buildLocalQueuePatch()
+  if (local) Object.assign(patch, local)
+  return Object.keys(patch).length > 0 ? patch : null
 }
 
 /* ─────────────────────── 持久化播放进度（只记当前这一首） ─────────────────────── */
@@ -1846,11 +1874,9 @@ function persistPositionNow(): Promise<void> {
  */
 export function flushSessionState(): Promise<void> {
   const patch: Partial<AppSettings> = {}
-  if (ownsOnlineQueue()) {
-    clearQueueTimer()
-    const queuePatch = buildQueuePatch()
-    if (queuePatch) Object.assign(patch, queuePatch)
-  }
+  clearQueueTimer()
+  const queuePatch = buildQueuePatch()
+  if (queuePatch) Object.assign(patch, queuePatch)
   if (!castBridge) {
     if (volumePersistTimer !== null) {
       window.clearTimeout(volumePersistTimer)
@@ -1867,7 +1893,10 @@ export function flushSessionState(): Promise<void> {
 }
 
 playerCore.subscribe((state) => {
-  if (!ownsOnlineQueue()) return
+  /*
+   * 这里**不按登录态早退**：免登录的那一趟也要记本机文件队列（那一份只属于它）。
+   * 「别拿本机播放列表改写在线队列」那条规矩由 buildOnlineQueuePatch 自己守（见那里的注释）。
+   */
   const last = queuedQueueSignature
   if (
     last &&

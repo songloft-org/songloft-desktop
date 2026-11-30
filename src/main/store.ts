@@ -21,6 +21,7 @@ import {
   type AppSettings,
   type ClientUiSettings,
   normalizePaneViewModes,
+  SESSION_QUEUE_LIMIT,
   type ServerCredentialSummary,
   type ServerEntry,
   type SkinId,
@@ -317,6 +318,24 @@ export class ConfigStore {
       settings.lastPositionSongId =
         typeof lastPositionSongId === 'number' && Number.isInteger(lastPositionSongId)
           ? lastPositionSongId
+          : -1
+      /*
+       * 本机文件队列：只留非空字符串路径，超长截断、下标夹回合法区间。
+       * ★ 「文件还在不在、是不是音频」不在这里判 —— 那是启动时主进程的活（它才有 fs，
+       *   见 main/index.ts 的 rememberLocalFiles）。这里只保证形状是干净的。
+       */
+      const rawLocalQueue = persisted.lastLocalQueue
+      const localQueue =
+        Array.isArray(rawLocalQueue) && rawLocalQueue.every((path) => typeof path === 'string')
+          ? rawLocalQueue.filter((path) => path !== '').slice(0, SESSION_QUEUE_LIMIT)
+          : []
+      settings.lastLocalQueue = localQueue
+      const lastLocalQueueIndex = persisted.lastLocalQueueIndex
+      settings.lastLocalQueueIndex =
+        typeof lastLocalQueueIndex === 'number' &&
+        Number.isInteger(lastLocalQueueIndex) &&
+        lastLocalQueueIndex >= -1
+          ? Math.min(lastLocalQueueIndex, localQueue.length - 1)
           : -1
       /*
        * 各内容页记住的视图（viewModes）同样逐键归一：坏类型整份丢、未知键 / 非法档位

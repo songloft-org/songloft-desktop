@@ -19,18 +19,21 @@ import { installMediaStubs, type MediaElementStub } from './test-media-stub'
  * ══════════════════════════════════════════════════════════════════════════════
  */
 
-const { fakeClient, settingsStub, trayUpdate, patchSpy, localLyricRef, queueSongs } = vi.hoisted(
-  () => {
+const { fakeClient, settingsStub, trayUpdate, patchSpy, localLyricRef, queueSongs, authStub } =
+  vi.hoisted(() => {
     /** `GET /songs/{id}` 的假后端：missing 里的 id 当 404，其余从 map 取 */
     const queueSongs = {
       map: new Map<number, unknown>(),
       missing: new Set<number>()
     }
+    /** 会话状态可切换（本机文件队列那一份只在免登录时写） */
+    const authStub = { status: 'authenticated' }
     return {
       trayUpdate: vi.fn(async (_snapshot: unknown): Promise<void> => undefined),
       patchSpy: vi.fn(async (_patch: unknown): Promise<unknown> => undefined),
       localLyricRef: { text: null as string | null },
       queueSongs,
+      authStub,
       settingsStub: {
         volume: 0.8,
         playMode: 'loop' as const,
@@ -44,6 +47,8 @@ const { fakeClient, settingsStub, trayUpdate, patchSpy, localLyricRef, queueSong
         lastQueueContext: null as { type: string; key: string } | null,
         lastPosition: 0,
         lastPositionSongId: -1,
+        lastLocalQueue: [] as string[],
+        lastLocalQueueIndex: -1,
         // 只放这条用例关心的那一项：其余 uiSettings 字段这条链路都不读
         uiSettings: { rememberProgress: true }
       },
@@ -57,8 +62,7 @@ const { fakeClient, settingsStub, trayUpdate, patchSpy, localLyricRef, queueSong
         }
       }
     }
-  }
-)
+  })
 
 vi.mock('./useSettings', () => ({
   useSettings: {
@@ -71,7 +75,12 @@ vi.mock('./useSettings', () => ({
 }))
 
 vi.mock('./useAuth', () => ({
-  useAuth: { getState: () => ({ client: fakeClient, status: 'authenticated' }) },
+  useAuth: {
+    getState: () => ({
+      client: authStub.status === 'authenticated' ? fakeClient : null,
+      status: authStub.status
+    })
+  },
   resourceContext: () => ({ baseUrl: 'http://srv', accessToken: 'tk' })
 }))
 
@@ -153,6 +162,7 @@ beforeEach(() => {
   settingsStub.lastPosition = 0
   settingsStub.lastPositionSongId = -1
   settingsStub.uiSettings.rememberProgress = true
+  authStub.status = 'authenticated'
   media.reset()
   // 模块级记账（attempt / consecutiveFailures / pendingSwitch）由 clearQueue 一并复位
   playerCore.getState().clearQueue()
@@ -604,6 +614,32 @@ describe('落盘节奏', () => {
       lastQueueIndex: 1,
       lastQueueContext: null
     })
+  })
+
+  it('免登录时按路径落盘本机文件队列（重启后能按路径重建）', async () => {
+    authStub.status = 'guest'
+    const a = song(-101, { type: 'local', file_path: '/music/a.flac' })
+    const b = song(-102, { type: 'local', file_path: '/music/b.flac' })
+    await playerCore.getState().playSongs([a, b], 1, null)
+    patchSpy.mockClear()
+
+    await vi.advanceTimersByTimeAsync(1_500)
+
+    expect(patchSpy).toHaveBeenCalledWith({
+      lastLocalQueue: ['/music/a.flac', '/music/b.flac'],
+      lastLocalQueueIndex: 1
+    })
+  })
+
+  it('已登录但整队都是本机文件：只记本地那一份，不动在线队列', async () => {
+    const local = song(-103, { type: 'local', file_path: '/music/c.flac' })
+    await playerCore.getState().playSongs([local], 0, null)
+    patchSpy.mockClear()
+
+    await vi.advanceTimersByTimeAsync(1_500)
+
+    const writes = patchSpy.mock.calls.map((call) => call[0] as Record<string, unknown>)
+    expect(writes).toEqual([{ lastLocalQueue: ['/music/c.flac'], lastLocalQueueIndex: 0 }])
   })
 
   it('flushSessionState 把队列与音量合成一次 patch（退出握手用）', async () => {

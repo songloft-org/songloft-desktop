@@ -913,6 +913,18 @@ export interface AppSettings {
   lastPosition: number
   /** lastPosition 属于哪一首（服务端正 id / 本机文件负 id）；-1 = 没有 */
   lastPositionSongId: number
+  /**
+   * 上次的**本机文件**队列（绝对路径，与在线队列分开存）。
+   *
+   * ★ 为什么按路径而不是负 id：`localSongId` 是路径的散列，反推不回去；而主进程的读文件
+   *   白名单（rememberLocalFiles）也只认路径 —— 重启后要靠它把这一批重新公告一遍，
+   *   否则 media 协议对它们一律 403。
+   * ★ 两份队列的写入条件互斥（在线要求登录 + 至少一首正 id；本地要求整队都是本机文件），
+   *   所以不会互相抹除，也不需要给记录加「来源类型」这种跨端字段。
+   */
+  lastLocalQueue: string[]
+  /** lastLocalQueue 停在哪一项（songs 里的下标）；-1 = 没有 */
+  lastLocalQueueIndex: number
   /** 最近播放（本地，最多 200 条，最新在前） */
   recentSongIds: number[]
   /** 最近播放的本地文件（绝对路径，最多 200 条，最新在前；不上传、不进后端） */
@@ -1016,6 +1028,8 @@ export const DEFAULT_SETTINGS: AppSettings = {
   lastQueueContext: null,
   lastPosition: 0,
   lastPositionSongId: -1,
+  lastLocalQueue: [],
+  lastLocalQueueIndex: -1,
   recentSongIds: [],
   recentLocalPaths: [],
   // 没装过任何 GitHub 插件时是空的；老配置读回来由 { ...DEFAULT_SETTINGS, ...persisted } 补齐
@@ -1024,6 +1038,14 @@ export const DEFAULT_SETTINGS: AppSettings = {
   githubDiscovery: { enabled: true },
   uiSettings: DEFAULT_UI_SETTINGS
 }
+
+/**
+ * 会话还原时落盘的队列长度上限（在线 / 本机两份共用）。
+ *
+ * ★ 为什么要上限：恢复时是按 id 逐个反查（在线）或按路径逐个建 Song（本机）的，一份几千
+ *   条的队列会让每次启动都发几百个请求、白等好几秒 —— 而没人会从第 501 首接着听。
+ */
+export const SESSION_QUEUE_LIMIT = 500
 
 export interface ServerEntry {
   url: string

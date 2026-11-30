@@ -1032,12 +1032,13 @@ if (gotTheLock) {
     const settings = store.getSettings()
     applyTlsPolicy(settings.allowInsecureTls)
     /*
-     * 「最近播放」里的本地文件是上次会话真实播过的：重启后白名单是空的，不补公告的话
-     * media-protocol 会 403，看起来就是「最近播放点了没反应」。只认绝对路径 + 音频扩展名，
-     * 且文件现在还在（被删/搬走的不预告，点了照常 404，不会白占白名单）。
+     * 上次的本机文件队列与「最近播放」都是真实播过的路径：重启后白名单是空的，不补公告的话
+     * media-protocol 会 403，看起来就是「上次的本地队列 / 最近播放点了没反应」。
+     * 只认绝对路径 + 音频扩展名，且文件现在还在（被删 / 搬走的不预告，点了照常 404，
+     * 不会白占白名单）。
      */
     rememberLocalFiles(
-      settings.recentLocalPaths.filter(
+      [...settings.lastLocalQueue, ...settings.recentLocalPaths].filter(
         (filePath) => isAbsolute(filePath) && isAudioFile(filePath) && existsSync(filePath)
       )
     )

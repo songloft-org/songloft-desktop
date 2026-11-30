@@ -33,6 +33,7 @@ import { installMediaCommands } from './state/media-commands'
 import { songInfoOf, useSongInfo } from './state/song-info'
 import { requireClient, useAuth } from './state/useAuth'
 import { installClientUpdateProgress, useClientUpdate } from './state/useClientUpdate'
+import { restoreLocalQueue } from './state/useLocalFiles'
 import { usePlaylistCreate } from './state/usePlaylistCreate'
 import {
   flushSessionState,
@@ -302,10 +303,18 @@ export function App() {
     if (!authReady || !settingsReady || bootedRef.current) return
     bootedRef.current = true
     primeAudio()
-    void usePlayer
-      .getState()
-      .restoreLastQueue()
-      .catch(() => undefined)
+    /*
+     * 会话还原分两条记录：登录态是在线队列（按 id 反查），免登录是本机文件队列
+     * （按路径重建，见 useLocalFiles）。两份互不覆盖，所以按当前会话选一份。
+     */
+    if (useAuth.getState().status === 'authenticated') {
+      void usePlayer
+        .getState()
+        .restoreLastQueue()
+        .catch(() => undefined)
+    } else {
+      void restoreLocalQueue().catch(() => undefined)
+    }
   }, [authReady, settingsReady])
 
   /*
