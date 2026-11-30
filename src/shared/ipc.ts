@@ -256,25 +256,12 @@ export const SUBTITLE_WIDTH = 520
 /** 歌词窗宽度可拖拽调整的范围（px） */
 export const SUBTITLE_WIDTH_MIN = 240
 export const SUBTITLE_WIDTH_MAX = 960
-/** 歌词窗背景不透明度的下限（%）：透到没字可看就没有意义了 */
-export const SUBTITLE_BG_OPACITY_MIN = 30
 /** 歌词字号范围（px）。下限是「桌面上隔着一步还能读」的下限，上限受窗口宽度约束（同 miniLyricFontSize 的思路） */
 export const SUBTITLE_FONT_SIZE_MIN = 16
 export const SUBTITLE_FONT_SIZE_MAX = 64
 /** 歌词窗显示行数的范围：1 = 仅当前句；2 = 当前句 + 下一句；3 = 上一句 + 当前句 + 下一句 */
 export const SUBTITLE_LINES_MIN = 1
 export const SUBTITLE_LINES_MAX = 3
-/**
- * 字幕窗两块背景的显隐透明度规则（显示 / 隐藏两态**相互独立**，各自一个常量锚点）：
- *
- * · 常显态（hovered / 拖动中 / 菜单 / 编辑偏移量，与标题栏显隐同一判据）：标题栏与
- *   内容区背景**完全不透明** —— 悬停时窗口整体拉满，按钮与文字底下最干净。
- * · 隐藏态（标题栏淡出）：标题栏整体 opacity:0 完全隐藏（.is-hidden）；内容区钳在
- *   地板之上（%）—— 配置值更低也按地板渲染（50%：透过头字底下的桌面就花了看不清字）。
- *   只动背景 —— 文字永远 100% 实色。两块背景互不叠加（标题栏、内容区各画各的底色，
- *   见 SubtitleApp / base.css）。
- */
-export const SUBTITLE_CONTENT_OPACITY_FLOOR = 50
 /**
  * 歌词窗失焦后标题栏的隐藏延迟（ms）：窗口失去焦点开始计时，3 秒后标题栏
  * 平滑淡出到全透明；期间窗口重新拿回焦点（或菜单开着 / 偏移量在编辑）就取消。
@@ -772,8 +759,8 @@ export interface AppSettings {
    *   「档位 ↔ 实值」的映射。
    */
   /**
-   * 歌词窗背景不透明度 0–100（**内容区**的配置值）。标题栏隐藏期间内容区钳到不低于
-   * SUBTITLE_CONTENT_OPACITY_FLOOR；常显态（hovered 等）两块背景都不透明，此值不生效。
+   * 歌词窗内容区的背景不透明度 0–100（**原样生效**：0 = 完全透明，不留地板）。
+   * 标题栏那块底色自成一档（显示时不透明、藏起时全透），不吃这个值。
    */
   subtitleBgOpacity: number
   /** 歌词窗字号 px（范围见 SUBTITLE_FONT_SIZE_MIN / MAX）。与主窗/迷你窗歌词字号各存一份，互不影响 */

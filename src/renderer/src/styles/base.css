@@ -288,7 +288,7 @@ html[data-form='mini'] body {
    SUBTITLE_TITLEBAR_HIDE_DELAY）。隐藏时同时转 no-drag + pointer-events:none ——
    看不见的把手不该抓得住、看不见的按钮不该点得着；点一下窗口（焦点回来）就恢复。
    淡出只动 opacity、标题栏照常占位（整行高度不变），布局不跳动；背景色同理
-   渐变 —— 70% 地板随显隐切换时不会猛跳。 */
+   渐变 —— 显示与藏起两态之间不会猛跳。 */
 .subtitle-titlebar {
   transition:
     opacity 250ms ease,
@@ -671,8 +671,8 @@ html[data-form='mini'] body {
      边框色由 JSX 按标题栏显隐切换（藏起切透明），跟着渐变别瞬隐 */
   transition: border-color 250ms ease;
 }
-/* 内容区的底色层（标题栏显示期钳 50% 地板、藏起后按用户值渲染）：地板切换与
-   标题栏淡出同步渐变过去，别在标题栏淡出的同一瞬间猛跳一档 */
+/* 内容区的底色层：始终按用户值（0 = 完全透明，不留地板）。改值 / 标题栏淡出
+   都在同一档渐变上，不会猛跳 */
 .subtitle-content {
   transition:
     background-color 250ms ease,

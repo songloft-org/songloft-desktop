@@ -7,7 +7,6 @@ import {
   SUBTITLE_LYRIC_OFFSET_STEP,
   SUBTITLE_LINES_MAX,
   SUBTITLE_LINES_MIN,
-  SUBTITLE_CONTENT_OPACITY_FLOOR,
   SUBTITLE_TITLEBAR_HIDE_DELAY,
   SUBTITLE_WIDTH_MAX,
   SUBTITLE_WIDTH_MIN,
@@ -81,10 +80,10 @@ function currentZoom(): number {
  *   事件永远流动，「鼠标在不在这个窗口上」才有可靠的电平信号（hovered）。
  *
  * ★ 标题栏与歌词区是**两个独立区域、两块底色**：字幕卡只画边框不铺底，标题栏背景
- *   只铺在标题栏上、内容区背景只铺在歌词区上，互不叠加。subtitleBgOpacity 是用户
- *   值；标题栏显示期间标题栏背景钳 70% 地板、内容区钳 50% 地板（按钮要一直看得清、
- *   头字底下不能花）—— 只动背景，文字永远 100% 实色；标题栏藏起后标题栏整体
- *   完全透明（.is-hidden 的 opacity:0），内容区不设地板、按用户值原样渲染（可透到 0）。
+ *   只铺在标题栏上、内容区背景只铺在歌词区上，互不叠加。内容区**永远按用户的
+ *   subtitleBgOpacity 原样渲染**（0 就是完全透明，不留地板）；标题栏那块自成一档
+ *   ——显示期间不透明（按钮与歌名底下要干净）、藏起后整条完全透明（.is-hidden 的
+ *   opacity:0）。只动背景，文字永远 100% 实色。
  *
  * ★ 标题栏显隐状态机（自动隐藏的**唯一触发条件 = 鼠标离开窗口**）：
  *   hovered（鼠标在窗口上，DOM mouseenter/mouseleave 电平，块体 no-drag 后任何
@@ -254,15 +253,15 @@ export function SubtitleApp() {
     dragWidth ?? clamp(settings.subtitleWidth, SUBTITLE_WIDTH_MIN, SUBTITLE_WIDTH_MAX)
 
   const userBg = clamp(settings.subtitleBgOpacity, 0, 100) / 100
-  /* 显隐两态的透明度规则相互独立：
-     · 常显态（hovered / 拖动 / 菜单 / 编辑偏移量，与标题栏显隐同一判据）：
-       两块背景**完全不透明** —— 鼠标悬停时窗口整体拉满，按钮与文字底下最干净
-     · 隐藏态：标题栏整体 opacity:0 完全隐藏（.is-hidden 兜底）；内容区钳在地板
-       之上（用户值更高就随用户）
-     两块背景各有 250ms background-color 渐变（见 base.css），进出常显态在两种
-     透明度之间平滑过渡，不会猛跳一档。 */
+  /* 两块背景各自独立：
+     · 内容区：**始终按用户值原样渲染**（0 = 完全透明）。不留地板 —— 用户把滑杆
+       拉到 0 就是在说「不要这块底」，任何「可读性下限」都会让 0% 形同虚设。
+     · 标题栏：显示期间完全不透明（按钮与歌名底下最干净），藏起时整条 opacity:0
+       （.is-hidden 兜底）—— 它与用户的背景透明度无关，那不是标题栏的配置。
+     两块背景各有 250ms background-color 渐变（见 base.css），改值 / 进出显隐态
+     都是平滑过渡，不会猛跳一档。 */
   const titlebarBg = titlebarShown ? 1 : 0
-  const contentBg = titlebarShown ? 1 : Math.max(userBg, SUBTITLE_CONTENT_OPACITY_FLOOR / 100)
+  const contentBg = userBg
   const fs = clamp(settings.subtitleFontSize, SUBTITLE_FONT_SIZE_MIN, SUBTITLE_FONT_SIZE_MAX)
   /* 显示行数：1 = 仅当前句；2 = 当前句 + 下一句；3 = 上一句 + 当前句 + 下一句 */
   const lines = clamp(settings.subtitleLyricLines, SUBTITLE_LINES_MIN, SUBTITLE_LINES_MAX)
@@ -464,7 +463,7 @@ export function SubtitleApp() {
       {/* 字幕卡片：标题栏（整行）+ 歌词区，两个独立区域。卡片自己**不铺底** ——
           底色由两块区域各画各的（标题栏画标题栏的、歌词区画歌词区的），互不叠加；
           卡片是永久 no-drag 的普通 DOM（悬浮信号的载体，见舞台注）。标题栏显示期间
-          标题栏背景钳 70% 地板、内容区钳 50%（用户值更高就随用户），文字永远实色；
+          标题栏背景不透明，内容区始终按用户值（0 就全透），文字永远实色；
           不带阴影 ——
           窗口 = 舞台尺寸，阴影必然被边缘裁掉，带了只会在菜单撑高窗口时露下半圈。
           标题栏藏起后边框一并淡出（borderColor 切透明 + 250ms 渐变，见 base.css）
@@ -590,8 +589,8 @@ export function SubtitleApp() {
         {/* 歌词区（内容区）：按 subtitleLyricLines 显示 1–3 行（上一句 / 当前句 /
             下一句），当前句略大一号；行数少了窗口随之变矮（舞台高度由内容撑出）。
             三行都不省略号截断 —— 宽度装不下就在容器宽度内自动换行（LyricLine）。
-            底色画在这一层自己身上（与标题栏两块独立底色、互不叠加）：标题栏显示
-            期间钳在 50% 地板之上，标题栏藏起后按用户配置值原样渲染（不设下限）；
+            底色画在这一层自己身上（与标题栏两块独立底色、互不叠加）：**永远**按
+            用户配置值原样渲染（0 = 完全透明，不留任何地板）；
             藏起后还整块补 10px 全圆角（.subtitle-tb-hidden，见 base.css）——
             卡片的 overflow 圆角只裁最外圈，裁不到这块的顶角。 */}
         <div
