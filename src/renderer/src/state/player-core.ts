@@ -1592,9 +1592,15 @@ export const playerCore = create<PlayerState>((set, get) => {
           currentAttempt = 0
           audio.volume = settings.volume
           updateMediaSession(song, false)
-          void loadLyrics(song).then(({ parsed, failed }) =>
-            set({ lyrics: parsed, lyricFailed: failed })
-          )
+          /*
+           * ★ 与其余几处一样要过「还是这一首吗」：歌词是异步取的，而这段恢复发生在启动
+           *   编排里 —— 用户完全可能在它落地之前就双击了别的歌。少了这道守卫，回来的那份
+           *   歌词会贴到新歌上（症状是「一开机就有歌词，但和正在放的这首对不上」）。
+           */
+          void loadLyrics(song).then(({ parsed, failed }) => {
+            if (get().currentSong()?.id !== song.id) return
+            set({ lyrics: parsed, lyricsLoading: false, lyricFailed: failed })
+          })
         }
       } catch {
         /* 队列恢复失败不该拦住启动 */
