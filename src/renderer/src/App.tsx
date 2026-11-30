@@ -5,7 +5,7 @@ import type { SubtitleLyricState } from '@shared/ipc'
 import { findCurrentLine } from '@shared/lyric'
 import type { PlayMode, Song as ServerSong } from '@shared/types'
 
-import { getRandomSongs } from './api/endpoints'
+import { getGithubProxy, getHttpProxy, getRandomSongs } from './api/endpoints'
 import { BigScreen } from './components/BigScreen'
 import { DlnaDialog } from './components/DlnaDialog'
 import { ExtendedMode } from './components/ExtendedMode'
@@ -26,10 +26,11 @@ import { WinTopBar } from './components/WinTopBar'
 import type { PaneId, Track } from './lib/data'
 import { gradOf } from './lib/grad-of'
 import { rowDuration } from './lib/song-row'
-import { displayArtist, sec } from '@/lib/format'
+import { displayArtist, formatVersion, sec } from '@/lib/format'
+import { planBackgroundUpdate } from './lib/update-background'
 import { currentZoom } from './lib/use-free-drag'
 import { subscribeCastState, useDlna } from './state/dlna'
-import { useAuth } from './state/useAuth'
+import { requireClient, useAuth } from './state/useAuth'
 import { installClientUpdateProgress, useClientUpdate } from './state/useClientUpdate'
 import { usePlaylistCreate } from './state/usePlaylistCreate'
 import { primeAudio, usePlayer } from './state/usePlayer'
@@ -241,6 +242,53 @@ function MiniForm({
 const PROTO_MODES: PlayMode[] = ['random', 'loop', 'single']
 
 /**
+ * 启动时悄悄查一次**客户端**更新（「客户端更新方式」控制它）。
+ *
+ * 为什么只查一次、只在启动时查：一个版本能用很久，更密的轮询除了给 GitHub 刷请求
+ * （它还有频率限制）没有别的作用；真想主动看，设置里那颗「检查更新」会明说。
+ *
+ * **服务端不在这一条里**：服务端的升级要在服务器上动手，归连着服务器的人管 ——
+ * 客户端不替他盯，设置里那颗「检查更新」就是给他用的。
+ *
+ * **全程静默**：没有新版本不说话、连不上也不说话 —— 启动时的后台动作不该冒泡成人要处理的
+ * 东西。真有状况，去设置里点一次就知道原因。
+ */
+async function checkUpdatesInBackground(): Promise<void> {
+  const { updateMode } = useSettings.getState().settings
+  // 关闭更新：连代理都不读（那一趟也要请求后端）
+  if (updateMode === 'off') return
+  const client = requireClient()
+
+  // 代理拿不到（后端不可达）就直连；客户端更新不该被后端可达性牵连
+  const [githubProxy, httpProxy] = await Promise.all([
+    getGithubProxy(client).catch(() => ''),
+    getHttpProxy(client).catch(() => '')
+  ])
+  const [release, info] = await Promise.all([
+    window.songloft.app.checkClientUpdate({ githubProxy, httpProxy }).catch(() => null),
+    window.songloft.app.info().catch(() => null)
+  ])
+
+  const plan = planBackgroundUpdate(updateMode, release?.latestTag, info?.version)
+  if (!release || plan === 'skip') return
+
+  if (plan === 'download') {
+    /*
+     * 自动下载：借 useClientUpdate 那条现成的链路 —— 进度、同版本去重、待安装记录都在
+     * 那一侧，它自己会在下完时 toast，这里不再多嘴。
+     */
+    useClientUpdate.setState({ check: release })
+    await useClientUpdate.getState().download()
+    return
+  }
+  pushToast(
+    '客户端有新版本',
+    'info',
+    `${formatVersion(release.latestTag)} 已发布，可在「设置 → 关于 → 版本与更新」查看`
+  )
+}
+
+/**
  * 主窗口根。
  *
  * ★ 组件与版式照抄 `songloft-ui-react`（原型的 1:1 移植）；数据层在逐步换真源：
@@ -370,6 +418,19 @@ export function App() {
       .restoreLastQueue()
       .catch(() => undefined)
   }, [authReady, settingsReady])
+
+  /*
+   * 启动时按「客户端更新方式」查一次更新（与旧版同一口径：只在登录后、设置就位时跑一次）。
+   * ★ 只在登录后：代理与版本比较都依赖服务端那侧，免登录时也没有可查的会话。
+   * ★ ref 防重入：设置与会话两条异步线谁后到都只跑一次，StrictMode 双挂载也安全。
+   * ★ 失败一律吞掉（见 checkUpdatesInBackground 的注释）—— 后台动作不冒错。
+   */
+  const updateCheckedRef = useRef(false)
+  useEffect(() => {
+    if (!settingsReady || authStatus !== 'authenticated' || updateCheckedRef.current) return
+    updateCheckedRef.current = true
+    void checkUpdatesInBackground().catch(() => undefined)
+  }, [settingsReady, authStatus])
 
   // 登录页是一个目的地（侧栏「连接服务器」/ 设置「切换账号」/ 退出登录都会走进来）：
   // status 压成 unauthenticated 且 guest 放下（见 useAuth.openLogin / logout）时整屏浮出，
