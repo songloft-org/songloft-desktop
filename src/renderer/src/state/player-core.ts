@@ -786,6 +786,14 @@ export const playerCore = create<PlayerState>((set, get) => {
       return
     }
 
+    /*
+     * ★ `await play()` 也是一次「让出」：这期间用户完全可能切歌 / 换源 / 清队列。
+     *   浏览器在 src 被换掉时通常会以 AbortError 拒绝这个 promise（上面那条分支就接住了），
+     *   但「resolved」并不能证明**此刻放的还是这一首** —— 少了这道闸，旧的那一次成功会照样
+     *   往下走 finishStart：往服务端多报一次播放、还可能把旧的音轨 / 歌词收尾写进新歌。
+     */
+    if (token !== loadToken) return
+
     // 这一首真的响了：记账 + 封面主色 + 歌词 + 音轨（见 finishStart）
     finishStart(song, ctx)
   }
