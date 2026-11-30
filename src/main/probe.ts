@@ -112,6 +112,13 @@ export interface CoverBytes {
  * 一次传输通常只有几 KB。
  */
 export async function fetchCoverBytes(url: string): Promise<CoverBytes | null> {
+  // 本地内嵌封面走 data URL：不需要再发请求，解出字节就行
+  const inline = /^data:(image\/[a-z0-9.+-]+);base64,(.*)$/i.exec(url)
+  if (inline) {
+    const bytes = Buffer.from(inline[2] ?? '', 'base64')
+    if (bytes.byteLength === 0 || bytes.byteLength > 2 * 1024 * 1024) return null
+    return { base64: bytes.toString('base64'), mime: inline[1] }
+  }
   if (!/^https?:\/\//i.test(url)) return null
   const withSize = /[?&]w=\d+/.test(url) ? url : `${url}${url.includes('?') ? '&' : '?'}w=96`
   try {

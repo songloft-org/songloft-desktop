@@ -136,6 +136,27 @@ export function localSongId(absolutePath: string): number {
   return -(fnv1a(absolutePath) % 0x7fffffff) - 1
 }
 
+/**
+ * 主进程从音频文件读出的元数据（只含本机来源：内嵌标签 + 同名附带文件）。
+ *
+ * ★ 字段一律可为 null：「没有」和「空串」是两回事，在线补全要靠它判断该不该补。
+ *   coverDataUrl 直接是 data:image/...;base64,...，渲染层的 CoverImg 能直接显示；
+ *   lyrics 是 LRC 文本，交给既有 parseLyrics 解析。
+ */
+export interface LocalMeta {
+  path: string
+  title: string | null
+  artist: string | null
+  album: string | null
+  albumArtist: string | null
+  year: number | null
+  genre: string | null
+  track: number | null
+  duration: number | null
+  coverDataUrl: string | null
+  lyrics: string | null
+}
+
 /** 最近播放的本地文件记录上限（与 recentSongIds 同口径） */
 export const RECENT_LOCAL_LIMIT = 200
 

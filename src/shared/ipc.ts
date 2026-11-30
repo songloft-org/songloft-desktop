@@ -67,6 +67,11 @@ export const IPC = {
    *   与 subtitleIsOpen 是同一条理由：能问就别指望推。
    */
   localFilesTakePending: 'localfile:take-pending',
+  /**
+   * 读一个本地音频文件的元数据（内嵌标签/封面/歌词 + 同名 .lrc/图片）。
+   * 只接受本次会话公告过的路径，且格式在音频白名单内；解析不到返回 null。
+   */
+  localFilesMetadata: 'localfile:metadata',
   /** 本机磁盘缓存（Chromium 的 HTTP 缓存）占用。服务端缓存那套走 HTTP 接口，这个是本机自己的 */
   localCacheStats: 'cache:stats',
   /** 清掉本机磁盘缓存，返回清理后的占用 */

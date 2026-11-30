@@ -20,6 +20,7 @@ import { create } from 'zustand'
 
 import { songFromLocalFile } from '@shared/local-file'
 import type { Song } from '@shared/types'
+import { mapLimit } from '@/lib/concurrency'
 import { isMiniWindow } from '@/lib/window-role'
 import { useAuth } from './useAuth'
 import { usePlayer } from './usePlayer'
@@ -36,6 +37,10 @@ export const LOCAL_CONTEXT = { type: '本地文件', key: 'local' }
 interface LocalFilesState {
   /** 这次会话里打开过的本地文件（按打开顺序，已去重） */
   songs: Song[]
+  /** 本地歌词（LRC 文本），按 Song.id 索引；内嵌/同名 .lrc 读回来后填这里 */
+  lyrics: Record<number, string>
+  /** 标题仍来自文件名（未拿到内嵌/在线标题）的那些歌，留给在线补全判定 */
+  fallbackTitles: ReadonlySet<number>
   /** 收下一批路径；返回其中**新收下的**那些（已经在列表里的不算） */
   add: (paths: readonly string[]) => Song[]
   /** 从列表里去掉（不影响已经排进播放队列的那一份） */
@@ -43,22 +48,79 @@ interface LocalFilesState {
   clear: () => void
 }
 
+/**
+ * 后台补齐本地元数据：先按文件名起播，读回来的标签只 patch 收件箱里那一份 Song。
+ * 播放条 / 大屏 / 队列 / 曲库本地档都读同一个对象，不需要各自接一遍。
+ */
+async function enrichLocalSongs(fresh: readonly Song[]): Promise<void> {
+  const withMeta = await mapLimit(fresh, 4, async (song) => ({
+    id: song.id,
+    meta: song.file_path
+      ? await window.songloft.localFiles.metadata(song.file_path).catch(() => null)
+      : null
+  }))
+  const state = useLocalFiles.getState()
+  const alive = new Set(state.songs.map((song) => song.id))
+  if (!withMeta.some((entry) => alive.has(entry.id))) return
+
+  const songs = [...state.songs]
+  const lyrics = { ...state.lyrics }
+  const fallbackTitles = new Set(state.fallbackTitles)
+  for (const { id, meta } of withMeta) {
+    if (!meta || !alive.has(id)) continue
+    const at = songs.findIndex((song) => song.id === id)
+    if (at < 0) continue
+    const song = songs[at]
+    const title = meta.title?.trim()
+    songs[at] = {
+      ...song,
+      title: title || song.title,
+      artist: meta.artist || meta.albumArtist || song.artist,
+      album: meta.album || song.album,
+      duration: meta.duration && meta.duration > 0 ? Math.round(meta.duration) : song.duration,
+      cover_url: meta.coverDataUrl || song.cover_url
+    }
+    if (title) fallbackTitles.delete(id)
+    if (meta.lyrics?.trim()) lyrics[id] = meta.lyrics
+  }
+  useLocalFiles.setState({ songs, lyrics, fallbackTitles })
+}
+
 export const useLocalFiles = create<LocalFilesState>((set, get) => ({
   songs: [],
+  lyrics: {},
+  fallbackTitles: new Set<number>(),
 
   add: (paths) => {
     const known = new Set(get().songs.map((song) => song.file_path))
     const fresh = paths.filter((path) => !known.has(path)).map(songFromLocalFile)
-    if (fresh.length > 0) set((state) => ({ songs: [...state.songs, ...fresh] }))
+    if (fresh.length > 0) {
+      set((state) => ({
+        songs: [...state.songs, ...fresh],
+        fallbackTitles: new Set([...state.fallbackTitles, ...fresh.map((song) => song.id)])
+      }))
+      void enrichLocalSongs(fresh)
+    }
     return fresh
   },
 
   remove: (paths) => {
     const drop = new Set(paths)
-    set((state) => ({ songs: state.songs.filter((song) => !drop.has(song.file_path ?? '')) }))
+    set((state) => {
+      const songs = state.songs.filter((song) => !drop.has(song.file_path ?? ''))
+      const alive = new Set(songs.map((song) => song.id))
+      const lyrics = Object.fromEntries(
+        Object.entries(state.lyrics).filter(([id]) => alive.has(Number(id)))
+      )
+      return {
+        songs,
+        lyrics,
+        fallbackTitles: new Set([...state.fallbackTitles].filter((id) => alive.has(id)))
+      }
+    })
   },
 
-  clear: () => set({ songs: [] })
+  clear: () => set({ songs: [], lyrics: {}, fallbackTitles: new Set<number>() })
 }))
 
 /** 列表里第 index 首开始播（曲库页「本地」那一半的行双击与「播放全部」都走它） */

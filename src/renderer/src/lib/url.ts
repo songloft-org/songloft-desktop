@@ -30,6 +30,8 @@ function trimTrailingSlash(url: string): string {
 export function buildResourceUrl(url: string | null | undefined, ctx: ResourceContext): string {
   if (!url) return ''
   if (/^https?:\/\//i.test(url)) return url
+  // 内嵌/同名封面是 data URL（主进程读出来就带 mime），原样给 <img> 即可
+  if (/^data:image\//i.test(url)) return url
   // 本地文件走我们自己的协议（见 shared/local-file）：它既不该被拼上服务器地址，
   // 也不该带 access_token —— 那份 token 是给后端认的，与读本机文件无关
   if (isLocalFileUrl(url)) return url
@@ -46,6 +48,8 @@ export function buildCoverUrl(
 ): string {
   const full = buildResourceUrl(coverUrl, ctx)
   if (!full || width == null || width <= 0) return full
+  // data URL 已经带着完整字节，拼 ?w= 只会把它变成无效地址
+  if (/^data:image\//i.test(full)) return full
   // 只对本机后端加：外链 CDN 的 URL 可能带签名，改 query 会失效
   const isBackendUrl =
     !/^https?:\/\//i.test(coverUrl ?? '') || full.startsWith(trimTrailingSlash(ctx.baseUrl))

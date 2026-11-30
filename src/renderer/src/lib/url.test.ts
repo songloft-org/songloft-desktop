@@ -101,6 +101,10 @@ describe('buildResourceUrl', () => {
     expect(buildResourceUrl(undefined, ctx)).toBe('')
     expect(buildResourceUrl('', ctx)).toBe('')
   })
+
+  it('本地内嵌封面的 data URL 原样返回', () => {
+    expect(buildResourceUrl('data:image/jpeg;base64,AQID', ctx)).toBe('data:image/jpeg;base64,AQID')
+  })
 })
 
 describe('buildCoverUrl', () => {
@@ -108,6 +112,10 @@ describe('buildCoverUrl', () => {
     expect(buildCoverUrl('/api/v1/songs/1/cover', ctx, 96)).toBe(
       `http://localhost:58091/api/v1/songs/1/cover?${TOKEN_QS}&w=96`
     )
+  })
+
+  it('data URL 不再拼 w 参数（拼了就不是图片了）', () => {
+    expect(buildCoverUrl('data:image/png;base64,AQID', ctx, 96)).toBe('data:image/png;base64,AQID')
   })
 
   it('不给宽度时不加 w 参数', () => {

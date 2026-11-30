@@ -45,11 +45,13 @@ Songloft 音乐播放器的 **Electron 桌面客户端**。
 一格还停在旧大版本上）。要查具体版本看 `package.json`；要判断「某个 API 能不能用」，以实际
 装的那一份（`pnpm why <pkg>`）为准。
 
-**运行期依赖只有五个**：`zustand`、`hls.js`、`@headlessui/react`、`clsx` 与 `tailwind-merge`
-—— 其余全在 `devDependencies`。后两个是 `lib/cn.ts`（唯一的类名合并出口）的底座，
-别在组件里另起一套字符串拼接。
+**运行期依赖只有六个**：`zustand`、`hls.js`、`@headlessui/react`、`clsx`、`tailwind-merge`
+与 `music-metadata` —— 其余全在 `devDependencies`。`clsx` / `tailwind-merge` 是 `lib/cn.ts`
+（唯一的类名合并出口）的底座，别在组件里另起一套字符串拼接。
 hls.js 只为「Chromium 桌面版不支持 `<audio>` 直接播 HLS」而存在（见 §5.3），
-且走**动态 import**：普通歌曲一个字节都不加载它。加新依赖前先问自己能不能不加。
+且走**动态 import**：普通歌曲一个字节都不加载它。
+`music-metadata` 只在主进程用（读本地音频的内嵌标签/封面/歌词，见 `main/local-metadata.ts`），
+渲染层一个字节都不加载它。加新依赖前先问自己能不能不加。
 
 > **2026-11-23：渲染层按 `~/Code/tmp/songloft-ui-react` 的设计稿整体重建过一遍。**
 > 旧渲染层（117 文件 / 38.2k 行）已移出仓库，备份在项目的 `.Trash-0/renderer-ui2-20261123/`

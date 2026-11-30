@@ -49,6 +49,7 @@ import {
   setLocalFilesNotifier,
   takePendingPaths
 } from './local-files'
+import { readLocalMetadata } from './local-metadata'
 import { installHlsRelayProtocol } from './hls-relay'
 import { registerMediaSchemes, installLocalFileProtocol } from './media-protocol'
 import { registerMediaKeys } from './media-keys'
@@ -845,6 +846,7 @@ function registerIpcHandlers(): void {
   // 本地文件：挑一批（对话框）+ 取走排着队的那批（推给我们的是「有新的」这条摇铃）
   handle(IPC.localFilesOpen, (event) => openLocalFilesDialog(senderWindow(event) ?? mainWindow))
   handle(IPC.localFilesTakePending, () => takePendingPaths())
+  handle(IPC.localFilesMetadata, (_event, filePath: string) => readLocalMetadata(filePath))
   handle(IPC.localCacheStats, () => readLocalCache())
   handle(IPC.localCacheClear, () => clearLocalCache())
   /*
