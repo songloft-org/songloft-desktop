@@ -59,7 +59,7 @@ jobs:
       # Electron 二进制 ~100MB，每轮重下会让 e2e 的一半时间花在下载上。
       # 键里带 lockfile 哈希：Electron 版本变了她自然换一份缓存。
       - name: 缓存 Electron 二进制
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: |
             ~/.cache/electron
