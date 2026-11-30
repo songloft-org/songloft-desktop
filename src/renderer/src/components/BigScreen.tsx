@@ -170,6 +170,14 @@ export function BigScreen({
   const flushVolume = usePlayer((s) => s.flushVolume)
   const muteIcon = muted || volume === 0 ? 'i-volume-x' : 'i-volume'
 
+  /*
+   * 状态行：与底栏同一条口径 —— 歌手 · 专辑那一行兼任状态行，`error` 优先于 `status`。
+   * 大屏是切歌失败时用户最可能停留的地方（点了下一首却没动静），这一行不报状态就等于没报。
+   */
+  const status = usePlayer((s) => s.status)
+  const error = usePlayer((s) => s.error)
+  const statusLine = error ?? status
+
   /* 真歌词（player-core 已按当前曲目加载）：歌词区参照旧 renderer FullPlayer ——
      列表撑满剩余高度自己滚、当前行 accent 放大；无词时一行弱灰占位（旧版是假数据）。
      ★ 歌词同时是「拖动 / 滚轮定位播放进度」的把手：预览期间只写 scrub（时间行、
@@ -870,8 +878,19 @@ export function BigScreen({
                     ) : null}
                   </div>
                   <div className="ba flex max-w-full min-w-0 items-center justify-center gap-2 text-ink-2 text-[clamp(12.5px,1.15vw,15px)]">
-                    <span className="truncate">
-                      {track.artist} · {track.album}
+                    {/* 有状态就先报状态（错误用危险色，信息行本身是 text-ink-2，
+                        所以颜色要挂在里层 span 上） */}
+                    <span className="truncate" title={statusLine ?? undefined}>
+                      {statusLine ? (
+                        <span
+                          className={error ? 'text-danger' : undefined}
+                          role={error ? 'alert' : 'status'}
+                        >
+                          {statusLine}
+                        </span>
+                      ) : (
+                        `${track.artist} · ${track.album}`
+                      )}
                     </span>
                     {/* 译 / 音开关并入元数据行；按钮在 swipe 区内，pointerdown 必须摘出来，
                       否则点开关会同时启动 big-main 的横向切歌手势 */}

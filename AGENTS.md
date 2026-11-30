@@ -797,9 +797,13 @@ useSettings 写裸数字 `62`，两边互相打架。）所以：裸数字只放
   正在切换第 2 个音源…」「缓冲中…」）与 `player.error`（结论性 —— 「无法播放：…」「连续 3 首
   歌曲无法播放，终止播放」），措辞统一在 `state/playback-policy.ts`（`loadingText` /
   `describeMediaError`）。
-  > ⚠️ **2026-11-30 核对：这两个字段目前没有任何组件消费。** 底栏（`PlayerBar`）与满窗播放
-  > （`BigScreen`）的歌手那一行都只渲染 `artist`，所以播放失败时界面上**没有任何提示**。
-  > 要补的位置就是那一行（`error ?? status ?? artist`），别再往播放路径里加 toast。
+  消费方只有两处，**都是「歌手」那一格**：底栏 `PlayerBar` 的 `.artist` 与满窗播放 `BigScreen`
+  的「歌手 · 专辑」元数据行，口径都是 `error ?? status ?? 歌手`；错误用 `text-danger`，
+  并挂 `role="alert"` / `role="status"` 让读屏能播报。
+  ★ 颜色要挂在**内层 span** 上：`.artist` 自己是靠父级选择器 `[&_.artist]:text-ink-3` 上色的，
+  同名工具类压不回去。
+  ★ 这条线曾经断过一阵（两个字段只写不读，失败时界面一声不响）—— 改播放路径时别再把状态
+  只写进 store。
 * **换什么**。客户端**换不了音源**：它只能决定「怎么读同一份音频」（换码率 / 关音量归一化都是
   这一路），而坏的是那个源。找别的源是后端的活（`SourceOrchestrator`：主源 → 插件内自搜 →
   跨插件 fan-out；解析失败还会起后台 `AsyncReassign` 联网换源并回写 `source_data`）。

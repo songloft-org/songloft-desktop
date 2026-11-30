@@ -80,6 +80,17 @@ export function PlayerBar({
   const flushVolume = usePlayer((s) => s.flushVolume)
 
   /*
+   * 状态行：歌手那一行兼任状态行。播放核心把进度写进 `status`（「正在获取音源…」
+   * 「播放失败，正在切换第 2 个音源…」「缓冲中…」）、把结论写进 `error`（「无法播放：…」
+   * 「连续 3 首歌曲无法播放，终止播放」），错误优先。
+   * ★ 这两个字段曾经**没有任何消费方**：失败时界面一声不响，用户只看到「点了没反应」。
+   *   所以别再把状态只写进 store —— 要么接到这两处，要么就别写。
+   */
+  const status = usePlayer((s) => s.status)
+  const error = usePlayer((s) => s.error)
+  const statusLine = error ?? status
+
+  /*
    * 投送（DLNA）：那颗投送钮无论投送与否都只是打开选择框（切换/取消出口全在框里点，
    * 见 DlnaDialog）。投送期间「音量」这个概念的所指已换成设备音量（state/dlna 的
    * applyStatus 把它写进 player.volume，滑条不必分流），但「静音」要分流 ——
@@ -161,7 +172,21 @@ export function PlayerBar({
           {expandable ? <Tooltip content="点击进入大屏">{thumb}</Tooltip> : thumb}
           <div className="meta [&_.artist]:text-ink-3 [&_.artist]:text-ui [&_.artist]:overflow-hidden [&_.artist]:text-ellipsis [&_.artist]:whitespace-nowrap [&_.song]:text-ink [&_.song]:text-body [&_.song]:font-semibold [&_.song]:overflow-hidden [&_.song]:text-ellipsis [&_.song]:whitespace-nowrap min-w-0">
             <div className="song">{track.title}</div>
-            <div className="artist">{track.artist}</div>
+            {/* 有状态就先报状态（错误用危险色）。外层 `.artist` 的 `text-ink-3` 是父级
+                选择器给的，内层 span 自己的颜色才压得住 —— 别把 text-danger 直接写在
+                `.artist` 上，会被 `[&_.artist]:text-ink-3` 盖回去。 */}
+            <div className="artist" title={statusLine ?? undefined}>
+              {statusLine ? (
+                <span
+                  className={error ? 'text-danger' : undefined}
+                  role={error ? 'alert' : 'status'}
+                >
+                  {statusLine}
+                </span>
+              ) : (
+                track.artist
+              )}
+            </div>
           </div>
           <Tooltip content="喜欢">
             <button
