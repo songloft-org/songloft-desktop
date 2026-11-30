@@ -492,6 +492,41 @@ function collapseWindow(window: BrowserWindow): void {
 }
 
 /**
+ * 托盘图标单击的双击窗口期（ms）：第二击落在这段内就按双击算。
+ * GNOME 默认双击间隔 400ms（org.gnome.desktop.peripherals.mouse double-click），取同一档；
+ * 代价是单击翻转显隐延迟这一瞬 —— 托盘菜单里那一项不受影响，仍即时翻转。
+ */
+const TRAY_DOUBLE_CLICK_MS = 400
+/** 挂起中的「单击翻转」计时器（null = 没有挂起）；双击的第二击会取消它 */
+let trayClickTimer: ReturnType<typeof setTimeout> | null = null
+
+/**
+ * 托盘图标那颗的点击：区分单击（翻转显隐）与双击（只激活）。
+ *
+ * ★ 双击不能交给两次翻转：窗口可见时双击 = 收起→还原（Wayland 下是 minimize→restore），
+ *   窗口在两次击键之间闪一下最小化。所以第一击**不立即翻转**，挂起 400ms 再执行；
+ *   第二击取消挂起、改为「激活」—— 还最小化着就先还原，然后 show + focus 置前，
+ *   不做任何显隐翻转。净效果：双击永远把窗口好好亮在面前，绝不收起。
+ */
+function onTrayIconActivate(): void {
+  if (!mainWindow || mainWindow.isDestroyed()) return
+  if (trayClickTimer) {
+    clearTimeout(trayClickTimer)
+    trayClickTimer = null
+    if (mainWindow.isMinimized()) mainWindow.restore()
+    mainWindow.show()
+    mainWindow.focus()
+    // 从最小化 / 隐藏里叫回来后菜单那一项的文案要跟着变（同 toggleWindowVisibility）
+    refreshTray()
+    return
+  }
+  trayClickTimer = setTimeout(() => {
+    trayClickTimer = null
+    toggleWindowVisibility()
+  }, TRAY_DOUBLE_CLICK_MS)
+}
+
+/**
  * 托盘那颗图标 / 托盘菜单里那一项：把主窗口收起来或叫回来。
  *
  * 双击文件起的那一趟也有主窗口（只是首帧是迷你形态），托盘行为与普通启动一致。
@@ -524,16 +559,16 @@ function attachWindowHandlers(window: BrowserWindow): void {
     mainWindow = null
   })
 
-  // 关闭即最小化到托盘（默认关）：拦下 close，改成收起（hide / Wayland 下 minimize，见 collapseWindow）
+  // 关闭即最小化到托盘（默认关）：拦下 close，改成收起（hide / Wayland 下 minimize，见 collapseWindow）。
+  // ★ closeToTray 关闭（或托盘画不出来）时放行 close，但要**主动 app.quit()**：歌词窗还开着的话
+  //   window-all-closed 不会触发（它数的是「所有窗口」），应用就会剩一个只有歌词窗的幽灵进程。
+  //   macOS 照惯例关窗不退出（点坞图标走 activate 重建窗口）。
   window.on('close', (event) => {
     if (isQuitting) return
-    if (!store.getSettings().closeToTray) return
-    /*
-     * ★ 托盘图标画不出来的环境（GNOME 缺 AppIndicator 扩展，见 tray.ts 的探测），
-     *   藏起来就是一个找不到的幽灵进程 —— 用户从界面再也够不到退出键。这种环境下
-     *   放行关闭，走 window-all-closed → 退出；closeToTray 只在图标真的存在时生效。
-     */
-    if (!isTraySupported()) return
+    if (!store.getSettings().closeToTray || !isTraySupported()) {
+      if (process.platform !== 'darwin') app.quit()
+      return
+    }
     event.preventDefault()
     collapseWindow(window)
   })
@@ -886,8 +921,9 @@ function registerIpcHandlers(): void {
 // ───────────────────────────── 托盘依赖（提前声明）─────────────────────────────
 const trayDeps: TrayDeps = {
   onCommand: (command: MediaCommand) => broadcastMediaCommand(command),
-  // 双击文件起的那一趟也有主窗口，托盘行为与普通启动完全一致
-  onActivate: () => toggleWindowVisibility(),
+  // 双击文件起的那一趟也有主窗口，托盘行为与普通启动完全一致；
+  // 图标点击走单击/双击区分（见 onTrayIconActivate），菜单那一项仍即时翻转
+  onActivate: () => onTrayIconActivate(),
   windowItem: () => ({
     label: mainWindow?.isVisible() ? '隐藏主窗口' : '显示主窗口',
     click: () => toggleWindowVisibility()
