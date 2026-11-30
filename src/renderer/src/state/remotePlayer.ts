@@ -35,6 +35,16 @@ function send(command: MiniCommand): void {
 }
 
 /**
+ * 收藏当前曲目。
+ *
+ * ★ 它**不在** `PlayerState` 上（收藏表是 usePlaylists 的事，迷你窗只拿到一个布尔镜像），
+ *   所以单独导出成一个动作，供迷你条那颗心调用 —— 由主窗口当场决定「收藏的是哪一首」。
+ */
+export function toggleFavoriteRemote(): void {
+  send({ kind: 'toggle-favorite' })
+}
+
+/**
  * 迷你窗里没有入口去触发的动作。
  *
  * 它们留在 store 上只为满足 PlayerState 的形状（复用那两个组件时，类型必须是完整的一份）。

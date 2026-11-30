@@ -901,6 +901,16 @@ Linux 的文件关联把路径追加在 argv 里）、macOS 的 `open-file` 事�
 | `shared/window-role.ts` | 迷你窗的两种身份由 **URL hash** 定：`#mini`（跟随者）、`#mini-host`（宿主）。渲染层按它分流 |
 | `renderer/state/usePlayer.ts` | 分流器：宿主（主窗口 / 迷你宿主窗）拿到 `player-core`，跟随者拿到 `remotePlayer` |
 | `renderer/state/local-session.ts` | 宿主那一窗的启动编排：`primeAudio` + 系统媒体控件 + 托盘与媒体键的命令 + **取件即播** |
+| `renderer/MiniApp.tsx` | 迷你窗的挂载点：读设置 → 按身份装 `installLocalSession()`（宿主）或 `installMiniBridge()`（跟随者）→ `mini.ready()` |
+| `renderer/App.tsx` 的 `installMiniHost()` | 主窗口那一侧：把播放快照推给迷你窗、把它的遥控命令落回真播放器（漏装 = 迷你窗冻在上一帧） |
+
+* **`MiniApp` 里那三件事的顺序不能换**：先 `useSettings.load()`（`primeAudio` 与随后那次起播都要吃
+  设置里的音量 / 播放模式），再按 `isPlayerHost` 装宿主或镜像，最后 `mini.ready()` ——
+  ready 是「界面就绪」的信号，主进程据此显示窗口并请主窗口推第一份快照。装反身份的表现是
+  「条上什么都没有、按了也没反应」：跟随者装了宿主编排会去抢本地文件，宿主装了镜像则永远等不到快照。
+* 独立迷你窗的条与主窗口缩成迷你形态时**共用 `components/MiniForm.tsx`**：`standalone` 只做一件事 ——
+  藏掉投送与歌词窗两颗钮（那两条路在独立窗里不存在：它不持有会话，DLNA 拿不到设备；歌词窗的推流
+  在主窗口那侧）。它自己的面板只有队列（`useMiniView.panel === 'queue'`），歌词面板尚未做。
 
 * **这一趟刻意不抢单实例锁**（`const gotTheLock = launchFiles.length > 0 || app.requestSingleInstanceLock()`）：
   双击第二个文件要的是**另起一个迷你播放器**，而不是把文件塞给在跑的那个主界面 —— 于是

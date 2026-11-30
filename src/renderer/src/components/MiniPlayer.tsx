@@ -112,7 +112,9 @@ export function MiniBar({
   muteOn,
   onToggleMute,
   castOn,
-  onCast
+  onCast,
+  showCast = true,
+  showSubtitle = true
 }: {
   initialPlaying: boolean
   queueOn: boolean
@@ -179,6 +181,14 @@ export function MiniBar({
   /** DLNA 投送：开着时高亮（点击始终只是打开选择框） */
   castOn?: boolean
   onCast?: () => void
+  /**
+   * 投送 / 歌词窗两颗钮显不显示。
+   *
+   * 独立迷你窗里这两条路都不存在（它不持有会话，DLNA 拿不到设备；歌词窗的推流在主窗口那侧），
+   * 传 false 把它们整个摘掉 —— 留一颗点了没反应的按钮比没有它更糟。
+   */
+  showCast?: boolean
+  showSubtitle?: boolean
 }) {
   const [localModeIdx, setLocalModeIdx] = useState(1)
   const [localPlaying, setLocalPlaying] = useState(initialPlaying)
@@ -215,7 +225,15 @@ export function MiniBar({
     if (rect.width <= 0) return 0
     return Math.max(0, Math.min(1, (clientX - rect.left) / rect.width))
   }
-  const ratio = canScrub ? (scrubRatio ?? Math.max(0, Math.min(1, position / duration))) : 0.44
+  /*
+   * 进度填充：可拖时用真实比例；**给了时长但为 0**（还没取到元数据 / 直播流无时长）画空条，
+   * 不要落回 0.44 —— 那是原型演示的静态填充，真窗口里看着就像「放到一半」。
+   */
+  const ratio = canScrub
+    ? (scrubRatio ?? Math.max(0, Math.min(1, position / duration)))
+    : duration !== undefined
+      ? 0
+      : 0.44
 
   return (
     /*
@@ -333,9 +351,11 @@ export function MiniBar({
         <button className={M_BTN_MODE} onClick={cycleMode}>
           <Icon name={MODES[modeIdx].icon} />
         </button>
-        <button className={`${M_BTN_CAST}${castOn ? ' on' : ''}`} onClick={() => onCast?.()}>
-          <Icon name="i-cast" />
-        </button>
+        {showCast ? (
+          <button className={`${M_BTN_CAST}${castOn ? ' on' : ''}`} onClick={() => onCast?.()}>
+            <Icon name="i-cast" />
+          </button>
+        ) : null}
         <button className={M_BTN} onClick={() => onPrev?.()}>
           <Icon name="i-prev" />
         </button>
@@ -346,12 +366,14 @@ export function MiniBar({
           <Icon name="i-next" />
         </button>
         <div className="m-sep bg-line flex-none h-[13px] w-[1px]"></div>
-        <button
-          className={`m-btn${(subtitleOn ?? true) ? ' on' : ''} ${MBTN_CORE}`}
-          onClick={() => onSubtitle?.()}
-        >
-          <Icon name="i-cc" />
-        </button>
+        {showSubtitle ? (
+          <button
+            className={`m-btn${(subtitleOn ?? true) ? ' on' : ''} ${MBTN_CORE}`}
+            onClick={() => onSubtitle?.()}
+          >
+            <Icon name="i-cc" />
+          </button>
+        ) : null}
         <button className={`m-btn${queueOn ? ' on' : ''} ${MBTN_CORE}`} onClick={() => onQueue?.()}>
           <Icon name="i-queue" />
         </button>
