@@ -1,0 +1,306 @@
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import type { StoreApi, UseBoundStore } from 'zustand'
+
+import { reportPlayed } from '@/api/endpoints'
+import type { Song } from '@shared/types'
+
+import type { PlayerState } from './player-core'
+import { installMediaStubs, type MediaElementStub } from './test-media-stub'
+
+/*
+ * ══════════════════════════════════════════════════════════════════════════════
+ * player-core 的**媒体元素接线**：换源时 src 挂没挂上、事件怎么改变状态、
+ * 失败之后的重试链有没有真的落到 audio 上。
+ *
+ * ★ 为什么这组用例要自己垫 DOM：player-core 在**模块求值那一刻**就把 `<video>` 建出来了，
+ *   而仓库的 vitest 是 node 环境、没有 jsdom。垫片见 test-media-stub.ts。
+ * ★ 依赖的 store 全部打桩（useSettings / useAuth / endpoints / accent）：这条用例要验的是
+ *   「接线」，不是设置读写或网络 —— 真模块会把 DOM 与 IPC 一并拖进来。
+ * ══════════════════════════════════════════════════════════════════════════════
+ */
+
+const { fakeClient, settingsStub, trayUpdate } = vi.hoisted(() => ({
+  trayUpdate: vi.fn(async (_snapshot: unknown): Promise<void> => undefined),
+  settingsStub: {
+    volume: 0.8,
+    playMode: 'loop' as const,
+    quality: 'original' as const,
+    volumeNormalize: false,
+    accentFromCover: false,
+    recentSongIds: [] as number[]
+  },
+  fakeClient: { request: async () => ({ tracks: [] }) }
+}))
+
+vi.mock('./useSettings', () => ({
+  useSettings: {
+    getState: () => ({
+      settings: settingsStub,
+      patch: async () => settingsStub,
+      setCoverAccent: () => undefined
+    })
+  }
+}))
+
+vi.mock('./useAuth', () => ({
+  useAuth: { getState: () => ({ client: fakeClient, status: 'authenticated' }) },
+  resourceContext: () => ({ baseUrl: 'http://srv', accessToken: 'tk' })
+}))
+
+vi.mock('@/api/endpoints', () => ({
+  getSong: vi.fn(async () => null),
+  getLyric: vi.fn(async () => ({})),
+  reportPlayed: vi.fn(async () => undefined),
+  prefetchSong: vi.fn(async () => undefined)
+}))
+
+vi.mock('@/lib/accent', () => ({ fetchCoverAccentFor: vi.fn(async () => null) }))
+
+/** 队列里第 n 首放 `/songs/n/play`（后端相对路径，播放地址由 buildSongUrl 拼） */
+function song(id: number, extra: Partial<Song> = {}): Song {
+  return {
+    id,
+    type: 'remote',
+    title: `歌${id}`,
+    artist: null,
+    album: null,
+    year: 0,
+    genre: null,
+    language: null,
+    style: null,
+    duration: 200,
+    file_path: null,
+    url: `/api/v1/songs/${id}/play`,
+    cover_url: null,
+    lyric_url: null,
+    lyric_remote_url: null,
+    file_size: 0,
+    format: 'mp3',
+    bit_rate: 0,
+    sample_rate: 0,
+    source_url: null,
+    source_cover_url: null,
+    is_live: false,
+    is_video: false,
+    added_at: '',
+    updated_at: '',
+    ...extra
+  }
+}
+
+let playerCore: UseBoundStore<StoreApi<PlayerState>>
+let media: MediaElementStub
+
+/** 把挂起的微任务与零延时定时器跑完（换源、step 里的 await 都靠它落位） */
+const flush = async (): Promise<void> => {
+  await vi.advanceTimersByTimeAsync(0)
+}
+
+beforeAll(async () => {
+  const stubs = installMediaStubs(trayUpdate)
+  media = stubs.media
+  // 全局垫片必须在 import 之前装好（见 test-media-stub.ts 的说明）
+  const mod = await import('./player-core')
+  playerCore = mod.playerCore
+  mod.primeAudio()
+})
+
+beforeEach(() => {
+  vi.useFakeTimers()
+  vi.clearAllMocks()
+  media.reset()
+  // 模块级记账（attempt / consecutiveFailures / pendingSwitch）由 clearQueue 一并复位
+  playerCore.getState().clearQueue()
+  playerCore.setState({ error: null, status: null, playing: false, buffering: false })
+})
+
+afterEach(() => {
+  vi.useRealTimers()
+})
+
+describe('起播：地址与状态落到媒体元素上', () => {
+  it('把后端播放地址（带 token）挂到 audio，并摆出「正在获取音源」', async () => {
+    await playerCore.getState().playSongs([song(1), song(2)], 0, null)
+
+    expect(media.src).toBe('http://srv/api/v1/songs/1/play?access_token=tk')
+    expect(media.volume).toBe(0.8)
+    expect(playerCore.getState().currentSong()?.id).toBe(1)
+    expect(playerCore.getState().status).toBe('正在获取音源…')
+    expect(playerCore.getState().buffering).toBe(true)
+  })
+
+  it('playing 事件把提示与加载态收掉，才算真的在放', async () => {
+    await playerCore.getState().playSongs([song(1)], 0, null)
+    media.emit('playing')
+
+    expect(playerCore.getState().playing).toBe(true)
+    expect(playerCore.getState().buffering).toBe(false)
+    expect(playerCore.getState().status).toBeNull()
+  })
+
+  it('换歌重新挂 src（不是复用同一个地址）', async () => {
+    await playerCore.getState().playSongs([song(1), song(2)], 0, null)
+    media.emit('playing')
+
+    await playerCore.getState().jumpTo(1)
+
+    expect(media.src).toBe('http://srv/api/v1/songs/2/play?access_token=tk')
+    expect(playerCore.getState().currentSong()?.id).toBe(2)
+  })
+})
+
+describe('媒体事件的归属判定', () => {
+  it('旧地址迟到的 error 不算到新歌头上', async () => {
+    await playerCore.getState().playSongs([song(1), song(2)], 0, null)
+    media.emit('playing')
+    const staleSrc = media.src
+
+    await playerCore.getState().jumpTo(1) // 已经换成第 2 首
+    // 模拟「旧地址的事件这时才到」：src 被人为改回去再报错
+    media.src = staleSrc
+    media.error = { code: 4 }
+    media.emit('error')
+
+    expect(playerCore.getState().status).toBe('正在获取音源…')
+    expect(playerCore.getState().error).toBeNull()
+  })
+
+  it('code 1（我们自己中止的）不算失败', async () => {
+    await playerCore.getState().playSongs([song(1)], 0, null)
+    media.error = { code: 1 }
+    media.emit('error')
+
+    expect(playerCore.getState().status).toBe('正在获取音源…')
+    expect(playerCore.getState().error).toBeNull()
+  })
+
+  it('当前地址上的真错误 → 进入换源，并把状态摆在播放条上', async () => {
+    await playerCore.getState().playSongs([song(1)], 0, null)
+    media.error = { code: 4 }
+    media.emit('error')
+
+    expect(playerCore.getState().status).toBe('播放失败，正在切换第 2 个音源…')
+    expect(playerCore.getState().buffering).toBe(true)
+    expect(playerCore.getState().error).toBeNull()
+  })
+})
+
+describe('换源链真的落到 audio 上', () => {
+  it('退避结束后重新要地址（retry=1，绕开浏览器缓存复用）', async () => {
+    await playerCore.getState().playSongs([song(1)], 0, null)
+    media.error = { code: 4 }
+    media.emit('error')
+
+    // 第一次换源的退避是 2s（见 playback-policy）
+    await vi.advanceTimersByTimeAsync(1_999)
+    expect(media.src).toBe('http://srv/api/v1/songs/1/play?access_token=tk')
+
+    await vi.advanceTimersByTimeAsync(1)
+    expect(media.src).toBe('http://srv/api/v1/songs/1/play?access_token=tk&retry=1')
+  })
+
+  it('换源退避期间浏览器补的 pause 不把「正在切换」收掉', async () => {
+    await playerCore.getState().playSongs([song(1)], 0, null)
+    media.emit('playing')
+    media.error = { code: 4 }
+    media.emit('error')
+
+    // hls.js 的 destroy / 换 src 都会补一个 pause
+    media.paused = true
+    media.emit('pause')
+
+    expect(playerCore.getState().status).toBe('播放失败，正在切换第 2 个音源…')
+    expect(playerCore.getState().buffering).toBe(true)
+    expect(playerCore.getState().playing).toBe(false)
+  })
+
+  it('play() 被拒（真失败）也走同一条换源链', async () => {
+    media.playImpl = () => Promise.reject(new Error('NotSupportedError: no source'))
+    await playerCore.getState().playSongs([song(1)], 0, null)
+
+    expect(playerCore.getState().status).toBe('播放失败，正在切换第 2 个音源…')
+  })
+
+  it('play() 被 NotAllowed 拒绝：不换源，给出可操作的提示', async () => {
+    media.playImpl = () => Promise.reject(new Error('NotAllowedError: play() failed'))
+    await playerCore.getState().playSongs([song(1)], 0, null)
+
+    expect(playerCore.getState().error).toBe('浏览器阻止了自动播放，请点一下播放按钮')
+    expect(playerCore.getState().status).toBeNull()
+  })
+})
+
+describe('切歌竞态', () => {
+  it('旧的那次 play() 迟到成功时，不再记账、也不覆盖新歌', async () => {
+    // 用对象装 resolve：TS 对「在回调里赋值的 let」会误窄化成 null
+    const gate: { resolve?: () => void } = {}
+    media.playImpl = () =>
+      new Promise<void>((resolve) => {
+        gate.resolve = resolve
+      })
+    const first = playerCore.getState().playSongs([song(1)], 0, null)
+    await flush()
+
+    // 用户没等它出声就点了另一首
+    media.playImpl = () => Promise.resolve()
+    await playerCore.getState().playSongs([song(2)], 0, null)
+    const currentSrc = media.src
+
+    gate.resolve?.()
+    await first
+    await flush()
+
+    expect(media.src).toBe(currentSrc)
+    expect(playerCore.getState().currentSong()?.id).toBe(2)
+    // 旧的那一次不该被当成一次真正播过的收听（只在第 2 首上记一次账）
+    const playedIds = vi.mocked(reportPlayed).mock.calls.map((call) => call[1])
+    expect(playedIds).toEqual([2])
+  })
+})
+
+describe('播放结束 / 暂停 / 清空队列', () => {
+  it('ended 推进到下一首并重新挂 src', async () => {
+    await playerCore.getState().playSongs([song(1), song(2)], 0, null)
+    media.emit('playing')
+
+    media.emit('ended')
+    await flush()
+
+    expect(playerCore.getState().currentSong()?.id).toBe(2)
+    expect(media.src).toBe('http://srv/api/v1/songs/2/play?access_token=tk')
+  })
+
+  it('pause 事件收掉加载态，并把「没在放」同步给托盘', async () => {
+    await playerCore.getState().playSongs([song(1)], 0, null)
+    media.emit('playing')
+
+    media.paused = true
+    media.emit('pause')
+
+    expect(playerCore.getState().playing).toBe(false)
+    expect(playerCore.getState().buffering).toBe(false)
+    expect(playerCore.getState().status).toBeNull()
+    expect(trayUpdate).toHaveBeenCalled()
+  })
+
+  it('清空队列把源摘掉、状态归零', async () => {
+    await playerCore.getState().playSongs([song(1)], 0, null)
+    media.emit('playing')
+
+    playerCore.getState().clearQueue()
+
+    expect(media.src).toBe('')
+    expect(playerCore.getState().cursor).toBe(-1)
+    expect(playerCore.getState().playing).toBe(false)
+    expect(playerCore.getState().currentSong()).toBeNull()
+  })
+
+  it('音量钳在 0–1 并落到元素上', async () => {
+    playerCore.getState().setVolume(2)
+    expect(media.volume).toBe(1)
+
+    playerCore.getState().setVolume(-1)
+    expect(media.volume).toBe(0)
+    expect(playerCore.getState().volume).toBe(0)
+  })
+})
