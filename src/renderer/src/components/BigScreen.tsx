@@ -1047,6 +1047,7 @@ export function BigScreen({
                 dur: t.duration,
                 cur: i === curIdx,
                 cv: t.coverUrl ?? null,
+                cg: t.cover,
                 artist: t.artist
               }))}
               onRowClick={(i) => {

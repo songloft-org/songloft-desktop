@@ -545,6 +545,7 @@ export function App() {
     dur: track.duration.replace(/^0/, ''),
     cur: index === curIdx,
     cv: track.coverUrl ?? null,
+    cg: track.cover,
     artist: track.artist
   }))
 

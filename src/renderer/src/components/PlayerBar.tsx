@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { CoverArt, Icon, RadioCover } from './ui/Icon'
+import { Icon, RadioCover } from './ui/Icon'
 import { CoverImg } from './ui/CoverImg'
 import { PlayerProgress } from './PlayerProgress'
 import { QueuePanel } from './QueuePanel'
@@ -138,18 +138,16 @@ export function PlayerBar({
   const expandable = Boolean(track.coverUrl) && !track.radio
   const thumb = (
     <div
-      className={`thumb relative flex-none h-8.5 w-8.5 overflow-hidden rounded-ctl${expandable ? ' cursor-pointer' : ''}`}
+      className={`thumb ${track.cover} relative flex-none h-8.5 w-8.5 overflow-hidden rounded-ctl${expandable ? ' cursor-pointer' : ''}`}
       onClick={expandable ? onGotoBig : undefined}
     >
       {track.radio ? (
         // 电台播放态：缺省台标，与电台列表同一套渐变 + 图标（cover 就是 gradOf(台名)）
         <RadioCover grad={track.cover} className="absolute inset-0" />
       ) : (
-        <>
-          <CoverArt />
-          {/* 服务端封面（coverUrl 是原始路径，CoverImg 统一拼 access_token）；失败回退品牌占位 */}
-          <CoverImg raw={track.coverUrl} width={96} />
-        </>
+        // 服务端封面（coverUrl 是原始路径，CoverImg 统一拼 access_token）盖在渐变上；
+        // 缺图 / 加载失败露 gradOf(歌名) 的品牌渐变 —— 与曲库列表行同一套默认封面
+        <CoverImg raw={track.coverUrl} width={96} />
       )}
       {expandable ? (
         <span className="thumb-veil" aria-hidden="true">
@@ -306,6 +304,7 @@ export function PlayerBar({
               dur: t.duration,
               cur: i === curIdx,
               cv: t.coverUrl ?? null,
+              cg: t.cover,
               artist: t.artist
             }))}
             onRowClick={onPlayIdx}

@@ -1,18 +1,19 @@
 import { useLayoutEffect, useRef } from 'react'
 
-import { CoverArt } from './ui/Icon'
 import { CoverImg } from './ui/CoverImg'
 import { Icon } from './ui/Icon'
 import { Tooltip } from './ui/Tooltip'
 
 /** 队列浮层行数据：idx 缺省由调用方决定（迷你队列原稿当前曲 idx 为空）；
- *  cv 是封面的原始路径（CoverImg 统一拼 access_token），缺了就露品牌占位 */
+ *  cv 是封面的原始路径（CoverImg 统一拼 access_token）；cg 是缺省封面渐变档
+ *  （gradOf(歌名)，与曲库列表同一把键）—— 与列表同一口径，缺了才露不出色 */
 export type QueueRow = {
   idx?: string
   tt: string
   dur: string
   cur?: boolean
   cv?: string | null
+  cg?: 'g1' | 'g2' | 'g3' | 'g4'
   artist?: string
 }
 
@@ -109,9 +110,9 @@ export function QueuePanel({
             ) : (
               <span className="idx">{row.idx ?? ''}</span>
             )}
-            {/* 封面：有真图用 CoverImg（拼 token），失败/缺图露品牌占位 */}
-            <span className="cv">
-              <CoverArt />
+            {/* 封面：有真图用 CoverImg（拼 token）盖在渐变上；缺图/加载失败露
+                gradOf(歌名) 的品牌渐变 —— 与曲库列表行同一套默认封面 */}
+            <span className={`cv${row.cg ? ` ${row.cg}` : ''}`}>
               <CoverImg raw={row.cv} width={64} />
             </span>
             <span className="tt-col">
