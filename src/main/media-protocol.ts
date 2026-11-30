@@ -6,7 +6,7 @@
  *   开发态静默哑掉）。自定义协议两种运行方式下都成立，且响应头由我们自己给。
  *
  * 这里只做三件事：把协议注册成特权协议、把地址还原成路径、按 Range 读文件。
- * **不放行任何写入**，也**不碰地址白名单之外的东西** —— 能读到的就是请求里那一个路径。
+ * **不放行任何写入**，也**只读用户交给过我们的音频文件**（见下面 canRead 的说明）。
  */
 
 import { createReadStream } from 'node:fs'
@@ -19,9 +19,12 @@ import { HLS_RELAY_SCHEME } from '@shared/hls-relay'
 import {
   LOCAL_FILE_SCHEME,
   audioMimeFor,
+  isAudioFile,
   parseByteRange,
   pathFromLocalFileUrl
 } from '@shared/local-file'
+
+import { isAnnouncedLocalFile } from './local-files'
 
 /**
  * 把本应用的两条自定义协议登记为特权协议。
@@ -71,6 +74,22 @@ export function installLocalFileProtocol(): void {
   protocol.handle(LOCAL_FILE_SCHEME, async (request) => {
     const path = pathFromLocalFileUrl(request.url)
     if (!path) return new Response('bad request', { status: 400 })
+
+    /*
+     * ★ 只认「用户交给过我们、且确实是音频」的路径。
+     *
+     *   这条协议被声明成 `supportFetchAPI` 的特权协议，渲染层里任何一段脚本都能 fetch 它 ——
+     *   没有这道闸，它就是一个「读任意本地文件」的通道（地址是路径的可预测编码：
+     *   `songloft-media://local/<encodeURIComponent(path)>`）。而本应用写进这个地址的，
+     *   永远只有 `shared/local-file.ts` 的 `localFileUrl()` 产出的那几个音频。
+     *
+     *   两道判据各挡一类：扩展名挡掉 `~/.ssh/id_rsa` 这类根本不是音频的路径；白名单挡掉
+     *   「文件名伪装成 .flac 的别的文件」—— 那必须先是用户自己在对话框 / 命令行里指过的。
+     *   本地文件会话（双击音频启动）也走同一条公告路径，不会因此放不出来。
+     */
+    if (!isAudioFile(path) || !isAnnouncedLocalFile(path)) {
+      return new Response('forbidden', { status: 403 })
+    }
 
     let size: number
     try {

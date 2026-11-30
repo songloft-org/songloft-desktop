@@ -26,6 +26,28 @@ import { AUDIO_EXTENSIONS, pickAudioPaths } from '@shared/local-file'
 let pending: string[] = []
 
 /**
+ * 「这次会话里用户真的交给过我们的文件」—— 给 `songloft-media://` 的读取口当白名单。
+ *
+ * ★ 为什么需要它：那条协议声明了 `supportFetchAPI`（hls.js 与封面取色要用），渲染层里任何
+ *   一段脚本都能直接 `fetch` 它。没有白名单的话，它就是一个「读任意本地文件」的通道；
+ *   而本应用真正要读的音频只有两个来源 —— 用户自己在对话框里挑的、以及启动参数 / macOS
+ *   open-file 递进来的，两者都从这里过一道。
+ * ★ 只增不删：删掉一条，队列里还挂着的那首歌下次播放就会 404。而打开过的路径本来就有上限
+ *   （每批最多 MAX_PENDING 条、列表还会去重），不值得为它做回收。
+ */
+const announced = new Set<string>()
+
+/** 记下「用户交给我们打开过的文件」（三个入口都走这里，见文件头的说明） */
+export function rememberLocalFiles(paths: readonly string[]): void {
+  for (const path of paths) announced.add(path)
+}
+
+/** 这个路径是不是本次会话里用户真的交给过我们的（见 announced 的说明） */
+export function isAnnouncedLocalFile(path: string): boolean {
+  return announced.has(path)
+}
+
+/**
  * 最多排多久。
  *
  * ★ 有上限是因为「一次拖进来几百个文件」是可能的，而队列本身是「刚打开过什么」的语义
@@ -82,6 +104,8 @@ export function pathsFromArgv(argv: readonly string[], cwd = process.cwd()): str
 /** 排进队里（已经在排队或被取走过的，不重复排 —— 同一首歌连着双击两次只该出现一次） */
 export function queuePaths(paths: readonly string[]): void {
   if (paths.length === 0) return
+  // 排队 = 用户把文件交给了我们：读文件的白名单在这里登记（与「取走即清空」无关）
+  rememberLocalFiles(paths)
   pending = dedupe([...pending, ...paths]).slice(0, MAX_PENDING)
 }
 
@@ -119,5 +143,9 @@ export async function openLocalFilesDialog(window: BrowserWindow | null): Promis
   const result = window
     ? await dialog.showOpenDialog(window, options)
     : await dialog.showOpenDialog(options)
-  return result.canceled ? [] : dedupe(result.filePaths)
+  if (result.canceled) return []
+  const picked = dedupe(result.filePaths)
+  // 这条入口不经过 queuePaths（结果直接回给渲染层），读文件的白名单要在这里单独登记
+  rememberLocalFiles(picked)
+  return picked
 }
