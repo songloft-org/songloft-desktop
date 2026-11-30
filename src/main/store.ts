@@ -304,7 +304,20 @@ export class ConfigStore {
         ...DEFAULT_SETTINGS.githubDiscovery,
         ...persisted.githubDiscovery
       }
-      settings.uiSettings = normalizeUiSettings(persisted.uiSettings)
+      /*
+       * 播放进度只留「一个有限的正数秒数」+「一个整数歌曲 id」：配置是用户能改的 JSON，
+       * 坏值（字符串 / NaN / 负数 / 离谱的大数）在这一层就归一掉，恢复处不必再判一遍。
+       */
+      const lastPosition = persisted.lastPosition
+      settings.lastPosition =
+        typeof lastPosition === 'number' && Number.isFinite(lastPosition) && lastPosition > 0
+          ? Math.min(lastPosition, 24 * 3600)
+          : 0
+      const lastPositionSongId = persisted.lastPositionSongId
+      settings.lastPositionSongId =
+        typeof lastPositionSongId === 'number' && Number.isInteger(lastPositionSongId)
+          ? lastPositionSongId
+          : -1
       /*
        * 各内容页记住的视图（viewModes）同样逐键归一：坏类型整份丢、未知键 / 非法档位
        * 逐键剔（如手改配置把 liked 写成 'fold'）—— 消费端只面对合法值（见 shared/ipc.ts）。

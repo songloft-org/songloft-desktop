@@ -153,8 +153,14 @@ export interface PlayerState {
    *   再走这里）：两条恢复路径各自写一遍「重建 order / 置暂停 / 预载」，迟早会漂。
    * `index` 是**队列下标**（`songs` 里的位置）；-1 = 上次没有正在听的那一首，
    * 队列照摆、游标留空。
+   * `position` = 上次听到的位置（配 songId 一起给）：只有它对应的正是当前这一首才采纳。
    */
-  restoreQueue: (songs: Song[], index: number, context: PlaybackContext | null) => void
+  restoreQueue: (
+    songs: Song[],
+    index: number,
+    context: PlaybackContext | null,
+    position?: { songId: number; seconds: number } | null
+  ) => void
   restoreLastQueue: () => Promise<void>
   /** 重新拉一次当前歌曲的歌词（歌词加载失败时界面上的「重试」） */
   reloadLyrics: () => Promise<void>
@@ -698,6 +704,11 @@ export const playerCore = create<PlayerState>((set, get) => {
       requestedTrack = undefined
       // 「换个出口继续」不算新的一次收听：不重置记账，历史里就不会为同一首再记一条
       if (options.account !== false) accountedSong = Number.NaN
+      /*
+       * 一旦真的走 startSong，恢复会话时留下的那个位置就已经用完（或者压根不该再用）：
+       * 清掉它，免得用户切走再切回来时被一条陈旧的进度顶掉。
+       */
+      pendingRestorePosition = null
     }
     /*
      * ★ 电台 HLS 的两条路（见文件头）：第一次交给 hls.js 自己解；之后（hls.js 已经失败过）
@@ -1038,6 +1049,8 @@ export const playerCore = create<PlayerState>((set, get) => {
   audio.addEventListener('timeupdate', () => {
     set({ currentTime: audio.currentTime })
     updatePositionState()
+    // 播放进度按 5 秒一跳落盘（见 PROGRESS_PERSIST_INTERVAL_MS 的说明）
+    schedulePositionPersist()
   })
   audio.addEventListener('durationchange', () => {
     const song = get().currentSong()
@@ -1082,6 +1095,12 @@ export const playerCore = create<PlayerState>((set, get) => {
         favorite: false
       })
     }
+    /*
+     * 暂停是「听到哪儿」定下来的时刻：立刻写一次，不等 5 秒那一跳。
+     * 切歌时这个事件也会响一次，但那时 currentTime 已经归零、当前曲也换人了 ——
+     * buildPositionPatch 只会返回 null，不会把上一首的位置记到新歌头上。
+     */
+    void persistPositionNow()
   })
   /*
    * 「等数据」有两种，说法也不一样：
@@ -1194,7 +1213,14 @@ export const playerCore = create<PlayerState>((set, get) => {
       const notLoaded = get().currentSong()
       if (notLoaded && loadedSongId !== notLoaded.id) {
         consecutiveFailures = 0
-        await startSong(notLoaded, get().context, 0)
+        /*
+         * 恢复会话时预载的那一轨：把上次听到的位置交给 startSong —— 否则这次重新加载
+         * 会从 0 开始，restoreQueue 里设好的 currentTime 当场丢掉。
+         */
+        const resumeAt =
+          pendingRestorePosition?.songId === notLoaded.id ? pendingRestorePosition.seconds : 0
+        pendingRestorePosition = null
+        await startSong(notLoaded, get().context, 0, resumeAt > 0 ? { startAt: resumeAt } : {})
         return
       }
       /*
@@ -1272,6 +1298,8 @@ export const playerCore = create<PlayerState>((set, get) => {
       audio.currentTime = Math.max(0, Math.min(seconds, audio.duration))
       set({ currentTime: audio.currentTime })
       updatePositionState()
+      // 拖动进度是明确的用户意图：立刻落盘，别等到下一次 5 秒跳
+      void persistPositionNow()
     },
 
     seekBy: (delta) => get().seek(get().currentTime + delta),
@@ -1519,7 +1547,7 @@ export const playerCore = create<PlayerState>((set, get) => {
       if (wasPlaying) await audio.play().catch(() => undefined)
     },
 
-    restoreQueue: (songs, index, context) => {
+    restoreQueue: (songs, index, context, position = null) => {
       if (songs.length === 0) return
       const settings = useSettings.getState().settings
       /*
@@ -1586,6 +1614,21 @@ export const playerCore = create<PlayerState>((set, get) => {
           expectedSrc = audio.src
         }
       }
+      /*
+       * 上次听到哪儿：只有记录对应的**正是这一首**时才采纳（队列换过、歌被删过都会对不上）。
+       * HLS / 视频不预载，位置无处可落，这两类跳过。
+       */
+      const restored =
+        position && position.songId === song.id && canRestorePosition(song)
+          ? restoredPositionFor(position.seconds, song.duration)
+          : 0
+      if (restored > 0) {
+        audio.currentTime = restored
+        // 不等 metadata：底栏与歌词先按这个位置排好，用户看到的就是「停在上次那儿」
+        set({ currentTime: restored })
+        // 交接给 toggle：点播放时那条「还没载入」的分支要拿它当 startAt（见 pendingRestorePosition）
+        pendingRestorePosition = { songId: song.id, seconds: restored }
+      }
       currentAttempt = 0
       audio.volume = settings.volume
       updateMediaSession(song, false)
@@ -1625,7 +1668,18 @@ export const playerCore = create<PlayerState>((set, get) => {
           songs.push(song)
         })
         if (songs.length === 0) return
-        get().restoreQueue(songs, currentIndex, settings.lastQueueContext)
+        /*
+         * 进度与队列一起还原：`rememberProgress` 关掉时**不传**位置（既不恢复、也不再
+         * 拿旧记录去猜 —— 那份记录可能来自上一次开启的时候）。
+         */
+        get().restoreQueue(
+          songs,
+          currentIndex,
+          settings.lastQueueContext,
+          remembersProgress()
+            ? { songId: settings.lastPositionSongId, seconds: settings.lastPosition }
+            : null
+        )
       } catch {
         /* 队列恢复失败不该拦住启动 */
       }
@@ -1704,6 +1758,84 @@ function buildQueuePatch(): Pick<
   }
 }
 
+/* ─────────────────────── 持久化播放进度（只记当前这一首） ─────────────────────── */
+
+/**
+ * 进度落盘的节流窗口（ms）。
+ *
+ * ★ 相比 `timeupdate` 的 4 次/秒，这是 5 秒一跳：一次 patch 在主进程就是「现读整份
+ *   config.json + 写回」，按帧写等于拿磁盘换一个没人看的数字。暂停 / 拖动进度 / 退出
+ *   另有立即落盘（见 persistPositionNow 与 flushSessionState）。
+ */
+const PROGRESS_PERSIST_INTERVAL_MS = 5000
+/** 恢复时的安全边距：离末尾不足这么多秒就当这首已经听完，从 0 开始 */
+const PROGRESS_RESTART_MARGIN_S = 5
+
+let positionTimer: number | null = null
+/**
+ * 预载了、但还没真正 startSong 的那一轨的位置。
+ *
+ * ★ 为什么需要它：restoreQueue 只把 `audio.src` 挂上（不走 startSong，所以 `loadedSongId`
+ *   仍是 -1）。用户点播放时 toggle 走「本机还没载入这一首」那条分支 → startSong 从 0
+ *   重新加载，restoreQueue 里刚设好的 currentTime 就白设了。
+ */
+let pendingRestorePosition: { songId: number; seconds: number } | null = null
+
+/** 「记忆播放进度」开关（缺省开：老配置里没有这一项时按开处理） */
+function remembersProgress(): boolean {
+  return useSettings.getState().settings.uiSettings?.rememberProgress !== false
+}
+
+/**
+ * 这一首的进度值不值得记 / 能不能恢复。
+ *
+ * ★ 直播没有「位置」这回事；HLS 与视频在恢复时**刻意不预载**（见 restoreQueue），
+ *   位置无处可落 —— 记了也只会在下次开机时被丢掉。
+ */
+function canRestorePosition(song: Song): boolean {
+  return !song.is_live && song.type !== 'radio' && !song.is_video && !isHlsSong(song)
+}
+
+/** 把落盘的位置夹成「这一首还放得下去的位置」；接近末尾按 0（一按播放就结束不叫恢复） */
+function restoredPositionFor(seconds: number, duration: number): number {
+  if (!Number.isFinite(seconds) || seconds <= 0) return 0
+  if (duration > 0 && seconds > duration - PROGRESS_RESTART_MARGIN_S) return 0
+  return seconds
+}
+
+/** 当前这一首的进度补丁；不该记时返回 null */
+function buildPositionPatch(): Pick<AppSettings, 'lastPosition' | 'lastPositionSongId'> | null {
+  if (!remembersProgress()) return null
+  const { currentTime, currentSong } = playerCore.getState()
+  const song = currentSong()
+  if (!song || !canRestorePosition(song)) return null
+  if (!Number.isFinite(currentTime) || currentTime <= 0) return null
+  return { lastPosition: currentTime, lastPositionSongId: song.id }
+}
+
+function clearPositionTimer(): void {
+  if (positionTimer === null) return
+  window.clearTimeout(positionTimer)
+  positionTimer = null
+}
+
+/** 播放中把进度排上（5 秒一跳）；已有排程就不再排 */
+function schedulePositionPersist(): void {
+  if (positionTimer !== null) return
+  positionTimer = window.setTimeout(() => {
+    positionTimer = null
+    void persistPositionNow()
+  }, PROGRESS_PERSIST_INTERVAL_MS)
+}
+
+/** 立刻把进度写到盘上：暂停 / 拖动进度 / 退出 / 定时到点 */
+function persistPositionNow(): Promise<void> {
+  clearPositionTimer()
+  const patch = buildPositionPatch()
+  if (!patch) return Promise.resolve()
+  return useSettings.getState().patch(patch)
+}
+
 /**
  * 把挂着的写盘立刻发出去（退出握手、暂停 / 拖动进度 / 一首播完都用它）。
  *
@@ -1726,6 +1858,10 @@ export function flushSessionState(): Promise<void> {
     }
     patch.volume = playerCore.getState().volume
   }
+  // 进度也在这一笔里：退出时「最后停在哪儿」与队列同样重要
+  clearPositionTimer()
+  const positionPatch = buildPositionPatch()
+  if (positionPatch) Object.assign(patch, positionPatch)
   if (Object.keys(patch).length === 0) return Promise.resolve()
   return useSettings.getState().patch(patch)
 }

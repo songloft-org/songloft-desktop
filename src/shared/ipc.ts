@@ -902,6 +902,17 @@ export interface AppSettings {
   lastQueue: number[]
   lastQueueIndex: number
   lastQueueContext: { type: string; key: string } | null
+  /**
+   * 上次停下的播放位置（秒）。**只记当前这一首**，配 `lastPositionSongId` 一起用：
+   * 恢复时只有「记录的那首歌」正好是恢复出来的这一首，位置才会被采纳。
+   *
+   * ★ 为什么不建 songId → 秒数的表：那份表要清理策略、会随听歌数量膨胀、而且每记一次
+   *   都要整份写回。而「上次在听哪一首」本来就由队列游标确定了，记一张表没有收益。
+   * ★ 开关是 `uiSettings.rememberProgress`：关掉时既不写也不恢复（设置页那个开关）。
+   */
+  lastPosition: number
+  /** lastPosition 属于哪一首（服务端正 id / 本机文件负 id）；-1 = 没有 */
+  lastPositionSongId: number
   /** 最近播放（本地，最多 200 条，最新在前） */
   recentSongIds: number[]
   /** 最近播放的本地文件（绝对路径，最多 200 条，最新在前；不上传、不进后端） */
@@ -1003,6 +1014,8 @@ export const DEFAULT_SETTINGS: AppSettings = {
   lastQueue: [],
   lastQueueIndex: -1,
   lastQueueContext: null,
+  lastPosition: 0,
+  lastPositionSongId: -1,
   recentSongIds: [],
   recentLocalPaths: [],
   // 没装过任何 GitHub 插件时是空的；老配置读回来由 { ...DEFAULT_SETTINGS, ...persisted } 补齐

@@ -41,7 +41,11 @@ const { fakeClient, settingsStub, trayUpdate, patchSpy, localLyricRef, queueSong
         recentLocalPaths: [] as string[],
         lastQueue: [] as number[],
         lastQueueIndex: -1,
-        lastQueueContext: null as { type: string; key: string } | null
+        lastQueueContext: null as { type: string; key: string } | null,
+        lastPosition: 0,
+        lastPositionSongId: -1,
+        // 只放这条用例关心的那一项：其余 uiSettings 字段这条链路都不读
+        uiSettings: { rememberProgress: true }
       },
       fakeClient: {
         request: async (path: string) => {
@@ -146,6 +150,9 @@ beforeEach(() => {
   settingsStub.lastQueue = []
   settingsStub.lastQueueIndex = -1
   settingsStub.lastQueueContext = null
+  settingsStub.lastPosition = 0
+  settingsStub.lastPositionSongId = -1
+  settingsStub.uiSettings.rememberProgress = true
   media.reset()
   // 模块级记账（attempt / consecutiveFailures / pendingSwitch）由 clearQueue 一并复位
   playerCore.getState().clearQueue()
@@ -474,8 +481,95 @@ describe('会话恢复：把一份队列摆回去', () => {
   })
 })
 
+describe('播放进度记忆', () => {
+  /** 队列里只有 41 这一首，且上次停在 lastPosition 处 */
+  async function restoreAt(lastPosition: number): Promise<void> {
+    settingsStub.lastQueue = [41]
+    settingsStub.lastQueueIndex = 0
+    settingsStub.lastPosition = lastPosition
+    settingsStub.lastPositionSongId = 41
+    queueSongs.map.set(41, song(41))
+    await playerCore.getState().restoreLastQueue()
+  }
+
+  it('恢复到落盘的位置，但仍然暂停、不出声', async () => {
+    await restoreAt(61.5)
+
+    expect(media.currentTime).toBe(61.5)
+    expect(playerCore.getState().currentTime).toBe(61.5)
+    expect(playerCore.getState().playing).toBe(false)
+    expect(media.paused).toBe(true)
+  })
+
+  it('「记忆播放进度」关掉时不恢复位置', async () => {
+    settingsStub.uiSettings.rememberProgress = false
+    await restoreAt(61.5)
+
+    expect(media.currentTime).toBe(0)
+    expect(playerCore.getState().currentTime).toBe(0)
+  })
+
+  it('记录的是另一首歌的位置时不予采纳', async () => {
+    settingsStub.lastQueue = [41]
+    settingsStub.lastQueueIndex = 0
+    settingsStub.lastPosition = 61.5
+    settingsStub.lastPositionSongId = 99 // 记录属于另一首
+    queueSongs.map.set(41, song(41))
+
+    await playerCore.getState().restoreLastQueue()
+
+    expect(media.currentTime).toBe(0)
+  })
+
+  it('离末尾不足 5 秒的位置按 0 处理（一按播放就结束不叫恢复）', async () => {
+    // song() 的时长是 200s
+    await restoreAt(197)
+
+    expect(media.currentTime).toBe(0)
+    expect(playerCore.getState().currentTime).toBe(0)
+  })
+
+  it('恢复后点播放：从落盘的位置起播，不回到 0', async () => {
+    await restoreAt(61.5)
+    // 真实浏览器换 src 之后 currentTime 会归零，这里手动模拟那一步
+    media.currentTime = 0
+
+    await playerCore.getState().toggle()
+
+    expect(media.currentTime).toBe(61.5)
+    expect(media.paused).toBe(false)
+  })
+
+  it('播放中按 5 秒一跳落盘（不按 timeupdate 的帧写）', async () => {
+    await playerCore.getState().playSongs([song(5)], 0, null)
+    await vi.advanceTimersByTimeAsync(1_500)
+    patchSpy.mockClear()
+
+    media.currentTime = 42
+    media.emit('timeupdate')
+    await vi.advanceTimersByTimeAsync(4_999)
+    expect(patchSpy).not.toHaveBeenCalled()
+
+    await vi.advanceTimersByTimeAsync(1)
+    expect(patchSpy).toHaveBeenCalledWith({ lastPosition: 42, lastPositionSongId: 5 })
+  })
+
+  it('暂停时立刻落盘（不等那 5 秒）', async () => {
+    await playerCore.getState().playSongs([song(6)], 0, null)
+    media.emit('playing')
+    media.currentTime = 33
+    media.emit('timeupdate')
+    patchSpy.mockClear()
+
+    media.paused = true
+    media.emit('pause')
+
+    expect(patchSpy).toHaveBeenCalledWith({ lastPosition: 33, lastPositionSongId: 6 })
+  })
+})
+
 describe('落盘节奏', () => {
-  it('只改播放进度不写盘：队列没变就不动配置文件', async () => {
+  it('只改播放进度时不写队列（原先每 1.5s 重写一次整份配置）', async () => {
     await playerCore.getState().playSongs([song(1), song(2)], 0, null)
     // 起播本身会带来一次队列变化，先让它落地
     await vi.advanceTimersByTimeAsync(1_500)
@@ -488,7 +582,12 @@ describe('落盘节奏', () => {
     }
     await vi.advanceTimersByTimeAsync(10_000)
 
-    expect(patchSpy).not.toHaveBeenCalled()
+    const queueWrites = patchSpy.mock.calls.filter(
+      (call) => 'lastQueue' in (call[0] as Record<string, unknown>)
+    )
+    expect(queueWrites).toHaveLength(0)
+    // 进度照常（5 秒一跳），与队列那份互不打扰
+    expect(patchSpy).toHaveBeenCalledWith({ lastPosition: 12, lastPositionSongId: 1 })
   })
 
   it('队列变了才写，写的是队列三件套（1500ms 合并）', async () => {
