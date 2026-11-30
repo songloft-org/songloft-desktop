@@ -21,6 +21,7 @@ import {
   isAudioFile,
   isMissingTag,
   itunesCountryChain,
+  lyricsQueryVariants,
   mergeOnlineMeta,
   pickItunesCandidate,
   pickLyricsRecord,
@@ -52,6 +53,9 @@ interface LrclibRecord {
   syncedLyrics?: string | null
   plainLyrics?: string | null
   instrumental?: boolean
+  /** 条目标题 / 歌手（search 的候选靠它筛出「对得上名字」的那条） */
+  trackName?: string
+  artistName?: string
 }
 
 /*
@@ -144,35 +148,85 @@ async function fetchItunes(query: MetaQuery): Promise<OnlineMeta> {
   return { title: null, artist: null, album: null, artworkUrl: null, lyrics: null }
 }
 
-async function fetchLyrics(query: MetaQuery): Promise<OnlineMeta> {
-  const params = new URLSearchParams({ track_name: query.title })
-  if (query.artist) params.set('artist_name', query.artist)
-  if (query.album) params.set('album_name', query.album)
-  if (query.duration && query.duration >= 1 && query.duration <= 3600) {
-    params.set('duration', String(Math.round(query.duration)))
+/**
+ * LRCLIB 查询：一个变体一轮，三步由准到宽。
+ *
+ * ★ 为什么有「繁体变体」：公共歌词库里的中文条目以繁体为主（实测「一千零一个愿望」
+ *   在库里是「一千零一個願望」，简体查 /api/get 回 404、/api/search 命中 0）。
+ *   与 iTunes 那侧同一个病，所以查询键先折算一遍（见 shared 的 lyricsQueryVariants）。
+ * ★ 三步的顺序有讲究：get 带专辑最准（同名不同专辑会分开），不带专辑次之，
+ *   search 最宽（模糊匹配，会把 Live / 翻唱一起带回来 —— 候选里再按名字筛）。
+ */
+async function fetchLyricsOnce(variant: MetaQuery): Promise<OnlineMeta> {
+  const empty: OnlineMeta = {
+    title: null,
+    artist: null,
+    album: null,
+    artworkUrl: null,
+    lyrics: null
+  }
+  const params = new URLSearchParams({ track_name: variant.title })
+  if (variant.artist) params.set('artist_name', variant.artist)
+  if (variant.album) params.set('album_name', variant.album)
+  if (variant.duration && variant.duration >= 1 && variant.duration <= 3600) {
+    params.set('duration', String(Math.round(variant.duration)))
   }
   const exact = await getJson<LrclibRecord | null>(
     `https://lrclib.net/api/get?${params.toString()}`
   )
   // 官方建议相邻请求至少隔 200ms（限流口径）
   await new Promise((resolve) => setTimeout(resolve, 200))
-  const records: LrclibRecord[] = exact
-    ? [exact]
-    : ((await getJson<LrclibRecord[]>(
-        `https://lrclib.net/api/search?${new URLSearchParams({
-          track_name: query.title,
-          ...(query.artist ? { artist_name: query.artist } : {})
-        }).toString()}`
-      )) ?? [])
-  const picked = pickLyricsRecord(records)
-  return {
-    title: null,
-    artist: null,
-    album: null,
-    artworkUrl: null,
-    lyrics: picked.instrumental || !picked.lyrics ? null : picked.lyrics
+  if (exact && (exact.syncedLyrics?.trim() || exact.plainLyrics?.trim())) {
+    return {
+      ...empty,
+      lyrics: exact.syncedLyrics?.trim() || exact.plainLyrics?.trim() || null
+    }
   }
+  // 专辑名对不上（库里是繁体 / 别的写法）时，去掉专辑再取一次
+  if (variant.album) {
+    const noAlbum = new URLSearchParams({ track_name: variant.title })
+    if (variant.artist) noAlbum.set('artist_name', variant.artist)
+    if (variant.duration && variant.duration >= 1 && variant.duration <= 3600) {
+      noAlbum.set('duration', String(Math.round(variant.duration)))
+    }
+    const again = await getJson<LrclibRecord | null>(
+      `https://lrclib.net/api/get?${noAlbum.toString()}`
+    )
+    await new Promise((resolve) => setTimeout(resolve, 200))
+    if (again && (again.syncedLyrics?.trim() || again.plainLyrics?.trim())) {
+      return {
+        ...empty,
+        lyrics: again.syncedLyrics?.trim() || again.plainLyrics?.trim() || null
+      }
+    }
+  }
+  // 最后放宽到模糊搜索：候选里按名字筛（见 pickLyricsRecord）
+  const records: LrclibRecord[] = await getJson<LrclibRecord[]>(
+    `https://lrclib.net/api/search?${new URLSearchParams({
+      track_name: variant.title,
+      ...(variant.artist ? { artist_name: variant.artist } : {})
+    }).toString()}`
+  ).then((list) => list ?? [])
+  const picked = pickLyricsRecord(records, variant)
+  return { ...empty, lyrics: picked.lyrics }
 }
+
+async function fetchLyrics(query: MetaQuery): Promise<OnlineMeta> {
+  for (const variant of lyricsQueryVariants(query)) {
+    const result = await fetchLyricsOnce(variant)
+    if (result.lyrics) return result
+  }
+  return { title: null, artist: null, album: null, artworkUrl: null, lyrics: null }
+}
+
+/**
+ * 在线补全结果的缓存键：查询键 + **查询策略版本**。
+ *
+ * ★ 版本号的作用：查询策略变过（iTunes 换港台区降级、LRCLIB 加繁体变体）之后，
+ *   之前查空的那些键必须重新查一遍 —— 否则「确认没有」会被永久沿用，改了策略也
+ *   体现不出来。策略一改就把版本 +1，旧记录自然作废。
+ */
+const ONLINE_CACHE_VERSION = 2
 
 /** 只在缺字段时查外网；两路各自失败各自兜底，不互相拖累 */
 async function completeOnline(
@@ -182,7 +236,7 @@ async function completeOnline(
   force: boolean
 ): Promise<OnlineMeta | null> {
   const cache = loadOnlineCache()
-  const key = JSON.stringify(query)
+  const key = `${ONLINE_CACHE_VERSION}:${JSON.stringify(query)}`
   const hit = cache[key]
   if (hit && !force && 'value' in hit) return hit.value
 

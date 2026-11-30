@@ -279,18 +279,54 @@ export function pickItunesCandidate<T extends { trackName?: string; artistName?:
   return loose
 }
 
-/** LRCLIB 候选：同步歌词优先，其次纯文本；确认纯音乐的记下来不再重试 */
+/**
+ * 歌词查询的**变体**：原样 + 繁体折算。
+ *
+ * ★ 为什么需要：公共歌词库（LRCLIB）里的中文条目**以繁体为主** —— 实测
+ *   「一千零一个愿望」在 LRCLIB 里是「一千零一個願望」：用简体查 `/api/get` 回 404、
+ *   `/api/search` 命中 0；换繁体立刻命中 6 条（含时长与本文件完全一致的那条）。
+ *   与 iTunes 那侧同一个病（港台区元数据是繁体），所以查询键先折算一遍再查。
+ * ★ 顺序：原样在前（库里是简体时一步命中），折算版在后（多一次请求）。
+ */
+export function lyricsQueryVariants(query: MetaQuery): MetaQuery[] {
+  const trad: MetaQuery = {
+    title: foldScript(query.title),
+    artist: query.artist ? foldScript(query.artist) : null,
+    album: query.album ? foldScript(query.album) : null,
+    duration: query.duration
+  }
+  const same =
+    trad.title === query.title && trad.artist === query.artist && trad.album === query.album
+  return same ? [query] : [query, trad]
+}
+
+/**
+ * LRCLIB 候选：同步歌词优先，其次纯文本；确认纯音乐的记下来不再重试。
+ *
+ * ★ 给了 query 时先挑**对得上名字**的那条：LRCLIB 的 `/api/search` 是模糊匹配，
+ *   同一个歌名的多个版本（Live / 翻唱 / 不同专辑）会一起回来 —— 不筛就可能把
+ *   别的版本的词贴到这首歌上。名字比较与 iTunes 那边同一套口径（归一 + 简繁折算）。
+ */
 export function pickLyricsRecord<
   T extends {
     syncedLyrics?: string | null
     plainLyrics?: string | null
     instrumental?: boolean
+    trackName?: string
+    artistName?: string
   }
->(records: readonly T[]): { lyrics: string | null; instrumental: boolean } {
-  for (const record of records) {
+>(records: readonly T[], query?: MetaQuery): { lyrics: string | null; instrumental: boolean } {
+  const wantedTitle = query ? foldScript(normalizeTag(query.title)) : ''
+  const named = (record: T): boolean => {
+    if (!query || !wantedTitle) return false
+    // 标题对上即可：歌手名在库里常是英文别名（容祖儿 / Joey Yung），对不上很常见
+    return foldScript(normalizeTag(record.trackName)) === wantedTitle
+  }
+  const pool = query && records.some(named) ? records.filter(named) : records
+  for (const record of pool) {
     if (record.syncedLyrics?.trim()) return { lyrics: record.syncedLyrics, instrumental: false }
   }
-  for (const record of records) {
+  for (const record of pool) {
     if (record.plainLyrics?.trim()) return { lyrics: record.plainLyrics, instrumental: false }
   }
   return { lyrics: null, instrumental: records.length > 0 }

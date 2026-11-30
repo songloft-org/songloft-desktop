@@ -25,6 +25,7 @@ import {
   mergeOnlineMeta,
   normalizeTag,
   itunesCountryChain,
+  lyricsQueryVariants,
   pickItunesCandidate,
   pickLyricsRecord,
   queryForMeta,
@@ -350,6 +351,49 @@ describe('在线结果筛选与合并', () => {
       lyrics: null,
       instrumental: true
     })
+  })
+
+  it('给了查询键时只挑「对得上名字」的那条（search 会把 Live / 翻唱一起带回来）', () => {
+    const query = { title: '一千零一个愿望', artist: '4 In Love', album: null, duration: null }
+    const records = [
+      { trackName: '一千零一個願望 (Live)', syncedLyrics: '[00:01.00]别的版本' },
+      { trackName: '一千零一個願望', syncedLyrics: '[00:01.00]正片' }
+    ]
+    // 繁体标题折算后与简体查询相等 → 挑正片那条
+    expect(pickLyricsRecord(records, query).lyrics).toBe('[00:01.00]正片')
+  })
+
+  it('查询键与候选都对不上时退回第一条（不把词贴错歌也不空手而归）', () => {
+    const query = { title: '完全不同的歌', artist: null, album: null, duration: null }
+    const records = [{ trackName: '一千零一個願望', syncedLyrics: '[00:01.00]词' }]
+    expect(pickLyricsRecord(records, query).lyrics).toBe('[00:01.00]词')
+  })
+
+  it('歌词查询键要带繁体变体（LRCLIB 的中文条目以繁体为主）', () => {
+    const query = { title: '一千零一个愿望', artist: '4 In Love', album: '谁怕谁', duration: 258 }
+    const variants = lyricsQueryVariants(query)
+    expect(variants).toHaveLength(2)
+    expect(variants[0]).toEqual(query)
+    expect(variants[1]).toEqual({
+      title: '一千零一個願望',
+      artist: '4 In Love',
+      album: '誰怕誰',
+      duration: 258
+    })
+  })
+
+  it('查询键本来就是繁体（或纯西文）时只留一个变体', () => {
+    expect(
+      lyricsQueryVariants({ title: '一千零一個願望', artist: null, album: null, duration: null })
+    ).toHaveLength(1)
+    expect(
+      lyricsQueryVariants({
+        title: 'Bones',
+        artist: 'Imagine Dragons',
+        album: null,
+        duration: null
+      })
+    ).toHaveLength(1)
   })
 
   it('本地已有值不被在线结果覆盖，缺的才补', () => {
