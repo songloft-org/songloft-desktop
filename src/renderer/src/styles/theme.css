@@ -449,6 +449,15 @@
   .lyr-retry {
     @apply bg-surface/90 border-line border-solid rounded-full shadow-[var(--tip-shadow)] backdrop-blur-[6px] animate-tip text-ink-2 hover:text-accent flex items-center gap-1 px-3 py-1 text-label flex-none transition-colors;
   }
+  /* 弹窗面板：rc-mask 里那张卡（ConfirmDialog / ManualLyricSearch 等同一族）。
+     宽度由调用方给（w-[…]），其余外观统一在这里。 */
+  .modal-panel {
+    @apply bg-surface border-line border-solid border flex flex-col gap-3 max-h-full max-w-full overflow-y-auto pb-[13px] pt-[15px] px-[17px] rounded-xl shadow-pop;
+  }
+  /* 弹窗右上角的关闭钮（同一族共用，图标尺寸一并定在这里） */
+  .modal-close {
+    @apply grid h-5.5 w-5.5 place-items-center rounded-ctl text-ink-3 duration-150 transition-all hover:bg-surface-2 hover:text-ink [&_.icon]:h-[13px] [&_.icon]:w-[13px];
+  }
   .btn-solid {
     @apply [&.is-off]:opacity-42 [&.is-off]:pointer-events-none [&.is-off]:shadow-[none] [&_.icon]:h-3 [&_.icon]:w-3 items-center bg-accent border-transparent border-solid border text-white flex duration-150 flex-none text-label gap-1.5 hover:brightness-[1.07] px-3 py-[5px] rounded-pill shadow-accent transition-all;
   }

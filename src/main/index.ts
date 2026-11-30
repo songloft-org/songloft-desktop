@@ -14,7 +14,7 @@ import { BrowserWindow, app, ipcMain, session, shell } from 'electron'
 
 import type { StoredCredentials } from '@shared/bridge-types'
 import type { GithubDiscoveryRequest } from '@shared/github-discovery'
-import { isAudioFile, type MetaQuery } from '@shared/local-file'
+import { isAudioFile } from '@shared/local-file'
 import {
   IPC,
   type AppInfo,
@@ -23,6 +23,7 @@ import {
   type ClientUpdateProxies,
   type MediaCommand,
   type MiniWindowLayout,
+  type RemoteMetaRequest,
   type ServerEntry,
   type SubtitleLayout,
   type SubtitleLyricState,
@@ -799,9 +800,7 @@ function registerIpcHandlers(): void {
     readLocalMetadata(filePath, force)
   )
   // 服务器歌曲的远程补全（iTunes / LRCLIB；查询键校验见 main/local-metadata）
-  handle(IPC.remoteMetaQuery, (_event, query: MetaQuery, force?: boolean) =>
-    queryRemoteMeta(query, force)
-  )
+  handle(IPC.remoteMetaQuery, (_event, request: RemoteMetaRequest) => queryRemoteMeta(request))
   handle(IPC.localCacheStats, () => readLocalCache())
   handle(IPC.localCacheClear, () => clearLocalCache())
   /*

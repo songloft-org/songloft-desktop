@@ -31,7 +31,7 @@
 
 import { create } from 'zustand'
 
-import type { OnlineMeta } from '@shared/local-file'
+import type { MetaQuery, OnlineMeta } from '@shared/local-file'
 import type { Song } from '@shared/types'
 import {
   filled,
@@ -170,7 +170,7 @@ async function completeFromRemote(
 
   let online: OnlineMeta | null
   try {
-    online = await window.songloft.metadata.remote(query)
+    online = await window.songloft.metadata.remote({ query })
   } catch {
     // 主进程那条路坏了：与「远程也没有」同一待遇，界面继续用手上这份
     return { song: null, lyrics: null }
@@ -382,6 +382,35 @@ export async function enrichSongsForDisplay(songs: readonly Song[]): Promise<voi
   if (playing && lyricsById.has(playing.id) && player.lyrics.lines.length === 0) {
     void player.reloadLyrics()
   }
+}
+
+/**
+ * **手动检索歌词**：按用户给的歌名 / 歌手去公共歌词库（LRCLIB）搜，命中就装到这首歌上。
+ *
+ * ★ 什么时候需要：自动补齐按标签里的歌名去查，而下载来的歌名常带一堆后缀
+ *   （`Wonderful U(Demo Version)-《圆》英语版`）—— 库里只有干净歌名（`Wonderful U`），
+ *   自动那条路必然落空。这时让人改一改名字再搜，是唯一可靠的办法。
+ * ★ force：绕过「查空」缓存（否则之前判定「没有」的那条会把用户的检索挡掉）。
+ * ★ alias：把命中结果按**原键**也缓存一份 —— 下次自动补齐按原键查时直接命中，
+ *   不必再发一次请求（主进程那边落盘缓存，见 main/local-metadata 的 writeOnlineCache）。
+ * ★ 命中后写进 local-lyrics（歌词文本的中转站）并让播放器重装一次：正在放的这首
+ *   立刻出词；还没放的歌，等播到它时自然生效。
+ */
+export async function searchLyricsManually(song: Song, query: MetaQuery): Promise<boolean> {
+  const alias = metaQueryFromSong(song)
+  const online = await window.songloft.metadata.remote({
+    query,
+    force: true,
+    onlyLyrics: true,
+    alias: alias ?? undefined
+  })
+  const text = online?.lyrics?.trim()
+  if (!text) return false
+
+  setLocalLyric(song.id, text)
+  const player = usePlayer.getState()
+  if (player.currentSong()?.id === song.id) await player.reloadLyrics()
+  return true
 }
 
 /**

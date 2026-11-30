@@ -17,6 +17,7 @@ import path from 'node:path'
 import { app, net } from 'electron'
 import { parseFile, type IAudioMetadata, type ILyricsTag } from 'music-metadata'
 
+import type { RemoteMetaRequest } from '@shared/ipc'
 import {
   isAudioFile,
   isMissingTag,
@@ -437,12 +438,32 @@ export function readLocalMetadata(filePath: string, force = false): Promise<Loca
  * 没有、标题缺失直接回 null —— 公共接口拿空键只会查回无关结果。失败与「确认没有」一律
  * 返回 null，不把异常抛进渲染层。
  */
-export function queryRemoteMeta(query: MetaQuery, force = false): Promise<OnlineMeta | null> {
+export function queryRemoteMeta(request: RemoteMetaRequest): Promise<OnlineMeta | null> {
+  const query = request?.query
   if (!query || typeof query !== 'object' || typeof query.title !== 'string') {
     return Promise.resolve(null)
   }
-  const clean: MetaQuery = {
-    title: query.title.trim(),
+  const clean = cleanQuery(query)
+  if (!clean) return Promise.resolve(null)
+  const alias = request.alias ? cleanQuery(request.alias) : null
+  const needInfo = !request.onlyLyrics
+  return completeOnline(clean, needInfo, true, request.force ?? false).then((value) => {
+    /*
+     * 别名缓存：手动检索用的键常是用户改过的（原歌名带版本后缀，库里只有干净歌名）。
+     * 把结果按原键也存一份 —— 下次自动补齐按原键查时直接命中，不必再发请求。
+     */
+    if (value && alias) writeOnlineCache(alias, value)
+    return value
+  })
+}
+
+/** 查询键归一：类型不对的当没有、标题缺失回 null（公共接口拿空键只会查回无关结果） */
+function cleanQuery(query: MetaQuery): MetaQuery | null {
+  if (!query || typeof query !== 'object' || typeof query.title !== 'string') return null
+  const title = query.title.trim()
+  if (!title) return null
+  return {
+    title,
     artist:
       typeof query.artist === 'string' && !isMissingTag(query.artist) ? query.artist.trim() : null,
     album:
@@ -452,6 +473,15 @@ export function queryRemoteMeta(query: MetaQuery, force = false): Promise<Online
         ? query.duration
         : null
   }
-  if (!clean.title) return Promise.resolve(null)
-  return completeOnline(clean, true, true, force)
+}
+
+/** 把一份结果写进落盘缓存（手动检索的别名用） */
+function writeOnlineCache(query: MetaQuery, value: OnlineMeta | null): void {
+  const cache = loadOnlineCache()
+  cache[`${ONLINE_CACHE_VERSION}:${JSON.stringify(query)}`] = { at: Date.now(), value }
+  const keys = Object.keys(cache)
+  if (keys.length > ONLINE_CACHE_LIMIT) {
+    for (const old of keys.slice(0, keys.length - ONLINE_CACHE_LIMIT)) delete cache[old]
+  }
+  saveOnlineCache()
 }

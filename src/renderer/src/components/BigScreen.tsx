@@ -11,6 +11,7 @@ import {
 import { Icon } from './ui/Icon'
 import { CoverImg } from './ui/CoverImg'
 import { Marquee } from './ui/Marquee'
+import { ManualLyricSearch } from './ManualLyricSearch'
 import { MODES } from './PlayerBar'
 import { PlayerProgress } from './PlayerProgress'
 import { LyricRow } from './LyricRow'
@@ -22,6 +23,7 @@ import { formatDuration, sec } from '@/lib/format'
 import { clampLineIndex, lineIndexAtY, wheelToPixels, type LineRectLike } from '@/lib/lyric-scrub'
 import { scrollRowToCenter } from '@/lib/scroll'
 import { findCurrentLine, findWordProgress } from '@shared/lyric'
+import type { Song } from '@shared/types'
 import { buildCoverUrl } from '@/lib/url'
 import { useAuth } from '@/state/useAuth'
 import { useDlna } from '@/state/dlna'
@@ -171,6 +173,15 @@ export function BigScreen({
   const lyricFailed = usePlayer((s) => s.lyricFailed)
   const reloadLyrics = usePlayer((s) => s.reloadLyrics)
   const lyricLines = lyrics.lines
+  /*
+   * 手动检索歌词的弹窗：歌词区占位处「手动搜索歌词」打开它。
+   * ★ 取的是**当前正在放**的那首（getState 而非订阅 —— 弹窗开合不需要跟着队列变）。
+   */
+  const [manualSong, setManualSong] = useState<Song | null>(null)
+  const openManualSearch = (): void => {
+    const song = usePlayer.getState().currentSong()
+    if (song) setManualSong(song)
+  }
   const activeIdx =
     lyrics.synced && lyricLines.length > 0
       ? // 曲末（含音频时长比最后一句时间戳短的情况）直接认末句，
@@ -1024,11 +1035,15 @@ export function BigScreen({
                           {lyricLoading ? '正在获取歌词…' : '暂无歌词'}
                         </span>
                         {lyricFailed && !lyricLoading ? (
-                          <>
-                            <span className="text-ink-3 text-body">歌词获取失败</span>
-                            {/* 重试：reloadLyrics 会先丢掉这首的歌词缓存再取一次。
-                                pointerdown 要摘出来（.big-main 的横向切歌手势与歌词区
-                                的拖动定位都在 pointerdown 上，见译 / 音开关同一做法） */}
+                          <span className="text-ink-3 text-body">歌词获取失败</span>
+                        ) : (
+                          <span className="text-ink-3 text-body">当前曲目暂未提供歌词</span>
+                        )}
+                        {/* 两条出路：自动重试（丢掉缓存再取一次）与手工检索（改歌名/歌手）。
+                            pointerdown 要摘出来（.big-main 的横向切歌手势与歌词区的
+                            拖动定位都在 pointerdown 上，见译 / 音开关同一做法） */}
+                        {!lyricLoading ? (
+                          <div className="mt-1 flex items-center gap-2">
                             <button
                               type="button"
                               className="lyr-retry"
@@ -1038,10 +1053,17 @@ export function BigScreen({
                               <Icon name="i-refresh" className="h-3 w-3" />
                               重试
                             </button>
-                          </>
-                        ) : (
-                          <span className="text-ink-3 text-body">当前曲目暂未提供歌词</span>
-                        )}
+                            <button
+                              type="button"
+                              className="lyr-retry"
+                              onPointerDown={(e) => e.stopPropagation()}
+                              onClick={openManualSearch}
+                            >
+                              <Icon name="i-search" className="h-3 w-3" />
+                              手动搜索歌词
+                            </button>
+                          </div>
+                        ) : null}
                       </div>
                     )}
                     {lyricLines.length > 0 ? (
@@ -1206,6 +1228,11 @@ export function BigScreen({
           </div>
         </div>
       </div>
+      {/* 手动检索歌词（改歌名/歌手去公共歌词库搜）。弹窗自己 portal 到 .win，
+          所以挂在哪一层都不影响层级 —— 放在最外层只是因为它与播放无关。 */}
+      {manualSong ? (
+        <ManualLyricSearch song={manualSong} onClose={() => setManualSong(null)} />
+      ) : null}
     </div>
   )
 }

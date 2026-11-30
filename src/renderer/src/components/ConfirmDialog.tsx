@@ -50,7 +50,7 @@ export function ConfirmDialog({
       }}
     >
       <div
-        className="bg-surface border-line border-solid border flex flex-col gap-3 max-h-full max-w-full overflow-y-auto pb-[13px] pt-[15px] px-[17px] rounded-xl shadow-pop w-[288px]"
+        className="modal-panel w-[288px]"
         role="dialog"
         aria-modal="true"
         aria-labelledby="cf-title"
@@ -59,11 +59,7 @@ export function ConfirmDialog({
           <b id="cf-title" className="flex-1 text-title font-bold text-ink tracking-[.2px]">
             {title}
           </b>
-          <button
-            className="grid h-5.5 w-5.5 place-items-center rounded-ctl text-ink-3 duration-150 transition-all hover:bg-surface-2 hover:text-ink [&_.icon]:h-[13px] [&_.icon]:w-[13px]"
-            title="关闭"
-            onClick={onClose}
-          >
+          <button className="modal-close" title="关闭" onClick={onClose}>
             <Icon name="i-close" />
           </button>
         </div>

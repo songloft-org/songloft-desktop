@@ -6,6 +6,7 @@
  */
 
 import type { GithubInstalls } from './github-discovery'
+import type { MetaQuery } from './local-file'
 import type { RenderCacheTarget } from './render-cache'
 import type { PlayMode } from './types'
 import type { ClientUpdateAsset } from './update'
@@ -416,6 +417,23 @@ export interface AppInfo {
   appImage: boolean
   /** 打包态 / 开发态 */
   packaged: boolean
+}
+
+/**
+ * 「按给定查询键去公共接口补元数据」的请求体（渲染层 → 主进程）。
+ *
+ * ★ force：绕过「查空」缓存 —— 手动检索必须重查，否则之前判定「没有」的那条
+ *   会把用户的检索直接挡掉。
+ * ★ onlyLyrics：只查歌词（手动检索只缺词，不必顺带查 iTunes 的封面与信息）。
+ * ★ alias：把结果**按这个查询键也缓存一份**。手动检索用的键常常是用户改过的
+ *   （原歌名带版本后缀，库里只有干净歌名）—— 不写别名的话，下次自动补齐仍会
+ *   按原键去查、再落空一次。
+ */
+export interface RemoteMetaRequest {
+  query: MetaQuery
+  force?: boolean
+  onlyLyrics?: boolean
+  alias?: MetaQuery
 }
 
 /**
