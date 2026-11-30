@@ -286,17 +286,6 @@ export const MINI_WINDOW_WIDTH = MINI_WIDTH
 export const MINI_PANEL_MIN_HEIGHT = 180
 /** 两块面板的默认高度（首次打开 / 这块还没拖过时用；两块可以各自拖成不一样高） */
 export const MINI_PANEL_DEFAULT_HEIGHT = 416
-/**
- * 迷你窗歌词字号的取值范围（px，见 AppSettings.miniLyricFontSize）。
- *
- * ★ 上限比主窗口那一条（设置页里 16–48）低得多：这一块只有 MINI_WIDTH 那么宽（≈380px，
- *   两侧还要各让出 26px 的内边距），字号越大一行剩的字越少 —— 30px 时一行只剩十来个字，
- *   再往上就全是折行，不是「看得更清楚」而是「读不成句」了。
- * ★ 与默认值放在一处（DEFAULT_SETTINGS 里那个 15）：一项设置的「能调到哪儿」与「默认在哪」
- *   分开写，迟早会出现「默认值在范围之外」这种事。
- */
-export const MINI_LYRIC_FONT_SIZE_MIN = 12
-export const MINI_LYRIC_FONT_SIZE_MAX = 30
 
 /**
  * 迷你窗此刻的布局。
