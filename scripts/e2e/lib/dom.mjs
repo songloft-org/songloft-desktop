@@ -262,6 +262,11 @@ window.__t = (() => {
         currentRow: curIdx,
         listFooters: texts('.lt-foot'),
         cards: vis('.gs-card').length,
+        /* 缩略图的多选口径：选中集与行一致（.sel 描 accent 环），另带左上角选择框的按下态 */
+        selCards: vis('.gs-card.sel').length,
+        cardPicks: vis('.gs-card [data-pick]').length,
+        pickedCards: vis('.gs-card [data-pick][aria-pressed="true"]').length,
+        cardPlays: vis('.gs-card [data-card-play]').length,
         cardTitles: texts('.gs-card .gs-t'),
         playlistCards: vis('.pl[data-plk]').length,
         playlistNames: texts('.pl[data-plk] b'),

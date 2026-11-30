@@ -1,12 +1,16 @@
 /**
  * 多选与右键菜单。
  *
- * 曲库没有行首复选框，多选完全是资源管理器语义：
+ * 曲库列表没有行首复选框，多选完全是资源管理器语义：
  *   · 普通点击 = 只留一行；
  *   · Ctrl/Cmd 点击 = 增减；
  *   · Shift 点击 = 以**上一次不带 Shift 的落点**为锚点做区间，再 Shift 到近处要缩回来
  *     （锚点若被改写，这里会从 2 行变成 4 行 —— 这是本场景最值钱的一条）；
  *   · Ctrl+A 两段式：第一下选已加载的 30 行，第二下（3 秒内）扩到整份 43 首。
+ *
+ * 缩略图视图共用同一份语义（`LibraryList` 的 list / grid 两个分支都走 rowClick），
+ * 只是多了一个可见入口：封面左上角的选择框，点它 = Ctrl+点击这张卡。所以上面那套
+ * 断言在 grid 里要再来一遍（锚点会因切视图重挂而重置，正好验证「Shift 必须重新立锚点」）。
  *
  * 只选 1 首时**不出现**操作条：批量动作对单曲没有意义，那条只会盖住列表最后几行。
  */
@@ -84,6 +88,83 @@ export default {
       title: '清空选择',
       run: "window.__t.click('[data-e2e=\"selection-bar\"] button', '取消选择')",
       expect: { selRows: exactly(0), selectionBars: exactly(0) }
+    },
+    {
+      id: 'grid-view',
+      title: '切到缩略图视图：卡片带选择框与 hover 播放钮',
+      /* 看法钮只有图标、没有文字（标签在 Tooltip 里），所以按位置点：列表 / 缩略图 / 文件夹 */
+      run: "window.__t.click('.vsw button:nth-child(2)')",
+      expect: {
+        cards: atLeast(20),
+        selCards: exactly(0),
+        cardPicks: atLeast(20),
+        cardPlays: atLeast(20)
+      }
+    },
+    {
+      id: 'grid-ctrl-one',
+      title: '缩略图里 Ctrl 点第一张：选 1 张、不出操作条',
+      run: "window.__t.modClick('.gs-card', 0, { ctrlKey: true })",
+      expect: { selCards: exactly(1), pickedCards: exactly(1), selectionBars: exactly(0) }
+    },
+    {
+      id: 'grid-ctrl-two',
+      title: 'Ctrl 点第二张：操作条出现（已选 2 首）',
+      run: "window.__t.modClick('.gs-card', 1, { ctrlKey: true })",
+      expect: {
+        selCards: exactly(2),
+        pickedCards: exactly(2),
+        selectionBars: exactly(1),
+        selectionText: containsAll('已选 2 首')
+      }
+    },
+    {
+      id: 'grid-shift-range',
+      title: 'Shift 点到第 6 张：区间 5 张（与列表同一套锚点语义）',
+      run: "window.__t.modClick('.gs-card', 5, { shiftKey: true })",
+      expect: { selCards: exactly(5), selectionText: containsAll('已选 5 首') }
+    },
+    {
+      id: 'grid-pick-toggle',
+      title: '点第 6 张左上角选择框：只减这一张，剩 4 张',
+      /* 选择框没有「按序号点」的 helper：直接取第 6 张卡里的那颗按钮。
+         `.click()` 返回 undefined，动作要显式回 'OK'（runner 按字符串判成功）。 */
+      run: "(window.__t.vis('.gs-card')[5].querySelector('[data-pick]').click(), 'OK')",
+      expect: {
+        selCards: exactly(4),
+        pickedCards: exactly(4),
+        selectionText: containsAll('已选 4 首')
+      }
+    },
+    {
+      id: 'grid-select-all',
+      title: '缩略图里 Ctrl+A：整份已加载，一下全选 43 张',
+      /*
+       * 与列表不同：缩略图排得紧凑，切过来时哨兵就在视口里，分页会一路自动加载到 43 首。
+       * 于是 Ctrl+A 的「第一击选已加载」本身就等于整份，不会再走第二击（useSelectAllShortcut
+       * 在 !hasMore && loaded >= total 时直接收尾），文案是「已选 43 首」而不是「已选中全部」。
+       * 两段式的行为由上面的列表步骤覆盖，这里只验「grid 里同样能全选」。
+       */
+      run: "window.__t.key('a', { ctrlKey: true })",
+      expect: {
+        selCards: exactly(43),
+        pickedCards: exactly(43),
+        selectionBars: exactly(1),
+        selectionText: containsAll('已选 43 首')
+      }
+    },
+    {
+      id: 'grid-clear',
+      title: '清空选择并切回列表视图',
+      run: "window.__t.click('[data-e2e=\"selection-bar\"] button', '取消选择')",
+      expect: { selCards: exactly(0), selectionBars: exactly(0) }
+    },
+    {
+      id: 'back-to-list',
+      title: '切回列表视图（后面的右键菜单步骤按行断言）',
+      /* 第一颗就是列表视图（与 _prelude 的 OPEN_LIBRARY 同口径） */
+      run: "window.__t.click('.vsw button')",
+      expect: { rows: atLeast(20) }
     },
     {
       id: 'context-menu',

@@ -193,7 +193,9 @@ window.__s = (() => {
  * 然后是设置、扩展、迷你形态 —— 后两步会改变窗口形态，所以压在最后。
  */
 const STEPS = [
-  ['01-home', '', 1200],
+  /* 显式点一次首页：启动落点会随「有没有会话 / 上次停在哪」变（当前版本会落在曲库），
+     取景名是契约，不能指望首帧恰好是它。点一下是幂等的。 */
+  ['01-home', 'window.__s.click(\'.nav-item[data-pane="home"]\')', 1600],
   ['02-library', 'window.__s.click(\'.nav-item[data-pane="library"]\')', 1800],
   /* 双击一行 = 播放（这一条是「有当前曲」的最短路径，之后底栏才有内容可拍） */
   ['03-library-playing', 'window.__s.dblclick(".lt-row", 3)', 2000],
@@ -222,7 +224,15 @@ const STEPS = [
   /* 迷你形态会改窗口几何，放最后：之后的截图都是 320 宽 */
   ['20-mini-bar', 'window.__s.clickIcon("i-pip")', 2000],
   ['21-mini-queue', "window.__s.click('.m-h button:last-child')", 1600],
-  ['22-mini-restored', 'window.__s.clickIcon("i-restore")', 2000]
+  ['22-mini-restored', 'window.__s.clickIcon("i-restore")', 2000],
+  /* 缩略图视图单独留一张：四角控件（左上选择框 / 左下收藏 / 右上 ⋯ / 右下时长）与
+     hover 播放钮只在 grid 出现，上面那 22 张全是列表视图，盖不到它们。
+     先切回曲库再点第二颗看法钮（列表 / 缩略图 / 文件夹），等一帧让页面槽从 hidden 出来。 */
+  [
+    '23-library-grid',
+    "(async () => { window.__s.click('.nav-item[data-pane=\"library\"]'); await new Promise((r) => setTimeout(r, 900)); return window.__s.click('.vsw button:nth-child(2)') })()",
+    1600
+  ]
 ]
 
 async function main() {
