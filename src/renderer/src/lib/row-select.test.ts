@@ -172,7 +172,7 @@ describe('explorerSelect —— 资源管理器式行选择', () => {
       index: 1,
       event: ev({ ctrl: true }),
       onSelect,
-      // @ts-expect-error 故意传 undefined 走「未启用」分支
+      // 故意不传 onChange（= 这一页没启用多选），走「退回单击语义」分支
       onChange: undefined,
       setAnchor: vi.fn()
     })

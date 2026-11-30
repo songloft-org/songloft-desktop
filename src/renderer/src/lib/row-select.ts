@@ -34,8 +34,12 @@ export interface ExplorerSelectParams {
   index: number
   /** 未启用多选时的单击语义（点哪行播哪行的选中高亮，由调用方自己定） */
   onSelect?: (id: string, event: never) => void
-  /** 选择集变化：ids 已按行号顺序整理；第二个参数是本次生效的锚点（Shift 时不动） */
-  onChange: (ids: string[], anchor: number | null) => void
+  /**
+   * 选择集变化：ids 已按行号顺序整理；第二个参数是本次生效的锚点（Shift 时不动）。
+   * ★ 允许缺省：缺省即「这一页没启用多选」，按下述单击语义退回 onSelect ——
+   *   调用方**不要**用 `?? (() => undefined)` 兜底，那会把这条分支永久堵死（见 useExplorerRowClick）。
+   */
+  onChange?: (ids: string[], anchor: number | null) => void
   /** 锚点落账（调用方存进 ref；Shift 分支不调用 —— 锚点不动） */
   setAnchor: (index: number) => void
 }

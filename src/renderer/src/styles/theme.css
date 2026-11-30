@@ -556,6 +556,17 @@
     opacity: 1;
   }
 
+  /* 缩略图卡左上角的选择框（多选入口）：点它等价于「Ctrl + 点击这张卡」——走
+     row-select 的 additive 分支，锚点与顺序整理都沿用那份纯函数，这里只是多一个入口。
+     口径对齐歌单卡的 .pl-ck（15px 方框 / 深色半透底 / 细白边），已选时 accent 底 + 白勾；
+     显隐写在下面 utilities 层的 `.gs-card:hover .gs-ck` 里（真 :hover，无头环境才测得出）。 */
+  .gs-ck {
+    @apply absolute left-1 top-1 z-3 grid h-[15px] w-[15px] flex-none place-items-center rounded-ctl border border-solid border-[rgba(255,255,255,.85)] bg-[rgba(12,10,24,.42)] text-transparent opacity-0 duration-150 transition-all;
+  }
+  .gs-ck.on {
+    @apply border-accent bg-accent text-white;
+  }
+
   /* 弹窗蒙版（rc-mask）与 tooltip portal 到 .win 上作为挂载点：蒙版 absolute
      inset-0 盖住窗体卡片（= 未来 Electron 程序的 BrowserWindow），不是浏览器视口。
      宿主必须自己是定位上下文，否则 inset-0 / 锚定坐标会落到更外层的定位祖先。 */
@@ -637,6 +648,27 @@
   }
   .pl.sel b {
     color: var(--color-accent);
+  }
+
+  /* 缩略图卡四角控件：收藏在左下（wbui 的 GF）、⋯ 在右上（GM）、时长在右下，
+     左上留给了选择框。选择框 hover / 已选时浮现，用真 :hover（理由同 .pl-ck：
+     无头环境没有 hover 媒体查询，测不出显隐）。 */
+  .gs-card:hover .gs-ck,
+  .gs-ck.on,
+  .gs-ck:focus-visible {
+    opacity: 1;
+  }
+  /* 勾是描边图标（#i-check），压到 9px 并加粗一档，与 .pl-ck 的内联尺寸同口径。
+     必须落 utilities 层：Icon 自带 h-4 w-4 也是 utilities，components 层压不过（层序优先）。 */
+  .gs-ck .icon {
+    @apply h-[9px] w-[9px] stroke-[2.8];
+  }
+
+  /* 播放钮由 <Icon> 改成 <button> 之后，实心三角要由子元素补：Icon 自带
+     fill-none + stroke-current，只把 fill/stroke 写在按钮上的话三角形只剩描边。
+     尺寸吃满按钮内容盒（26px 见方 - 两边 4.5px padding）。 */
+  .pl-ic .icon {
+    @apply h-full w-full fill-current stroke-none;
   }
 
   /* ---- 按分类浏览的条目卡：hover 时封面保持原样 ----

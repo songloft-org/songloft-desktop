@@ -215,7 +215,7 @@ function FolderSongs({
   onSelect: (id: string) => void
 }) {
   /* Ctrl/Shift 语义与列表/缩略图同一套（useExplorerRowClick）；锚点按每层目录的歌行记账 */
-  const rowClick = useExplorerRowClick(songs, selection, onSelectionChange, onSelect)
+  const { click: rowClick } = useExplorerRowClick(songs, selection, onSelectionChange, onSelect)
   if (!songs.length) return null
   return (
     <div className={FS_SONGS}>

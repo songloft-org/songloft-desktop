@@ -166,7 +166,8 @@ export function TrackCard({
   onSelect,
   onPlay,
   onFav,
-  onMore
+  onMore,
+  onPick
 }: {
   song: Song
   on: boolean
@@ -175,10 +176,12 @@ export function TrackCard({
   favOn?: boolean
   moreId?: string
   onSelect: (id: string, e: MouseEvent<HTMLElement>) => void
-  /** 双击卡片起播（与列表行的交互一致） */
+  /** 双击卡片起播 / hover 播放钮单击起播（与列表行的交互一致） */
   onPlay?: () => void
   onFav?: (id: string) => void
   onMore?: (id: string, e: MouseEvent<HTMLElement>) => void
+  /** 左上角选择框：传了才渲染（未启用多选的调用方不出现一颗死按钮） */
+  onPick?: () => void
 }) {
   return (
     <Tooltip content={`${song.t} — ${song.r}${song.hid ? '（服务器已隐藏）' : ''}`}>
@@ -201,10 +204,45 @@ export function TrackCard({
         <div className={`${CV} ${song.cv}`}>
           {song.cvUrl ? <CoverImg raw={song.cvUrl} width={256} /> : null}
           <span className="gs-dim"></span>
-          <Icon name="i-play" className="pl-ic" />
+          {/*
+           * hover 中央的播放钮：卡片单击已经被多选取代（单击=选中），双击对触控板又不友好，
+           * 这里就是「不改变选中集的快速起播」入口。必须是真按钮 —— 之前是一颗 <Icon>，
+           * 点它会冒泡成「选中这张卡」，是个谎。
+           * tabIndex=-1：一页 30+ 张卡，每张都进 Tab 序列会把键盘导航彻底淹掉（卡片本身
+           * 也不可聚焦），键盘用户走右键菜单 / Ctrl+A 那几条路。
+           */}
+          <button
+            type="button"
+            className="pl-ic"
+            aria-label={`播放 ${song.t}`}
+            data-card-play={song.id}
+            tabIndex={-1}
+            onClick={(e) => {
+              e.stopPropagation()
+              onPlay?.()
+            }}
+          >
+            <Icon name="i-play" />
+          </button>
           <span className="bottom-[4px] font-medium leading-[1.5] right-[5px] absolute tabular-nums text-micro text-[rgba(255,255,255,.97)] z-2 [text-shadow:0_1px_3px_rgba(4,2,12,.72)]">
             {song.d}
           </span>
+          {onPick ? (
+            <Tooltip content={picked ? '取消选择' : '选择'}>
+              <button
+                type="button"
+                className={`gs-ck${picked ? ' on' : ''}`}
+                data-pick={song.id}
+                aria-pressed={picked ? 'true' : 'false'}
+                onClick={(e) => {
+                  e.stopPropagation()
+                  onPick()
+                }}
+              >
+                <Icon name="i-check" />
+              </button>
+            </Tooltip>
+          ) : null}
           <Tooltip content={favOn ? '取消收藏' : '收藏'}>
             <button
               className={`gs-fav ${GF}${favOn ? ' on' : ''}`}
@@ -250,19 +288,32 @@ export function TrackCard({
  *
  * 列表/缩略图行（LibraryList）与文件夹视图歌行（FolderSongs）共用，保证三种视图
  * 的 Ctrl/Shift 语义一致。未传 onSelectionChange 时退回 onSelect 单击语义。
+ *
+ * ★ `onSelectionChange` 必须**原样透传**（可以是 undefined）：`explorerSelect` 靠
+ *   「onChange 不存在」判断这一页没启用多选、退回单击 onSelect。以前这里写成
+ *   `?? (() => undefined)`，兜底的假函数让那条分支永远进不去 —— 未启用多选的页面
+ *   （搜索页等）单击毫无反应。
  */
 export function useExplorerRowClick(
   songs: Song[],
   selection: ReadonlySet<string> | null | undefined,
   onSelectionChange: ((ids: string[], anchor: number | null) => void) | undefined,
   onSelect?: (id: string, e: MouseEvent<HTMLElement>) => void
-): (index: number, event: MouseEvent<HTMLElement>) => void {
+): {
+  /** 行/卡片单击：Ctrl / Shift 语义由 explorerSelect 裁决 */
+  click: (index: number, event: MouseEvent<HTMLElement>) => void
+  /** 选择框点击：等价于「Ctrl + 点击这一行」（additive 分支，锚点一并更新） */
+  toggleAt: (index: number) => void
+} {
   const anchorRef = useRef<number | null>(null)
   const latest = useRef({ songs, selection, onSelectionChange, onSelect })
   latest.current = { songs, selection, onSelectionChange, onSelect }
-  return useMemo(
-    () =>
-      (index: number, event: MouseEvent<HTMLElement>): void => {
+  return useMemo(() => {
+    const setAnchor = (i: number): void => {
+      anchorRef.current = i
+    }
+    return {
+      click: (index: number, event: MouseEvent<HTMLElement>): void => {
         const cur = latest.current
         explorerSelect({
           songs: cur.songs,
@@ -271,14 +322,26 @@ export function useExplorerRowClick(
           index,
           event,
           onSelect: cur.onSelect,
-          onChange: cur.onSelectionChange ?? (() => undefined),
-          setAnchor: (i) => {
-            anchorRef.current = i
-          }
+          onChange: cur.onSelectionChange,
+          setAnchor
         })
       },
-    []
-  )
+      /* 选择框没有鼠标事件可借：合成一个「带 Ctrl」的修饰键对象喂给同一份纯函数。
+         不复制 toggle / byRow 逻辑，锚点仍由上面这一个 ref 记账。 */
+      toggleAt: (index: number): void => {
+        const cur = latest.current
+        explorerSelect({
+          songs: cur.songs,
+          selection: cur.selection,
+          anchor: anchorRef.current,
+          index,
+          event: { ctrlKey: true },
+          onChange: cur.onSelectionChange,
+          setAnchor
+        })
+      }
+    }
+  }, [])
 }
 
 export function LibraryList({
@@ -343,7 +406,12 @@ export function LibraryList({
    * 纯逻辑在 lib/row-select.ts（explorerSelect，带单测）；这里只做 React 侧的锚点记账。
    * 未启用多选（不传 onSelectionChange）的调用方走原单击语义，行为不变。
    */
-  const rowClick = useExplorerRowClick(songs, selection, onSelectionChange, onSelect)
+  const { click: rowClick, toggleAt } = useExplorerRowClick(
+    songs,
+    selection,
+    onSelectionChange,
+    onSelect
+  )
 
   return view === 'list' ? (
     <div className={flow ? LT_FLOW : LT}>
@@ -386,6 +454,8 @@ export function LibraryList({
           onPlay={onPlay ? () => onPlay(s.id) : undefined}
           onFav={onFav}
           onMore={onMore}
+          /* 选择框只在启用多选时给：点它 = Ctrl+点击这张卡（锚点一并更新） */
+          onPick={onSelectionChange ? () => toggleAt(i) : undefined}
         />
       ))}
       {footer}
