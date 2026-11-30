@@ -10,6 +10,7 @@
 
 import { describe, expect, it } from 'vitest'
 
+import type { LocalMeta } from './local-file'
 import {
   AUDIO_EXTENSIONS,
   audioMimeFor,
@@ -18,11 +19,18 @@ import {
   isAudioFile,
   isLocalFileSong,
   isLocalFileUrl,
+  isMissingTag,
   localFileUrl,
   localSongId,
+  mergeOnlineMeta,
+  normalizeTag,
+  pickItunesCandidate,
+  pickLyricsRecord,
+  queryForMeta,
   RECENT_LOCAL_LIMIT,
   rememberLocalPath,
   parseByteRange,
+  splitArtistTitle,
   pathFromLocalFileUrl,
   pickAudioPaths,
   songFromLocalFile,
@@ -239,5 +247,101 @@ describe('rememberLocalPath', () => {
     expect(next).toHaveLength(RECENT_LOCAL_LIMIT)
     expect(next[0]).toBe('/new.mp3')
     expect(next.at(-1)).toBe(`/${RECENT_LOCAL_LIMIT - 2}.mp3`)
+  })
+})
+
+const bareMeta = (extra: Partial<LocalMeta> = {}): LocalMeta => ({
+  path: '/music/a.mp3',
+  title: null,
+  artist: null,
+  album: null,
+  albumArtist: null,
+  year: null,
+  genre: null,
+  track: null,
+  duration: null,
+  coverDataUrl: null,
+  lyrics: null,
+  ...extra
+})
+
+describe('缺失判定与查询键', () => {
+  it('空白、占位词与纯轨道号都算缺失', () => {
+    for (const value of [null, undefined, '', '   ', '\u3000', '未知', 'UNKNOWN', '01', '--']) {
+      expect(isMissingTag(value)).toBe(true)
+    }
+    expect(isMissingTag('夜曲')).toBe(false)
+    expect(isMissingTag(2005)).toBe(false)
+    expect(isMissingTag(0)).toBe(true)
+  })
+
+  it('归一化只用于匹配，不影响显示值', () => {
+    expect(normalizeTag(' 周杰伦 (Live) ')).toBe('周杰伦live')
+  })
+
+  it('没有内嵌艺人/专辑、文件名也不是「艺人 - 标题」就不查外网', () => {
+    expect(queryForMeta(bareMeta(), 'track01')).toBeNull()
+    expect(queryForMeta(bareMeta(), '01 - 夜曲')).toEqual({
+      title: '夜曲',
+      artist: null, // 纯轨道号不是艺人，不当查询键
+      album: null,
+      duration: null
+    })
+    expect(queryForMeta(bareMeta({ artist: '周杰伦', duration: 264 }), '夜曲')).toEqual({
+      title: '夜曲',
+      artist: '周杰伦',
+      album: null,
+      duration: 264
+    })
+  })
+
+  it('文件名只有「艺人 - 标题」时拆得出候选', () => {
+    expect(splitArtistTitle('周杰伦 - 夜曲')).toEqual({ artist: '周杰伦', title: '夜曲' })
+    expect(splitArtistTitle('夜曲')).toBeNull()
+  })
+})
+
+describe('在线结果筛选与合并', () => {
+  it('iTunes 候选要对上标题或艺人，精确匹配优先', () => {
+    const query = { title: '夜曲', artist: '周杰伦', album: null, duration: null }
+    const results = [
+      { trackName: '夜曲（钢琴版）', artistName: '其他' },
+      { trackName: '夜曲', artistName: '周杰伦' }
+    ]
+    expect(pickItunesCandidate(results, query)).toBe(results[1])
+    expect(pickItunesCandidate([{ trackName: '晴天', artistName: '别人' }], query)).toBeNull()
+  })
+
+  it('歌词候选优先同步歌词，其次纯文本', () => {
+    expect(
+      pickLyricsRecord([
+        { plainLyrics: '[00:01.00]第一句' },
+        { syncedLyrics: '[00:01.00]第一句', plainLyrics: null }
+      ])
+    ).toEqual({ lyrics: '[00:01.00]第一句', instrumental: false })
+    expect(pickLyricsRecord([])).toEqual({ lyrics: null, instrumental: false })
+    expect(pickLyricsRecord([{ instrumental: true }])).toEqual({
+      lyrics: null,
+      instrumental: true
+    })
+  })
+
+  it('本地已有值不被在线结果覆盖，缺的才补', () => {
+    const local = bareMeta({ title: '夜曲', albumArtist: '周杰伦', lyrics: '[00:00.00]本地' })
+    expect(
+      mergeOnlineMeta(local, {
+        title: '夜曲（Live）',
+        artist: '别人',
+        album: '新专辑',
+        artworkUrl: 'https://cdn.example/a.jpg',
+        lyrics: '[00:00.00]在线'
+      })
+    ).toMatchObject({
+      title: '夜曲',
+      artist: '周杰伦', // albumArtist 在线结果之前
+      album: '新专辑',
+      coverDataUrl: 'https://cdn.example/a.jpg',
+      lyrics: '[00:00.00]本地'
+    })
   })
 })

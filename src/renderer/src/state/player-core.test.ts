@@ -1,7 +1,7 @@
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { StoreApi, UseBoundStore } from 'zustand'
 
-import { reportPlayed } from '@/api/endpoints'
+import { getLyric, reportPlayed } from '@/api/endpoints'
 import type { Song } from '@shared/types'
 
 import type { PlayerState } from './player-core'
@@ -19,9 +19,10 @@ import { installMediaStubs, type MediaElementStub } from './test-media-stub'
  * ══════════════════════════════════════════════════════════════════════════════
  */
 
-const { fakeClient, settingsStub, trayUpdate, patchSpy } = vi.hoisted(() => ({
+const { fakeClient, settingsStub, trayUpdate, patchSpy, localLyricRef } = vi.hoisted(() => ({
   trayUpdate: vi.fn(async (_snapshot: unknown): Promise<void> => undefined),
   patchSpy: vi.fn(async (_patch: unknown): Promise<unknown> => undefined),
+  localLyricRef: { text: null as string | null },
   settingsStub: {
     volume: 0.8,
     playMode: 'loop' as const,
@@ -57,6 +58,11 @@ vi.mock('@/api/endpoints', () => ({
 }))
 
 vi.mock('@/lib/accent', () => ({ fetchCoverAccentFor: vi.fn(async () => null) }))
+
+vi.mock('./local-lyrics', () => ({
+  getLocalLyric: () => localLyricRef.text,
+  setLocalLyric: () => undefined
+}))
 
 /** 队列里第 n 首放 `/songs/n/play`（后端相对路径，播放地址由 buildSongUrl 拼） */
 function song(id: number, extra: Partial<Song> = {}): Song {
@@ -110,6 +116,7 @@ beforeAll(async () => {
 beforeEach(() => {
   vi.useFakeTimers()
   vi.clearAllMocks()
+  localLyricRef.text = null
   media.reset()
   // 模块级记账（attempt / consecutiveFailures / pendingSwitch）由 clearQueue 一并复位
   playerCore.getState().clearQueue()
@@ -148,6 +155,17 @@ describe('起播：地址与状态落到媒体元素上', () => {
 
     expect(patchSpy).toHaveBeenCalledWith({ recentLocalPaths: ['/music/夜曲.flac'] })
     expect(settingsStub.recentSongIds).toEqual([])
+  })
+
+  it('本地文件有内嵌/同名歌词时直接解析本地文本，不问后端', async () => {
+    localLyricRef.text = '[00:01.00]第一句\n[00:02.00]第二句'
+    const local = song(-7, { type: 'local', file_path: '/music/夜曲.flac' })
+    await playerCore.getState().playSongs([local], 0, null)
+    media.emit('playing')
+    await flush()
+
+    expect(playerCore.getState().lyrics.lines).toHaveLength(2)
+    expect(getLyric).not.toHaveBeenCalled()
   })
 
   it('换歌重新挂 src（不是复用同一个地址）', async () => {

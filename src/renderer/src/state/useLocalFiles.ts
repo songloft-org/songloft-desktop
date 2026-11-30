@@ -23,6 +23,7 @@ import type { Song } from '@shared/types'
 import { mapLimit } from '@/lib/concurrency'
 import { isMiniWindow } from '@/lib/window-role'
 import { useAuth } from './useAuth'
+import { setLocalLyric } from './local-lyrics'
 import { usePlayer } from './usePlayer'
 import { useUi } from './useUi'
 
@@ -81,9 +82,18 @@ async function enrichLocalSongs(fresh: readonly Song[]): Promise<void> {
       cover_url: meta.coverDataUrl || song.cover_url
     }
     if (title) fallbackTitles.delete(id)
-    if (meta.lyrics?.trim()) lyrics[id] = meta.lyrics
+    if (meta.lyrics?.trim()) {
+      lyrics[id] = meta.lyrics
+      setLocalLyric(id, meta.lyrics)
+    }
   }
   useLocalFiles.setState({ songs, lyrics, fallbackTitles })
+
+  // 起播时歌词还没读回来（元数据是后台到的）：正在放的这一首有歌词就再装一次
+  const currentId = usePlayer.getState().currentSong()?.id
+  if (currentId != null && withMeta.some((entry) => entry.id === currentId && entry.meta?.lyrics)) {
+    void usePlayer.getState().reloadLyrics()
+  }
 }
 
 export const useLocalFiles = create<LocalFilesState>((set, get) => ({

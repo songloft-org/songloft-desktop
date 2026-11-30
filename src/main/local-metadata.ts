@@ -5,16 +5,29 @@
  *   不猜 `cover.jpg`、不扫整棵目录；同名判定大小写不敏感（POSIX 上很常见）。
  * ★ 路径必须先在本次会话里公告过（见 main/local-files.ts），且扩展名在音频白名单内 ——
  *   与 media-protocol 同一套双闸，别的进程不能借这条 IPC 读任意文件。
- * ★ 这个文件此刻只做**本机**读取；在线补全（iTunes / LRCLIB）由后续的同名流程按缺字段补，
- *   永不把本地路径发出去。
+ * ★ 在线补全（iTunes / LRCLIB）只在本机读到的字段确实缺失时发生，且只发标题/艺人/专辑/时长；
+ *   查询键不合格（纯 track01.mp3 这类）完全不联网，网络失败一律保留本地值。
+ *   本地路径永远不发给任何外部服务。
  */
 
 import fs from 'node:fs/promises'
 import path from 'node:path'
 
+import { app, net } from 'electron'
 import { parseFile, type IAudioMetadata, type ILyricsTag } from 'music-metadata'
 
-import { isAudioFile, type LocalMeta } from '@shared/local-file'
+import {
+  isAudioFile,
+  isMissingTag,
+  mergeOnlineMeta,
+  pickItunesCandidate,
+  pickLyricsRecord,
+  queryForMeta,
+  titleOf,
+  type LocalMeta,
+  type MetaQuery,
+  type OnlineMeta
+} from '@shared/local-file'
 
 import { isAnnouncedLocalFile } from './local-files'
 
@@ -23,6 +36,124 @@ const LYRIC_LIMIT = 256 * 1024
 
 /** 同一首歌反复打开不重复解析（本次会话有效） */
 const cache = new Map<string, Promise<LocalMeta | null>>()
+
+/* ─────────────────── 在线补全（只补缺字段）─────────────────── */
+
+interface ItunesTrack {
+  trackName?: string
+  artistName?: string
+  collectionName?: string
+  artworkUrl100?: string
+}
+
+interface LrclibRecord {
+  syncedLyrics?: string | null
+  plainLyrics?: string | null
+  instrumental?: boolean
+}
+
+/** 命中与未命中都缓存：切歌来回不重复打扰公共接口（负面结果尤其不能反复查） */
+const onlineCache = new Map<string, { at: number; value: OnlineMeta | null }>()
+const ONLINE_TTL = 30 * 60 * 1000
+const ONLINE_TIMEOUT = 8000
+const ONLINE_LIMIT = 2 * 1024 * 1024
+
+async function getJson<T>(
+  url: string,
+  extraHeaders: Record<string, string> = {}
+): Promise<T | null> {
+  try {
+    const response = await net.fetch(url, {
+      signal: AbortSignal.timeout(ONLINE_TIMEOUT),
+      headers: {
+        Accept: 'application/json',
+        'User-Agent': `SongloftDesktop/${app.getVersion()}`,
+        ...extraHeaders
+      }
+    })
+    if (!response.ok) return null
+    const text = await response.text()
+    if (text.length > ONLINE_LIMIT) return null
+    return JSON.parse(text) as T
+  } catch {
+    // 离线 / 限流 / 解析失败：一律当作「这次补不到」，本地值原样保留
+    return null
+  }
+}
+
+async function fetchItunes(query: MetaQuery): Promise<OnlineMeta> {
+  const term = [query.title, query.artist].filter(Boolean).join(' ')
+  const url = `https://itunes.apple.com/search?media=music&entity=song&limit=5&term=${encodeURIComponent(term)}`
+  const payload = await getJson<{ results?: ItunesTrack[] }>(url)
+  const chosen = pickItunesCandidate(payload?.results ?? [], query)
+  if (!chosen) return { title: null, artist: null, album: null, artworkUrl: null, lyrics: null }
+  const art = chosen.artworkUrl100?.replace('100x100bb', '600x600bb') ?? null
+  return {
+    title: chosen.trackName ?? null,
+    artist: chosen.artistName ?? null,
+    album: chosen.collectionName ?? null,
+    artworkUrl: art && /^https:\/\//i.test(art) ? art : null,
+    lyrics: null
+  }
+}
+
+async function fetchLyrics(query: MetaQuery): Promise<OnlineMeta> {
+  const params = new URLSearchParams({ track_name: query.title })
+  if (query.artist) params.set('artist_name', query.artist)
+  if (query.album) params.set('album_name', query.album)
+  if (query.duration && query.duration >= 1 && query.duration <= 3600) {
+    params.set('duration', String(Math.round(query.duration)))
+  }
+  const exact = await getJson<LrclibRecord | null>(
+    `https://lrclib.net/api/get?${params.toString()}`
+  )
+  // 官方建议相邻请求至少隔 200ms（限流口径）
+  await new Promise((resolve) => setTimeout(resolve, 200))
+  const records: LrclibRecord[] = exact
+    ? [exact]
+    : ((await getJson<LrclibRecord[]>(
+        `https://lrclib.net/api/search?${new URLSearchParams({
+          track_name: query.title,
+          ...(query.artist ? { artist_name: query.artist } : {})
+        }).toString()}`
+      )) ?? [])
+  const picked = pickLyricsRecord(records)
+  return {
+    title: null,
+    artist: null,
+    album: null,
+    artworkUrl: null,
+    lyrics: picked.instrumental || !picked.lyrics ? null : picked.lyrics
+  }
+}
+
+/** 只在缺字段时查外网；两路各自失败各自兜底，不互相拖累 */
+async function completeOnline(
+  query: MetaQuery,
+  needInfo: boolean,
+  needLyrics: boolean
+): Promise<OnlineMeta | null> {
+  const key = JSON.stringify(query)
+  const hit = onlineCache.get(key)
+  if (hit && Date.now() - hit.at < ONLINE_TTL) return hit.value
+
+  const [info, lyrics] = await Promise.all([
+    needInfo ? fetchItunes(query) : Promise.resolve(null),
+    needLyrics ? fetchLyrics(query) : Promise.resolve(null)
+  ])
+  const value: OnlineMeta | null =
+    info || lyrics
+      ? {
+          title: info?.title ?? null,
+          artist: info?.artist ?? null,
+          album: info?.album ?? null,
+          artworkUrl: info?.artworkUrl ?? null,
+          lyrics: lyrics?.lyrics ?? null
+        }
+      : null
+  onlineCache.set(key, { at: Date.now(), value })
+  return value
+}
 
 /** 字节 → data URL；超上限就不给（一张封面顶多几 MB，IPC 不该扛更大的） */
 export function localDataUrl(mime: string, bytes: Uint8Array): string | null {
@@ -155,12 +286,23 @@ async function load(filePath: string): Promise<LocalMeta> {
     readSidecar(filePath)
   ])
   const base = parsed ? tagsToMeta(filePath, parsed) : emptyMeta(filePath)
-  return {
+  const local: LocalMeta = {
     ...base,
     // 同名文件是用户显式放在旁边的，优先级高于内嵌帧（见方案里的字段优先级表）
     lyrics: sidecar.lyrics ?? base.lyrics,
     coverDataUrl: sidecar.coverDataUrl ?? base.coverDataUrl
   }
+
+  const query = queryForMeta(local, titleOf(filePath))
+  if (!query) return local
+  const needInfo =
+    isMissingTag(local.title) ||
+    isMissingTag(local.artist) ||
+    isMissingTag(local.album) ||
+    !local.coverDataUrl
+  const needLyrics = !local.lyrics?.trim()
+  if (!needInfo && !needLyrics) return local
+  return mergeOnlineMeta(local, await completeOnline(query, needInfo, needLyrics))
 }
 
 /** IPC 入口：先过白名单，再解析；失败一律返回 null，不把异常抛进渲染层 */

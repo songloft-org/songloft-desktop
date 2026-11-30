@@ -157,6 +157,143 @@ export interface LocalMeta {
   lyrics: string | null
 }
 
+/** 公共 API 只用来补这几项；本地已有的值永远优先 */
+export interface OnlineMeta {
+  title: string | null
+  artist: string | null
+  album: string | null
+  artworkUrl: string | null
+  lyrics: string | null
+}
+
+/** 查询键：只含标题/艺人/专辑与时长，绝不夹带本地路径 */
+export interface MetaQuery {
+  title: string
+  artist: string | null
+  album: string | null
+  duration: number | null
+}
+
+const MISSING_TAGS = new Set([
+  '未知',
+  '未知艺术家',
+  '未知歌手',
+  '未知专辑',
+  '无标题',
+  'unknown',
+  'untitled',
+  'n/a',
+  '-',
+  '--'
+])
+
+/** 标签算不算「缺」：空白、占位词、纯轨道号都算；半角/全角空格先归一 */
+export function isMissingTag(value: string | number | null | undefined): boolean {
+  if (value == null) return true
+  if (typeof value === 'number') return !Number.isFinite(value) || value <= 0
+  const normalized = value
+    .replace(/[\s\u3000]+/g, ' ')
+    .trim()
+    .toLowerCase()
+  return !normalized || MISSING_TAGS.has(normalized) || /^\d+$/.test(normalized)
+}
+
+/** 归一化用于匹配：大小写、空白、常见括号不计 */
+export function normalizeTag(value: string | null | undefined): string {
+  return (value ?? '')
+    .replace(/[\s\u3000]+/g, '')
+    .replace(/[（）()【】]|\[|\]/g, '')
+    .toLowerCase()
+}
+
+/** 从「艺人 - 标题」形态的文件名拆出候选（拆分失败返回 null） */
+export function splitArtistTitle(fallbackTitle: string): { artist: string; title: string } | null {
+  const at = fallbackTitle.search(/\s+[-–—]\s+/)
+  if (at < 0) return null
+  const artist = fallbackTitle.slice(0, at).trim()
+  const title = fallbackTitle
+    .slice(at)
+    .trim()
+    .replace(/^\s*[-–—]\s*/, '')
+    .trim()
+  return artist && title ? { artist, title } : null
+}
+
+/**
+ * 组查询键：必须有内嵌艺人/专辑，或文件名是「艺人 - 标题」；纯 track01.mp3 不查外网。
+ * 标题只有文件名时仍可查，但查询串里不含路径。
+ */
+export function queryForMeta(meta: LocalMeta | null, fallbackTitle: string): MetaQuery | null {
+  const split = splitArtistTitle(fallbackTitle.trim())
+  const hasTagKey = !isMissingTag(meta?.artist) || !isMissingTag(meta?.album)
+  if (!hasTagKey && !split) return null
+
+  const title = !isMissingTag(meta?.title)
+    ? String(meta?.title).trim()
+    : (split?.title ?? fallbackTitle.trim())
+  if (isMissingTag(title)) return null
+  const artist = !isMissingTag(meta?.artist)
+    ? String(meta?.artist).trim()
+    : !isMissingTag(meta?.albumArtist)
+      ? String(meta?.albumArtist).trim()
+      : split && !isMissingTag(split.artist)
+        ? split.artist
+        : null
+  const album = !isMissingTag(meta?.album) ? String(meta?.album).trim() : null
+  return { title, artist, album, duration: meta?.duration ?? null }
+}
+
+/** iTunes 候选：标题或艺人对不上就丢，避免把同名曲补成另一首 */
+export function pickItunesCandidate<T extends { trackName?: string; artistName?: string }>(
+  results: readonly T[],
+  query: MetaQuery
+): T | null {
+  const wantedTitle = normalizeTag(query.title)
+  const wantedArtist = normalizeTag(query.artist)
+  let loose: T | null = null
+  for (const item of results) {
+    const titleMatch = normalizeTag(item.trackName) === wantedTitle
+    const artistMatch = Boolean(wantedArtist) && normalizeTag(item.artistName) === wantedArtist
+    if (titleMatch && artistMatch) return item
+    if (!loose && (titleMatch || artistMatch)) loose = item
+  }
+  return loose
+}
+
+/** LRCLIB 候选：同步歌词优先，其次纯文本；确认纯音乐的记下来不再重试 */
+export function pickLyricsRecord<
+  T extends {
+    syncedLyrics?: string | null
+    plainLyrics?: string | null
+    instrumental?: boolean
+  }
+>(records: readonly T[]): { lyrics: string | null; instrumental: boolean } {
+  for (const record of records) {
+    if (record.syncedLyrics?.trim()) return { lyrics: record.syncedLyrics, instrumental: false }
+  }
+  for (const record of records) {
+    if (record.plainLyrics?.trim()) return { lyrics: record.plainLyrics, instrumental: false }
+  }
+  return { lyrics: null, instrumental: records.length > 0 }
+}
+
+/** 按优先级表合并：本地（内嵌 > 同名文件）已有值一律保留，缺的才用在线结果 */
+export function mergeOnlineMeta(meta: LocalMeta, online: OnlineMeta | null): LocalMeta {
+  if (!online) return meta
+  return {
+    ...meta,
+    title: isMissingTag(meta.title) ? (online.title ?? null) : meta.title,
+    artist: isMissingTag(meta.artist)
+      ? isMissingTag(meta.albumArtist)
+        ? (online.artist ?? null)
+        : meta.albumArtist
+      : meta.artist,
+    album: isMissingTag(meta.album) ? (online.album ?? null) : meta.album,
+    coverDataUrl: meta.coverDataUrl ?? online.artworkUrl ?? null,
+    lyrics: meta.lyrics ?? online.lyrics ?? null
+  }
+}
+
 /** 最近播放的本地文件记录上限（与 recentSongIds 同口径） */
 export const RECENT_LOCAL_LIMIT = 200
 

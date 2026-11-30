@@ -84,6 +84,7 @@ import {
 import { orderForMode } from './play-order'
 import { appendToQueue, insertNextToQueue, removeQueueIndexes } from './queue-ops'
 import { resourceContext, useAuth } from './useAuth'
+import { getLocalLyric } from './local-lyrics'
 import { useSettings } from './useSettings'
 import { resetPrefetch, schedulePrefetch } from './song-prefetch'
 import { hlsChannel, isHlsUrl, supportsHls } from './hls-source'
@@ -300,11 +301,15 @@ async function loadLyrics(song: Song): Promise<{ parsed: ParsedLyric; failed: bo
   if (cached) return { parsed: cached, failed: false }
 
   /*
-   * 有没有歌词来源：有 lyric_url，或者它是**曲库里的**本地文件（后端扫描入库的本地文件
-   * 一样有歌词可给）。
-   * ★ 双击打开的那种本地文件（id 为负，见 shared/local-file）不在曲库里，问后端只会白跑
-   *   一趟失败的请求；直接跳过，界面也就不会先闪一下「加载中」再变成空。
+   * 双击打开的本地文件（id 为负）不在曲库里，问后端只会白跑一趟失败的请求；
+   * 但它可以有主进程读回来的内嵌/同名歌词，这种直接用本地文本解析。
    */
+  const localLyric = song.id < 0 ? getLocalLyric(song.id) : null
+  if (localLyric) {
+    const parsed = parseLyrics({ lyric: localLyric })
+    if (parsed.lines.length > 0) lyricCache.set(key, parsed)
+    return { parsed, failed: false }
+  }
   const hasLyric = Boolean(song.lyric_url) || (song.type === 'local' && song.id > 0)
   if (!hasLyric) return { parsed: EMPTY_LYRIC, failed: false }
 
