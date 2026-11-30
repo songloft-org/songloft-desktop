@@ -31,7 +31,7 @@ import type {
   WindowState
 } from '@shared/ipc'
 import type { CoverBytes, SongloftBridge, StoredCredentials } from '@shared/bridge'
-import type { LocalMeta } from '@shared/local-file'
+import type { LocalMeta, MetaQuery, OnlineMeta } from '@shared/local-file'
 import type { CastAction, CastRequest, DlnaDevice, DlnaStatus } from '@shared/dlna'
 import type { GithubDiscoveryRequest, GithubDiscoveryResult } from '@shared/github-discovery'
 import type { PendingClientUpdate } from '@shared/update'
@@ -117,6 +117,10 @@ const bridge: SongloftBridge = {
     onPending: (handler) => subscribe<void>(IPC.onLocalFilesPending, () => handler()),
     metadata: (path, force) =>
       ipcRenderer.invoke(IPC.localFilesMetadata, path, force) as Promise<LocalMeta | null>
+  },
+  metadata: {
+    remote: (query: MetaQuery, force?: boolean) =>
+      ipcRenderer.invoke(IPC.remoteMetaQuery, query, force) as Promise<OnlineMeta | null>
   },
   cache: {
     stats: () => ipcRenderer.invoke(IPC.localCacheStats) as Promise<LocalCacheStats>,

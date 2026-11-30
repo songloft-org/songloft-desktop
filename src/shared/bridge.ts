@@ -28,7 +28,7 @@ import type {
   WindowForm,
   WindowState
 } from './ipc'
-import type { LocalMeta } from './local-file'
+import type { LocalMeta, MetaQuery, OnlineMeta } from './local-file'
 import type { StoredCredentials } from './bridge-types'
 import type { CastAction, CastRequest, DlnaDevice, DlnaStatus } from './dlna'
 import type { GithubDiscoveryRequest, GithubDiscoveryResult } from './github-discovery'
@@ -183,6 +183,16 @@ export interface SongloftBridge {
      * force = 手动刷新：忽略磁盘上的元数据缓存，重新读文件并重新查公共接口。
      */
     metadata(path: string, force?: boolean): Promise<LocalMeta | null>
+  }
+  /**
+   * 公共元数据的远程补全（服务器模式的歌曲缺字段时用）。
+   *
+   * 主进程代查（渲染层不直连第三方，与 localFiles.metadata 那条共用同一套实现：
+   * iTunes / LRCLIB + 落盘缓存）—— 本地文件与服务器歌曲查同一个键时共享缓存。
+   */
+  metadata: {
+    /** 查询键不合格 / 查不到 / 失败时返回 null；force = 手动刷新时忽略缓存 */
+    remote(query: MetaQuery, force?: boolean): Promise<OnlineMeta | null>
   }
   cache: {
     /** 本机磁盘缓存（Chromium 的 HTTP 缓存）的占用与**生效中**的上限 */

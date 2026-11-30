@@ -367,3 +367,30 @@ export function readLocalMetadata(filePath: string, force = false): Promise<Loca
   cache.set(filePath, task)
   return task
 }
+
+/**
+ * IPC 入口：**服务器歌曲**的远程补全查询（渲染层经 state/song-metadata 调它）。
+ *
+ * 与本地文件那条（readLocalMetadata → load）共用同一套 completeOnline —— 同一个查询键
+ * 两边都查过时，第二次直接吃落盘缓存，不再发请求。查询键在这里再校一遍：类型不对的当
+ * 没有、标题缺失直接回 null —— 公共接口拿空键只会查回无关结果。失败与「确认没有」一律
+ * 返回 null，不把异常抛进渲染层。
+ */
+export function queryRemoteMeta(query: MetaQuery, force = false): Promise<OnlineMeta | null> {
+  if (!query || typeof query !== 'object' || typeof query.title !== 'string') {
+    return Promise.resolve(null)
+  }
+  const clean: MetaQuery = {
+    title: query.title.trim(),
+    artist:
+      typeof query.artist === 'string' && !isMissingTag(query.artist) ? query.artist.trim() : null,
+    album:
+      typeof query.album === 'string' && !isMissingTag(query.album) ? query.album.trim() : null,
+    duration:
+      typeof query.duration === 'number' && Number.isFinite(query.duration) && query.duration > 0
+        ? query.duration
+        : null
+  }
+  if (!clean.title) return Promise.resolve(null)
+  return completeOnline(clean, true, true, force)
+}

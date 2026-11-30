@@ -11,7 +11,14 @@
 import { describe, expect, it } from 'vitest'
 
 import type { Song } from './types'
-import { fallbackTitle, findMetadataGaps, mergeMetadata, songCoverUrl } from './metadata'
+import {
+  fallbackTitle,
+  findMetadataGaps,
+  mergeMetadata,
+  mergeRemoteSongMeta,
+  metaQueryFromSong,
+  songCoverUrl
+} from './metadata'
 
 /** 造一个「信息齐全」的远程歌曲；用例只改自己关心的那几项 */
 function song(overrides: Partial<Song> = {}): Song {
@@ -163,5 +170,95 @@ describe('fallbackTitle', () => {
   it('连文件名都没有时给一句人话', () => {
     expect(fallbackTitle(song({ title: '', file_path: null }))).toBe('未知歌曲')
     expect(fallbackTitle(null)).toBe('未在播放')
+  })
+})
+
+describe('metaQueryFromSong', () => {
+  it('字段齐全时按标签组查询键（与本地模式同一套 queryForMeta）', () => {
+    expect(metaQueryFromSong(song())).toEqual({
+      title: '标题',
+      artist: '歌手',
+      album: '专辑',
+      duration: 200
+    })
+  })
+
+  it('标题缺失退到文件名，艺人缺失退到「艺人 - 标题」的拆分', () => {
+    const query = metaQueryFromSong(
+      song({ title: '', artist: null, album: null, file_path: '/music/周杰伦 - 夜曲.flac' })
+    )
+    expect(query).toEqual({ title: '夜曲', artist: '周杰伦', album: null, duration: 200 })
+  })
+
+  it('查询键不合格（无艺人/专辑且文件名拆不开）时不联网', () => {
+    expect(
+      metaQueryFromSong(
+        song({ title: '', artist: null, album: null, file_path: '/music/track01.mp3' })
+      )
+    ).toBeNull()
+  })
+
+  it('时长为零时不夹带时长', () => {
+    const query = metaQueryFromSong(song({ duration: 0 }))
+    expect(query).toEqual({ title: '标题', artist: '歌手', album: '专辑', duration: null })
+  })
+})
+
+describe('mergeRemoteSongMeta', () => {
+  const online = {
+    title: '远程标题',
+    artist: '远程歌手',
+    album: '远程专辑',
+    artworkUrl: 'https://example.test/art.jpg',
+    lyrics: '歌词文本'
+  }
+
+  it('只补缺字段，服务器已有的（含封面）不动', () => {
+    const current = song({ title: '服务器标题', artist: null, album: null })
+    const merged = mergeRemoteSongMeta(current, online)
+    expect(merged).not.toBeNull()
+    expect(merged!.title).toBe('服务器标题')
+    expect(merged!.artist).toBe('远程歌手')
+    expect(merged!.album).toBe('远程专辑')
+    // 服务器已有封面：远程封面不进来
+    expect(merged!.cover_url).toBe('/api/v1/songs/1/cover')
+    // 远程补全不动 updated_at（它是各处缓存的键）
+    expect(merged!.updated_at).toBe(current.updated_at)
+  })
+
+  it('两层封面都空时才补远程封面', () => {
+    const merged = mergeRemoteSongMeta(song({ cover_url: null, source_cover_url: null }), online)
+    expect(merged!.cover_url).toBe('https://example.test/art.jpg')
+    // 只有原始音源封面时也不算缺（渲染会退到它，见 songCoverUrl）：不补，也就什么都不变
+    expect(
+      mergeRemoteSongMeta(song({ cover_url: null, source_cover_url: 'http://x/c.jpg' }), online)
+    ).toBeNull()
+  })
+
+  it('远程给的占位词不会顶进来', () => {
+    const merged = mergeRemoteSongMeta(song({ title: '' }), {
+      ...online,
+      title: '未知',
+      artist: null,
+      album: null,
+      artworkUrl: null
+    })
+    expect(merged).toBeNull()
+  })
+
+  it('远程什么都没给 / 没补到时返回 null（引用稳定）', () => {
+    const current = song()
+    expect(mergeRemoteSongMeta(current, null)).toBeNull()
+    expect(
+      mergeRemoteSongMeta(current, {
+        title: null,
+        artist: null,
+        album: null,
+        artworkUrl: null,
+        lyrics: null
+      })
+    ).toBeNull()
+    // 信息齐全的歌远程什么都不用补
+    expect(mergeRemoteSongMeta(current, online)).toBeNull()
   })
 })

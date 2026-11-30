@@ -12,6 +12,7 @@
  *   拿「新查到的空值」去盖有值的那份，等于把用户刚编辑好的标签擦掉。
  */
 
+import { isMissingTag, queryForMeta, titleOf, type MetaQuery, type OnlineMeta } from './local-file'
 import type { Song } from './types'
 
 /** 一首歌在元数据上有哪些空缺 */
@@ -165,4 +166,81 @@ export function fallbackTitle(song: Song | null | undefined): string {
  */
 export function metadataCacheKey(song: Song): string {
   return `${song.id}:${song.updated_at}`
+}
+
+/* ─────────────────── 服务器歌曲的远程补全 ─────────────────── */
+
+/*
+ * 本地模式（main/local-metadata）在起播时会用公共接口（iTunes / LRCLIB）补缺字段；
+ * 服务器模式此前只有「再问一次后端」这一条路，后端也给不出时封面就是一块灰底。
+ * 下面两个纯函数让服务器歌曲走**同一套**远程补全：查询键、候选挑选与「键不合格
+ * 不联网」的闸门全在 shared 里（queryForMeta 等都在 local-file.ts），主进程只负责
+ * 发请求与缓存（见 main/local-metadata 的 queryRemoteMeta）—— 两个模式共用一份
+ * 落盘缓存，同一个键两边都查过时第二次直接吃缓存。
+ */
+
+/**
+ * 从一首**服务器歌曲**组装远程补全的查询键。
+ *
+ * 与本地模式走同一个 `queryForMeta`：标题 / 艺人 / 专辑有哪个用哪个，标题缺失退到
+ * 文件名，艺人缺失退到「艺人 - 标题」形态的拆分；查询键不合格（纯 track01.mp3 这类，
+ * 且没有艺人/专辑可依）返回 null —— 那种键去问公共接口只会补回另一首歌。
+ */
+export function metaQueryFromSong(song: Song): MetaQuery | null {
+  return queryForMeta(
+    {
+      path: song.file_path ?? '',
+      title: song.title,
+      artist: song.artist,
+      album: song.album,
+      albumArtist: null,
+      year: song.year > 0 ? song.year : null,
+      genre: song.genre,
+      track: null,
+      duration: song.duration > 0 ? song.duration : null,
+      coverDataUrl: null,
+      lyrics: null
+    },
+    song.file_path ? titleOf(song.file_path) : song.title
+  )
+}
+
+/**
+ * 远程补全结果并入服务器歌曲。
+ *
+ * ★ 只补缺、不覆盖：服务器已给的（含用户手改过的标签）一律保留 —— 与 mergeMetadata
+ *   同一条规矩。优先级即「服务器数据 > 远程数据 > 缺省显示」：这一步只发生在服务器
+ *   查询（GET /songs/{id} + mergeMetadata）**之后**，缺的才轮到远程；两层都给不出时
+ *   界面走既有的降级（封面占位 / 标题退文件名，见 songCoverUrl / fallbackTitle）。
+ *   * 封面只在两层都空时补 `cover_url`（与 findMetadataGaps.cover 同一口径 ——
+ *     `source_cover_url` 有值时渲染本来就会退到它，轮不到远程）；
+ *   * 远程补到的歌词是**文本**（LRCLIB），不是地址，不进 Song —— 由调用方经
+ *     local-lyrics 交给播放器。
+ * 什么都没补到返回 null（引用稳定的约定同 mergeMetadata），且**不动 `updated_at`**
+ * —— 数据本身没被服务端改过，换掉它只会无谓作废歌词等缓存。
+ */
+export function mergeRemoteSongMeta(
+  song: Song,
+  online: OnlineMeta | null | undefined
+): Song | null {
+  if (!online) return null
+
+  const next: Song = { ...song }
+  let patched = false
+
+  for (const field of ['title', 'artist', 'album'] as const) {
+    const remote = online[field]
+    if (isMissingTag(song[field]) && !isMissingTag(remote)) {
+      // 上面已经排除了空值，这里的断言只是让 TS 认下 remote 的类型
+      next[field] = remote as string
+      patched = true
+    }
+  }
+
+  if (!filled(song.cover_url) && !filled(song.source_cover_url) && filled(online.artworkUrl)) {
+    next.cover_url = online.artworkUrl
+    patched = true
+  }
+
+  return patched ? next : null
 }

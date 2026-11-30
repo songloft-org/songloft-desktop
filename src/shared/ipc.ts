@@ -72,6 +72,15 @@ export const IPC = {
    * 只接受本次会话公告过的路径，且格式在音频白名单内；解析不到返回 null。
    */
   localFilesMetadata: 'localfile:metadata',
+  /**
+   * 主进程代查公共元数据接口（iTunes / LRCLIB）：**服务器模式**的歌曲在服务端数据
+   * 没给全时，客户端用它补缺（封面 / 歌名 / 歌手 / 歌词），与本地文件那条
+   * （localFilesMetadata）共用同一套查询键与落盘缓存。
+   *
+   * ★ 只收查询键（标题/艺人/专辑/时长），本机路径不经这条通道；查询键不合格或
+   *   查询失败返回 null（「确认没有」的结果也会被缓存，重复查询不再发请求）。
+   */
+  remoteMetaQuery: 'metadata:remote-query',
   /** 本机磁盘缓存（Chromium 的 HTTP 缓存）占用。服务端缓存那套走 HTTP 接口，这个是本机自己的 */
   localCacheStats: 'cache:stats',
   /** 清掉本机磁盘缓存，返回清理后的占用 */

@@ -65,7 +65,7 @@ import { getLyric, getSong, reportPlayed } from '@/api/endpoints'
 import { rememberLocalPath } from '@shared/local-file'
 import { fetchCoverAccentFor } from '@/lib/accent'
 import { parseLyrics, type ParsedLyric } from '@shared/lyric'
-import { songCoverUrl } from '@shared/metadata'
+import { filled, songCoverUrl } from '@shared/metadata'
 import { buildCoverUrl, buildSongUrl, prefetchSongPath } from '@/lib/url'
 import { displayArtist } from '@/lib/format'
 import {
@@ -299,10 +299,14 @@ async function loadLyrics(song: Song): Promise<{ parsed: ParsedLyric; failed: bo
   if (cached) return { parsed: cached, failed: false }
 
   /*
-   * 双击打开的本地文件（id 为负）不在曲库里，问后端只会白跑一趟失败的请求；
-   * 但它可以有主进程读回来的内嵌/同名歌词，这种直接用本地文本解析。
+   * 本地歌词文本（不落盘、按 id 记）：本地文件（id 为负）的内嵌/同名歌词，以及服务器
+   * 歌曲经远程补全写进来的 LRCLIB 文本（只在服务器没给歌词来源时才写，见 song-metadata）。
+   * 服务器自己给了 lyric_url 时它优先 —— 优先级：服务器 > 远程。
    */
-  const localLyric = song.id < 0 ? getLocalLyric(song.id) : null
+  const localLyric =
+    song.id < 0 || (song.id > 0 && song.type !== 'local' && !filled(song.lyric_url))
+      ? getLocalLyric(song.id)
+      : null
   if (localLyric) {
     const parsed = parseLyrics({ lyric: localLyric })
     if (parsed.lines.length > 0) lyricCache.set(key, parsed)

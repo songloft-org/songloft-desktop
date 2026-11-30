@@ -8,12 +8,17 @@
  * 三条边界，决定了这个模块的形状：
  *
  *   1. **只补缺失，不问已有的**。先按 `findMetadataGaps` 判一次缺口，没有缺口就一个请求都不发；
- *      发出去之后也只把缺的那几项合并进来（`mergeMetadata`），不覆盖手上已有的字段 ——
- *      用户手改过的标签不能被「刷新」擦掉。
- *   2. **两条路，先客户端后服务端**。客户端能做的只有「再问一次后端要这首歌」（`GET /songs/{id}`）
- *      —— 服务端可能在这期间已经把内嵌标签 / 缓存回填做好了。连它也给不出新东西时，才去请
- *      **服务端**跑一次元数据补齐（`POST /songs/refresh-metadata`）—— 那一步要读音频文件、
- *      动辄几分钟，只能交给它后台做，做完由 useLibrary 的守望收口（号 +1 → 各处的副本重取）。
+ *      发出去之后也只把缺的那几项合并进来（`mergeMetadata` / `mergeRemoteSongMeta`），
+ *      不覆盖手上已有的字段 —— 用户手改过的标签不能被「刷新」擦掉。
+ *   2. **三层，按优先级走：服务器 > 远程 > 缺省**。第一层是**服务器**：客户端先再问一次
+ *      后端要这首歌（`GET /songs/{id}`）—— 服务端可能在这期间已经把内嵌标签 / 缓存回填
+ *      做好了。还缺的才轮到第二层**远程**：经主进程问一次公共接口（iTunes / LRCLIB），
+ *      查询键、候选挑选与落盘缓存与**本地模式共用同一套**（见 shared/metadata 的
+ *      metaQueryFromSong 与 main/local-metadata 的 queryRemoteMeta），行为完全一致。
+ *      两层都给不出、缺口还在时，才请**服务端**跑一次元数据补齐
+ *      （`POST /songs/refresh-metadata`）—— 那一步要读音频文件、动辄几分钟，只能交给它
+ *      后台做，做完由 useLibrary 的守望收口（号 +1 → 各处的副本重取）。三层都给不出时
+ *      界面走缺省显示（封面占位 / 标题退文件名，见 shared/metadata.ts）。
  *   3. **失败要能降级，且不刷屏**。请求失败就用手上这份（界面另有降级显示：封面退到
  *      `source_cover_url`、标题退到文件名，见 shared/metadata.ts），并且把这次失败**记账**，
  *      一小段时间内不再为同一首歌重复问 —— 否则后端挂掉时每切一首歌都要白等一次超时。
@@ -26,9 +31,18 @@
 
 import { create } from 'zustand'
 
+import type { OnlineMeta } from '@shared/local-file'
 import type { Song } from '@shared/types'
-import { filled, findMetadataGaps, metadataCacheKey, mergeMetadata } from '@shared/metadata'
+import {
+  filled,
+  findMetadataGaps,
+  mergeRemoteSongMeta,
+  metaQueryFromSong,
+  metadataCacheKey,
+  mergeMetadata
+} from '@shared/metadata'
 import { getSong, startMetadataRefresh } from '@/api/endpoints'
+import { setLocalLyric } from './local-lyrics'
 import { useSongInfo } from './song-info'
 import { requireClient } from './useAuth'
 import { useLibrary } from './useLibrary'
@@ -139,6 +153,41 @@ function requestServerRefresh(song: Song): boolean {
 }
 
 /**
+ * 客户端远程补全：服务器数据也没给全的那几项，问一次公共接口（iTunes / LRCLIB）。
+ *
+ * 与本地模式共用主进程那套查询（shared 里组装查询键，IPC 到 main/local-metadata）：
+ * 候选挑选与「查询键不合格不联网」的闸门都一样 —— 两个模式行为一致，缓存也共用。
+ * 只补缺字段（mergeRemoteSongMeta），服务器已有的一律不动。补到的歌词是**文本**
+ * （LRCLIB），不是地址，经 local-lyrics 交给播放器（只在没有歌词来源时才写，
+ * 服务器自己给了 lyric_url 时它优先）。
+ */
+async function completeFromRemote(
+  song: Song
+): Promise<{ song: Song | null; lyrics: string | null }> {
+  const query = metaQueryFromSong(song)
+  if (!query) return { song: null, lyrics: null }
+
+  let online: OnlineMeta | null
+  try {
+    online = await window.songloft.metadata.remote(query)
+  } catch {
+    // 主进程那条路坏了：与「远程也没有」同一待遇，界面继续用手上这份
+    return { song: null, lyrics: null }
+  }
+
+  return {
+    song: mergeRemoteSongMeta(song, online),
+    lyrics:
+      online?.lyrics?.trim() &&
+      song.type !== 'local' && // 本地类型的歌曲歌词由后端按需现取，远程文本不掺和
+      !filled(song.lyric_url) &&
+      !filled(song.lyric_remote_url)
+        ? online.lyrics
+        : null
+  }
+}
+
+/**
  * 确保这首歌的元数据尽量齐全。
  *
  * 幂等，随便调：没有缺口、缓存还没过期、或同一版数据正在查（切歌来回切会撞上）时都直接返回，
@@ -172,13 +221,16 @@ export async function ensureSongMetadata(song: Song): Promise<void> {
   inflight.add(key)
   beginPatching(song.id)
 
+  let current = song
   let patched = false
+  let serverFailed = false
   let requestedServer = false
   try {
     const fresh = await getSong(client, song.id, { timeoutMs: QUERY_TIMEOUT_MS })
     const merged = mergeMetadata(song, fresh)
-    patched = merged !== song
-    if (patched) {
+    if (merged !== song) {
+      patched = true
+      current = merged
       replaceInQueue(merged)
       // 集中状态也更新：曲库/最近播放等处的副本 overlay 后立刻看到补到的封面等信息
       useSongInfo.getState().put(merged)
@@ -188,24 +240,59 @@ export async function ensureSongMetadata(song: Song): Promise<void> {
        * 否则歌名歌手都出来了、歌词却一直空着，直到用户手动点「重试」。
        */
       const player = usePlayer.getState()
-      const current = player.currentSong()
+      const playing = player.currentSong()
       if (
-        current?.id === merged.id &&
+        playing?.id === merged.id &&
         player.lyrics.lines.length === 0 &&
         filled(merged.lyric_url)
       ) {
         void player.reloadLyrics()
       }
     }
-    queryCache.set(key, { at: Date.now(), outcome: patched ? 'filled' : 'empty' })
   } catch {
-    // 超时 / 网络故障：记一笔短的账，界面继续用手上这份（降级）
-    queryCache.set(key, { at: Date.now(), outcome: 'failed' })
+    // 超时 / 网络故障：先别急着记账 —— 下面还有远程补全那条路，它不依赖服务器
+    serverFailed = true
   } finally {
     inflight.delete(key)
   }
 
-  // 客户端问不出来 → 请服务端去补。请不动（限流 / 未登录）就把加载提示收掉，别让它空转
+  /*
+   * 服务器数据没给全 → 远程补全（与本地模式同一套公共接口，只补服务器也没给的缺字段）。
+   * 电台跳过：它的标题/歌手是流信息，不是固定曲目的标签，按曲目匹配容易补错，
+   * 直播流也没有歌词可查。
+   */
+  let remoteLyrics: string | null = null
+  if (current.type !== 'radio' && findMetadataGaps(current).any) {
+    const remote = await completeFromRemote(current)
+    if (remote.song) {
+      patched = true
+      current = remote.song
+      replaceInQueue(current)
+      useSongInfo.getState().put(current)
+    }
+    remoteLyrics = remote.lyrics
+  }
+
+  /*
+   * 记账口径是「这一版数据最终补到没有」：远程补到了按 filled；服务器问挂了且远程也
+   * 没补到按 failed（一分钟后允许再试）；其余沿用服务器那条路的结论。
+   */
+  if (patched) queryCache.set(key, { at: Date.now(), outcome: 'filled' })
+  else queryCache.set(key, { at: Date.now(), outcome: serverFailed ? 'failed' : 'empty' })
+
+  if (remoteLyrics) {
+    /*
+     * 远程补到了歌词文本：先入 local-lyrics（loadLyrics 在没有歌词来源时会读它），
+     * 正在放的这一首再装一次 —— 与上面补到 lyric_url 的处理同一套。
+     */
+    setLocalLyric(song.id, remoteLyrics)
+    const player = usePlayer.getState()
+    if (player.currentSong()?.id === song.id && player.lyrics.lines.length === 0) {
+      void player.reloadLyrics()
+    }
+  }
+
+  // 两条客户端的路都没补齐 → 请服务端去补。请不动（限流 / 未登录）就把加载提示收掉，别让它空转
   if (!patched) requestedServer = requestServerRefresh(song)
   if (!requestedServer) endPatching()
 }
