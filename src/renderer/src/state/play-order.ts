@@ -54,3 +54,28 @@ export function orderForMode(mode: PlayMode, length: number, currentIndex: numbe
   const keep = currentIndex >= 0 && currentIndex < length ? currentIndex : undefined
   return shuffledOrder(length, keep)
 }
+
+/**
+ * 「下一首播放」：把 `count` 首新歌插进 order 里**紧接当前曲之后**的位置。
+ *
+ * 三件事必须一起做对，少一件都会让「下一首」播错歌：
+ *   1. 新歌在队列里的下标是 `insertAt … insertAt + count - 1`（调用方已把它们 splice 进队列）；
+ *   2. **旧 order 里 ≥ insertAt 的下标整体后移 count** —— 队列插队之后它们指向的已经不是
+ *      原来那首歌了；
+ *   3. 新歌插在 `cursor + 1`（order 里的位置，不是队列下标）。
+ *
+ * ★ 第 2 条曾经漏掉、且新歌下标被写成了「队尾」：非随机模式下 order 恒等时也看不出来，
+ *   实际表现是点「下一首播放」之后，新歌排在**队尾**，下一首仍然是原来那首。
+ * ★ `cursor` 越界（队列还没起播）时插到 order 末尾 —— 没有「当前曲」就没有「之后」。
+ */
+export function insertIntoOrderAfter(
+  order: number[],
+  cursor: number,
+  insertAt: number,
+  count: number
+): number[] {
+  const shifted = order.map((index) => (index >= insertAt ? index + count : index))
+  const added = Array.from({ length: count }, (_, i) => insertAt + i)
+  const at = cursor >= 0 && cursor < order.length ? cursor + 1 : order.length
+  return [...shifted.slice(0, at), ...added, ...shifted.slice(at)]
+}

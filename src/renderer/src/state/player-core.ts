@@ -71,7 +71,7 @@ import { parseLyrics, type ParsedLyric } from '@shared/lyric'
 import { songCoverUrl } from '@shared/metadata'
 import { buildCoverUrl, buildSongUrl, prefetchSongPath } from '@/lib/url'
 import { displayArtist } from '@/lib/format'
-import { orderForMode } from './play-order'
+import { insertIntoOrderAfter, orderForMode } from './play-order'
 import { resourceContext, useAuth } from './useAuth'
 import { useSettings } from './useSettings'
 import { resetPrefetch, schedulePrefetch } from './song-prefetch'
@@ -1382,16 +1382,20 @@ export const playerCore = create<PlayerState>((set, get) => {
 
     addToQueue: (songs, position = 'end') => {
       const { queue, order, cursor } = get()
-      if (position === 'next') {
-        const insertAt = cursor + 1
+      /*
+       * 「下一首播放」：插在**当前曲在队列里的位置**之后，而不是 cursor + 1 —— cursor 是
+       * order 里的位置，随机模式下它与队列下标是两个不同的排列。
+       * ★ order 的重建（新下标 + 旧下标整体后移）统一走 insertIntoOrderAfter，
+       *   别再就地拼 —— 这里曾把新歌下标写成队尾，等于「加入队尾播放」。
+       */
+      if (position === 'next' && cursor >= 0 && cursor < order.length) {
+        const insertAt = order[cursor] + 1
         const nextQueue = [...queue]
         nextQueue.splice(insertAt, 0, ...songs)
-        const nextOrder = [
-          ...order.slice(0, insertAt),
-          ...songs.map((_, i) => queue.length + i),
-          ...order.slice(insertAt)
-        ]
-        set({ queue: nextQueue, order: nextOrder })
+        set({
+          queue: nextQueue,
+          order: insertIntoOrderAfter(order, cursor, insertAt, songs.length)
+        })
       } else {
         set({
           queue: [...queue, ...songs],
