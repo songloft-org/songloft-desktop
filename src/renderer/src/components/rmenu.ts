@@ -103,15 +103,24 @@ export function useRmenu<T extends RmenuLike>(
     const key = (e: KeyboardEvent) => {
       if (e.key === 'Escape') setMenu(null)
     }
+    /*
+     * ★ 这两个必须**具名**再加：以前是内联箭头函数，cleanup 里没有对应引用可摘 ——
+     *   每换一次菜单目标（dep 变化）就多挂一份 scroll / resize 监听，越开越多。
+     *   scroll 用捕获阶段：滚动发生在任意内层容器里都要收起菜单。
+     */
+    const onScroll = () => setMenu(null)
+    const onResize = () => setMenu(null)
     document.addEventListener('click', close)
     document.addEventListener('contextmenu', ctxClose)
     document.addEventListener('keydown', key)
-    document.addEventListener('scroll', () => setMenu(null), true)
-    window.addEventListener('resize', () => setMenu(null))
+    document.addEventListener('scroll', onScroll, true)
+    window.addEventListener('resize', onResize)
     return () => {
       document.removeEventListener('click', close)
       document.removeEventListener('contextmenu', ctxClose)
       document.removeEventListener('keydown', key)
+      document.removeEventListener('scroll', onScroll, true)
+      window.removeEventListener('resize', onResize)
     }
     // closeSel / ctxSel 是字符串（值比较，字面量恒等）；menuRef / setMenu 是调用方的
     // useRef / useState setter，身份稳定 —— 都不会引起多余的重挂
