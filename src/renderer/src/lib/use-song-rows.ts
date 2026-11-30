@@ -26,7 +26,7 @@ export function useSongRows(songs: readonly Song[]): LibraryRow[] {
   const info = useSongInfo((state) => state.byId)
 
   const rows = useMemo(
-    () => songs.map((song) => songToRow(mergeMetadata(song, songInfoOf(song)))),
+    () => songs.map((song) => songToRow(mergeMetadata(song, songInfoOf(song, info)))),
     [songs, info]
   )
 

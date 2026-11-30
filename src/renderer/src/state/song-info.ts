@@ -48,8 +48,14 @@ export const useSongInfo = create<SongInfoState>((set) => ({
     })
 }))
 
-/** 用最新一份覆盖手头副本的所有字段；没有记录就用原对象（引用不变） */
-export function songInfoOf(song: Song): Song {
-  const info = useSongInfo.getState().byId[song.id]
+/**
+ * 用最新一份覆盖手头副本的所有字段；没有记录就用原对象（引用不变）。
+ *
+ * `byId` 可显式传入：已经用 `useSongInfo` 订阅了 byId 的调用方（如 useSongRows）
+ * 应当把手头这一份递进来 —— 一是让依赖数组里的 byId 名正言顺（否则 lint 会判成
+ * 「多余依赖」，而删掉它行就永远不重建），二是保证构建行用的是本次渲染看到的那一份。
+ */
+export function songInfoOf(song: Song, byId?: Record<number, Song>): Song {
+  const info = (byId ?? useSongInfo.getState().byId)[song.id]
   return info && info !== song ? { ...song, ...info } : song
 }

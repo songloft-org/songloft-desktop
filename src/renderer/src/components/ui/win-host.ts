@@ -18,6 +18,7 @@ export function useWinHost<T extends HTMLElement>() {
   const ref = useRef<T | null>(null)
   const [host, setHost] = useState<HTMLElement | null>(null)
 
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- 语义就是「每次渲染后都重新解析」（见上方注释）：关闭态返回 null 时 ref 上还没有节点，空依赖会让 host 永远停在 null；setHost 同值 React 自会 bail out，不会无限更新
   useLayoutEffect(() => {
     setHost(ref.current?.closest<HTMLElement>('.win') ?? null)
   })
