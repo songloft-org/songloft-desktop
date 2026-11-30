@@ -52,10 +52,30 @@ cleanup() {
 }
 trap cleanup EXIT
 
-tar -xzf "$TAR" -C "$WORK"
-BIN="$(find "$WORK" -type f -name 'songloft-desktop' | head -1)"
+if ! tar -xzf "$TAR" -C "$WORK"; then
+  echo "✗ 解包失败：$TAR" >&2
+  exit 1
+fi
+
+# ★ 可执行文件要**按名字取**，不能用 `find "$WORK" -type f -name 'songloft-desktop' | head -1`。
+#   包里还有一份同名的 resources/apparmor/songloft-desktop（949 字节的 AppArmor profile，
+#   0644），而 find 的遍历顺序由文件系统决定 —— ext4 的目录项顺序取决于该文件系统
+#   随机的哈希种子，所以同一份产物在不同机器上「先撞上谁」并不一样。撞上 profile 时
+#   -x 断言失败，报出来的是「解包后找不到可执行文件」，与实际原因（拿到同名非可执行文件）
+#   毫不相干：v2.0.0 的 CI 就是这样红的，而本机顺序相反，脚本一直是绿的。
+#   归档的顶层目录名 = 产物名去掉 .tar.gz（electron-builder 的 tar 目标就是这么拼的），
+#   而可执行文件名来自 electron-builder.yml 的 linux.executableName。
+ARCHIVE_DIR="$WORK/$(basename "$TAR" .tar.gz)"
+BIN="$ARCHIVE_DIR/songloft-desktop"
+if [ ! -x "$BIN" ]; then
+  # 兜底：顶层目录名换过（或哪天归档不再带前缀）时，限定深度 + 必须带执行位再找一次
+  BIN="$(find "$WORK" -maxdepth 2 -type f -name 'songloft-desktop' -perm -u+x 2>/dev/null \
+    | head -1 || true)"
+fi
 if [ -z "$BIN" ] || [ ! -x "$BIN" ]; then
   echo "✗ 解包后找不到可执行的 songloft-desktop（$TAR）" >&2
+  echo "  解包目录（前 20 项）：$WORK" >&2
+  find "$WORK" -maxdepth 2 2>/dev/null | head -20 | sed 's/^/    /' >&2 || true
   exit 1
 fi
 echo "✓ 解包完成：$BIN"
