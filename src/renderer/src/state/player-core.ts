@@ -71,7 +71,8 @@ import { parseLyrics, type ParsedLyric } from '@shared/lyric'
 import { songCoverUrl } from '@shared/metadata'
 import { buildCoverUrl, buildSongUrl, prefetchSongPath } from '@/lib/url'
 import { displayArtist } from '@/lib/format'
-import { insertIntoOrderAfter, orderForMode } from './play-order'
+import { orderForMode } from './play-order'
+import { appendToQueue, insertNextToQueue, removeQueueIndexes } from './queue-ops'
 import { resourceContext, useAuth } from './useAuth'
 import { useSettings } from './useSettings'
 import { resetPrefetch, schedulePrefetch } from './song-prefetch'
@@ -1381,45 +1382,67 @@ export const playerCore = create<PlayerState>((set, get) => {
     },
 
     addToQueue: (songs, position = 'end') => {
-      const { queue, order, cursor } = get()
-      /*
-       * 「下一首播放」：插在**当前曲在队列里的位置**之后，而不是 cursor + 1 —— cursor 是
-       * order 里的位置，随机模式下它与队列下标是两个不同的排列。
-       * ★ order 的重建（新下标 + 旧下标整体后移）统一走 insertIntoOrderAfter，
-       *   别再就地拼 —— 这里曾把新歌下标写成队尾，等于「加入队尾播放」。
-       */
-      if (position === 'next' && cursor >= 0 && cursor < order.length) {
-        const insertAt = order[cursor] + 1
-        const nextQueue = [...queue]
-        nextQueue.splice(insertAt, 0, ...songs)
-        set({
-          queue: nextQueue,
-          order: insertIntoOrderAfter(order, cursor, insertAt, songs.length)
-        })
-      } else {
-        set({
-          queue: [...queue, ...songs],
-          order: [...order, ...songs.map((_, i) => queue.length + i)]
-        })
-      }
+      // 三件套（queue / order / cursor）的账目在 queue-ops 里统一算，这里只落状态
+      const next =
+        position === 'next' ? insertNextToQueue(get(), songs) : appendToQueue(get(), songs)
+      set({ queue: next.queue, order: next.order, cursor: next.cursor })
     },
 
+    /*
+     * 从队列里删歌。删掉**正在放的那一首**时要立刻处置，否则会出现「界面没有当前曲、
+     * 声音还在放」——以前那条路就是把游标置成 -1 就收工了。
+     *
+     * 现在的语义是最小惊讶的那一种：
+     *   · 队列空了 → 彻底停下（摘源、清定时器、复位记账）；
+     *   · 还有歌 → 游标停在接替它的那一首上：本来在放就接着放，本来是暂停就只把它摆好
+     *     （`autoplay: false`，不替用户按播放键）。
+     */
     removeFromQueue: (indexes) => {
-      const remove = new Set(indexes)
-      const { queue, order, cursor } = get()
-      const currentIndex = cursor >= 0 && cursor < order.length ? order[cursor] : -1
-      const nextQueue = queue.filter((_, i) => !remove.has(i))
-      const remap = new Map<number, number>()
-      let write = 0
-      queue.forEach((_, i) => {
-        if (!remove.has(i)) remap.set(i, write++)
+      const before = get()
+      const next = removeQueueIndexes(before, indexes)
+      if (!next.removedCurrent) {
+        set({ queue: next.queue, order: next.order, cursor: next.cursor })
+        return
+      }
+
+      const wasPlaying = before.playing
+      cancelPendingSwitch()
+      clearSourceTimer()
+      resetPrefetch()
+
+      const song = next.cursor >= 0 ? (next.queue[next.order[next.cursor]] ?? null) : null
+      set({
+        queue: next.queue,
+        order: next.order,
+        cursor: next.cursor,
+        playing: false,
+        buffering: false,
+        status: null,
+        error: null,
+        currentTime: 0,
+        duration: song?.duration ?? 0,
+        lyrics: EMPTY_LYRIC,
+        tracks: [],
+        activeTrack: -1
       })
-      const nextOrder = order.filter((i) => !remove.has(i)).map((i) => remap.get(i) ?? 0)
-      const nextCursor =
-        currentIndex >= 0 && remap.has(currentIndex)
-          ? nextOrder.indexOf(remap.get(currentIndex)!)
-          : -1
-      set({ queue: nextQueue, order: nextOrder, cursor: nextCursor })
+
+      // 状态先落，再停旧的那一路：pause 事件里的托盘 / 媒体控件读的是 store，早了会拿到被删的那首
+      audio.pause()
+
+      if (!song) {
+        // 队列空了：没有什么可放，把本机这一路彻底卸掉（与 clearQueue 的收尾同口径）
+        loadToken += 1
+        hlsChannel.stop()
+        expectedSrc = ''
+        loadedSongId = -1
+        audio.removeAttribute('src')
+        currentAttempt = 0
+        requestedTrack = undefined
+        accountedSong = -1
+        return
+      }
+
+      void startSong(song, before.context, 0, { autoplay: wasPlaying })
     },
 
     moveInQueue: (from, to) => {
