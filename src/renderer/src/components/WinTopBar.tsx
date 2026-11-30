@@ -37,11 +37,14 @@ const SEARCH_BOX =
  *   hidden 并浮在标题栏右侧，宽窗不触发这条分支。输入/按钮在 .titlebar 下已是 no-drag。
  */
 export function WinTopBar({
+  authed,
   onSettings,
   onGotoMini,
   onGotoExtended,
   onSearch
 }: {
+  /** 未连接服务器时是纯本地播放器：模式切换与搜索都收掉（仍可从侧栏「连接服务器」登录） */
+  authed: boolean
   onSettings: () => void
   onGotoMini: () => void
   onGotoExtended: () => void
@@ -84,68 +87,72 @@ export function WinTopBar({
         <div className="win-logo items-center flex text-body font-semibold gap-2 whitespace-nowrap">
           SONGLOFT
         </div>
-        <div className="segment [&_button.active]:bg-surface [&_button.active]:text-accent [&_button.active]:font-semibold [&_button.active]:shadow-[0_1px_3px_rgba(0,0,0,.08)] [&_button:not(.active):hover]:text-accent [&_button]:text-ink-3 [&_button]:text-ui [&_button]:px-2.5 [&_button]:py-[3px] [&_button]:rounded-ctl [&_button]:whitespace-nowrap items-center bg-surface-2 border-line border-solid border flex gap-0.5 p-0.5 rounded-ctl">
-          <button className="active">音乐</button>
-          <button onClick={onGotoExtended}>扩展 →</button>
-        </div>
+        {authed ? (
+          <div className="segment [&_button.active]:bg-surface [&_button.active]:text-accent [&_button.active]:font-semibold [&_button.active]:shadow-[0_1px_3px_rgba(0,0,0,.08)] [&_button:not(.active):hover]:text-accent [&_button]:text-ink-3 [&_button]:text-ui [&_button]:px-2.5 [&_button]:py-[3px] [&_button]:rounded-ctl [&_button]:whitespace-nowrap items-center bg-surface-2 border-line border-solid border flex gap-0.5 p-0.5 rounded-ctl">
+            <button className="active">音乐</button>
+            <button onClick={onGotoExtended}>扩展 →</button>
+          </div>
+        ) : null}
       </div>
 
       {/* 空白带用**空叶子 div** 承担：拖拽判定只认命中元素自身的矩形，
           容器（哪怕写了 drag）在部分平台上不算数；空 div 没有子元素，命中它就能拖。 */}
       <div aria-hidden className="titlebar-gap flex-1 self-stretch" />
 
-      <div className="topbar-mid @container relative flex min-w-0 basis-[320px] max-w-[320px] items-center justify-end">
-        <form
-          role="search"
-          className={`${SEARCH_BOX}${expanded ? ' topbar-search-expanded' : ''}`}
-          onSubmit={doSubmit}
-        >
-          <Icon name="i-search" />
-          <input
-            ref={inputRef}
-            value={draft}
-            onChange={(e) => {
-              setDraft(e.target.value)
-              setEmpty(false)
-            }}
-            onKeyDown={onKeyDown}
-            placeholder="搜索歌曲、歌手、歌单"
-            aria-label="搜索歌曲、歌手、歌单"
-            aria-invalid={empty}
-            className="bg-transparent min-w-0 text-ink text-label outline-none placeholder:text-ink-3 w-full"
-          />
-          {draft ? (
-            <Tooltip content="清空搜索">
-              <button
-                type="button"
-                aria-label="清空搜索"
-                className="grid h-4 place-items-center rounded-full text-ink-3 hover:bg-surface hover:text-ink"
-                onClick={() => {
-                  clear()
-                  setEmpty(false)
-                  inputRef.current?.focus()
-                }}
-              >
-                <Icon name="i-close" className="h-2.5 w-2.5" />
-              </button>
-            </Tooltip>
-          ) : null}
-          {empty ? (
-            <span className="topbar-search-hint" role="alert">
-              请输入关键词
-            </span>
-          ) : null}
-        </form>
-        <Tooltip content="搜索">
-          <button
-            className={expanded ? 'hidden' : SEARCH_ICON_BTN}
-            aria-label="展开搜索框"
-            onClick={() => setExpanded(true)}
+      {authed ? (
+        <div className="topbar-mid @container relative flex min-w-0 basis-[320px] max-w-[320px] items-center justify-end">
+          <form
+            role="search"
+            className={`${SEARCH_BOX}${expanded ? ' topbar-search-expanded' : ''}`}
+            onSubmit={doSubmit}
           >
             <Icon name="i-search" />
-          </button>
-        </Tooltip>
-      </div>
+            <input
+              ref={inputRef}
+              value={draft}
+              onChange={(e) => {
+                setDraft(e.target.value)
+                setEmpty(false)
+              }}
+              onKeyDown={onKeyDown}
+              placeholder="搜索歌曲、歌手、歌单"
+              aria-label="搜索歌曲、歌手、歌单"
+              aria-invalid={empty}
+              className="bg-transparent min-w-0 text-ink text-label outline-none placeholder:text-ink-3 w-full"
+            />
+            {draft ? (
+              <Tooltip content="清空搜索">
+                <button
+                  type="button"
+                  aria-label="清空搜索"
+                  className="grid h-4 place-items-center rounded-full text-ink-3 hover:bg-surface hover:text-ink"
+                  onClick={() => {
+                    clear()
+                    setEmpty(false)
+                    inputRef.current?.focus()
+                  }}
+                >
+                  <Icon name="i-close" className="h-2.5 w-2.5" />
+                </button>
+              </Tooltip>
+            ) : null}
+            {empty ? (
+              <span className="topbar-search-hint" role="alert">
+                请输入关键词
+              </span>
+            ) : null}
+          </form>
+          <Tooltip content="搜索">
+            <button
+              className={expanded ? 'hidden' : SEARCH_ICON_BTN}
+              aria-label="展开搜索框"
+              onClick={() => setExpanded(true)}
+            >
+              <Icon name="i-search" />
+            </button>
+          </Tooltip>
+        </div>
+      ) : null}
 
       <div aria-hidden className="titlebar-gap flex-1 self-stretch" />
 

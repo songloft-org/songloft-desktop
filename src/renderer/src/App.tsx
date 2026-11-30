@@ -180,6 +180,12 @@ export function App() {
   const setFullPlayer = useUi((state) => state.setFullPlayer)
 
   const [pane, setPane] = useState<PaneId>('home')
+  const authStatus = useAuth((s) => s.status)
+  const authed = authStatus === 'authenticated'
+  // 免登录是纯本地播放器：没有首页可去，启动/回主界面直接落在曲库（本地档）
+  useEffect(() => {
+    if (!authed && pane === 'home') setPane('library')
+  }, [authed, pane])
   // 侧栏歌单点击 → 进歌单页并打开对应详情。请求对象（id + seq）经 props 递给 PlaylistsPane，
   // 对象身份每次点击都变 —— 连点同一歌单也会再次触发（不会因为 id 相同被去重掉）
   const [plOpenReq, setPlOpenReq] = useState<{ id: number; seq: number } | null>(null)
@@ -233,10 +239,9 @@ export function App() {
 
   // 收藏红心：读真实收藏集合（内置歌单），有会话就同步一次
   const favoriteIds = usePlaylists((s) => s.favoriteIds)
-  const authStatus = useAuth((s) => s.status)
   useEffect(() => {
-    if (authStatus === 'authenticated') void usePlaylists.getState().loadFavorites()
-  }, [authStatus])
+    if (authed) void usePlaylists.getState().loadFavorites()
+  }, [authed])
   const liked = curSong ? favoriteIds.has(curSong.id) : false
   const onLike = () => {
     if (!curSong) return
@@ -613,6 +618,7 @@ export function App() {
                 inert={surface !== 'native'}
               >
                 <WinTopBar
+                  authed={authed}
                   onSettings={openSettings}
                   onGotoMini={() => setWindowForm('mini')}
                   onGotoExtended={() => showSurface('extensions')}
@@ -626,7 +632,7 @@ export function App() {
                   位置 / 筛选状态全保留，切回零请求（数据过期重拉由各页的 TTL 裁决，见 stale.ts）。
                   首次访问才挂载：启动不会六个页一起发请求。
                 */}
-                  {visitedPanes.has('home') ? (
+                  {authed && visitedPanes.has('home') ? (
                     <div
                       className="page-keep home-outer flex min-h-0 flex-1 flex-col overflow-x-hidden overflow-y-auto"
                       data-hidden={pane !== 'home' ? 'true' : undefined}
