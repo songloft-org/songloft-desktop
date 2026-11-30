@@ -57,8 +57,10 @@ export function resolveShortcut(
   const mod = event.ctrlKey || event.metaKey
   const key = event.key.toLowerCase()
 
-  // 应用级导航：输入框里也接管
-  if (mod && key === 'f') return context.authenticated ? 'focus-search' : null
+  // 应用级导航：输入框里也接管（迷你形态没有顶栏可聚焦）
+  if (mod && key === 'f') {
+    return context.authenticated && context.windowForm === 'main' ? 'focus-search' : null
+  }
   if (mod && key === 'l') return 'toggle-lyrics'
   if (event.altKey && !mod && event.key === 'ArrowLeft') {
     return context.windowForm === 'main' ? 'back' : null

@@ -27,6 +27,9 @@ describe('应用级导航', () => {
     expect(
       resolveShortcut(key({ key: 'f', ctrlKey: true }), context({ authenticated: false }))
     ).toBe(null)
+    expect(resolveShortcut(key({ key: 'f', ctrlKey: true }), context({ windowForm: 'mini' }))).toBe(
+      null
+    )
   })
 
   it('Ctrl+L 开关桌面歌词窗', () => {
