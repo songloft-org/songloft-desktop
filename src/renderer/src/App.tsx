@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 
-import { isRestorablePane, MINI_PANEL_DEFAULT_HEIGHT } from '@shared/ipc'
+import { MINI_PANEL_DEFAULT_HEIGHT } from '@shared/ipc'
 import type { SubtitleLyricState } from '@shared/ipc'
 import { findCurrentLine } from '@shared/lyric'
 import type { PlayMode, Song as ServerSong } from '@shared/types'
@@ -23,8 +23,17 @@ import { Sidebar } from './components/Sidebar'
 import { PlaylistMetaModal } from './components/ui/PlaylistMetaModal'
 import { ToastHost } from './components/ui/ToastHost'
 import { WinTopBar } from './components/WinTopBar'
-import type { PaneId, Track } from './lib/data'
+import type { Track } from './lib/data'
 import { displayArtist, formatVersion } from '@/lib/format'
+import {
+  guestFallback,
+  navIdOf,
+  restorableOf,
+  routeOfNav,
+  routeOfRestorable,
+  slotOf,
+  type SlotName
+} from './lib/route'
 import { trackOf } from './lib/track-of'
 import { planBackgroundUpdate } from './lib/update-background'
 import { currentZoom } from './lib/use-free-drag'
@@ -47,7 +56,14 @@ import { useRenderCacheReconcile } from './state/render-cache'
 import { useSettings, watchSystemTheme } from './state/useSettings'
 import { useSettingsPane } from './state/useSettingsPane'
 import { toast as pushToast } from './state/useToasts'
-import { useUi } from './state/useUi'
+import {
+  isLibraryRoute,
+  isPlaylistRoute,
+  routeFromPath,
+  useUi,
+  type LibraryRoute,
+  type PlaylistRoute
+} from './state/useUi'
 
 /*
  * 全局「新建歌单」弹窗宿主：侧栏加号 / 首页新建入口经 usePlaylistCreate 触发，
@@ -198,34 +214,60 @@ export function App() {
   const fullPlayer = useUi((state) => state.fullPlayer)
   const setFullPlayer = useUi((state) => state.setFullPlayer)
 
-  const [pane, setPane] = useState<PaneId>('home')
+  const route = useUi((s) => s.nativeRoute)
+  const navigate = useUi((s) => s.navigate)
+  const setNativeRoute = useUi((s) => s.setNativeRoute)
+  const back = useUi((s) => s.back)
   const authStatus = useAuth((s) => s.status)
   const authBaseUrl = useAuth((s) => s.baseUrl)
   const authed = authStatus === 'authenticated'
+  const slot = slotOf(route)
   /*
-   * 免登录是纯本地播放器：没有首页可去，启动/回主界面直接落在曲库（本地档）。
+   * 免登录是纯本地播放器：读后端的页面一律让开，落回曲库的「本地」那一份。
    * ★ 引导期间（booting）**不动**：那时还不知道有没有会话，先判成「未登录」就会把已登录
-   *   用户从首页踹到曲库，而且再也回不去（bootstrap 落地后这条不会再触发）。这既是
-   *   「启动落在首页」失灵的根因，也会把「上次停在哪一页」记成曲库。
+   *   用户从首页踹走，而且再也回不去（bootstrap 落地后这条不会再触发）。
    */
   useEffect(() => {
     if (authStatus === 'booting') return
-    if (!authed && pane === 'home') setPane('library')
-  }, [authStatus, authed, pane])
-  // 侧栏歌单点击 → 进歌单页并打开对应详情。请求对象（id + seq）经 props 递给 PlaylistsPane，
-  // 对象身份每次点击都变 —— 连点同一歌单也会再次触发（不会因为 id 相同被去重掉）
-  const [plOpenReq, setPlOpenReq] = useState<{ id: number; seq: number } | null>(null)
-  const openPlaylist = useCallback((id: number) => {
-    setPlOpenReq((prev) => ({ id, seq: (prev?.seq ?? 0) + 1 }))
-    setPane('playlists') // 首次访问也会借这条进 visitedPanes，PlaylistsPane 挂载后消费请求
-  }, [])
-  // 访问过的页面集合：page-keep 保活（见下方渲染处）。首次切到才挂载，之后永不卸载。
-  const [visitedPanes, setVisitedPanes] = useState<ReadonlySet<PaneId>>(
-    () => new Set<PaneId>(['home'])
-  )
+    const fallback = guestFallback(route, authed)
+    if (fallback) setNativeRoute(fallback)
+  }, [authStatus, authed, route, setNativeRoute])
+  /*
+   * 登录成功那一刻：如果人正停在「本地」那一份（免登录的落点），跟着切回服务器曲库 ——
+   * 与旧实现里 LibraryPane 见 authed 变真就 setSrc('server') 是同一条行为。
+   * 只认「false → true」这一次转变，登录后用户自己切回本地不会被赶走。
+   */
+  const wasAuthed = useRef(authed)
   useEffect(() => {
-    setVisitedPanes((prev) => (prev.has(pane) ? prev : new Set(prev).add(pane)))
-  }, [pane])
+    if (!wasAuthed.current && authed && route.name === 'local') {
+      setNativeRoute({ name: 'library' })
+    }
+    wasAuthed.current = authed
+  }, [authed, route.name, setNativeRoute])
+  // 侧栏 / 首页里的歌单入口都走路由；详情是 {name:'playlist',id}
+  const openPlaylist = useCallback((id: number) => navigate({ name: 'playlist', id }), [navigate])
+  /*
+   * 歌单详情里的「全部歌单」：历史栈顶正好是歌单网格就 back（不额外压一条），
+   * 否则直接跳网格（深链进来 / 从首页点开的场合）。
+   */
+  const closePlaylist = useCallback(() => {
+    const [prev] = useUi.getState().history
+    if (prev?.name === 'playlists') back()
+    else navigate({ name: 'playlists' })
+  }, [back, navigate])
+  // 访问过的页面槽集合：page-keep 保活（见下方渲染处）。首次切到才挂载，之后永不卸载。
+  const [visitedSlots, setVisitedSlots] = useState<ReadonlySet<SlotName>>(() => new Set([slot]))
+  useEffect(() => {
+    setVisitedSlots((prev) => (prev.has(slot) ? prev : new Set(prev).add(slot)))
+  }, [slot])
+  /*
+   * 非活跃槽要拿「自己那一族最后停的路由」渲染：共用一份当前 route 的话，
+   * 歌单详情 / 文件夹 / 来源会被别的页覆盖成另一个 id、另一个目录。
+   */
+  const lastLibraryRoute = useRef<LibraryRoute>({ name: 'library' })
+  const lastPlaylistsRoute = useRef<PlaylistRoute>({ name: 'playlists' })
+  if (isLibraryRoute(route)) lastLibraryRoute.current = route
+  if (isPlaylistRoute(route)) lastPlaylistsRoute.current = route
   // 设置页的状态源 = 主进程 config.json；改完立即回写并刷新（见 useSettingsPane）
   const settings = useSettingsPane((state) => state.settings)
   const update = useSettingsPane((state) => state.update)
@@ -329,15 +371,16 @@ export function App() {
      *   · 0 = 恢复上次播放 → 回到上次停留的那一页。
      * ★ 迷你形态（双击文件启动）不恢复落点：那一趟用户要的是「放这一首」，
      *   不是「回到上次看的页面」。
-     * ★ 免登录没有首页可去，落回曲库（与上面那条「guest 不进首页」的 effect 一致）。
+     * ★ 免登录没有首页可去，落回曲库的「本地」那一份（见 lib/route 的 routeOfRestorable）。
+     * ★ 走 setNativeRoute：恢复落点不是用户走的一步，不该进历史 —— 否则 Alt+← 会退到首页。
      */
     const { settings } = useSettings.getState()
     const last = settings.lastPane
     if (settings.uiSettings?.startup !== 1 && last && useUi.getState().windowForm === 'main') {
       const authenticated = useAuth.getState().status === 'authenticated'
-      setPane(last === 'home' && !authenticated ? 'library' : last)
+      setNativeRoute(routeOfRestorable(last, authenticated))
     }
-  }, [authReady, settingsReady])
+  }, [authReady, settingsReady, setNativeRoute])
 
   /*
    * 记住停在哪个页面：设置页「启动时 = 恢复上次播放」靠它（见 AppSettings.lastPane）。
@@ -347,13 +390,14 @@ export function App() {
    *   「上次那一页」覆写成初始的 home，上面那次恢复就永远读不到真值。
    * ★ 600ms 合并：连点几次侧栏只写一次盘。
    */
+  const restorable = restorableOf(route)
   useEffect(() => {
-    if (!settingsReady || !isRestorablePane(pane)) return
+    if (!settingsReady || !restorable) return
     const timer = window.setTimeout(() => {
-      void useSettings.getState().patch({ lastPane: pane })
+      void useSettings.getState().patch({ lastPane: restorable })
     }, 600)
     return () => window.clearTimeout(timer)
-  }, [pane, settingsReady])
+  }, [restorable, settingsReady])
 
   /*
    * 启动时按「客户端更新方式」查一次更新（与旧版同一口径：只在登录后、设置就位时跑一次）。
@@ -413,6 +457,19 @@ export function App() {
     ]
     return () => disposers.forEach((dispose) => dispose())
   }, [authReady, settingsReady])
+
+  /*
+   * 应用菜单发来的跳转（窗口无边框看不到菜单栏，但 `Ctrl/Cmd + ,` 照旧生效）。
+   * 菜单在扩展面时也要能进设置，所以先切回原生面；只认 routeFromPath 认识的路径。
+   */
+  useEffect(() => {
+    return window.songloft.on.navigate((path) => {
+      const next = routeFromPath(path)
+      if (!next) return
+      showSurface('native')
+      navigate(next)
+    })
+  }, [navigate, showSurface])
 
   /*
    * 歌词快照推流：订阅播放核心，行号变化 / 歌词更换 / 播放状态变化时推一份三行窗口。
@@ -530,23 +587,20 @@ export function App() {
 
   // 扩展页视图记忆：切走再回来仍落在上次打开的视图
   const [extensionView, setExtensionView] = useState<ExtView>('manage')
-  // 设置页不进侧边栏：齿轮打开时记住来源页，关闭时回到那里
-  const prevPane = useRef<PaneId>('home')
+  // 设置页不进侧边栏：齿轮是开关 —— 已在设置页就退回来处，否则压一条历史再进去
   const openSettings = () => {
-    if (pane === 'settings') setPane(prevPane.current)
-    else {
-      prevPane.current = pane
-      setPane('settings')
+    if (route.name === 'settings') {
+      if (useUi.getState().history.length) back()
+      else setNativeRoute({ name: 'home' })
+      return
     }
+    navigate({ name: 'settings' })
   }
-  // 搜索结果页同理：顶栏提交关键词后从当前页切过去，结果页「返回」回原页
-  const searchFrom = useRef<PaneId>('home')
+  // 搜索结果页：顶栏提交关键词后从当前页切过去；「返回上一页」就是后退一步
   const openSearch = () => {
-    if (pane === 'search') return
-    searchFrom.current = pane
-    setPane('search')
+    if (route.name === 'search') return
+    navigate({ name: 'search' })
   }
-  const closeSearch = () => setPane(searchFrom.current)
 
   /*
    * ★ `<html>` 上的 data-theme / data-mode 与全部外观变量**只有一个写入者**：
@@ -739,73 +793,91 @@ export function App() {
                 />
                 {/* 设置页是普通内容页：侧边栏常驻，齿轮只是把内容区切到设置面板 */}
                 <div className="normal-body flex min-h-0 flex-1 [&_.content.on]:flex [&_.content:not([data-pane='pl-detail'])]:mt-3 [&_.content]:hidden [&_.content]:flex-col [&_.content]:gap-3.5 [&_.content]:pb-[6px] [&_.content]:px-6.5">
-                  <Sidebar active={pane} onChange={setPane} onOpenPlaylist={openPlaylist} />
+                  <Sidebar
+                    active={navIdOf(route)}
+                    onChange={(id) => navigate(routeOfNav(id))}
+                    onOpenPlaylist={openPlaylist}
+                  />
                   {/*
-                ★ 页面保活：访问过的 pane 常驻挂载，切走只 display:none —— 分页进度 / 滚动
+                ★ 页面保活：访问过的槽常驻挂载，切走只 display:none —— 分页进度 / 滚动
                   位置 / 筛选状态全保留，切回零请求（数据过期重拉由各页的 TTL 裁决，见 stale.ts）。
-                  首次访问才挂载：启动不会六个页一起发请求。
+                  首次访问才挂载：启动不会几个页一起发请求。
+                ★ 曲库四种内容（library/folders/radio/local）共用一槽：一个 LibraryPane 实例，
+                  筛选与已加载分页在来源之间共享；路由仍决定它渲染哪一份。
                 */}
-                  {authed && visitedPanes.has('home') ? (
+                  {authed && visitedSlots.has('home') ? (
                     <div
                       className="page-keep home-outer flex min-h-0 flex-1 flex-col overflow-x-hidden overflow-y-auto"
-                      data-hidden={pane !== 'home' ? 'true' : undefined}
+                      data-hidden={slot !== 'home' ? 'true' : undefined}
                     >
                       <HomePane
-                        active={pane === 'home'}
+                        active={surface === 'native' && slot === 'home'}
                         onRandom={playRandom}
-                        onNavigate={(next) => setPane(next)}
+                        onNavigate={(next) => navigate(routeOfNav(next))}
                         onOpenPlaylist={openPlaylist}
                       />
                     </div>
                   ) : null}
-                  {visitedPanes.has('library') ? (
+                  {visitedSlots.has('library') ? (
                     <div
                       className="page-keep lib-outer flex min-h-0 flex-1 flex-col overflow-x-hidden overflow-y-auto"
-                      data-hidden={pane !== 'library' ? 'true' : undefined}
+                      data-hidden={slot !== 'library' ? 'true' : undefined}
                     >
-                      <LibraryPane active={pane === 'library'} />
+                      <LibraryPane
+                        route={lastLibraryRoute.current}
+                        active={surface === 'native' && slot === 'library'}
+                      />
                     </div>
                   ) : null}
-                  {visitedPanes.has('playlists') ? (
+                  {visitedSlots.has('playlists') ? (
                     <div
                       className="page-keep lib-outer flex min-h-0 flex-1 flex-col overflow-x-hidden overflow-y-auto"
-                      data-hidden={pane !== 'playlists' ? 'true' : undefined}
+                      data-hidden={slot !== 'playlists' ? 'true' : undefined}
                     >
-                      <PlaylistsPane active={pane === 'playlists'} openReq={plOpenReq} />
+                      <PlaylistsPane
+                        detailId={
+                          lastPlaylistsRoute.current.name === 'playlist'
+                            ? lastPlaylistsRoute.current.id
+                            : null
+                        }
+                        active={surface === 'native' && slot === 'playlists'}
+                        onOpen={openPlaylist}
+                        onBack={closePlaylist}
+                      />
                     </div>
                   ) : null}
-                  {visitedPanes.has('liked') ? (
+                  {visitedSlots.has('favorites') ? (
                     <div
                       className="page-keep lib-outer flex min-h-0 flex-1 flex-col overflow-x-hidden overflow-y-auto"
-                      data-hidden={pane !== 'liked' ? 'true' : undefined}
+                      data-hidden={slot !== 'favorites' ? 'true' : undefined}
                     >
-                      <LikedPane active={pane === 'liked'} />
+                      <LikedPane active={surface === 'native' && slot === 'favorites'} />
                     </div>
                   ) : null}
-                  {visitedPanes.has('recent') ? (
+                  {visitedSlots.has('recent') ? (
                     <div
                       className="page-keep lib-outer flex min-h-0 flex-1 flex-col overflow-x-hidden overflow-y-auto"
-                      data-hidden={pane !== 'recent' ? 'true' : undefined}
+                      data-hidden={slot !== 'recent' ? 'true' : undefined}
                     >
-                      <RecentPane active={pane === 'recent'} />
+                      <RecentPane active={surface === 'native' && slot === 'recent'} />
                     </div>
                   ) : null}
-                  {visitedPanes.has('search') ? (
+                  {visitedSlots.has('search') ? (
                     <div
                       className="page-keep lib-outer flex min-h-0 flex-1 flex-col overflow-x-hidden overflow-y-auto"
-                      data-hidden={pane !== 'search' ? 'true' : undefined}
+                      data-hidden={slot !== 'search' ? 'true' : undefined}
                     >
                       <SearchPane
-                        active={pane === 'search'}
-                        onBack={closeSearch}
+                        active={surface === 'native' && slot === 'search'}
+                        onBack={back}
                         onOpenPlaylist={openPlaylist}
                       />
                     </div>
                   ) : null}
-                  {visitedPanes.has('settings') ? (
+                  {visitedSlots.has('settings') ? (
                     <div
                       className="page-keep lib-outer flex min-h-0 flex-1 flex-col overflow-x-hidden overflow-y-auto"
-                      data-hidden={pane !== 'settings' ? 'true' : undefined}
+                      data-hidden={slot !== 'settings' ? 'true' : undefined}
                     >
                       <SettingsPane settings={settings} update={update} onReset={resetSettings} />
                     </div>

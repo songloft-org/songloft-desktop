@@ -38,6 +38,7 @@ import { useSettings } from '@/state/useSettings'
 import { usePaneView } from '@/state/usePaneView'
 import { usePlayer } from '@/state/usePlayer'
 import { toast as pushToast } from '@/state/useToasts'
+import { useUi, type LibraryRoute } from '@/state/useUi'
 import { CoverImg } from './ui/CoverImg'
 import { Icon } from './ui/Icon'
 import { Tooltip } from './ui/Tooltip'
@@ -335,11 +336,27 @@ const DIM_FIELD = {
   style: 'style'
 } as const
 
-export function LibraryPane({ active = true }: { active?: boolean }) {
-  const [src, setSrc] = useState<'local' | 'radio' | 'server'>('server')
+export function LibraryPane({ route, active = true }: { route: LibraryRoute; active?: boolean }) {
+  const navigate = useUi((s) => s.navigate)
+  /*
+   * 来源与目录都由路由决定（library/folders/radio/local 四条）：
+   * · 选择器高亮、数据分派、Ctrl+A 口径读 `src`；
+   * · 文件夹路径读 `route.path`，进下一级 = navigate 一条新路由（Alt+← 因此能逐级退回）。
+   * 页面自己不存这两个事实，只有筛选 / 排序 / 已加载这些「同一来源下的临时状态」还留在本地。
+   */
+  const src: 'local' | 'radio' | 'server' =
+    route.name === 'radio' ? 'radio' : route.name === 'local' ? 'local' : 'server'
+  const isFolders = route.name === 'folders'
+  const routePath = route.name === 'folders' ? route.path : ''
+  const path = useMemo(() => routePath.split('/').filter(Boolean), [routePath])
   const [sub, setSub] = useState(0)
-  // 视图档记忆在本机设置（viewModes.library）：fold 只有服务器曲库有目录树可折
-  const { view, choose: chooseView, show: showView } = usePaneView('library')
+  // 视图档记忆在本机设置（viewModes.library）：fold 现在是独立路由，这里只剩列表 / 缩略图
+  const { view: storedView, choose: chooseView, show: showView } = usePaneView('library')
+  const view: 'list' | 'grid' | 'fold' = isFolders
+    ? 'fold'
+    : storedView === 'grid'
+      ? 'grid'
+      : 'list'
   const [showHidden, setShowHidden] = useState(false)
   const [sortOpen, setSortOpen] = useState(false)
   const [sortIdx, setSortIdx] = useState(0)
@@ -350,7 +367,6 @@ export function LibraryPane({ active = true }: { active?: boolean }) {
   const [dim, setDim] = useState<string>('')
   const [dimLast, setDimLast] = useState<string>('artist')
   const [entry, setEntry] = useState('')
-  const [path, setPath] = useState<string[]>([])
   const [openFolders, setOpenFolders] = useState<Record<string, boolean>>({})
   // 行内红心读真实收藏集合（usePlaylists.favoriteIds；loadFavorites 在会话就绪后同步）
   const favoriteIds = usePlaylists((s) => s.favoriteIds)
@@ -366,10 +382,23 @@ export function LibraryPane({ active = true }: { active?: boolean }) {
   const libraryRevision = useLibrary((s) => s.revision)
   const authed = auth.status === 'authenticated'
   const client = authed ? auth.client : null
-  // 免登录是纯本地播放器：来源钉在「本地」，登录后恢复服务器曲库（三档切换器也跟着回来）
+  /*
+   * 换来源（路由变化）时把「同一来源里的临时状态」清掉：子标签 / 分面 / 排序 / 搜索入口。
+   * ★ 这是旧实现的既有口径（e2e 20-sources 依赖：切走再切回服务器是「全部」）。
+   * ★ 首帧跳过：挂载时这些状态本来就是初值，不必再 set 一轮。
+   * ★ 登录态不在这里改来源 —— 免登录落点由 App 的路由守卫负责（lib/route 的 guestFallback）。
+   */
+  const prevSrc = useRef(src)
   useEffect(() => {
-    setSrc(authed ? 'server' : 'local')
-  }, [authed])
+    if (prevSrc.current === src) return
+    prevSrc.current = src
+    setSub(0)
+    setEntry('')
+    setDim('')
+    setDimBrowse(false)
+    setSortIdx(0)
+    if (src !== 'server' && storedView === 'fold') showView('list')
+  }, [src, storedView, showView])
   // 收藏集合同步：进页 / 扫描结束后要一次（行内红心与「收藏」菜单都读它）
   useEffect(() => {
     if (client) void usePlaylists.getState().loadFavorites()
@@ -590,7 +619,7 @@ export function LibraryPane({ active = true }: { active?: boolean }) {
 
   // fold 视图的选择范围 = 当前目录自己的歌（不含子目录，与目录树里可见的歌行同源；
   // 目录不存在时按根目录算，与 FolderTreeView 的兜底同款）
-  const foldScoped = src === 'server' && view === 'fold'
+  const foldScoped = isFolders
   const folderRows = useMemo(
     () => (foldScoped ? folderSongsAt(subFiltered, path, showHidden, sortIdx) : []),
     [foldScoped, subFiltered, path, showHidden, sortIdx]
@@ -986,15 +1015,10 @@ export function LibraryPane({ active = true }: { active?: boolean }) {
                 <button
                   key={v}
                   className={src === v ? 'active' : ''}
-                  onClick={() => {
-                    setSrc(v)
-                    setPath([])
-                    setEntry('')
-                    setDim('')
-                    setDimBrowse(false)
-                    setSortIdx(0)
-                    if (v !== 'server' && view === 'fold') showView('list') // 改显不落盘：fold 记忆留给服务器页签
-                  }}
+                  onClick={() =>
+                    // 来源切换 = 换一条路由：筛选/排序的清空由上面的 src 变化 effect 统一做
+                    navigate(v === 'server' ? { name: 'library' } : { name: v })
+                  }
                 >
                   {v === 'local' ? '本地' : v === 'radio' ? '电台' : '服务器'}
                 </button>
@@ -1121,7 +1145,10 @@ export function LibraryPane({ active = true }: { active?: boolean }) {
                 <Tooltip content="列表视图">
                   <button
                     className={view === 'list' ? 'on' : ''}
-                    onClick={() => chooseView('list')}
+                    onClick={() => {
+                      if (isFolders) navigate({ name: 'library' })
+                      chooseView('list')
+                    }}
                   >
                     <Icon name="i-list-music" />
                   </button>
@@ -1129,22 +1156,29 @@ export function LibraryPane({ active = true }: { active?: boolean }) {
                 <Tooltip content="缩略图视图">
                   <button
                     className={view === 'grid' ? 'on' : ''}
-                    onClick={() => chooseView('grid')}
+                    onClick={() => {
+                      if (isFolders) navigate({ name: 'library' })
+                      chooseView('grid')
+                    }}
                   >
                     <Icon name="i-grid" />
                   </button>
                 </Tooltip>
-                <Tooltip content="文件夹视图">
-                  <button
-                    className={view === 'fold' ? 'on' : ''}
-                    onClick={() => {
-                      chooseView('fold')
-                      setEntry('')
-                    }}
-                  >
-                    <Icon name="i-folder" />
-                  </button>
-                </Tooltip>
+                {/* 文件夹只在服务器曲库有意义（本地 / 电台没有目录树） */}
+                {src === 'server' ? (
+                  <Tooltip content="文件夹视图">
+                    <button
+                      className={view === 'fold' ? 'on' : ''}
+                      onClick={() => {
+                        setEntry('')
+                        // 已经在文件夹里就不重复压历史（同一路由 navigate 会 no-op）
+                        navigate({ name: 'folders', path: routePath })
+                      }}
+                    >
+                      <Icon name="i-folder" />
+                    </button>
+                  </Tooltip>
+                ) : null}
               </div>
             )}
           </div>
@@ -1178,7 +1212,7 @@ export function LibraryPane({ active = true }: { active?: boolean }) {
         ) : null}
 
         <div className="lib-body flex grow shrink-0 flex-col">
-          {src === 'server' && view === 'fold' ? (
+          {isFolders ? (
             <FolderTreeView
               songs={subFiltered}
               sortIdx={sortIdx}
@@ -1190,7 +1224,9 @@ export function LibraryPane({ active = true }: { active?: boolean }) {
                  目录切换的清空由 selScopeKey 把关（path 在 key 里） */
               selection={pickedIds}
               onSelectionChange={handleSelectionChange}
-              onPath={setPath}
+              onPath={(segs) =>
+                navigate({ name: 'folders', path: segs.length ? '/' + segs.join('/') : '' })
+              }
               onToggle={(p) => setOpenFolders((m) => ({ ...m, [p]: !m[p] }))}
               onSelect={select}
             />
@@ -1485,12 +1521,18 @@ export function LibraryPane({ active = true }: { active?: boolean }) {
 }
 
 export function PlaylistsPane({
+  detailId = null,
   active = true,
-  /** 外部入口（侧栏歌单点击）：{ id, seq } 身份每次点击都变，连点同一歌单也会再次触发 */
-  openReq = null
+  onOpen,
+  onBack
 }: {
+  /** 当前打开的歌单 id（路由 {name:'playlist',id}）；null = 网格页 */
+  detailId?: number | null
   active?: boolean
-  openReq?: { id: number; seq: number } | null
+  /** 打开某个歌单的详情（写一条 {name:'playlist',id} 路由） */
+  onOpen: (id: number) => void
+  /** 详情里的「全部歌单」/ 删除后的回退 */
+  onBack: () => void
 }) {
   const authStatus = useAuth((s) => s.status)
   // 真数据：usePlaylists（/playlists CRUD）。store 动作自带 toast 与乐观更新，
@@ -1499,12 +1541,6 @@ export function PlaylistsPane({
   const loading = usePlaylists((s) => s.loading)
   const load = usePlaylists((s) => s.load)
   const [showHidden, setShowHidden] = useState(false)
-  const [detailKey, setDetailKey] = useState<string | null>(null)
-  // 侧栏点了某个歌单 → 打开它的详情。detail.key 就是 String(歌单 id)；
-  // 若该歌单是隐藏的且「显示隐藏」没开，cards 里找不到，仍停在网格页（由用户先点亮眼睛）
-  useEffect(() => {
-    if (openReq) setDetailKey(String(openReq.id))
-  }, [openReq])
   const [selected, setSelected] = useState<Set<number>>(new Set())
   const [plMenu, setPlMenu] = useState<{
     key: string
@@ -1563,7 +1599,10 @@ export function PlaylistsPane({
     return showHidden ? items : items.filter((c) => !c.hid)
   }, [playlists, showHidden])
 
-  const detail = useMemo(() => cards.find((c) => c.key === detailKey) ?? null, [cards, detailKey])
+  const detail = useMemo(
+    () => (detailId == null ? null : (cards.find((c) => Number(c.key) === detailId) ?? null)),
+    [cards, detailId]
+  )
   const plMenuCard = plMenu ? (cards.find((c) => c.key === plMenu.key) ?? null) : null
 
   const parsed = cards.map((c) => {
@@ -1595,7 +1634,7 @@ export function PlaylistsPane({
       .then((pl) => {
         if (!pl) return // 创建失败：store 已出错误 toast，弹窗留着可重试
         setCreating(false)
-        setDetailKey(String(pl.id))
+        onOpen(pl.id)
       })
   }
 
@@ -1634,7 +1673,7 @@ export function PlaylistsPane({
     setPlMenu(null)
     if (!card) return
     if (k === 'open') {
-      setDetailKey(key)
+      onOpen(card.pl.id)
       return
     }
     if (k === 'rename') {
@@ -1677,7 +1716,7 @@ export function PlaylistsPane({
           ids.forEach((id) => n.delete(id))
           return n
         })
-        if (detailKey && ids.includes(Number(detailKey))) setDetailKey(null)
+        if (detailId != null && ids.includes(detailId)) onBack()
         notify(ids.length === 1 ? '已删除 1 个歌单' : '已删除 ' + ids.length + ' 个歌单')
       })
   }
@@ -1694,7 +1733,7 @@ export function PlaylistsPane({
         playlist={detail}
         pinned={detail.pinned}
         allNames={cards.map((c) => c.name)}
-        onBack={() => setDetailKey(null)}
+        onBack={onBack}
         onRename={(name, desc) => {
           // 描述随 rename 一起落库（updatePlaylist 支持 description）；提示由 store 的
           // toast（已保存）与详情 edSave 的结果提示承担，这里不再重复发
@@ -1713,7 +1752,7 @@ export function PlaylistsPane({
             .getState()
             .removeMany([detail.pl.id], false)
             .then((ok) => {
-              if (ok) setDetailKey(null)
+              if (ok) onBack()
             })
         }}
         onCover={() => pickCover(detail.pl.id)}
@@ -1815,7 +1854,7 @@ export function PlaylistsPane({
               key={p.key}
               className={`${PLC}${p.hid ? ' hid' : ''}${selected.has(p.pl.id) ? ' sel' : ''}${p.pinned ? ' pin' : ''}`}
               data-plk={p.key}
-              onClick={() => setDetailKey(p.key)}
+              onClick={() => onOpen(p.pl.id)}
               onContextMenu={(e) => {
                 // 右键歌单卡 = 弹出与卡上 ⋯ 完全同一份菜单（锚点用鼠标点）；同卡再右键 = 挪到新位置
                 e.preventDefault()

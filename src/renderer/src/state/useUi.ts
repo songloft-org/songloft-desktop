@@ -7,16 +7,14 @@
  * ★ **两面各有各的路由**（`nativeRoute` / `extensionRoute`），不是共用一份。
  *   标题栏以下有两种形态：原生面（侧栏 + 内容区 + 播放条）与扩展面（扩展框架）。
  *   两边来回切时，每一面都该还是离开时的样子 —— 共用一份路由必然二选一。
- * ★ 页面槽常驻（见 base.css 的 .page-slot）：路由只决定「显示哪一槽」，
+ * ★ 页面槽常驻（见 base.css 的 `.page-keep`）：路由只决定「显示哪一槽」，
  *   不卸载页面，所以筛选条件与滚动位置都留在原地。
+ * ★ 曲库的四种内容（服务器曲库 / 服务器文件夹 / 电台 / 本机文件）是**四条路由**：
+ *   来源切换、文件夹逐级进入都要能被 Alt+← 逐步退回，也要能进历史。
  */
 import { create } from 'zustand'
 
 import { initialWindowFormFromSearch } from '@/lib/window-form'
-
-/** 设置分区：与原型 SettingsPanel 的 NAV 一一对应（常规 / 播放 / 音乐库 / 缓存 / 网络 / 快捷键 / 关于） */
-export type SettingsSection =
-  'general' | 'play' | 'library' | 'cache' | 'network' | 'shortcuts' | 'about'
 
 /** 标题栏以下那一整块显示哪一面 */
 export type Surface = 'native' | 'extensions'
@@ -32,29 +30,48 @@ export type ExtensionRoute =
 /**
  * 原生面（侧栏 + 内容区 + 播放条）的路由。
  *
- * ★ 只保留原型里真实存在的页面。登录、搜索结果、本机磁盘文件这三页原型没有
- *   （登录只是设置里的一行状态、搜索只有顶栏那颗输入框、本地是曲库的一个筛选档），
- *   按「严格 1:1」的要求暂不实现 —— 别在这里顺手补回去。
+ * ★ 只保留界面上真实存在的页面。设置分区是滚动锚点而不是独立页面，所以只到 `settings`
+ *   这一层；搜索关键词在 `useSearch` 里（输入草稿与已提交关键词分开两份）。
+ * ★ `folders` 的 `path` 是服务器的绝对目录（`''` = 根）。每一级目录都是一条路由，
+ *   Alt+← 因此天生能逐级退回，不需要页面自己记路径栈。
  */
 export type NativeRoute =
   | { name: 'home' }
   | { name: 'library' }
-  /** 电台：曲库页的第一层来源之一，单占一条路由（换回来时筛选条件不会丢） */
+  | { name: 'folders'; path: string }
   | { name: 'radio' }
+  | { name: 'local' }
   | { name: 'favorites' }
   | { name: 'recent' }
+  | { name: 'search' }
   | { name: 'playlists' }
   | { name: 'playlist'; id: number }
-  | { name: 'folders'; path: string }
-  | { name: 'settings'; section: SettingsSection }
+  | { name: 'settings' }
 
+/** 曲库那一页的四种内容（共用 `MusicPanes.tsx` 的 LibraryPane） */
+export type LibraryRoute = Extract<NativeRoute, { name: 'library' | 'folders' | 'radio' | 'local' }>
+/** 歌单网格与详情（共用 PlaylistsPane） */
+export type PlaylistRoute = Extract<NativeRoute, { name: 'playlists' | 'playlist' }>
+
+/** 跳转目标的并集：写进哪一份由它的 `name` 决定（见 navigate） */
 export type Route = NativeRoute | ExtensionRoute
 
 export function isExtensionRoute(route: Route): route is ExtensionRoute {
   return route.name === 'extensions' || route.name === 'plugin'
 }
 
-export type PanelTab = 'now-playing' | 'queue'
+export function isLibraryRoute(route: NativeRoute): route is LibraryRoute {
+  return (
+    route.name === 'library' ||
+    route.name === 'folders' ||
+    route.name === 'radio' ||
+    route.name === 'local'
+  )
+}
+
+export function isPlaylistRoute(route: NativeRoute): route is PlaylistRoute {
+  return route.name === 'playlists' || route.name === 'playlist'
+}
 
 interface UiState {
   surface: Surface
@@ -64,12 +81,6 @@ interface UiState {
   extensionRoute: ExtensionRoute
   /** 只记原生面的足迹：后退是「上一页」，不该退回扩展面里去 */
   history: NativeRoute[]
-  /** 右侧抽屉是否展开 */
-  panelOpen: boolean
-  panelTab: PanelTab
-  paletteOpen: boolean
-  /** 迷你窗开着没有 —— 只是主进程那一份的回声（窗口是主进程开的） */
-  miniOpen: boolean
   /**
    * 主窗口形态：完整界面 / 迷你条。
    *
@@ -86,23 +97,22 @@ interface UiState {
    *   混进历史会让后退退回到「收起满窗播放」这种中间态。
    */
   fullPlayer: boolean
-  /** 「加入歌单」对话框的待加入歌曲 id；null = 关闭 */
-  addToPlaylistTarget: number[] | null
 
   navigate: (route: Route) => void
-  /** 直接把原生面钉在某一页：不进历史、不切面（只给启动时决定默认落点用） */
+  /** 直接把原生面钉在某一页：不进历史、不切面（只给启动落点与登录态兜底用） */
   setNativeRoute: (route: NativeRoute) => void
   /** 只换面，两份路由都不动（标题栏两个入口的主点击用它） */
   showSurface: (surface: Surface) => void
+  /**
+   * Alt+← 的后退。
+   *
+   * ★ 在扩展面时**先切回原生面**，不消费历史：切面本身是一步，退回去还该停在
+   *   原生面原来那一页（用户要的是「回到刚才那个工作台」）。
+   * ★ 历史空就什么都不做。
+   */
   back: () => void
-  setPanelOpen: (open: boolean) => void
-  togglePanel: (tab?: PanelTab) => void
-  setPanelTab: (tab: PanelTab) => void
-  setPaletteOpen: (open: boolean) => void
   setFullPlayer: (open: boolean) => void
-  setMiniOpen: (open: boolean) => void
   setWindowForm: (form: 'main' | 'mini') => void
-  setAddToPlaylistTarget: (songIds: number[] | null) => void
 }
 
 const MAX_HISTORY = 40
@@ -115,20 +125,16 @@ export const useUi = create<UiState>((set, get) => ({
   // 初始落在插件管理：商店是它下面的一层，进框架先看到「装了什么、怎么管」
   extensionRoute: { name: 'extensions', pane: 'manage' },
   history: [],
-  panelOpen: false,
-  panelTab: 'now-playing',
-  paletteOpen: false,
-  miniOpen: false,
   windowForm: initialWindowFormFromSearch(
     typeof window === 'undefined' ? '' : window.location.search
   ),
   fullPlayer: false,
-  addToPlaylistTarget: null,
 
   navigate: (route) => {
     const state = get()
 
     if (isExtensionRoute(route)) {
+      // 同一条路由重复点（比如连点侧栏的「插件管理」）不该白跑一趟
       if (state.surface === 'extensions' && sameRoute(state.extensionRoute, route)) return
       set({ surface: 'extensions', extensionRoute: route })
       return
@@ -140,7 +146,7 @@ export const useUi = create<UiState>((set, get) => ({
       surface: 'native',
       nativeRoute: route,
       /*
-       * 从扩展面点回原生页**不算新的一步**：后退该退回原生态自己的上一页，
+       * 从扩展面点回原生页**不算新的一步**：后退该退回原生面自己的上一页，
        * 而不是被来回切换的两面塞满历史。
        */
       history:
@@ -158,51 +164,30 @@ export const useUi = create<UiState>((set, get) => ({
   },
 
   back: () => {
-    const [prev, ...rest] = get().history
+    const state = get()
+    if (state.surface === 'extensions') {
+      set({ surface: 'native' })
+      return
+    }
+    const [prev, ...rest] = state.history
     if (!prev) return
     set({ surface: 'native', nativeRoute: prev, history: rest })
   },
 
-  setPanelOpen: (open) => set({ panelOpen: open }),
-
-  togglePanel: (tab) =>
-    set((state) => {
-      if (tab && state.panelOpen && state.panelTab === tab) return { panelOpen: false }
-      return { panelOpen: true, panelTab: tab ?? state.panelTab }
-    }),
-
-  setPanelTab: (tab) => set({ panelTab: tab, panelOpen: true }),
-  setPaletteOpen: (open) => set({ paletteOpen: open }),
   setFullPlayer: (open) => set({ fullPlayer: open }),
-  setMiniOpen: (miniOpen) => set({ miniOpen }),
   setWindowForm: (windowForm) => {
     set({ windowForm })
     void window.songloft.window.setForm(windowForm)
-  },
-  setAddToPlaylistTarget: (songIds) => set({ addToPlaylistTarget: songIds })
+  }
 }))
 
-const SETTINGS_SECTIONS: readonly SettingsSection[] = [
-  'general',
-  'play',
-  'library',
-  'cache',
-  'network',
-  'shortcuts',
-  'about'
-] as const
-
-/** 把主进程菜单发来的路径映射成原生面路由（只会是这几条） */
+/**
+ * 把主进程菜单发来的路径映射成原生面路由（目前菜单只发 `/settings`）。
+ *
+ * 设置分区是滚动锚点、不是独立页面，所以 `/settings/xxx` 一律落到 `settings`。
+ */
 export function routeFromPath(path: string): NativeRoute | null {
-  if (path === '/settings' || path.startsWith('/settings/')) {
-    const section = path.split('/')[2]
-    return {
-      name: 'settings',
-      section: SETTINGS_SECTIONS.includes(section as SettingsSection)
-        ? (section as SettingsSection)
-        : 'general'
-    }
-  }
+  if (path === '/settings' || path.startsWith('/settings/')) return { name: 'settings' }
   if (path === '/home') return { name: 'home' }
   if (path === '/library') return { name: 'library' }
   return null
