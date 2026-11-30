@@ -201,10 +201,16 @@ export function App() {
   const [pane, setPane] = useState<PaneId>('home')
   const authStatus = useAuth((s) => s.status)
   const authed = authStatus === 'authenticated'
-  // 免登录是纯本地播放器：没有首页可去，启动/回主界面直接落在曲库（本地档）
+  /*
+   * 免登录是纯本地播放器：没有首页可去，启动/回主界面直接落在曲库（本地档）。
+   * ★ 引导期间（booting）**不动**：那时还不知道有没有会话，先判成「未登录」就会把已登录
+   *   用户从首页踹到曲库，而且再也回不去（bootstrap 落地后这条不会再触发）。这既是
+   *   「启动落在首页」失灵的根因，也会把「上次停在哪一页」记成曲库。
+   */
   useEffect(() => {
+    if (authStatus === 'booting') return
     if (!authed && pane === 'home') setPane('library')
-  }, [authed, pane])
+  }, [authStatus, authed, pane])
   // 侧栏歌单点击 → 进歌单页并打开对应详情。请求对象（id + seq）经 props 递给 PlaylistsPane，
   // 对象身份每次点击都变 —— 连点同一歌单也会再次触发（不会因为 id 相同被去重掉）
   const [plOpenReq, setPlOpenReq] = useState<{ id: number; seq: number } | null>(null)
