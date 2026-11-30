@@ -10,8 +10,10 @@ import {
   SUBTITLE_TITLEBAR_HIDE_DELAY,
   SUBTITLE_WIDTH_MIN,
   type AppSettings,
-  type SubtitleLyricState
+  type SubtitleLyricState,
+  type SubtitleMenuRoom
 } from '@shared/ipc'
+import { decideMenuPlacement, menuBottomInset, type MenuDir } from '@shared/subtitle-menu-placement'
 import { Icon } from './components/ui/Icon'
 import { Marquee } from './components/ui/Marquee'
 import { Tooltip } from './components/ui/Tooltip'
@@ -40,6 +42,18 @@ const COLOR_FALLBACK = '#888888'
 const MENU_WIDTH = 260
 /** 菜单与齿轮按钮之间的缝：从按钮正下方展开、盖过整行标题栏的下半部 */
 const MENU_GAP = 4
+
+/**
+ * room 取不到时的兜底：当作「下方无限、上方为零、不能定位」。
+ *
+ * 与改动前「查不到就 `Infinity`、维持现行向下展开」完全同一条口径 —— 只是方向判定
+ * 多出来一个「能不能定位」，取不到就按**不能**算（宁可退化，也不去尝试一个没有依据的上翻）。
+ */
+const FALLBACK_ROOM: SubtitleMenuRoom = {
+  below: Number.POSITIVE_INFINITY,
+  above: 0,
+  canReposition: false
+}
 
 /** 当前 CSS zoom（uiScale）：尺寸上报要在这个倍率上换算 */
 function currentZoom(): number {
@@ -74,8 +88,14 @@ function maxStageWidth(): number {
  *   高度由内容撑出（字号 × 行数）—— 字幕卡（整行标题栏 + 歌词）铺满舞台；设置菜单
  *   是**悬浮叠加层**，与字幕卡叠放在同一 grid 格（见 base.css）：从标题栏里的齿轮
  *   （操作区中段）正下方向下展开、盖在字幕之上，比卡片高出的部分把舞台（窗口）
- *   向下撑大、菜单完全可见 —— 全部纯 CSS，没有任何 JS 测量或几何计算。ResizeObserver
- *   只量舞台上报 subtitle.layout（窗口尺寸只有主进程改得动，这是绕不开的唯一一份 JS）。
+ *   向下撑大、菜单完全可见 —— 撑高本身是纯 CSS 的（grid 那一格自然长高），
+ *   只有「往哪边开」与「窗口长多高」需要 JS：ResizeObserver 量舞台、上报 subtitle.layout，
+ *   窗口尺寸只有主进程改得动。
+ *
+ * ★ 菜单还有**向上开**的一态（下方放不下时）：舞台变成「卡片贴底、菜单长在卡片上方」，
+ *   窗口底边钉住、向上长 —— 卡片的屏幕位置一动不动。这条只有能编程定位窗口的平台做得到
+ *   （原生 Wayland 的 setBounds 会被合成器忽略 x/y），方向判定与三条上限公式在
+ *   @shared/subtitle-menu-placement，平台事实在主进程（menuRoom.canReposition）。
  *
  * ★ 标题栏内容：左「歌名 - 歌手」（TitleMarquee，超长行内滚动、不省略号截断；没在播歌
  *   显示占位）→ 右侧操作区（偏移量 ±/数值框 → 设置 → 置顶，偏移量与设置之间用空隙
@@ -137,6 +157,8 @@ const TB_EDGE_PX = 6
 export function SubtitleApp() {
   const stageRef = useRef<HTMLDivElement>(null)
   const gearRef = useRef<HTMLButtonElement>(null)
+  /** 字幕卡片：量高度用（上翻时菜单底边 = 卡片高 − 齿轮底边，卡片一变高就得重算） */
+  const cardRef = useRef<HTMLDivElement>(null)
   /** 标题栏：整行都是 drag 区，drag 区吞掉所有指针事件（enter/leave 在内）——
       「移到标题栏上」在 DOM 眼里等于「离开了页面」，舞台的 mouseleave 会在这时
       触发，但边界事件的坐标就落在标题栏矩形附近，拿它豁免（见 onMouseLeave）。 */
@@ -155,20 +177,48 @@ export function SubtitleApp() {
   /** 设置菜单浮块：点外关闭时用它判断「点在菜单里」 */
   const menuRef = useRef<HTMLDivElement>(null)
   /**
-   * 菜单的最大高度（CSS px；null = 不设限，向下展开把窗口撑大 —— 现行为）。
+   * 菜单往哪边开（`down` = 齿轮下方、向下撑大窗口；`up` = 齿轮上方、窗口向上长）。
    *
-   * 「下方放不放得下」的判定：菜单顶在窗口内是固定几何，够不够只差「窗口底下
-   * 还有多少屏幕」。开菜单前向主进程要一份 room（窗口顶到所在显示器工作区底的
-   * DIP 距离，见 IPC.subtitleMenuRoom 的 Wayland 幽灵位置注），换算出菜单可用
-   * 高度上限 = room / zoom - menuTop - 8（菜单顶以下、工作区底以上 —— 窗口能
-   * 向下长的极限）。放不下就钳 maxHeight + 内部滚动：菜单收在窗内（视觉上向
-   * 上收，不再伸到屏幕外被裁），条目永远滚得到。★ 原生 Wayland 下窗口不能
-   * 自行上移 / 向上长（xdg_toplevel 位置归合成器），「反转菜单 + 窗口上移」
-   * 的经典做法在这里走不通，钳高滚动是唯一既完整又可靠的落地方式。
+   * 判定原料有两份：**开菜单那一刻**向主进程要的 room（`below` / `above` /
+   * `canReposition`，见 IPC.subtitleMenuRoom —— 屏幕工作区只有主进程量得到），
+   * 以及菜单自己的几何（自然高 / 齿轮底边在卡片里的位置 / 卡片高 / zoom）。
+   * 算术全在 `@shared/subtitle-menu-placement` 的 decideMenuPlacement 里，这里只搬运。
+   *
+   * ★ 原生 Wayland 只能向下：`canReposition` 为 false，判定恒返回 `down`，于是走的
+   *   仍是「向下展开 + 按工作区底钳高 + 内部滚动」那条老路 —— 逐像素与改动前一致。
+   * ★ 上翻的前提是**平台能改窗口位置**：窗口 y 由主进程按 `anchor='bottom'` 反向算
+   *   （底边钉住、向上长），字幕卡片钉在窗口底部，卡片的屏幕位置一动不动。
+   */
+  const [menuDir, setMenuDir] = useState<MenuDir>('down')
+  /**
+   * 菜单的最大高度（CSS px；null = 放得下、不钳）。
+   * 放不下就钳 maxHeight + 内部滚动：菜单收在窗内，条目永远滚得到、不会被屏幕裁掉。
+   * 向下时上限 = `below / zoom - menuTop - 8`，向上时 = `above / zoom + 齿轮底边 - 8`
+   * 再与「整屏高度」取小 —— 三条公式都在 decideMenuPlacement 里，见那里的注。
    */
   const [menuCap, setMenuCap] = useState<number | null>(null)
+  /**
+   * 上翻时窗口要**多长出来的那一截**（CSS px）= 菜单渲染高 − 齿轮底边。
+   *
+   * 只用于「等主进程把窗口长上去」的那一两帧里给舞台做反向位移（见 JSX 的 transform
+   * 注）：窗口是按舞台上报的尺寸长的，走 IPC，比 DOM 慢一步；不补偿的话这一两帧里
+   * 卡片会先被挤下去一个菜单高度、随后又跳回来。
+   */
+  const [menuGrowth, setMenuGrowth] = useState(0)
+  /**
+   * 菜单是否已经**摆到位**（只在 `up` 时才有意义）。
+   *
+   * 上翻时菜单先以不可见状态挂上（`opacity: 0`），等主进程把窗口真的长上去、`layout()`
+   * 的 ack 回来之后再淡入 —— 否则会先看到一帧「菜单被窗口顶边切掉一半」。
+   * 向下展开不需要这道握手（老路径的观感保持不变）。
+   */
+  const [menuPlaced, setMenuPlaced] = useState(true)
   /** 开菜单那一刻拉到的 room（ref 存放，不参与渲染） */
-  const menuRoomRef = useRef(Number.POSITIVE_INFINITY)
+  const menuRoomRef = useRef<SubtitleMenuRoom>(FALLBACK_ROOM)
+  /** 菜单方向的最新值（RO 回调里要读，不能等 state 下一次渲染） */
+  const menuDirRef = useRef<MenuDir>('down')
+  /** 已经发出一次 `layout(anchor:'bottom')`、正在等 ack —— 等到了才让菜单露面 */
+  const pendingAckRef = useRef(false)
 
   /**
    * 鼠标在不在窗口上。★ 显隐的**唯一环境判据**：块体永久 no-drag（见 base.css
@@ -270,12 +320,25 @@ export function SubtitleApp() {
   }, [settingsOpen])
 
   /**
-   * 设置菜单的摆放（相对舞台）：左缘对齐齿轮按钮、顶边紧贴按钮下方 —— 菜单从
-   * 触发它的按钮正下方展开（盖过标题栏下半部，不整条跳过标题栏）；按钮靠左
-   * 而菜单向右放不下时改右对齐（右缘对齐按钮右缘、向左展开）。
-   * 标题栏全是固定尺寸的图标按钮（无文本、几何恒定），mount 测一次即可。
+   * 设置菜单的摆放（相对舞台），以及上翻判定要用的两截几何。
+   *
+   * · `left` / `top`：向下展开的位置 —— 左缘对齐齿轮、顶边紧贴按钮下方（盖过标题栏
+   *   下半部，不整条跳过标题栏）；按钮靠左而菜单向右放不下时改右对齐（右缘对齐按钮
+   *   右缘、向左展开）。
+   * · `bottom`：上翻时菜单底边距舞台底的距离 = 卡片高 − 齿轮底边（见 menuBottomInset）——
+   *   底边落在齿轮底边上，与向下展开是同一个锚点，只是方向相反。
+   * · `cardH` / `gearBottom`：卡片高与齿轮底边在卡片里的位置。卡片高**会变**（菜单里
+   *   就能改字号 / 行数），所以这两项必须跟着重测，不能 mount 测一次就算完。
+   *
+   * 标题栏全是固定尺寸的图标按钮（无文本、几何恒定），所以齿轮那一截只会随卡片高度变。
    */
-  const [menuPos, setMenuPos] = useState({ left: 0, top: 0 })
+  const [menuGeom, setMenuGeom] = useState({
+    left: 0,
+    top: 0,
+    bottom: 0,
+    cardH: 0,
+    gearBottom: 0
+  })
 
   const settings = useSettings((s) => s.settings)
 
@@ -334,36 +397,80 @@ export function SubtitleApp() {
     }
   }, [])
 
-  /* 测齿轮按钮的几何（相对舞台 = offsetParent，见舞台上的 relative）：
-     左对齐优先，右侧放不下改右对齐；顶边紧贴按钮下方。mount 一次 + 窗口宽度
-     一变重算 —— 宽度可拖之后，左/右对齐的判定随窗口宽度翻转。 */
+  /**
+   * 测菜单几何（见 menuGeom 注）：左右对齐 / 顶边 / 上翻时的底边 / 卡片高。
+   *
+   * 三处触发：mount、窗口宽度变化（宽度可拖，左/右对齐的判定会随宽度翻转）、卡片高度
+   * 变化（菜单里就能改字号 / 行数 —— 由下面上报尺寸那一处的 RO 顺手调一次，见 measureRef）。
+   * ★ 一律用 `offset*` 而不是 `getBoundingClientRect`：offset* 是**布局 CSS 像素**，不受
+   *   uiScale（CSS zoom）影响，与菜单定位用的单位同一套；rect 会带上缩放。
+   * ★ 齿轮底边取「相对标题栏」的值 —— 标题栏是它的 offsetParent，而标题栏顶边就是卡片
+   *   顶边，所以它同时就是「齿轮底边在卡片里的位置」，上翻的锚点直接用得上。
+   */
+  const measureRef = useRef<() => void>(() => undefined)
   useLayoutEffect(() => {
     const measure = (): void => {
       const gear = gearRef.current
       const stage = stageRef.current
-      if (!gear || !stage) return
+      const card = cardRef.current
+      if (!gear || !stage || !card) return
       const gearRight = gear.offsetLeft + gear.offsetWidth
       const left =
         gearRight + MENU_WIDTH <= stage.offsetWidth ? gear.offsetLeft : gearRight - MENU_WIDTH
-      setMenuPos({ left, top: gear.offsetTop + gear.offsetHeight + MENU_GAP })
+      const gearBottom = gear.offsetTop + gear.offsetHeight
+      const cardH = card.offsetHeight
+      const next = {
+        left,
+        top: gearBottom + MENU_GAP,
+        bottom: menuBottomInset(cardH, gearBottom),
+        cardH,
+        gearBottom
+      }
+      // 值没变就复用旧对象：这个函数会被 RO 顺手调到，别让同样的几何引发多余渲染（会自激）
+      setMenuGeom((prev) =>
+        prev.left === next.left &&
+        prev.top === next.top &&
+        prev.bottom === next.bottom &&
+        prev.cardH === next.cardH &&
+        prev.gearBottom === next.gearBottom
+          ? prev
+          : next
+      )
     }
+    measureRef.current = measure
     measure()
     window.addEventListener('resize', measure)
     return () => window.removeEventListener('resize', measure)
   }, [])
 
   /* 尺寸一变就报给主进程（菜单展开撑高舞台、字号变化都算）：
-     舞台矩形 = 可见面，量多少报多少 */
+     舞台矩形 = 可见面，量多少报多少。`anchor` 说清楚这一帧窗口该往哪边长 ——
+     上翻时是 `'bottom'`（底边钉住、向上长，卡片因此一动不动）。
+     ★ 顺手重测一次菜单几何（measureRef）：卡片高度一变（字号 / 行数都能在菜单里改），
+       上翻的锚点与菜单底边都得跟着重算，否则菜单会顶出屏幕顶。
+     ★ 上翻的握手：`layout()` 返回主进程**实际采纳**的矩形，等它回来才让菜单露面
+       （否则会先闪一帧被窗口顶边裁掉一半的菜单）。IPC 失败也照样放行 —— 不能让菜单
+       永远停不可见。 */
   useLayoutEffect(() => {
     const el = stageRef.current
     if (!el) return
     const report = (): void => {
+      measureRef.current()
       // uiScale（CSS zoom）会让「CSS 像素」与「窗口 DIP」差一个倍率，报上去之前换算回来
       const zoom = currentZoom()
-      void window.songloft.subtitle.layout({
-        width: Math.ceil(el.offsetWidth * zoom),
-        height: Math.ceil(el.offsetHeight * zoom)
-      })
+      const ack = (): void => {
+        if (!pendingAckRef.current) return
+        pendingAckRef.current = false
+        setMenuPlaced(true)
+      }
+      void window.songloft.subtitle
+        .layout({
+          width: Math.ceil(el.offsetWidth * zoom),
+          height: Math.ceil(el.offsetHeight * zoom),
+          anchor: menuDirRef.current === 'up' ? 'bottom' : 'top'
+        })
+        .then(ack)
+        .catch(ack)
     }
     report()
     const ro = new ResizeObserver(report)
@@ -371,19 +478,56 @@ export function SubtitleApp() {
     return () => ro.disconnect()
   }, [])
 
-  /* 菜单放不放得下（见 menuCap 注）：菜单 mount 后量自然高（此刻未钳），与 room
-     换算出的可用高度上限比。layout effect 里同步算完（setState 发生在 paint 前），
-     不会先闪一个超尺寸的窗口再收回。关闭时撤钳，下次开重新量。 */
+  /* 菜单往哪边开、要不要钳高（见 menuDir / menuCap / menuGrowth 注）。
+     ★ 自然高用 `scrollHeight` 而不是 `offsetHeight`：钳过 `maxHeight` 之后 offsetHeight
+       会变成钳后的高度，拿它再判一次就会「钳→够→不钳→不够」来回抖；scrollHeight 始终
+       是内容高。
+     ★ layout effect 里同步算完（setState 发生在 paint 前），不会先闪一个方向错误的菜单。
+       关闭时全部复位，下次开重新量。 */
   useLayoutEffect(() => {
     if (!settingsOpen) {
       setMenuCap(null)
+      setMenuDir('down')
+      menuDirRef.current = 'down'
+      setMenuGrowth(0)
+      pendingAckRef.current = false
       return
     }
     const menu = menuRef.current
     if (!menu) return
-    const cap = menuRoomRef.current / currentZoom() - menuPos.top - 8
-    setMenuCap(menu.offsetHeight > cap ? cap : null)
-  }, [settingsOpen, menuPos])
+    const room = menuRoomRef.current
+    const menuH = menu.scrollHeight
+    const placement = decideMenuPlacement({
+      below: room.below,
+      above: room.above,
+      menuH,
+      menuTop: menuGeom.top,
+      gearBottomInCard: menuGeom.gearBottom,
+      cardH: menuGeom.cardH,
+      zoom: currentZoom(),
+      canReposition: room.canReposition
+    })
+    const rendered = placement.cap != null ? Math.min(menuH, placement.cap) : menuH
+    const growth = placement.dir === 'up' ? Math.max(0, rendered - menuGeom.gearBottom) : 0
+    setMenuDir(placement.dir)
+    menuDirRef.current = placement.dir
+    setMenuCap(placement.cap)
+    setMenuGrowth(growth)
+    /* 只有「真的要等窗口长上去」（up 且确实会长高）才挂握手。增长为 0 时舞台尺寸不变、
+       RO 不会响，硬等就是一个永远不出现的菜单 —— 直接放行。 */
+    if (placement.dir === 'up' && growth > 0) {
+      pendingAckRef.current = true
+      /* 兜底：IPC / RO 任何一环没回来也不能让菜单永远不露面（400ms 远超本地往返）。
+         定时器不清也无害 —— 它只会在链路上真的卡住时才动，且只动「还在等」的那次。 */
+      window.setTimeout(() => {
+        if (!pendingAckRef.current) return
+        pendingAckRef.current = false
+        setMenuPlaced(true)
+      }, 400)
+    } else {
+      setMenuPlaced(true)
+    }
+  }, [settingsOpen, menuGeom])
 
   const patch = (p: Partial<AppSettings>): Promise<void> => useSettings.getState().patch(p)
 
@@ -459,7 +603,14 @@ export function SubtitleApp() {
     <div
       ref={stageRef}
       className={`subtitle-stage relative${titlebarHidden ? ' subtitle-tb-hidden' : ''}`}
-      style={{ width: stageWidth }}
+      data-menu-dir={menuDir}
+      style={{
+        width: stageWidth,
+        /* 上翻等窗口长上去的那一两帧：舞台在 DOM 里已经比窗口高，卡片会被挤下去一个菜单
+           高度。先给它一个等量的反向位移，等主进程把窗口上移完（layout ack 回来）再撤掉 ——
+           两次位移正好抵消，卡片全程一动不动。transform 不进布局，上报的尺寸仍是真实值。 */
+        transform: menuDir === 'up' && !menuPlaced ? `translateY(-${menuGrowth}px)` : undefined
+      }}
       onMouseEnter={() => setHovered(true)}
       onMouseLeave={(e) => {
         /* 标题栏整行都是 drag 区：drag 区吞掉所有指针事件（官方文档明说
@@ -506,6 +657,7 @@ export function SubtitleApp() {
           标题栏藏起后边框一并淡出（borderColor 切透明 + 250ms 渐变，见 base.css）
           —— 否则全透的标题栏虽不可见、卡片轮廓还在它外面围一圈空框。 */}
       <div
+        ref={cardRef}
         className="subtitle-card relative flex select-none flex-col overflow-hidden rounded-menu border"
         style={{
           borderColor: titlebarHidden ? 'transparent' : 'rgba(var(--lyr-brd-rgb), 0.08)'
@@ -598,14 +750,16 @@ export function SubtitleApp() {
                   setSettingsOpen(false)
                   return
                 }
-                // 先拿 room 再开菜单：钳高判定在菜单 mount 的 layout effect 里做，
+                // 先拿 room 再开菜单：方向 / 钳高判定都在菜单 mount 的 layout effect 里做，
                 // room 不到就开窗会先撑大窗口再收回、闪一下（本地 IPC，毫秒级）
                 void (async () => {
                   try {
                     menuRoomRef.current = await window.songloft.subtitle.menuRoom()
                   } catch {
-                    menuRoomRef.current = Number.POSITIVE_INFINITY // 查不到就维持现行为
+                    menuRoomRef.current = FALLBACK_ROOM // 查不到就维持现行的向下展开
                   }
+                  // 上翻要等窗口真的长上去才露面（向下那条由判定那一步立刻放行）
+                  setMenuPlaced(false)
                   setSettingsOpen(true)
                 })()
               }}
@@ -726,16 +880,22 @@ export function SubtitleApp() {
       </div>
 
       {/* 设置菜单（点击齿轮弹出的悬浮菜单）：与字幕卡叠放在同一 grid 格、盖在上层，
-          左缘对齐齿轮、顶边紧贴按钮下方（menuPos），就地向下展开盖在字幕上；
-          标题栏上半部露在菜单外面，随时可点齿轮收回。
+          左缘对齐齿轮。方向由 menuDir 决定 ——
+          · `down`（默认）：顶边紧贴按钮下方（menuGeom.top），向下展开、窗口向下长；
+          · `up`（下方放不下且平台能改窗口位置）：底边贴在按钮底边上（menuGeom.bottom），
+            向上展开、窗口向上长，卡片随之被钉在窗口底部、屏幕位置不动（base.css 里
+            `[data-menu-dir='up'] .subtitle-card` 把它改成贴底）。
+          `data-placed` 是上翻的握手：窗口还没长上去时先不显示，避免闪一帧被裁掉一半的菜单。
           舞台随菜单实际高度自动撑大（纯 CSS grid，见 base.css）。 */}
       {settingsOpen ? (
         <div
           ref={menuRef}
           className={`subtitle-menu rounded-menu border shadow-lg${menuCap != null ? ' overflow-y-auto overflow-x-hidden' : ' overflow-hidden'}`}
+          data-dir={menuDir}
+          data-placed={menuPlaced}
           style={{
-            marginLeft: menuPos.left,
-            marginTop: menuPos.top,
+            marginLeft: menuGeom.left,
+            ...(menuDir === 'up' ? { marginBottom: menuGeom.bottom } : { marginTop: menuGeom.top }),
             maxHeight: menuCap ?? undefined,
             background: 'rgb(var(--lyr-bg-rgb))',
             borderColor: 'rgba(var(--lyr-brd-rgb), 0.08)'

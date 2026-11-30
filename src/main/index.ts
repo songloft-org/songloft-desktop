@@ -27,6 +27,7 @@ import {
   type ServerEntry,
   type SubtitleLayout,
   type SubtitleLyricState,
+  type SubtitleMenuRoom,
   type WindowForm,
   type TraySnapshot
 } from '@shared/ipc'
@@ -89,6 +90,7 @@ import {
   type TrayDeps
 } from './tray'
 import { isTrustedRendererUrl } from './trusted-frame'
+import { usesNativeWayland } from './wayland'
 import { DEV_SERVER_URL, createMainWindow } from './windows'
 import {
   applyFormOnTop,
@@ -237,26 +239,6 @@ if (process.platform === 'linux') {
   if (usesNativeWayland()) {
     app.commandLine.appendSwitch('disable-features', 'WaylandWpColorManagerV1')
   }
-}
-
-/**
- * 当前这份会话是**原生 Wayland** 吗。
- *
- * ★ 只有一处用它（collapseWindow），但那一处不这么判就会错：Wayland 下把窗口 hide() 掉再
- *   show()，合成器会把它当成**新窗口**重新摆放（GNOME 直接放到屏幕中间），而 Wayland
- *   **禁止客户端自己定位** —— `win.setPosition()` 是空操作（Electron 官方口径），实测那一路上
- *   `getPosition()` 从头到尾只是最后一次 SetBounds 的缓存值，跟真位置无关。所以「原位回来」
- *   在那条路上做不到「show 之前先摆回去」，只能**不拆掉这次映射**（用 minimize）。
- * ★ 判据以**命令行上的 ozone 开关优先**：`--ozone-platform=x11` 意味着「这次跑的是 XWayland」，
- *   窗口语义按 X11 算（hide→show 原位回来）。本应用自己的 SONGLOFT_OZONE=x11 走的正是上面那两行
- *   appendSwitch，所以也落在这一条上；e2e 是直接在命令行上给的这个开关。
- * ★ 其余靠会话变量：XDG_SESSION_TYPE 是桌面给的，WAYLAND_DISPLAY 兜底。
- */
-function usesNativeWayland(): boolean {
-  if (process.platform !== 'linux') return false
-  const forced = app.commandLine.getSwitchValue('ozone-platform')
-  if (forced) return forced === 'wayland'
-  return process.env.XDG_SESSION_TYPE === 'wayland' || Boolean(process.env.WAYLAND_DISPLAY)
 }
 
 /**
@@ -793,10 +775,16 @@ function registerIpcHandlers(): void {
     if (!sender || !sender.webContents.getURL().includes('#subtitle')) return
     sendToRenderer(IPC.onSubtitleRetryLyric, null)
   })
-  /* 设置菜单「下方放不放得下」：同样只认歌词窗自己（读侧查询，判错也无害，但对齐口径） */
-  handle(IPC.subtitleMenuRoom, (event) => {
+  /*
+   * 设置菜单「上 / 下两侧各放得下多少」+「这个平台能不能改窗口位置」：同样只认歌词窗自己
+   * （读侧查询，判错也无害，但对齐口径）。不是歌词窗发来的就回一份「哪儿都没有空间」的
+   * 空答案 —— 渲染层据此只会走钳高滚动那条兜底，不会去尝试上翻。
+   */
+  handle(IPC.subtitleMenuRoom, (event): SubtitleMenuRoom => {
     const sender = senderWindow(event)
-    if (!sender || !sender.webContents.getURL().includes('#subtitle')) return 0
+    if (!sender || !sender.webContents.getURL().includes('#subtitle')) {
+      return { below: 0, above: 0, canReposition: false }
+    }
     return getSubtitleMenuRoom()
   })
 

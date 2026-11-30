@@ -17,9 +17,17 @@
 import { BrowserWindow, screen, shell } from 'electron'
 import { join } from 'node:path'
 
-import { IPC, SUBTITLE_WIDTH, type SubtitleLayout, type SubtitleLyricState } from '@shared/ipc'
+import {
+  IPC,
+  SUBTITLE_WIDTH,
+  type SubtitleLayout,
+  type SubtitleLyricState,
+  type SubtitleMenuRoom,
+  type SubtitleWindowBounds
+} from '@shared/ipc'
 import { hashForRole } from '@shared/window-role'
 import { loadAppIcon } from './app-icon'
+import { usesNativeWayland } from './wayland'
 import { DEV_SERVER_URL } from './windows'
 
 /** 歌词窗与屏幕边缘留的缝（默认摆在屏幕底部居中） */
@@ -136,33 +144,64 @@ export function isSubtitleWindowOpen(): boolean {
 }
 
 /**
- * 摆一次窗口尺寸 —— 渲染层量好报上来的那份。
+ * 当前的锚定模式：`'top'` = 顶边不动（默认，只向下长），`'bottom'` = 底边不动（向上长）。
+ *
+ * ★ 为什么必须记在模块里、而不能只看这一帧的 `layout.anchor`：**关菜单那一次**上报的
+ *   已经是 `'top'`（菜单卸载，舞台回到卡片高度），可窗口此刻还停在「向上长过」的形态
+ *   里 —— 只按新值算就会保持那个已经上移的顶边，整条字幕被顶上去一个菜单高度。
+ *   于是 y 的算法要同时看「上一次」与「这一次」（applyBounds 的 keepBottom）。
+ * ★ 每次开窗 / 关窗都归零，别让上一次窗口的锚定模式漏到下一次。
+ */
+let anchorMode: 'top' | 'bottom' = 'top'
+
+/**
+ * 摆一次窗口尺寸 —— 渲染层量好报上来的那份。返回**实际采纳**的矩形：渲染层拿它做上翻
+ * 的握手（窗口真的长上去了才让菜单露面，见 SubtitleApp 的 menuPlaced）。
  *
  * ★ 摆完之后窗口是**固定尺寸**的（min = max），整套三步顺序与形态窗的
  *   applyBounds 完全一样：先松下限 → 摆上限 → 摆尺寸再收下限。歌词窗是浮在桌面上的
  *   挂件，被平铺 / 贴边拉伸都不成立。
- * ★ 位置基本不动：字号变大、面板展开都只让窗口**向下**长，用户把它拖到哪儿就一直在
- *   那儿。唯一的例外是**横向**：宽度没有配置上限（能拖到屏幕宽），宽到右缘要出屏时
- *   把左缘推回工作区内 —— 否则宽度手柄会跑到窗口（= 屏幕）外面，鼠标再也抓不回来。
+ * ★ 纵向：默认顶边不动（字号变大、面板向下展开都只让窗口**向下**长，用户把它拖到哪儿
+ *   就一直在那儿）；`anchor='bottom'` 时改成**底边钉住、向上长** —— 设置菜单上翻用它，
+ *   字幕卡片贴在窗口底部，于是卡片的屏幕位置一动不动。
+ * ★ 横向照旧：宽度没有配置上限（能拖到屏幕宽），宽到右缘要出屏时把左缘推回工作区内 ——
+ *   否则宽度手柄会跑到窗口（= 屏幕）外面，鼠标再也抓不回来。
  */
-function applyBounds(layout: SubtitleLayout): void {
+function applyBounds(layout: SubtitleLayout): SubtitleWindowBounds | null {
   const win = subtitleWindow
-  if (!win || win.isDestroyed()) return
+  if (!win || win.isDestroyed()) return null
 
   const width = Math.max(160, Math.round(layout.width))
   const height = Math.max(60, Math.round(layout.height))
+  const anchor: 'top' | 'bottom' = layout.anchor === 'bottom' ? 'bottom' : 'top'
 
-  const [rawX, y] = win.getPosition()
-  const { workArea } = screen.getDisplayNearestPoint({ x: rawX, y })
+  const prev = win.getBounds()
+  const { workArea } = screen.getDisplayNearestPoint({ x: prev.x, y: prev.y })
   // 工作区兜底：字号开到最大 / 面板展开时窗口不该比屏幕还大
   const targetW = Math.min(width, workArea.width)
-  const targetH = Math.min(height, workArea.height)
+  let targetH = Math.min(height, workArea.height)
+  /*
+   * 纵向定位：keepBottom 时窗口底边钉住，高度差全吃到顶边上。
+   * ★ 只钳「向上」这一侧（不许把窗口顶推出工作区顶）—— 空间不够时宁可让窗口矮一点
+   *   （菜单顶部被裁，渲染层那边本来就会先按可用空间钳高），也不许把卡片挤下去：
+   *   「卡片不动」是这条路的硬要求。
+   * ★ 向下长这一侧**刻意不钳**：老实现本来就不钳，而且原生 Wayland 下 getPosition
+   *   只是缓存值 —— 在这里钳它等于改掉渲染层算 cap 的依据，「Wayland 行为不变」就没了。
+   */
+  const keepBottom = anchorMode === 'bottom' || anchor === 'bottom'
+  let y = prev.y
+  if (keepBottom) {
+    const bottom = prev.y + prev.height
+    const roomAbove = bottom - workArea.y
+    if (targetH > roomAbove) targetH = Math.max(60, roomAbove)
+    y = Math.max(workArea.y, bottom - targetH)
+  }
   /*
    * 横向夹进工作区：宽度可以拖到屏幕宽（用户明说不要上限），而窗口左缘原本不动 ——
    * 宽度一变大右缘就出屏，右缘那颗宽度手柄跟着跑到屏幕外，鼠标再也抓不回来。
-   * 宽度不超工作区时这一步是恒等变换（rawX 本来就在该区间内）。
+   * 宽度不超工作区时这一步是恒等变换（prev.x 本来就在该区间内）。
    */
-  const x = Math.max(workArea.x, Math.min(rawX, workArea.x + workArea.width - targetW))
+  const x = Math.max(workArea.x, Math.min(prev.x, workArea.x + workArea.width - targetW))
 
   /* 平时 resizable:false（xdg_toplevel min=max 写死，合成器不提供边缘缩放 ——
      见构造注），编程改尺寸在这份「写死」下会被 WM 挡回去（形态窗踩过的
@@ -170,7 +209,7 @@ function applyBounds(layout: SubtitleLayout): void {
      摆尺寸再收下限）不变。
      ★ 开头先立 move 抑制窗：setResizable 切换 / setBounds 引来的合成器 configure
      回声（程序性 move）在 PROGRAMMATIC_MOVE_QUIET_MS 内不点亮拖动信号 ——
-     见 PROGRAMMATIC_MOVE_QUIET_MS 注。 */
+     见 PROGRAMMATIC_MOVE_QUIET_MS 注。上翻还要改 y，回声更密，这条抑制窗更要紧。 */
   programmaticMovesUntil = Date.now() + PROGRAMMATIC_MOVE_QUIET_MS
   win.setResizable(true)
   win.setMinimumSize(1, 1)
@@ -178,6 +217,9 @@ function applyBounds(layout: SubtitleLayout): void {
   win.setBounds({ x, y, width: targetW, height: targetH })
   win.setMinimumSize(targetW, targetH)
   win.setResizable(false)
+
+  anchorMode = anchor
+  return { x, y, width: targetW, height: targetH }
 }
 
 /**
@@ -224,6 +266,8 @@ export function openSubtitleWindow(): void {
     return
   }
   rendererReady = false
+  // 新窗口从「顶边不动」起步（上一扇窗关掉时可能停在上翻形态，别把锚定模式带过来）
+  anchorMode = 'top'
 
   const { workArea } = screen.getPrimaryDisplay()
   /*
@@ -350,6 +394,7 @@ export function openSubtitleWindow(): void {
   win.on('closed', () => {
     if (subtitleWindow === win) subtitleWindow = null
     rendererReady = false
+    anchorMode = 'top'
     if (dragSettleTimer) {
       clearTimeout(dragSettleTimer)
       dragSettleTimer = null
@@ -434,28 +479,36 @@ export function sendSubtitleState(state: SubtitleLyricState): void {
   if (rendererReady) showSubtitleWindow()
 }
 
-/** 歌词窗报来的布局 —— 从 index.ts 的 IPC 里转过来 */
-export function handleSubtitleLayout(layout: SubtitleLayout): void {
-  applyBounds(layout)
+/** 歌词窗报来的布局 —— 从 index.ts 的 IPC 里转过来；把实际采纳的矩形回给渲染层 */
+export function handleSubtitleLayout(layout: SubtitleLayout): SubtitleWindowBounds | null {
+  return applyBounds(layout)
 }
 
 /**
- * 窗口顶到**所在显示器工作区底**的距离（DIP，含窗口自身高度）。
+ * 设置菜单的**两侧**空间：窗口顶到工作区底 / 窗口顶到工作区顶（DIP），外加「这个平台
+ * 能不能编程改窗口位置」（原生 Wayland 不能）。
  *
- * 设置菜单「下方放不放得下」的判定依据：菜单顶在窗口内是固定几何，够不够只差
- * 「窗口底下还有多少屏幕」，而屏幕工作区只有主进程量得到。
+ * 判定依据：菜单顶在窗口内是固定几何，够不够只差「窗口这一侧还有多少屏幕」；向上展开
+ * 还要知道窗口上方还剩多少 —— 那是窗口上移能让出的极限。屏幕工作区与平台身份只有主进程
+ * 拿得到/认得准，渲染层不重复判断。
  *
- * ★ 只能是**最佳近似**：原生 Wayland 下窗口实际位置只有合成器知道（getPosition
- *   返回幽灵值 —— 拖动后失真，本项目在悬浮轮询上验证过，见 SubtitleApp 文件头）；
- *   默认摆放（底部居中）与未拖动时是准的。判错的代价由渲染层兜底 —— 菜单钳高
- *   滚动，永远可滚到、不会伸到屏幕外被裁。
+ * ★ 两个数**只是最佳近似**：原生 Wayland 下窗口实际位置只有合成器知道（getPosition
+ *   返回最后一次 SetBounds 的缓存值 —— 拖动后失真，本项目在悬浮轮询上验证过，见
+ *   SubtitleApp 文件头）；默认摆放（底部居中）与未拖动时是准的。
+ * ★ 巧合而非漏判：上翻只在 `canReposition === true` 的分支里用这两个数，而那种平台
+ *   （X11 / Windows / macOS）的 getPosition 是真的 —— 幽灵值恰好只落在不支持上翻的
+ *   那一侧，判错的代价由渲染层的钳高滚动兜底（菜单永远可滚到、不会被裁）。
  */
-export function getSubtitleMenuRoom(): number {
+export function getSubtitleMenuRoom(): SubtitleMenuRoom {
   const win = subtitleWindow
-  if (!win || win.isDestroyed()) return 0
+  if (!win || win.isDestroyed()) return { below: 0, above: 0, canReposition: false }
   const [x, y] = win.getPosition()
   const { workArea } = screen.getDisplayNearestPoint({ x, y })
-  return Math.max(0, workArea.y + workArea.height - y)
+  return {
+    below: Math.max(0, workArea.y + workArea.height - y),
+    above: Math.max(0, y - workArea.y),
+    canReposition: !usesNativeWayland()
+  }
 }
 
 /**
@@ -488,6 +541,7 @@ export function disposeSubtitleWindow(): void {
     dragSettleTimer = null
   }
   dragging = false
+  anchorMode = 'top'
   bridge = null
   subtitleWindow = null
 }

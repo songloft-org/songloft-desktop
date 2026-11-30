@@ -28,6 +28,8 @@ import type {
   ServerEntry,
   SubtitleLayout,
   SubtitleLyricState,
+  SubtitleMenuRoom,
+  SubtitleWindowBounds,
   TraySnapshot,
   WindowState
 } from '@shared/ipc'
@@ -76,13 +78,13 @@ const bridge: SongloftBridge = {
     setOpen: (open) => ipcRenderer.invoke(IPC.subtitleSetOpen, open) as Promise<void>,
     isOpen: () => ipcRenderer.invoke(IPC.subtitleIsOpen) as Promise<boolean>,
     layout: (layout: SubtitleLayout) =>
-      ipcRenderer.invoke(IPC.subtitleLayout, layout) as Promise<void>,
+      ipcRenderer.invoke(IPC.subtitleLayout, layout) as Promise<SubtitleWindowBounds | null>,
     ready: () => ipcRenderer.invoke(IPC.subtitleReady) as Promise<void>,
     push: (state: SubtitleLyricState) =>
       ipcRenderer.invoke(IPC.subtitlePush, state) as Promise<void>,
     close: () => ipcRenderer.invoke(IPC.subtitleClose) as Promise<void>,
     pin: () => ipcRenderer.invoke(IPC.subtitlePin) as Promise<boolean>,
-    menuRoom: () => ipcRenderer.invoke(IPC.subtitleMenuRoom) as Promise<number>,
+    menuRoom: () => ipcRenderer.invoke(IPC.subtitleMenuRoom) as Promise<SubtitleMenuRoom>,
     onOpen: (handler) => subscribe<boolean>(IPC.onSubtitleOpen, handler),
     onState: (handler) => subscribe<SubtitleLyricState>(IPC.onSubtitleState, handler),
     onPin: (handler) => subscribe<boolean>(IPC.onSubtitlePin, handler),

@@ -696,6 +696,23 @@ html[data-form='mini'] body {
      字幕卡整块盖住。两边都定位后按 DOM 顺序画，菜单（在后）就压在字幕上 */
   position: relative;
   -webkit-app-region: no-drag;
+  /* 上翻时等窗口长上去才淡入（见下面 [data-placed] 那条）——只动透明度 */
+  transition: opacity 120ms ease;
+}
+/* ── 菜单上翻（data-dir='up'）────────────────────────────────────────────────
+   由 SubtitleApp 按「下方放不下 / 上方放得下 / 平台能不能改窗口位置」判定
+   （算术在 shared/subtitle-menu-placement）。此时舞台变成「卡片贴底、菜单长在卡片
+   上方」：两者都 align-self: end，窗口向上长的那一截全长在卡片上方，卡片因此原地
+   不动，菜单从齿轮底边向上展开 —— 与向下那一态是同一个锚点，只是方向相反。
+   ★ 卡片默认 align-self: start（见上面那条），这里只在 up 态覆盖它。 */
+.subtitle-menu[data-dir='up'],
+.subtitle-stage[data-menu-dir='up'] .subtitle-card {
+  align-self: end;
+}
+/* 上翻的握手：窗口还没长上去（data-placed='false'）时先不显示，免得闪一帧被窗口
+   顶边裁掉一半的菜单。窗口那边一长完，SubtitleApp 就把 data-placed 翻成 true。 */
+.subtitle-menu[data-placed='false'] {
+  opacity: 0;
 }
 /* 宽度手柄（卡片右缘竖条）：拖它调整字幕宽度 —— 字幕窗唯一可拖的几何维度。
    no-drag 摘出拖拽区才有指针事件（拖拽区吞一切，见 base.css 各处同款教训）；

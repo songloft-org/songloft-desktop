@@ -25,6 +25,8 @@ import type {
   ServerProbeResult,
   SubtitleLayout,
   SubtitleLyricState,
+  SubtitleMenuRoom,
+  SubtitleWindowBounds,
   TraySnapshot,
   WindowForm,
   WindowState
@@ -107,8 +109,13 @@ export interface SongloftBridge {
     setOpen(open: boolean): Promise<void>
     /** 主窗口：歌词窗**此刻**开着没有（接线可能比窗口晚到，能问就别只等推送） */
     isOpen(): Promise<boolean>
-    /** 歌词窗：报一下此刻需要的窗口尺寸（字号变化 / 设置面板开合都会变） */
-    layout(layout: SubtitleLayout): Promise<void>
+    /**
+     * 歌词窗：报一下此刻需要的窗口尺寸（字号变化 / 设置面板开合都会变）。
+     *
+     * `anchor` 决定窗口按哪条边不动地长：`'top'`（默认）向下长，`'bottom'` 向上长。
+     * 返回主进程**实际采纳**的矩形 —— 上翻时窗口真的长上去了才让菜单露面。
+     */
+    layout(layout: SubtitleLayout): Promise<SubtitleWindowBounds | null>
     /** 歌词窗：界面就绪了 —— 主进程据此显示窗口，并请主窗口推一份快照过来 */
     ready(): Promise<void>
     /** 主窗口：推一份歌词快照（主进程转给歌词窗） */
@@ -118,10 +125,10 @@ export interface SongloftBridge {
     /** 歌词窗：切换置顶，返回切换后的状态 */
     pin(): Promise<boolean>
     /**
-     * 歌词窗：窗口顶到所在显示器工作区底的距离（DIP，含窗口自身高度）。
-     * 设置菜单「下方放不放得下」的判定依据；Wayland 拖动后是最佳近似（见 IPC 注）。
+     * 歌词窗：设置菜单往哪边开 —— 上 / 下两侧各有多少屏幕空间，以及本平台能不能编程
+     * 改窗口位置（见 SubtitleMenuRoom）。Wayland 拖动后是最佳近似（见 IPC 注）。
      */
-    menuRoom(): Promise<number>
+    menuRoom(): Promise<SubtitleMenuRoom>
     /** 主窗口：歌词窗开没开（按钮高亮、要不要继续推快照都看它） */
     onOpen(handler: (open: boolean) => void): () => void
     /** 歌词窗：收到歌词快照 */

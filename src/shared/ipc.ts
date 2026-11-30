@@ -150,13 +150,11 @@ export const IPC = {
    */
   subtitleIsOpen: 'subtitle:is-open',
   /**
-   * 歌词窗 → 主进程：窗口顶到**所在显示器工作区底**还有多远（DIP，含窗口自身高度）。
+   * 歌词窗 → 主进程：设置菜单往哪边开 —— 上 / 下两侧各有多少屏幕空间（DIP），
+   * 以及本平台能不能编程改窗口位置（见 SubtitleMenuRoom）。
    *
-   * 设置菜单「下方放不放得下」的判定依据：菜单顶在窗口内是固定几何，放不放得下
-   * 只差「窗口底下还有多少屏幕」。★ 只能是**最佳近似** —— 原生 Wayland 下窗口的
-   * 实际位置只有合成器知道（getPosition 返回幽灵值，拖动后失真，见 SubtitleApp
-   * 文件头），默认摆放位置（底部居中）与未拖动时是准的；拖动后判错由渲染层的
-   * 钳高滚动兜底（菜单永远可滚到，不会伸到屏幕外裁掉）。
+   * 返回 `{ below, above, canReposition }`：判错由渲染层的钳高滚动兜底
+   * （菜单永远可滚到、不会伸到屏幕外被裁）。
    */
   subtitleMenuRoom: 'subtitle:menu-room',
 
@@ -325,6 +323,45 @@ export interface SubtitleLyricState {
 export interface SubtitleLayout {
   width: number
   height: number
+  /**
+   * 窗口按哪条边不动地长。
+   *
+   * · `'top'`（默认，现状）：窗口顶边不动，变大时**向下**长 —— 字号变大、面板向下展开都走这条。
+   * · `'bottom'`：窗口**底边不动**，变大时**向上**长 —— 设置菜单上翻时用（字幕卡片钉在
+   *   窗口底部，于是卡片的屏幕位置一动不动，多出来的高度全长在卡片上方给菜单用）。
+   *
+   * ★ 只有能编程定位窗口的平台才谈得上 `'bottom'`（原生 Wayland 的 setBounds 会被合成器
+   *   忽略 x/y，见 main/wayland.ts）。主进程侧**不看平台**，照锚定模式算 y 就行：渲染层
+   *   （见 shared/subtitle-menu-placement）保证只在能定位时才报 `'bottom'`。
+   */
+  anchor?: 'top' | 'bottom'
+}
+
+/** 主进程摆完窗之后**实际采纳**的窗口矩形（DIP）—— 渲染层拿它做上翻的握手 */
+export interface SubtitleWindowBounds {
+  x: number
+  y: number
+  width: number
+  height: number
+}
+
+/**
+ * 歌词窗设置菜单「往哪边开」的原料：上 / 下两侧各有多少屏幕空间 + 本平台能不能改窗口位置。
+ *
+ * ★ 为什么由主进程给：屏幕工作区只有主进程量得到，平台身份也只有它认得准。
+ * ★ 两侧都是**从窗口顶边量起**的 DIP 距离：
+ *   · `below` = 工作区底 − 窗口顶（含窗口自身高度）→ 向下展开的可用空间；
+ *   · `above` = 窗口顶 − 工作区顶 → 向上展开的可用空间（上翻时窗口要往这个方向长）。
+ *   两者相加恰好是工作区高度，渲染层不用再问第二次。
+ * ★ 原生 Wayland 下这两个数**只是最佳近似**（`getPosition()` 是 SetBounds 的缓存值，
+ *   用户拖动过窗口就失真）。但恰好这条路 `canReposition === false`，渲染层只会走
+ *   「向下 + 钳高滚动」的兜底，判错的代价只是菜单矮一点，永远可滚到、不会被裁。
+ */
+export interface SubtitleMenuRoom {
+  below: number
+  above: number
+  /** 本平台能不能编程改窗口位置：原生 Wayland 为 false，其余为 true */
+  canReposition: boolean
 }
 
 export type MediaCommand =
