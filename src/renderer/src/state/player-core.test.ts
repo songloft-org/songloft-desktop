@@ -49,8 +49,8 @@ const { fakeClient, settingsStub, trayUpdate, patchSpy, localLyricRef, queueSong
         lastPositionSongId: -1,
         lastLocalQueue: [] as string[],
         lastLocalQueueIndex: -1,
-        // 只放这条用例关心的那一项：其余 uiSettings 字段这条链路都不读
-        uiSettings: { rememberProgress: true }
+        // 只放这两条用例关心的项：其余 uiSettings 字段这条链路都不读
+        uiSettings: { rememberProgress: true, autoNext: true }
       },
       fakeClient: {
         request: async (path: string) => {
@@ -162,6 +162,7 @@ beforeEach(() => {
   settingsStub.lastPosition = 0
   settingsStub.lastPositionSongId = -1
   settingsStub.uiSettings.rememberProgress = true
+  settingsStub.uiSettings.autoNext = true
   authStub.status = 'authenticated'
   media.reset()
   // 模块级记账（attempt / consecutiveFailures / pendingSwitch）由 clearQueue 一并复位
@@ -386,6 +387,22 @@ describe('播放结束 / 暂停 / 清空队列', () => {
 
     expect(playerCore.getState().currentSong()?.id).toBe(2)
     expect(media.src).toBe('http://srv/api/v1/songs/2/play?access_token=tk')
+  })
+
+  it('「自动播放下一首」关掉后，一首放完停在末尾、不跳下一首', async () => {
+    settingsStub.uiSettings.autoNext = false
+    await playerCore.getState().playSongs([song(1), song(2)], 0, null)
+    media.emit('playing')
+    media.currentTime = media.duration || 200
+    const src = media.src
+
+    media.emit('ended')
+    await flush()
+
+    expect(playerCore.getState().currentSong()?.id).toBe(1)
+    expect(playerCore.getState().playing).toBe(false)
+    expect(playerCore.getState().status).toBeNull()
+    expect(media.src).toBe(src)
   })
 
   it('pause 事件收掉加载态，并把「没在放」同步给托盘', async () => {

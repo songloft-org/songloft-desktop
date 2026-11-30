@@ -1113,6 +1113,16 @@ export const playerCore = create<PlayerState>((set, get) => {
   })
   audio.addEventListener('canplay', () => set({ buffering: false }))
   audio.addEventListener('ended', () => {
+    /*
+     * 「自动播放下一首」关掉时，一首放完就停在末尾：不跳下一首、也不报错。
+     * 状态在这里显式收一遍 —— `pause` 事件通常先到，但那是浏览器行为，不该当成契约
+     * （测试环境 / 个别平台补事件的方式不一样）。
+     */
+    if (useSettings.getState().settings.uiSettings?.autoNext === false) {
+      set({ playing: false, buffering: false, status: null })
+      void persistPositionNow()
+      return
+    }
     void step(1, true)
   })
   audio.addEventListener('error', () => {
