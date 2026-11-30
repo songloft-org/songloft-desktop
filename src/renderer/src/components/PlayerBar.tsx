@@ -131,11 +131,12 @@ export function PlayerBar({
   }, [queueOpen])
   /*
    * 大屏入口（封面缩略图）：hover 浮现半透明蒙版 + 单个向上的静态 ^（.thumb-veil，
-   * 样式在 theme.css）。只有真封面（coverUrl 有值）才算「有歌可展开」—— 占位封面
-   * （无歌 / 封面缺失）不给蒙版、不响应点击、也不挂 tooltip。电台播放态也排除：
+   * 样式在 theme.css）。任何在播的歌都给入口 —— 缺省封面（gradOf 渐变）也是封面，
+   * 大屏里展示的是同一套渐变，不算「没内容可亮」；只有队列空着（EMPTY_TRACK，
+   * title 为空）才不给蒙版、不响应点击、也不挂 tooltip。电台播放态也排除：
    * 控制栏显示的是与电台列表一致的缺省台标（RadioCover），大屏的真封面逻辑接不上它。
    */
-  const expandable = Boolean(track.coverUrl) && !track.radio
+  const expandable = !track.radio && Boolean(track.title)
   const thumb = (
     <div
       className={`thumb ${track.cover} relative flex-none h-8.5 w-8.5 overflow-hidden rounded-ctl${expandable ? ' cursor-pointer' : ''}`}

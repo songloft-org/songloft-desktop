@@ -8,7 +8,7 @@ import {
   type KeyboardEvent as ReactKeyboardEvent,
   type PointerEvent
 } from 'react'
-import { CoverArt, Icon } from './ui/Icon'
+import { Icon } from './ui/Icon'
 import { CoverImg } from './ui/CoverImg'
 import { MODES } from './PlayerBar'
 import { PlayerProgress } from './PlayerProgress'
@@ -827,9 +827,11 @@ export function BigScreen({
                       信息块挪到封面下方后，左列整列都归封面 + 说明文字，
                       高度给到 44vh（比原来还大一档）仍能保证 810×495 矮窗放得下；
                       非方封面由 CoverImg 的 object-cover 居中裁切。 */}
-                  <div className="big-cover [&_svg]:h-full [&_svg]:w-full aspect-square h-[clamp(150px,min(44vh,30vw),420px)] w-auto overflow-hidden rounded-pill ring-1 ring-white/20 shadow-[0_24px_60px_rgba(40,35,80,.28)] relative transition-[transform,box-shadow] duration-300 ease-out group-hover:scale-[1.015] group-hover:shadow-[0_30px_72px_rgba(40,35,80,.34)] group-active:scale-[0.985]">
-                    <CoverArt />
-                    {/* 服务端封面（coverUrl 原始路径 → CoverImg 拼 access_token）；失败回退品牌占位。
+                  <div
+                    className={`big-cover ${track.cover} aspect-square h-[clamp(150px,min(44vh,30vw),420px)] w-auto overflow-hidden rounded-pill ring-1 ring-white/20 shadow-[0_24px_60px_rgba(40,35,80,.28)] relative transition-[transform,box-shadow] duration-300 ease-out group-hover:scale-[1.015] group-hover:shadow-[0_30px_72px_rgba(40,35,80,.34)] group-active:scale-[0.985]`}
+                  >
+                    {/* 服务端封面（coverUrl 原始路径 → CoverImg 拼 access_token）；缺图 / 加载失败
+                        露 gradOf(歌名) 的品牌渐变 —— 与曲库列表 / 播放条缩略图同一套默认封面。
                         封面现在能到 ~420px，原图宽度提到 512（旧版满窗口径：大封面要原图级） */}
                     <CoverImg raw={track.coverUrl} width={512} />
                     {/* 玻璃高光：左上角一道极轻的斜向反光，给封面加一层「面」的质感；
