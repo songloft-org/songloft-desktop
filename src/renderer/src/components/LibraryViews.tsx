@@ -38,6 +38,7 @@ export function durTxt(n: number) {
 
 /** 名字哈希到四张品牌渐变之一 —— 实现挪进了 @/lib/grad-of（song-row 映射层同用） */
 import { gradOf } from '@/lib/grad-of'
+import { countHidden, hiddenSongsTail } from '@/lib/row-visibility'
 import { sec } from '@/lib/format'
 export { gradOf }
 
@@ -49,11 +50,8 @@ function metaText(dirs: number, songs: number) {
 }
 
 function hidTail(songs: Song[], showHidden: boolean) {
-  const n = songs.filter((s) => s.hid).length
-  if (!n) return ''
-  return showHidden
-    ? ' · 已显示 ' + n + ' 首隐藏歌曲（淡显并打标）'
-    : ' · 另有 ' + n + ' 首隐藏歌曲 · 点眼睛显示'
+  // 文案与计数都走同一份实现（曲库 / 收藏 / 最近播放三处共用，见 lib/row-visibility）
+  return hiddenSongsTail(countHidden(songs), showHidden)
 }
 
 type NavSeg = { t: string; k: string }

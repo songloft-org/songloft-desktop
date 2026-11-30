@@ -4,6 +4,7 @@ import type { PlaybackContext, SongSortField, Song as ServerSong } from '@shared
 import type { Song } from '@/lib/data'
 import type { RadioRow } from '@/lib/dataset'
 import { radioToRow, songToRow } from '@/lib/song-row'
+import { hiddenSongsTail, splitHidden } from '@/lib/row-visibility'
 import { formatBytes } from '@/lib/format'
 import { resolveRecentSongs } from '@/lib/recent'
 import {
@@ -524,8 +525,8 @@ export function LibraryPane({ active = true }: { active?: boolean }) {
   const localBase = src === 'local' ? localRows : []
   const localEmpty = src === 'local' && !localBase.length
   const subFiltered = src === 'server' ? serverRows : localBase
-  const visible = showHidden ? subFiltered : subFiltered.filter((s) => !s.hid)
-  const hiddenCount = subFiltered.filter((s) => s.hid).length
+  // 「隐藏歌曲」的筛选与计数只有一份实现（见 lib/row-visibility），别再就地 filter 两遍
+  const { visible, hidden: hiddenCount } = splitHidden(subFiltered, showHidden)
   const sortKind: 'radio' | 'server' = src === 'radio' ? 'radio' : 'server'
   const sortDefs = SORT_SETS[sortKind]
   // 非服务器源（本地收件箱）客户端排序；服务器源已经是服务端排序，不再重排
@@ -691,11 +692,7 @@ export function LibraryPane({ active = true }: { active?: boolean }) {
   const sLoc = counts ? counts[1] : 0
   const sNet = counts ? counts[2] : 0
   const totals = [counts ? counts[0] : 0, sLoc, sNet]
-  const hiddenTail = hiddenCount
-    ? showHidden
-      ? ' · 已显示 ' + hiddenCount + ' 首隐藏歌曲（淡显并打标）'
-      : ' · 另有 ' + hiddenCount + ' 首隐藏歌曲 · 点眼睛显示'
-    : ''
+  const hiddenTail = hiddenSongsTail(hiddenCount, showHidden)
 
   const subTxt =
     src === 'local'
@@ -2278,8 +2275,8 @@ export function LikedPane({ active = true }: { active?: boolean }) {
       : sub === 2
         ? libSongs.filter((s) => s.src === 'net')
         : libSongs
-  const visible = showHidden ? subFiltered : subFiltered.filter((s) => !s.hid)
-  const hiddenCount = subFiltered.filter((s) => s.hid).length
+  // 「隐藏歌曲」的筛选与计数只有一份实现（见 lib/row-visibility），别再就地 filter 两遍
+  const { visible, hidden: hiddenCount } = splitHidden(subFiltered, showHidden)
   const songs = sortSongs(visible, sortIdx)
   // 无限滚动分页（收藏歌曲 tab）：数据源/子标签/隐藏切换重置，纯排序不重置
   const inf = useInfinite(songs, { resetKey: `liked:${sub}:${showHidden}` })
@@ -2353,11 +2350,7 @@ export function LikedPane({ active = true }: { active?: boolean }) {
           { icon: 'i-play', text: '播放全部', solid: true }
         ]
 
-  const hiddenTail = hiddenCount
-    ? showHidden
-      ? ' · 已显示 ' + hiddenCount + ' 首隐藏歌曲（淡显并打标）'
-      : ' · 另有 ' + hiddenCount + ' 首隐藏歌曲 · 点眼睛显示'
-    : ''
+  const hiddenTail = hiddenSongsTail(hiddenCount, showHidden)
 
   const switchTab = (v: 'server' | 'radio') => {
     setTab(v)
