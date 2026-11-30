@@ -1217,7 +1217,7 @@ export function SettingsPane({
    */
   const NAV = loggedIn
     ? ALL_NAV
-    : ALL_NAV.filter((n) => n.id !== 'sec-library').map((n) =>
+    : ALL_NAV.filter((n) => n.id !== 'sec-library' && n.id !== 'sec-play').map((n) =>
         'sub' in n
           ? {
               ...n,
@@ -2592,26 +2592,32 @@ export function SettingsPane({
               </Row>
             </section>
 
-            <section id="sec-play" className="set-pane on mb-8" aria-label="播放">
-              <SecTitle label="播放" />
-              <Row title="音质上限" sub="只有后端配了对应转码等级才有效；「原始」表示不做任何处理">
-                <div className="sr-ctl">
-                  <Select
-                    label="音质上限"
-                    value={settings.quality}
-                    options={QUALITY_OPTS}
-                    onChange={set('quality')}
-                  />
-                </div>
-              </Row>
-              <Row
-                title="音量均衡"
-                tag
-                sub="启用 EBU R128 响度均衡，消除不同音源之间的音量差异。需要 ffmpeg，会增加 CPU 和首次播放延迟"
-              >
-                <Toggle on={settings.normalize} onChange={set('normalize')} />
-              </Row>
-            </section>
+            {/* 音质上限 / 音量均衡都依赖后端转码与 ffmpeg，本地模式不提供这一节 */}
+            {loggedIn ? (
+              <section id="sec-play" className="set-pane on mb-8" aria-label="播放">
+                <SecTitle label="播放" />
+                <Row
+                  title="音质上限"
+                  sub="只有后端配了对应转码等级才有效；「原始」表示不做任何处理"
+                >
+                  <div className="sr-ctl">
+                    <Select
+                      label="音质上限"
+                      value={settings.quality}
+                      options={QUALITY_OPTS}
+                      onChange={set('quality')}
+                    />
+                  </div>
+                </Row>
+                <Row
+                  title="音量均衡"
+                  tag
+                  sub="启用 EBU R128 响度均衡，消除不同音源之间的音量差异。需要 ffmpeg，会增加 CPU 和首次播放延迟"
+                >
+                  <Toggle on={settings.normalize} onChange={set('normalize')} />
+                </Row>
+              </section>
+            ) : null}
 
             {loggedIn ? (
               <section id="sec-library" className="set-pane on mb-8" aria-label="音乐库">
