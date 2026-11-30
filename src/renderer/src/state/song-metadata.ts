@@ -29,6 +29,7 @@ import { create } from 'zustand'
 import type { Song } from '@shared/types'
 import { filled, findMetadataGaps, metadataCacheKey, mergeMetadata } from '@shared/metadata'
 import { getSong, startMetadataRefresh } from '@/api/endpoints'
+import { useSongInfo } from './song-info'
 import { requireClient } from './useAuth'
 import { useLibrary } from './useLibrary'
 import { usePlayer } from './usePlayer'
@@ -179,6 +180,8 @@ export async function ensureSongMetadata(song: Song): Promise<void> {
     patched = merged !== song
     if (patched) {
       replaceInQueue(merged)
+      // 集中状态也更新：曲库/最近播放等处的副本 overlay 后立刻看到补到的封面等信息
+      useSongInfo.getState().put(merged)
       /*
        * 补齐可能让这首歌**第一次有了歌词**（补到了 lyric_url）：起播那一刻的 loadLyrics
        * 是按当时那份数据判的「有没有歌词来源」，它当时判的是没有。这里补上之后得再取一次，

@@ -1,0 +1,42 @@
+/**
+ * 歌曲信息的唯一「最新值」：按 id 记住各处拿到的 Song，播放列表 / 播放器 / 媒体控件都读它。
+ *
+ * ★ 为什么需要它：queue 里的 Song 是起播那一刻的副本，而曲库刷新、本地元数据补齐、
+ *   `GET /songs/{id}` 回填都会得到**更新过的同一首歌**。只换 queue 里那一个对象不够 ——
+ *   其它页面持有的副本还是旧的，反过来也一样。把「最新一份」集中在这里，
+ *   各处读的时候 overlay 一下，就能保证封面 / 歌名 / 歌手在曲库更新后同步变化，
+ *   同时不动 order / cursor，也不碰正在播放的 audio。
+ */
+
+import { create } from 'zustand'
+
+import type { Song } from '@shared/types'
+
+interface SongInfoState {
+  /** 按 id 存最新一份（同 id 后写覆盖先写） */
+  byId: Record<number, Song>
+  put: (song: Song) => void
+  putAll: (songs: readonly Song[]) => void
+}
+
+export const useSongInfo = create<SongInfoState>((set) => ({
+  byId: {},
+  put: (song) => set((state) => ({ byId: { ...state.byId, [song.id]: song } })),
+  putAll: (songs) =>
+    set((state) => {
+      const next = { ...state.byId }
+      let changed = false
+      for (const song of songs) {
+        if (next[song.id] === song) continue
+        next[song.id] = song
+        changed = true
+      }
+      return changed ? { byId: next } : state
+    })
+}))
+
+/** 用最新一份覆盖手头副本的所有字段；没有记录就用原对象（引用不变） */
+export function songInfoOf(song: Song): Song {
+  const info = useSongInfo.getState().byId[song.id]
+  return info && info !== song ? { ...song, ...info } : song
+}

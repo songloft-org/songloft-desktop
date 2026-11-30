@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { MouseEvent } from 'react'
 import type { PlaybackContext, SongSortField, Song as ServerSong } from '@shared/types'
-import { songFromLocalFile } from '@shared/local-file'
 import type { Song } from '@/lib/data'
 import type { RadioRow } from '@/lib/dataset'
 import { radioToRow, songToRow } from '@/lib/song-row'
@@ -33,6 +32,7 @@ import {
   usePlaylists
 } from '@/state/usePlaylists'
 import { isUserPlaylist } from '@shared/playlist'
+import { useSongInfo } from '@/state/song-info'
 import { useSettings } from '@/state/useSettings'
 import { usePaneView } from '@/state/usePaneView'
 import { usePlayer } from '@/state/usePlayer'
@@ -458,6 +458,11 @@ export function LibraryPane({ active = true }: { active?: boolean }) {
       })
     }
   })
+
+  // 曲库拿到的 Song 写进集中状态：刷新后封面等信息变了，队列/播放器 overlay 后同步跟着变
+  useEffect(() => {
+    if (serverInf.items.length > 0) useSongInfo.getState().putAll(serverInf.items)
+  }, [serverInf.items])
 
   // 页面保活后的切回：列表过期才静默重拉（refreshServer 保持已加载数量整表重取，页面不闪空）。
   // 首跑跳过 —— 延迟挂载下挂载那一趟 hook 自己拉第一页。收藏集合走 store 的 TTL（loadFavorites）
@@ -1040,6 +1045,20 @@ export function LibraryPane({ active = true }: { active?: boolean }) {
                   ))}
                 </div>
               </div>
+            ) : null}
+            {src === 'local' ? (
+              <Tooltip content="刷新元数据">
+                <button
+                  className={`${LIB_LNK} icobtn`}
+                  aria-label="刷新元数据"
+                  onClick={() => {
+                    useLocalFiles.getState().refreshMetadata(localFiles.map((song) => song.id))
+                    notify('已重新读取本地元数据')
+                  }}
+                >
+                  <Icon name="i-refresh" />
+                </button>
+              </Tooltip>
             ) : null}
             {src !== 'local' ? (
               <Tooltip content="刷新列表">
@@ -2796,6 +2815,8 @@ export function RecentPane({ active = true }: { active?: boolean }) {
   const client = authed ? auth.client : null
   const recentIds = useSettings((s) => s.settings.recentSongIds)
   const localPaths = useSettings((s) => s.settings.recentLocalPaths)
+  // 本地记录行跟着收件箱走：元数据补齐后同一份 Song 变新，这里随之重取
+  const localSongs = useLocalFiles((s) => s.songs)
   const recordCount = authed ? recentIds.length : localPaths.length
   const favoriteIds = usePlaylists((s) => s.favoriteIds)
   // 存**原始 Song**（播放/入队要歌本身），显示行在下面派生
@@ -2812,8 +2833,12 @@ export function RecentPane({ active = true }: { active?: boolean }) {
   const recentReqRef = useRef(0)
   const loadRecent = useCallback(() => {
     if (!authed) {
-      // 免登录：路径 → Song 全程本机内存，不发任何请求
-      setRecRaw(useSettings.getState().settings.recentLocalPaths.map(songFromLocalFile))
+      // 免登录：把记录路径交给收件箱（与曲库本地档同一份 Song），后台读缓存/元数据；
+      // 不直接 songFromLocalFile —— 那样重启后既没元数据，行上的封面也永远不会更新。
+      const paths = useSettings.getState().settings.recentLocalPaths
+      useLocalFiles.getState().add(paths)
+      const known = new Map(useLocalFiles.getState().songs.map((song) => [song.file_path, song]))
+      setRecRaw(paths.map((path) => known.get(path)).filter((song): song is ServerSong => !!song))
       setLoadingRec(false)
       markFresh('recent:songs')
       return
@@ -2842,8 +2867,8 @@ export function RecentPane({ active = true }: { active?: boolean }) {
         }
       }
     )
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- 语义就是「可见 id 集合变了才重拉」
-  }, [idsKey, client, authed])
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- 语义就是「可见 id 集合变了才重拉」；localSongs 变说明本地元数据到货
+  }, [idsKey, client, authed, localSongs])
   useEffect(() => {
     loadRecent()
   }, [loadRecent])
@@ -2992,6 +3017,18 @@ export function RecentPane({ active = true }: { active?: boolean }) {
                 <Icon name="i-refresh" />
               </button>
             </Tooltip>
+            {!authed ? (
+              <button
+                className="btn-soft"
+                aria-label="刷新元数据"
+                onClick={() => {
+                  useLocalFiles.getState().refreshMetadata(recRaw.map((song) => song.id))
+                  notify('已重新读取本地元数据')
+                }}
+              >
+                刷新元数据
+              </button>
+            ) : null}
             <button className="btn-soft" onClick={clearRecent}>
               清空记录
             </button>

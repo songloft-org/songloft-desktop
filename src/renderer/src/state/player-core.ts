@@ -85,6 +85,7 @@ import { orderForMode } from './play-order'
 import { appendToQueue, insertNextToQueue, removeQueueIndexes } from './queue-ops'
 import { resourceContext, useAuth } from './useAuth'
 import { getLocalLyric } from './local-lyrics'
+import { songInfoOf, useSongInfo } from './song-info'
 import { useSettings } from './useSettings'
 import { resetPrefetch, schedulePrefetch } from './song-prefetch'
 import { hlsChannel, isHlsUrl, supportsHls } from './hls-source'
@@ -1107,7 +1108,8 @@ export const playerCore = create<PlayerState>((set, get) => {
     currentSong: () => {
       const { queue, order, cursor } = get()
       if (cursor < 0 || cursor >= order.length) return null
-      return queue[order[cursor]] ?? null
+      const song = queue[order[cursor]]
+      return song ? songInfoOf(song) : null
     },
 
     playSongs: async (songs, startIndex = 0, context = null) => {
@@ -1271,6 +1273,7 @@ export const playerCore = create<PlayerState>((set, get) => {
          * 拉不到就维持原样（多半是这首歌刚被删掉）：播放器自己会走「播不了」那条路，
          * 这里不替它做决定。
          */
+        useSongInfo.getState().put(fresh)
         set((state) => ({
           queue: state.queue.map((item) => (item.id === fresh.id ? fresh : item))
         }))
@@ -1644,13 +1647,16 @@ export function installMediaSessionHandlers(): () => void {
 /** 当前歌曲 / 播放状态变化时刷新系统媒体控件与托盘 */
 export function installNowPlayingSync(): () => void {
   let lastKey = ''
-  return playerCore.subscribe((state) => {
-    const song =
+  const sync = (): void => {
+    const state = playerCore.getState()
+    const raw =
       state.cursor >= 0 && state.cursor < state.order.length
         ? state.queue[state.order[state.cursor]]
         : null
-    if (!song) return
-    const key = `${song.id}:${state.playing}`
+    if (!raw) return
+    const song = songInfoOf(raw)
+    // key 带上展示字段：元数据迟到时（封面/歌名补上）媒体控件与托盘也要跟着换
+    const key = `${song.id}:${song.title}:${song.artist}:${song.cover_url}:${state.playing}`
     if (key === lastKey) return
     lastKey = key
     updateMediaSession(song, state.playing)
@@ -1660,7 +1666,13 @@ export function installNowPlayingSync(): () => void {
       playing: state.playing,
       favorite: false
     })
-  })
+  }
+  const offPlayer = playerCore.subscribe(sync)
+  const offInfo = useSongInfo.subscribe(sync)
+  return () => {
+    offPlayer()
+    offInfo()
+  }
 }
 
 /**

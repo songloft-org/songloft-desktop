@@ -24,6 +24,7 @@ import { mapLimit } from '@/lib/concurrency'
 import { isMiniWindow } from '@/lib/window-role'
 import { useAuth } from './useAuth'
 import { setLocalLyric } from './local-lyrics'
+import { useSongInfo } from './song-info'
 import { usePlayer } from './usePlayer'
 import { useUi } from './useUi'
 
@@ -44,6 +45,8 @@ interface LocalFilesState {
   fallbackTitles: ReadonlySet<number>
   /** 收下一批路径；返回其中**新收下的**那些（已经在列表里的不算） */
   add: (paths: readonly string[]) => Song[]
+  /** 手动刷新：忽略磁盘缓存，重新读文件并重新查公共接口 */
+  refreshMetadata: (ids: readonly number[]) => void
   /** 从列表里去掉（不影响已经排进播放队列的那一份） */
   remove: (paths: readonly string[]) => void
   clear: () => void
@@ -53,11 +56,11 @@ interface LocalFilesState {
  * 后台补齐本地元数据：先按文件名起播，读回来的标签只 patch 收件箱里那一份 Song。
  * 播放条 / 大屏 / 队列 / 曲库本地档都读同一个对象，不需要各自接一遍。
  */
-async function enrichLocalSongs(fresh: readonly Song[]): Promise<void> {
+async function enrichLocalSongs(fresh: readonly Song[], force = false): Promise<void> {
   const withMeta = await mapLimit(fresh, 4, async (song) => ({
     id: song.id,
     meta: song.file_path
-      ? await window.songloft.localFiles.metadata(song.file_path).catch(() => null)
+      ? await window.songloft.localFiles.metadata(song.file_path, force).catch(() => null)
       : null
   }))
   const state = useLocalFiles.getState()
@@ -67,6 +70,7 @@ async function enrichLocalSongs(fresh: readonly Song[]): Promise<void> {
   const songs = [...state.songs]
   const lyrics = { ...state.lyrics }
   const fallbackTitles = new Set(state.fallbackTitles)
+  const changed: Song[] = []
   for (const { id, meta } of withMeta) {
     if (!meta || !alive.has(id)) continue
     const at = songs.findIndex((song) => song.id === id)
@@ -81,6 +85,7 @@ async function enrichLocalSongs(fresh: readonly Song[]): Promise<void> {
       duration: meta.duration && meta.duration > 0 ? Math.round(meta.duration) : song.duration,
       cover_url: meta.coverDataUrl || song.cover_url
     }
+    changed.push(songs[at])
     if (title) fallbackTitles.delete(id)
     if (meta.lyrics?.trim()) {
       lyrics[id] = meta.lyrics
@@ -88,6 +93,7 @@ async function enrichLocalSongs(fresh: readonly Song[]): Promise<void> {
     }
   }
   useLocalFiles.setState({ songs, lyrics, fallbackTitles })
+  if (changed.length > 0) useSongInfo.getState().putAll(changed)
 
   // 起播时歌词还没读回来（元数据是后台到的）：正在放的这一首有歌词就再装一次
   const currentId = usePlayer.getState().currentSong()?.id
@@ -109,9 +115,16 @@ export const useLocalFiles = create<LocalFilesState>((set, get) => ({
         songs: [...state.songs, ...fresh],
         fallbackTitles: new Set([...state.fallbackTitles, ...fresh.map((song) => song.id)])
       }))
+      useSongInfo.getState().putAll(fresh)
       void enrichLocalSongs(fresh)
     }
     return fresh
+  },
+
+  refreshMetadata: (ids) => {
+    const wanted = new Set(ids)
+    const songs = get().songs.filter((song) => wanted.has(song.id))
+    if (songs.length > 0) void enrichLocalSongs(songs, true)
   },
 
   remove: (paths) => {

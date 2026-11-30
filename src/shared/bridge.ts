@@ -189,8 +189,11 @@ export interface SongloftBridge {
     takePending(): Promise<string[]>
     /** 又有本地文件要打开（关联双击、二次启动、菜单）；回调里应当去 takePending() */
     onPending(handler: () => void): () => void
-    /** 读内嵌标签/封面/歌词与同名附带文件；无会话也能用，路径受白名单约束 */
-    metadata(path: string): Promise<LocalMeta | null>
+    /**
+     * 读内嵌标签/封面/歌词与同名附带文件；无会话也能用，路径受白名单约束。
+     * force = 手动刷新：忽略磁盘上的元数据缓存，重新读文件并重新查公共接口。
+     */
+    metadata(path: string, force?: boolean): Promise<LocalMeta | null>
   }
   cache: {
     /** 本机磁盘缓存（Chromium 的 HTTP 缓存）的占用与**生效中**的上限 */

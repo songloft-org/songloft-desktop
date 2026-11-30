@@ -10,6 +10,7 @@
  *   本地路径永远不发给任何外部服务。
  */
 
+import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import fs from 'node:fs/promises'
 import path from 'node:path'
 
@@ -52,11 +53,50 @@ interface LrclibRecord {
   instrumental?: boolean
 }
 
-/** 命中与未命中都缓存：切歌来回不重复打扰公共接口（负面结果尤其不能反复查） */
-const onlineCache = new Map<string, { at: number; value: OnlineMeta | null }>()
-const ONLINE_TTL = 30 * 60 * 1000
+/*
+ * 远程查询结果**落盘**缓存：命中（包括「确认没有」）一直沿用，直到用户手动刷新。
+ * 放在 userData 而不是内存里 —— 关掉应用再打开时不能又向 iTunes / LRCLIB 问一遍。
+ */
+interface CachedOnline {
+  at: number
+  value: OnlineMeta | null
+}
+
+const ONLINE_CACHE_LIMIT = 500
 const ONLINE_TIMEOUT = 8000
 const ONLINE_LIMIT = 2 * 1024 * 1024
+let onlineCache: Record<string, CachedOnline> | null = null
+
+function onlineCacheFile(): string {
+  return path.join(app.getPath('userData'), 'local-metadata-cache.json')
+}
+
+function loadOnlineCache(): Record<string, CachedOnline> {
+  if (onlineCache) return onlineCache
+  try {
+    const parsed: unknown = JSON.parse(readFileSync(onlineCacheFile(), 'utf8'))
+    onlineCache =
+      parsed && typeof parsed === 'object' && !Array.isArray(parsed)
+        ? (parsed as Record<string, CachedOnline>)
+        : {}
+  } catch {
+    onlineCache = {}
+  }
+  return onlineCache
+}
+
+function saveOnlineCache(): void {
+  if (!onlineCache) return
+  try {
+    const file = onlineCacheFile()
+    mkdirSync(path.dirname(file), { recursive: true })
+    const tmp = `${file}.${process.pid}.tmp`
+    writeFileSync(tmp, JSON.stringify(onlineCache))
+    renameSync(tmp, file)
+  } catch {
+    // 缓存是快路径，写不进去就继续用内存里的那份，不影响播放
+  }
+}
 
 async function getJson<T>(
   url: string,
@@ -131,11 +171,13 @@ async function fetchLyrics(query: MetaQuery): Promise<OnlineMeta> {
 async function completeOnline(
   query: MetaQuery,
   needInfo: boolean,
-  needLyrics: boolean
+  needLyrics: boolean,
+  force: boolean
 ): Promise<OnlineMeta | null> {
+  const cache = loadOnlineCache()
   const key = JSON.stringify(query)
-  const hit = onlineCache.get(key)
-  if (hit && Date.now() - hit.at < ONLINE_TTL) return hit.value
+  const hit = cache[key]
+  if (hit && !force && 'value' in hit) return hit.value
 
   const [info, lyrics] = await Promise.all([
     needInfo ? fetchItunes(query) : Promise.resolve(null),
@@ -151,7 +193,12 @@ async function completeOnline(
           lyrics: lyrics?.lyrics ?? null
         }
       : null
-  onlineCache.set(key, { at: Date.now(), value })
+  cache[key] = { at: Date.now(), value }
+  const keys = Object.keys(cache)
+  if (keys.length > ONLINE_CACHE_LIMIT) {
+    for (const old of keys.slice(0, keys.length - ONLINE_CACHE_LIMIT)) delete cache[old]
+  }
+  saveOnlineCache()
   return value
 }
 
@@ -280,7 +327,7 @@ async function readSidecar(
   return { lyrics, coverDataUrl }
 }
 
-async function load(filePath: string): Promise<LocalMeta> {
+async function load(filePath: string, force: boolean): Promise<LocalMeta> {
   const [parsed, sidecar] = await Promise.all([
     parseFile(filePath, { duration: true }).catch(() => null),
     readSidecar(filePath)
@@ -302,17 +349,18 @@ async function load(filePath: string): Promise<LocalMeta> {
     !local.coverDataUrl
   const needLyrics = !local.lyrics?.trim()
   if (!needInfo && !needLyrics) return local
-  return mergeOnlineMeta(local, await completeOnline(query, needInfo, needLyrics))
+  return mergeOnlineMeta(local, await completeOnline(query, needInfo, needLyrics, force))
 }
 
 /** IPC 入口：先过白名单，再解析；失败一律返回 null，不把异常抛进渲染层 */
-export function readLocalMetadata(filePath: string): Promise<LocalMeta | null> {
+export function readLocalMetadata(filePath: string, force = false): Promise<LocalMeta | null> {
   if (typeof filePath !== 'string' || !isAnnouncedLocalFile(filePath) || !isAudioFile(filePath)) {
     return Promise.resolve(null)
   }
+  if (force) cache.delete(filePath)
   const hit = cache.get(filePath)
   if (hit) return hit
-  const task = load(filePath).catch((error: unknown) => {
+  const task = load(filePath, force).catch((error: unknown) => {
     console.warn('[local-meta] 读取失败', error)
     return null
   })

@@ -120,8 +120,8 @@ const bridge: SongloftBridge = {
     open: () => ipcRenderer.invoke(IPC.localFilesOpen) as Promise<string[]>,
     takePending: () => ipcRenderer.invoke(IPC.localFilesTakePending) as Promise<string[]>,
     onPending: (handler) => subscribe<void>(IPC.onLocalFilesPending, () => handler()),
-    metadata: (path) =>
-      ipcRenderer.invoke(IPC.localFilesMetadata, path) as Promise<LocalMeta | null>
+    metadata: (path, force) =>
+      ipcRenderer.invoke(IPC.localFilesMetadata, path, force) as Promise<LocalMeta | null>
   },
   cache: {
     stats: () => ipcRenderer.invoke(IPC.localCacheStats) as Promise<LocalCacheStats>,

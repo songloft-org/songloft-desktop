@@ -30,6 +30,7 @@ import { planBackgroundUpdate } from './lib/update-background'
 import { currentZoom } from './lib/use-free-drag'
 import { subscribeCastState, useDlna } from './state/dlna'
 import { installMediaCommands } from './state/media-commands'
+import { songInfoOf, useSongInfo } from './state/song-info'
 import { requireClient, useAuth } from './state/useAuth'
 import { installClientUpdateProgress, useClientUpdate } from './state/useClientUpdate'
 import { usePlaylistCreate } from './state/usePlaylistCreate'
@@ -212,11 +213,19 @@ export function App() {
   const playQueue = usePlayer((s) => s.queue)
   const cursor = usePlayer((s) => s.cursor)
   const playOrder = usePlayer((s) => s.order)
+  // 歌曲信息集中在 song-info：曲库/元数据更新后队列与播放器跟着换封面，而不是抱着旧副本
+  const songInfo = useSongInfo((s) => s.byId)
   const mode = Math.max(0, PROTO_MODES.indexOf(playMode))
-  const curSong: ServerSong | null =
+  const rawSong: ServerSong | null =
     cursor >= 0 && playQueue.length ? (playQueue[playOrder[cursor] ?? cursor] ?? null) : null
+  const curSong: ServerSong | null = rawSong ? songInfoOf(rawSong) : null
   // 原型组件吃展示行：队列行 / 当前曲都从后端模型派生
-  const queue = useMemo(() => playQueue.map(trackOf), [playQueue])
+  const queue = useMemo(
+    () => playQueue.map((song) => trackOf(songInfoOf(song))),
+    // songInfo 变也要重算：它按 id 存着每首歌的最新一份
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [playQueue, songInfo]
+  )
   const curIdx = cursor >= 0 ? (playOrder[cursor] ?? cursor) : 0
   const curTrack = curSong ? trackOf(curSong) : EMPTY_TRACK
 

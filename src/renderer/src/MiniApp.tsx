@@ -9,6 +9,7 @@ import type { Track } from './lib/data'
 import { rowDuration } from './lib/song-row'
 import { trackOf } from './lib/track-of'
 import { installLocalSession } from './state/local-session'
+import { songInfoOf, useSongInfo } from './state/song-info'
 import { usePlayer } from './state/usePlayer'
 import { selectPanelHeight, useMiniView } from './state/useMiniView'
 import { useSettings } from './state/useSettings'
@@ -47,10 +48,12 @@ export function MiniApp() {
   const queue = usePlayer((s) => s.queue)
   const order = usePlayer((s) => s.order)
   const cursor = usePlayer((s) => s.cursor)
+  const songInfo = useSongInfo((s) => s.byId)
 
   /* 当前曲 = queue[order[cursor]]，与播放核心 / 主窗口同一套算法 */
   const curIdx = cursor >= 0 && cursor < order.length ? order[cursor] : -1
-  const curSong = curIdx >= 0 ? (queue[curIdx] ?? null) : null
+  const rawSong = curIdx >= 0 ? (queue[curIdx] ?? null) : null
+  const curSong = rawSong ? songInfoOf(rawSong) : null
 
   /*
    * 挂线：**先把设置读完**，再装本地会话，最后 ready。
@@ -95,15 +98,20 @@ export function MiniApp() {
 
   const rows = useMemo<QueueRow[]>(
     () =>
-      queue.map((song, i) => ({
-        idx: String(i + 1).padStart(2, '0'),
-        tt: song.title,
-        dur: rowDuration(song.duration),
-        cur: i === curIdx,
-        cv: song.cover_url || song.source_cover_url || null,
-        artist: song.artist ?? ''
-      })),
-    [queue, curIdx]
+      queue.map((raw, i) => {
+        const song = songInfoOf(raw)
+        return {
+          idx: String(i + 1).padStart(2, '0'),
+          tt: song.title,
+          dur: rowDuration(song.duration),
+          cur: i === curIdx,
+          cv: song.cover_url || song.source_cover_url || null,
+          artist: song.artist ?? ''
+        }
+      }),
+    // songInfo 变动时也要重算队列行（封面/歌名补齐）
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [queue, curIdx, songInfo]
   )
 
   const togglePanel = (target: 'lyrics' | 'queue') => useMiniView.getState().togglePanel(target)
