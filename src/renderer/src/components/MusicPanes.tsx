@@ -416,7 +416,7 @@ export function LibraryPane({ active = true }: { active?: boolean }) {
     setRadNew('')
   }, [radNew])
 
-  // 提示统一走全局 ToastHost（右上角、随主题明暗、3 秒自动关）：原来各 pane 自己
+  // 提示统一走全局 ToastHost（顶部居中、随主题明暗、3 秒自动关）：原来各 pane 自己
   // 存一份 state + 1.5s 定时器 + 底部居中的黑色 .toast，四处重复。文案与调用时机不变。
   const notify = (msg: string) => pushToast(msg)
 

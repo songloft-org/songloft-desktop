@@ -758,12 +758,34 @@ textarea,
 }
 
 /* ── Toast 提示条（ToastHost.tsx）────────────────────────────────────────
-   右上角常驻宿主；进场从右侧滑入，离场淡出右移（leaving 由 store 标记，
-   200ms 过渡结束才真正从列表里摘掉 —— 期间占位还在，后面几条不会跳位）。 */
+   顶部居中常驻宿主：水平以窗口中心对齐，垂直从标题栏下缘 8px 起（读 --titlebar-h，
+   不写死像素 —— 标题栏高度变了位置跟着走）。portal 到 body + fixed，不受 .surface
+   显隐 / overflow 裁切。
+
+   宽度收在宿主这一层（320 / 窄窗不溢出），条目只负责 w-full —— 这样多条并存时
+   每条等宽、水平居中，出现顺序自上而下。宿主 pointer-events: none，条目自己
+   显式 pointer-events: auto（继承值压不过元素自身声明），空白区不挡下层点击。
+
+   进场自上方落下、离场向上淡出（leaving 由 store 标记，200ms 过渡结束才真正从
+   列表里摘掉 —— 期间占位还在，后面几条不会跳位）。 */
+.toast-host {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  position: fixed;
+  gap: 8px;
+  left: 50%;
+  top: calc(var(--titlebar-h) + 8px);
+  transform: translateX(-50%);
+  width: 320px;
+  max-width: calc(100vw - 28px);
+  z-index: 300;
+  pointer-events: none;
+}
 @keyframes toast-in {
   from {
     opacity: 0;
-    transform: translateX(14px);
+    transform: translateY(-10px);
   }
 }
 .toast-item {
@@ -771,7 +793,7 @@ textarea,
 }
 .toast-item[data-leaving='true'] {
   opacity: 0;
-  transform: translateX(14px);
+  transform: translateY(-8px);
   transition:
     opacity 0.2s ease-in,
     transform 0.2s ease-in;

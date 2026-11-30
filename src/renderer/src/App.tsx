@@ -924,7 +924,7 @@ export function App() {
         </div>
       </div>
 
-      {/* Toast 宿主（右上角）：迷你形态不挂 —— 迷你条整窗 320px 宽，toast 会盖满它 */}
+      {/* Toast 宿主（顶部居中、标题栏下方）：迷你形态不挂 —— 迷你条整窗 320px 宽，toast 会盖满它 */}
       {windowForm !== 'mini' ? <ToastHost /> : null}
       {/* 全局「新建歌单」弹窗（侧栏加号 / 首页入口触发） */}
       {windowForm !== 'mini' ? <PlaylistCreateHost onOpenPlaylist={openPlaylist} /> : null}

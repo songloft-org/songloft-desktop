@@ -141,7 +141,7 @@ export function PlaylistDetail({
     if (delOpen) delCancelRef.current?.focus()
   }, [delOpen])
 
-  // 提示统一走全局 ToastHost（右上角、随主题）：原来是自己一份 state + 1.8s 定时器
+  // 提示统一走全局 ToastHost（顶部居中、随主题）：原来是自己一份 state + 1.8s 定时器
   // + 底部居中的黑色 .toast。文案与调用时机不变。
   const notify = (msg: string) => pushToast(msg)
 

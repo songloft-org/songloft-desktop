@@ -1469,7 +1469,7 @@ export function SettingsPane({
     }
   }, [dupMenu])
 
-  // 统一走全局 ToastHost（右上角、随主题明暗、3 秒自动关 + 可手动关）。
+  // 统一走全局 ToastHost（顶部居中、随主题明暗、3 秒自动关 + 可手动关）。
   // 原先这里是自己一份 state + 1.8 秒定时器的底部黑色气泡（.toast），
   // 大屏/曲库那些页面早就在用 toast()，设置页是最后一块没换的。
   const notify = (msg: string) => toast(msg)
