@@ -325,7 +325,10 @@ if [ -n "$TARBALL" ]; then
   head_ "tar.gz: $(basename "$TARBALL")"
   # ★ 先把清单落成变量：`tar | grep -q` 在 pipefail 下会因为 SIGPIPE 误判失败
   TAR_LIST="$(tar -tzf "$TARBALL" 2>/dev/null || true)"
-  if printf '%s\n' "$TAR_LIST" | grep -qE "(^|/)$EXECUTABLE$"; then
+  # ★ 必须限定「顶层目录下那一个」，不能写成 (^|/)$EXECUTABLE$：包里还有一份同名的
+  #   resources/apparmor/songloft-desktop（949 字节的 AppArmor profile），宽松匹配会让
+  #   「主程序根本没进包」也判成通过（smoke-packaged.sh 就在同一个坑上红过一次）。
+  if printf '%s\n' "$TAR_LIST" | grep -qE "^([^/]+/)?$EXECUTABLE$"; then
     good "tar.gz 内含可执行文件 $EXECUTABLE"
   else
     bad "tar.gz 内找不到 $EXECUTABLE"
