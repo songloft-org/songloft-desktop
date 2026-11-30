@@ -60,7 +60,7 @@ hls.js 只为「Chromium 桌面版不支持 `<audio>` 直接播 HLS」而存在�
 >   没有旧的 `components.css`；要改观感先改 token，而不是在组件里堆任意值。
 > * 外壳是「标题栏 / 两个内容面（原生 + 扩展）/ 播放条」；原生面里 12 个页面槽**常驻**，
 >   只换 `visibility`（`.page-slot[data-hidden]`）—— 页面组件不许自己读路由，参数由页面槽传。
-> * 逻辑层（`api/`、`state/`、`hooks/`、`lib/`）沿用旧实现的行为语义，播放核心仍是
+> * 逻辑层（`api/`、`state/`、`lib/`）沿用旧实现的行为语义，播放核心仍是
 >   模块级单例媒体元素 + `usePlayer` 的宿主 / 镜像分流。
 > * **e2e 已按当前 DOM 重写**（10 个场景 98 步）：语义锚点 + 内容断言 + JUnit/摘要报告，
 >   说明见 [`docs/e2e.md`](docs/e2e.md)。改界面时同步改 `scripts/e2e/lib/dom.mjs` 的锚点，
@@ -152,12 +152,13 @@ pnpm run release          # ★ 发版：升版本 + 提交 + 打 v* 标签 + �
 
 ## 4. 目录职责
 
-> ⚠ 本节以下描述的是**重建前**的渲染层结构，逐条对应关系已变。现在按目录看：
-> `src/renderer/src/{api,state,hooks,lib,pages,components,styles}`，其中
+> 下面是**当前**的目录（2026-11-30 核对过一遍）。
+> ⚠️ 重建前那两层 `pages/` 与 `hooks/` **已经不存在**：页面本体在 `components/` 里
+> （曲库那四份内容都在 `MusicPanes.tsx`），hook 分散在 `state/` 与 `lib/use-*.ts`。
 > `state/` 是「谁拥有事实」（auth / settings / ui / playlists / player / local-files…），
-> `pages/` 只做版式与交互编排，`components/` 里 `ui/` 是纯展示原语。
-> 阅读顺序建议：`App.tsx` → `state/useUi.ts` → 一个页面（如 `pages/LibraryPage.tsx`）
-> → `components/SongTable.tsx`。
+> `components/ui/` 是纯展示原语，`lib/` 是能单测的纯逻辑（测试与实现同目录）。
+> 阅读顺序建议：`src/main.tsx` → `App.tsx`（外壳与启动编排）→ `state/useUi.ts`（路由与
+> 内容面）→ `components/MusicPanes.tsx`（曲库四份内容）→ `state/player-core.ts`（播放核心）。
 
 ```
 src/
@@ -181,6 +182,11 @@ src/
 │  ├─ net-path.ts     主进程出网：加速前缀 + Session 代理；配置那条不通就落直连
 │  ├─ update-download.ts 安装包下载（进度 / 取消 / 落盘 / 校验），装交给系统（见 §8.21）
 │  ├─ pending-update.ts 「下次启动时提示安装」那一条：记录校验 + 打开安装程序（见 §8.21）
+│  ├─ dlna.ts         投送（SSDP 发现 + SOAP，纯逻辑在 shared/dlna.ts）
+│  ├─ render-cache.ts 渲染缓存失效的落地：按 shared/render-cache 算出的目标清会话
+│  ├─ trusted-frame.ts 「这条 IPC 是不是本应用自己的页面发来的」——纯函数，有单测
+│  ├─ subtitle-window.ts 桌面歌词窗（独立窗口，纯显示）
+│  ├─ window-form.ts  主窗口 ↔ 迷你条的形态切换与置顶链
 │  ├─ tray.ts         托盘图标与菜单
 │  └─ app-menu.ts     应用菜单（窗口无边框、看不到菜单栏，但它提供全局加速键）
 ├─ preload/        contextBridge 白名单 —— 渲染层唯一的对外通道（window.songloft）
@@ -198,87 +204,75 @@ src/
 │  ├─ github-discovery.ts 「GitHub 发现」的纯逻辑：清单 / Release 校验、搜索语句、卡片状态（§8.12）
 │  ├─ update.ts       客户端更新：从 release 资产里挑「本机该下的那一份」（§8.21）
 │  ├─ window-role.ts  「这个渲染进程是哪种窗口」的契约（主进程写 hash、渲染层读；见 §8.17）
+│  ├─ dlna.ts         投送：设备 / SOAP 动作 / 状态机的纯逻辑（§8.20）
+│  ├─ render-cache.ts 渲染缓存该不该失效（客户端 / 后端 / 插件三个版本，§8.21 相邻）
+│  ├─ playlist.ts     内置歌单 / 用户歌单的判定与标签
+│  ├─ user-data.ts    userData 目录的选择（免安装版 / 覆盖变量 / 系统默认）
 │  ├─ version.ts      版本号比较（认不出来的写法一律判「不比它新」，宁可少提示一次更新）
 │  └─ links.ts        对外 URL 常量（本仓库 / 上游）
-└─ renderer/       React 19 + zustand
-   ├─ api/           client.ts（fetch 封装）/ endpoints.ts（端点清单，来自上游 Flutter 实现）/
+└─ renderer/       React 19 + zustand（`index.html` 一个入口，hash 决定窗口角色，见 §8.17）
+   ├─ src/main.tsx    挂载：data-mini / data-subtitle、拖放与右键的兜底、会话与设置两条启动线
+   ├─ src/App.tsx     主窗口外壳（两个内容面 + 页面槽 + 播放条 + 迷你形态）+ 启动编排
+   ├─ src/MiniApp.tsx 迷你窗（`#mini`）的根；`src/SubtitleApp.tsx` 是歌词窗（`#subtitle`）的根
+   ├─ api/           client.ts（fetch 封装 / 401 单飞刷新 / 302 后的真实 origin）/
+   │                 endpoints.ts（端点清单，来自上游 Flutter 实现）/
    │                 plugins.ts（JS 插件：列表 / 启停 / 卸载 / 顺序 / 商店）
-   ├─ state/         useAuth / usePlayer / usePlaylists / useSettings / useUi / useToasts /
+   ├─ state/         「谁拥有事实」——每个 store 一个文件：
    │                 player-core（**播放核心**：音频 / 队列 / 歌词 / 音轨 —— 与窗口形态无关）/
+   │                 playback-policy（起播时限 / 换源退避 / 阈值：纯函数，有单测）/
+   │                 queue-ops（队列增删改：纯函数，有单测）/ play-order（按模式重建 order，
+   │                 随机 = 洗牌 + 当前曲留队首；★ 任何重建 order 的地方都必须走它）/
    │                 hls-source（电台 HLS 的播放通道：hls.js 动态加载 + 失败分类 +
    │                 没 CORS 的源改走主进程中继，见 §5.3、§8.25）/
-   │                 remotePlayer（宿主的镜像）/ usePlayer（按窗口角色分流，见 §8.17）/
+   │                 usePlayer（按窗口角色分流）/ remotePlayer（跟随者的镜像，见 §8.17）/
    │                 mini-host（宿主推快照 + 接遥控命令）/
-   │                 local-session（**本地文件会话**的启动编排：迷你宿主窗靠它起播，见 §8.17）/
+   │                 local-session（**本地文件会话**的启动编排：迷你宿主窗靠它起播）/
    │                 media-commands（托盘 / 媒体键的命令 —— 两个宿主窗口共用这一份）/
-   │                 useLocalFiles（本地文件的收件箱：路径 → 队列，免登录也能用，见 §8.16）/
-   │                 usePlugins（已装扩展 + 顺序 + 运行时音频状态，唯一事实源）/
-   │                 useLibrary（曲库数据的版本号 + 后台任务守望，见 §5.7）/
-   │                 useClientUpdate（客户端更新的界面状态：查 / 下 / 打开安装包 /
-   │                 启动时的待安装提示，见 §8.21）/
-   │                 song-metadata（起播时按缺口补齐元数据：只补缺失 / 超时 / 缓存 / 请服务端补齐）/
-   │                 play-order（按播放模式重建播放顺序 order 的纯函数：
-   │                 随机 = 洗牌 + 当前曲留队首。★ 任何重建 order 的地方都必须走它——
-   │                 random 下若写成 identity，「下一首」就退化成按队列顺序，而图标还是随机）
-   ├─ pages/         10 个页面：Home / Library / Playlists / PlaylistDetail / Favorites /
-   │                 Recent / Search / Settings / Login / Extensions
-   │                 （+ 同目录的 PluginStore，以及两个**页内视图**：FoldersView / LocalFilesView）
-   │                 （「文件夹」「电台」与「本地文件」都不是独立页面 —— 侧栏只有一个「曲库」入口，
-   │                  LibraryPage 一页四份内容：服务器的曲库（按标签）/ 服务器的文件夹
-   │                  （按目录）/ 电台（`type=radio`，原先只是类型筛选的一档）/
-   │                  本机磁盘上的音频文件（唯一不需要登录的那一份，见 §8.16）。
-   │                  看哪一份由页头那颗「本地 / 电台 / 服务器」切换决定；「服务器」内部那两种
-   │                  看法（曲库 / 文件夹）是工具条右端的一对图标钮（components/LibraryViewSwitch，
-   │                  曲库那一半在「排序」左边、文件夹那一半落在面包屑右端）—— 页头由四份内容共用
-   │                  同一份实现（components/LibraryHeader）：副标题与动作钮（刷新 / 播放全部…）
-   │                  都只有各自的视图才知道，所以由它们各自把这份页头摆上 —— 标题 + 副标题在第一行，
-   │                  动作钮在第二行右端、与来源切换同一行）
-   ├─ components/    Sidebar / TitleBar / SongTable（表尾三态互斥：正在加载更多 / 「加载更多」
-   │                 手动入口 / 已经到底 —— 只在传了 onLoadMore 的分页列表里出现）/
-   │                 PlayerBar / LyricsView / CommandPalette /
-   │                 Panel / ContextMenu / Modal / Toasts /
-   │                 SelectionBar（多选操作条：手上有歌就先播 / 先入队，全选模式下余下的
-   │                 由 loadSongs 在后台补齐后接在队尾 —— 播放不等整份列表就位。
+   │                 useAuth / useSettings / useSettingsPane / useUi / usePlaylists / useToasts /
+   │                 useLocalFiles（本地文件的收件箱，免登录也能用，见 §8.16）/
+   │                 usePlugins / useLibrary（曲库版本号 + 后台任务守望）/ useClientUpdate /
+   │                 usePaneView / useMiniView / useSearch / useGithubDiscovery / useConfirm /
+   │                 usePlaylistCreate / useSurfaceClose / song-metadata / song-prefetch /
+   │                 dlna（投送）/ render-cache（缓存失效上报）
+   ├─ components/    页面与外壳（**没有 `pages/` 这一层**，页面本体就在这儿）：
+   │                 WinTopBar / Sidebar / PlayerBar / PlayerProgress / QueuePanel /
+   │                 MusicPanes（曲库 / 收藏 / 歌单 / 最近播放四个 pane 都在这个文件里）/
+   │                 LibraryCore（列表外壳，表尾三态：还在加载 / 「加载更多」/ 已经到底）/
+   │                 LibraryViews（文件夹树 + 分面浏览）/ PlaylistDetail / SearchPane /
+   │                 SettingsPanel / LoginPage / HomePane / BigScreen（满窗播放）/
+   │                 MiniPlayer（迷你条）/ SelectionBar（多选操作条：手上有歌就先播 / 先入队，
+   │                 全选模式下余下的由 loadAll 在后台补齐后接在队尾 —— 播放不等整份列表就位。
    │                 ★ 全选的 id 在路上时各页用**空数组哨兵**乐观置位 selectAllIds，
    │                 此刻操作条就得按全选口径行动，否则「提示已全选 → 立刻点播放」
    │                 会被当成行选中只播已加载的那一页且永不补齐）/
-
-   │                 PendingUpdateModal（上次下载好的安装包，启动时问一句要不要装，见 §8.21）/
-   │                 Overlay（弹层骨架：定位层 + 遮罩，Modal 与命令面板共用，见 §8.22）/
-   │                 FullPlayer（满窗播放：盖在原生面上的浮层）/
-  │                 VideoStage（视频画面：把播放核心那颗媒体元素挪进来 + 歌词字幕，见 §8.24）/
-   │                 MiniPlayer（迷你窗那一条，跑在**另一个窗口**里，见 §4）/
-   │                 （同目录的 ../MiniApp.tsx 是那个窗口的根，与 App.tsx 并列）
-   │                 ExtensionFrame（扩展主框架：左侧栏 + 右内容面）/
-   │                 PluginSurface（扩展 webview 栈）/ PluginIcon /
-   │                 RegistrySourcesDialog（管理订阅源）/
-   │                 GithubDiscoveryCard（发现页的卡片）/ GithubTokenDialog（发现页的凭据）/
-   │                 AddRadioDialog（曲库→电台 的「添加电台」表单：地址 / 标题 / 视频内容）
-   ├─ hooks/         useSongList（分页列表：滚动分页 + 「播放全部」用的 loadAll +
-   │                 「全选后播放 / 入队」用的 fetchAll）/
-   │                 useRowWindow（长列表的渲染窗口：只挂视口附近几十行，上下用等高空白
-   │                 撑住；纯计算在 lib/row-window.ts，有单测）/
-   │                 useSelectAllShortcut（Ctrl/⌘+A 全选：一下先选中已加载的那些行，
-   │                 还没拉完时再弹一句 3 秒的「再按一次」，第二下才扩到整份筛选；
-   │                 提示由 components/Tooltip 的 flashTip 落在窗口正中，3 秒后自消）/
-   │                 usePlaylistSongs / useAsync / useResponsiveSidebar /
-   │                 usePageActive（页面槽的「我看得见吗」，见 §4 的页面槽那段）/
-   │                 useGithubDiscovery（商店里「GitHub 发现」那一份，见 §8.12）/
-   │                 useHorizontalScroll（溢出时才出的横向滚动条）
-   ├─ lib/           url（资源 URL 拼接）/ color / accent / format / concurrency /
-   │                 responsive（断点判定，纯函数）/
-   │                 keyboard（isTypingTarget：输入框内让开快捷键，全局与列表共用）/
-   │                 row-window（长列表的渲染窗口怎么算，纯函数 + 单测）/
+   │                 ExtendedMode（扩展主框架：自绘顶栏 + 侧栏 + 更多菜单 + webview 画布）/
+   │                 ExtensionsManage / ExtensionsPane / ExtensionsStore / ExtDetailModal /
+   │                 RegistrySourcesModal / DlnaDialog / PendingUpdateModal / ConfirmDialog /
+   │                 rmenu.ts（行级菜单的定位 / 开合 / 键盘导航 —— 纯工具，不是组件）
+   │  （曲库一页四份内容：服务器的曲库（按标签）/ 服务器的文件夹（按目录）/ 电台
+   │    （`type=radio`）/ 本机磁盘上的音频文件（唯一不需要登录的那一份，见 §8.16）。
+   │    看哪一份由页头那颗「本地 / 电台 / 服务器」切换决定；「服务器」内部那两种看法
+   │    （曲库 / 文件夹）是工具条右端的一对图标钮。）
+   ├─ components/ui/ 纯展示原语：Button / Icon / ExtIcon / Cover / CoverImg / Select / Slider /
+   │                 Tooltip / ToastHost / StatRow / PlaylistMetaModal / win-host（弹层定位）
+   ├─ lib/           纯逻辑（能单测的都在这里，测试与实现同目录 `*.test.ts`）：
+   │                 url（资源 URL 拼接）/ color / accent / format / cn（唯一的类名合并出口）/
+   │                 responsive（断点判定）/ keyboard（isTypingTarget）/ stale / concurrency /
+   │                 row-window（长列表的渲染窗口）/ row-select / row-sort / row-visibility /
+   │                 song-row（后端 Song → 界面行）/ dataset / data / grad-of /
+   │                 infinite.tsx（useInfinite / useInfiniteRemote：分页 + 拖拽冻结 + loadAll）/
+   │                 play-all / reorder / dnd / scroll / scrollbar-hover /
    │                 window-role（「我在哪个窗口里」+「我是不是宿主」，见 §8.17）/
-   │                 scrollbar-hover（给「指针压在滚动条槽上」的容器打标记，样式据此加宽
-   │                 滑块；CSS 没有这个选择器，见 base.css 的滚动条那一段）/
-   │                 plugin-actions（插件的停用 / 卸载 —— 确认与提示只有这一份，
-   │                 将来再加入口别另写；lib/ 里少数带副作用的模块之一）
-   └─ styles/        tokens.css / base.css / components.css / index.css
+   │                 settings / recent / update-background /
+   │                 use-dismiss-on-outside / use-free-drag / use-select-all-shortcut /
+   │                 extensions / ext-icon / plugin-actions（停用 / 卸载，带副作用）/
+   │                 plugin-host-bridge / plugin-view / github-view / wbui（原型类名常量）/
+   │                 lyric-scrub
+   └─ styles/        theme.css（令牌 + 六皮肤 × 明暗）/ base.css（外壳布局）
 ```
 
 ★ **标题栏以下是「一个可替换的内容面」**，两种形态由 `useUi.surface` 切换
-（见 `App.tsx` 的 Shell）：
+（见 `App.tsx` 里并排的那两个 `.surface` 容器）：
 
 | surface | 内容 | 谁在这儿 |
 |---|---|---|
@@ -295,21 +289,22 @@ src/
   `showSurface`（只换面、不动任何路由），**不是** `navigate`；`navigate` 按目标的类型决定
   写哪一份，并把面切过去。
 
-扩展那两条路由**不在 `renderRoute` 的 switch 里**（它的入参是 `NativeRoute`）—— 别顺手加
-回去，加回去会被渲染到侧栏里那一小块去。它们刻意是两条路由而不是一条带 `view` 字段的：
-侧栏高亮与 `pane` 语义本来就不一样。
+扩展那两条路由**不参与原生面的渲染分派**（那一层的入参是 `NativeRoute`）—— 它们只决定
+扩展面里显示哪一块。刻意是两条路由而不是一条带 `view` 字段的：侧栏高亮与 `pane` 语义本来
+就不一样。
 
-**原生面内部同样是「挂着，只藏不走」**：`nativeRoute` 的每条对应一个页面槽
-（`App.tsx` 的 `NativePages` / `PageSlot`，`.page-slot[data-hidden]`；首次访问才挂、之后不卸）。
-于是切页只换「显示哪一槽」，页面里的筛选条件 / 排序方式 / 视图模式 / 滚动位置都还是离开时的
-样子（`.main-scroll` 因此不再自己滚动 —— 滚动交给每个槽，共用一个滚动容器会把上一页的
+**原生面内部同样是「挂着，只藏不走」**：`nativeRoute` 的每条对应一个页面槽 —— `App.tsx`
+里按 `visitedPanes` 渲染，每个槽是一个常驻的 `.page-keep` 容器 + `data-hidden`（首次访问才挂、
+之后不卸）。于是切页只换「显示哪一槽」，页面里的筛选条件 / 排序方式 / 视图模式 / 滚动位置
+都还是离开时的样子（滚动因此交给每个槽自己的 `.page-keep`，共用一个滚动容器会把上一页的
 `scrollTop` 带过去）。两条容易做错：
 
-* **页面组件不许自己读「当前路由」**（`useUi(s => s.nativeRoute)`）：常驻之后，不活跃的那份
-  实例读到的已经属于别人了，会当场变脸。参数一律由页面槽经 props 传进去（`LibraryPage`
-  为此收 `route`）。
-* **`library` / `folders` / `radio` / `local` 是四个槽**，不是一个：共用一个槽的话，换个来源或
-  换种看法会把「服务器」那一半的筛选条件一并卸掉（四条路由落在同一页的四种内容上，见 LibraryPage）。
+* **页面组件不许自己读「当前路由」**（`useUi(s => s.nativeRoute)` / `s.pane`）：常驻之后，
+  不活跃的那份实例读到的已经属于别人了，会当场变脸。参数一律由外层经 props 传进去
+  （例如 `LibraryPane` 只收 `active`，页面内部不读 `ui.pane`）。
+* **曲库那一页的「本地 / 电台 / 服务器」不是三个槽，而是 `LibraryPane` 内部的状态**，
+  由 `usePaneView`（本机设置）持久化 —— 换来来源时筛选 / 排序不该跟着重置，这件事靠页面
+  常驻 + 这份设置保证，不靠「多几个槽」。
 
 代价是数据的新鲜度不再由「重新挂载」自动保证，改由那三个数据 hook 自己盯（见 §5.8）。
 
