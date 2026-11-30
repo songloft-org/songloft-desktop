@@ -13,6 +13,7 @@ import type { ExtView } from './components/ExtensionsPane'
 import { HomePane } from './components/HomePane'
 import { LoginPage } from './components/LoginPage'
 import { MiniBar } from './components/MiniPlayer'
+import { PendingUpdateModal } from './components/PendingUpdateModal'
 import { QueuePanel, type QueueRow } from './components/QueuePanel'
 import { LibraryPane, LikedPane, PlaylistsPane, RecentPane } from './components/MusicPanes'
 import { PlayerBar } from './components/PlayerBar'
@@ -29,6 +30,7 @@ import { displayArtist, sec } from '@/lib/format'
 import { currentZoom } from './lib/use-free-drag'
 import { subscribeCastState, useDlna } from './state/dlna'
 import { useAuth } from './state/useAuth'
+import { installClientUpdateProgress, useClientUpdate } from './state/useClientUpdate'
 import { usePlaylistCreate } from './state/usePlaylistCreate'
 import { primeAudio, usePlayer } from './state/usePlayer'
 import { usePlaylists } from './state/usePlaylists'
@@ -254,6 +256,21 @@ export function App() {
    * 客户端版本那一路在启动时由主进程自己比对（见 main/render-cache.ts）。
    */
   useRenderCacheReconcile()
+
+  /*
+   * 安装包下载进度（主进程逐块推送）。装在**不带一次性守卫**的 effect 里：下载动辄几分钟，
+   * 可能比一次 HMR 重新挂载活得更久 —— 装上就断的话进度会停在那一帧上（看着像卡死了）。
+   */
+  useEffect(() => installClientUpdateProgress(), [])
+
+  /*
+   * 上次下载好的安装包：问一次主进程「还在不在、还能不能装」。这条记录跨重启存在，
+   * 且**与登录态无关** —— 放在这里是为了让免登录（只听本地文件）那一趟也提示。
+   * 主进程读的时候会顺手清掉不可用的记录（文件被删 / 已升级），拿到的就是能装的那一份。
+   */
+  useEffect(() => {
+    void useClientUpdate.getState().loadPending()
+  }, [])
 
   const surface = useUi((state) => state.surface)
   const windowForm = useUi((state) => state.windowForm)
@@ -887,6 +904,8 @@ export function App() {
       {windowForm !== 'mini' ? <ToastHost /> : null}
       {/* 全局「新建歌单」弹窗（侧栏加号 / 首页入口触发） */}
       {windowForm !== 'mini' ? <PlaylistCreateHost onOpenPlaylist={openPlaylist} /> : null}
+      {/* 上次下载好的安装包：启动时问一句要不要装。迷你形态不挂（整窗 320px，弹窗会盖满） */}
+      {windowForm !== 'mini' ? <PendingUpdateModal /> : null}
     </>
   )
 }
