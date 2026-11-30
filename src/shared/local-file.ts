@@ -280,24 +280,62 @@ export function pickItunesCandidate<T extends { trackName?: string; artistName?:
 }
 
 /**
- * 歌词查询的**变体**：原样 + 繁体折算。
+ * 剥掉歌名里的**版本后缀** —— 只为检索用，不改显示。
+ *
+ * ★ 为什么需要：下载来的歌常带一串后缀（`Wonderful U(Demo Version)-《圆》英语版`），
+ *   公共歌词库里只有干净的歌名（`Wonderful U`）—— 带后缀去查必然落空。
+ *   两条规则（都保守）：
+ *   1. 去掉成对括号段（半角/全角圆括号、方括号、六角括号）；
+ *   2. 去掉 `-` 之后的补充段（`Wonderful U-《圆》英语版` → `Wonderful U`）。
+ *   ★ 只影响**歌词检索**：切错了顶多查不到（查不到就退回原样那个变体），
+ *     显示用的歌名一个字都不改。
+ */
+export function stripVersionSuffix(title: string): string {
+  const withoutBrackets = title.replace(/[(（[【][^)）\]】]*[)）\]】]/g, ' ').trim()
+  // 横杠**前**必须有空格（免得切掉 'Love-Can' 这类词内连字符），后随可有可无
+  // （'Wonderful U -《圆》英语版' 里横杠后紧跟书名号、没有空格）
+  const dash = withoutBrackets.search(/\s[-–—]\s*/)
+  if (dash > 1) return withoutBrackets.slice(0, dash).trim()
+  return withoutBrackets
+}
+
+/**
+ * 歌词查询的**变体**：原样 + 去版本后缀 + 繁体折算（后两者再组合一次）。
  *
  * ★ 为什么需要：公共歌词库（LRCLIB）里的中文条目**以繁体为主** —— 实测
  *   「一千零一个愿望」在 LRCLIB 里是「一千零一個願望」：用简体查 `/api/get` 回 404、
  *   `/api/search` 命中 0；换繁体立刻命中 6 条（含时长与本文件完全一致的那条）。
  *   与 iTunes 那侧同一个病（港台区元数据是繁体），所以查询键先折算一遍再查。
- * ★ 顺序：原样在前（库里是简体时一步命中），折算版在后（多一次请求）。
+ * ★ 顺序即优先级，**逐个试到命中为止**（不会一次全打出去）：
+ *   原样 → 去后缀 → 繁体 → 繁体+去后缀；排在后面的只在前面都落空时才发请求。
  */
 export function lyricsQueryVariants(query: MetaQuery): MetaQuery[] {
-  const trad: MetaQuery = {
-    title: foldScript(query.title),
-    artist: query.artist ? foldScript(query.artist) : null,
-    album: query.album ? foldScript(query.album) : null,
-    duration: query.duration
+  const trad = (value: string | null): string | null => (value ? foldScript(value) : null)
+  const stripped = stripVersionSuffix(query.title)
+  const trimmed = stripped && stripped !== query.title ? stripped : null
+  const tradTitle = trad(query.title)
+
+  const list: MetaQuery[] = [query]
+  if (trimmed) list.push({ ...query, title: trimmed })
+  if (tradTitle && tradTitle !== query.title) {
+    list.push({ ...query, title: tradTitle, artist: trad(query.artist), album: trad(query.album) })
   }
-  const same =
-    trad.title === query.title && trad.artist === query.artist && trad.album === query.album
-  return same ? [query] : [query, trad]
+  if (trimmed && tradTitle) {
+    list.push({
+      ...query,
+      title: trad(trimmed) ?? trimmed,
+      artist: trad(query.artist),
+      album: trad(query.album)
+    })
+  }
+  // 去重（折算 / 去后缀后可能与原样撞上）
+  const seen = new Set<string>()
+  return list.filter((item) => {
+    const key = JSON.stringify(item)
+    if (seen.has(key)) return false
+    seen.add(key)
+    return true
+  })
 }
 
 /**

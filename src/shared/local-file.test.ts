@@ -27,6 +27,7 @@ import {
   itunesCountryChain,
   lyricsQueryVariants,
   pickItunesCandidate,
+  stripVersionSuffix,
   pickLyricsRecord,
   queryForMeta,
   RECENT_LOCAL_LIMIT,
@@ -394,6 +395,27 @@ describe('在线结果筛选与合并', () => {
         duration: null
       })
     ).toHaveLength(1)
+  })
+
+  it('剥掉版本后缀：括号段与横杠后的补充（只为检索，不改显示）', () => {
+    expect(stripVersionSuffix('Wonderful U(Demo Version)-《圆》英语版')).toBe('Wonderful U')
+    expect(stripVersionSuffix('夜曲（钢琴版）')).toBe('夜曲')
+    expect(stripVersionSuffix('Love Can - Live')).toBe('Love Can')
+    // 词内连字符不动（横杠前没有空格，不当成版本说明）
+    expect(stripVersionSuffix('Rock-N-Roll')).toBe('Rock-N-Roll')
+    expect(stripVersionSuffix('夜曲')).toBe('夜曲')
+  })
+
+  it('去后缀的变体排在原样之后（库里有干净歌名时靠它命中）', () => {
+    const query = {
+      title: 'Wonderful U(Demo Version)-《圆》英语版',
+      artist: 'AGA',
+      album: null,
+      duration: null
+    }
+    const variants = lyricsQueryVariants(query)
+    expect(variants[0]?.title).toBe('Wonderful U(Demo Version)-《圆》英语版')
+    expect(variants[1]?.title).toBe('Wonderful U')
   })
 
   it('本地已有值不被在线结果覆盖，缺的才补', () => {
