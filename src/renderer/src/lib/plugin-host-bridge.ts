@@ -95,6 +95,27 @@ export function pluginPlayerState(player: PluginPlayerSnapshot) {
   }
 }
 
+/**
+ * 宿主 → 扩展的「**音频焦点**」事件：告诉扩展本机的声音此刻归谁。
+ *
+ * ★ 为什么要有它：扩展页与音乐面是两个同时活着的渲染面（切回音乐面时扩展面只是
+ *   `display:none`），扩展自己放视频时不会知道音乐在响，音乐起播时也不知道扩展在放。
+ *   客户端**不做整页静音**（那会让扩展「看起来在放、其实没声」），只把归属变化如实告诉它，
+ *   由扩展决定要不要收手 —— 这是「只请求、不代劳」的显式取舍，见 state/audio-focus。
+ * ★ 载荷：`music` = 音乐接管了本机声音（扩展宜暂停）；`idle` = 音乐让出来了（扩展可恢复）。
+ * ★ 与 `playerState` 走同一条推送通道（`window.__songloftHostBridge.push`），**扩展可以
+ *   完全不理会**：不处理就等于放弃让路，客户端不会因此做任何强制手段。
+ */
+export type AudioFocusPayload = 'music' | 'idle'
+
+/** 事件名（与 `playerState` / `theme` 并列，写死在注入脚本的 push 上） */
+export const AUDIO_FOCUS_EVENT = 'audioFocus'
+
+/** 生成推送脚本。放在协议层是为了让它可单测，且推送口径只有这一处 */
+export function audioFocusScript(payload: AudioFocusPayload): string {
+  return `window.__songloftHostBridge?.push('${AUDIO_FOCUS_EVENT}', ${JSON.stringify(payload)})`
+}
+
 function num(value: unknown, fallback = 0): number {
   const n = Number(value)
   return Number.isFinite(n) ? n : fallback

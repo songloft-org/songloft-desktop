@@ -8,6 +8,12 @@ import {
   type PluginHostContext,
   type PluginHostRequest
 } from '@/lib/plugin-host-bridge'
+import {
+  registerExtensionView,
+  reportExtensionMedia,
+  syncExtensionFocus,
+  unregisterExtensionView
+} from '@/state/audio-focus'
 import { usePlayer } from '@/state/usePlayer'
 import { ExtensionsPane, type ExtView } from './ExtensionsPane'
 import type { InstalledExt } from '@/lib/extensions'
@@ -205,6 +211,24 @@ function PluginWebView({ plugin }: { plugin: JSPlugin }) {
       ready()
       pushTheme(view)
       pushPlayerState(view)
+      /*
+       * ★ 相位对齐：音乐正在放的时候新打开一个扩展，页面首帧只会看到一份 playerState，
+       *   不会自己知道该让路 —— 少了这一下，扩展一加载就会和音乐一起响（见 state/audio-focus）。
+       */
+      syncExtensionFocus(plugin.entryPath)
+    }
+    /*
+     * 扩展页的媒体起停（guest 级事件，与扩展自己怎么写页面无关）：
+     *   · 起播 → 记进运行时状态，并告诉焦点分发「扩展开始出声了」（音乐在放就由它让路）；
+     *   · 暂停/放完 → 只登记状态。**不**据此恢复音乐：后起者胜，没有「扩展停了自动续播」这回事。
+     */
+    const onMediaStart = () => {
+      usePlugins.getState().setRuntime(plugin.entryPath, { playing: true })
+      reportExtensionMedia(true)
+    }
+    const onMediaPause = () => {
+      usePlugins.getState().setRuntime(plugin.entryPath, { playing: false })
+      reportExtensionMedia(false)
     }
     const fail = (event: Event) => {
       // -3 = ERR_ABORTED：换页/重登导致的导航取消，不是真的失败
@@ -227,11 +251,15 @@ function PluginWebView({ plugin }: { plugin: JSPlugin }) {
         runScript(view, `window.__songloftHostBridge?.reply(${callId}, ${result})`)
       })
     }
+    // 先登记元素，焦点分发才能在相位变化时找到它（推送时机在 dom-ready 之后，见 done）
+    registerExtensionView(plugin.entryPath, view)
     view.addEventListener('dom-ready', ready)
     view.addEventListener('did-finish-load', done)
     view.addEventListener('did-fail-load', fail)
     view.addEventListener('render-process-gone', gone)
     view.addEventListener('console-message', onConsole)
+    view.addEventListener('media-started-playing', onMediaStart)
+    view.addEventListener('media-paused', onMediaPause)
     // 极快返回时事件可能早于 effect 挂上：兜底查一次（只把 loading 翻成 ready）
     const timer = window.setTimeout(() => {
       if (view.isLoading?.() === false) setState((prev) => (prev === 'loading' ? 'ready' : prev))
@@ -243,6 +271,14 @@ function PluginWebView({ plugin }: { plugin: JSPlugin }) {
       view.removeEventListener('did-fail-load', fail)
       view.removeEventListener('render-process-gone', gone)
       view.removeEventListener('console-message', onConsole)
+      view.removeEventListener('media-started-playing', onMediaStart)
+      view.removeEventListener('media-paused', onMediaPause)
+      /*
+       * 注销 + 清运行时：切扩展 / 关掉这个页面之后，那个 webview 就没了，
+       * 「它还在不在出声」这件事没有意义了。留着会在扩展侧栏留下一个假的「播放中」。
+       */
+      unregisterExtensionView(plugin.entryPath)
+      usePlugins.getState().clearRuntime(plugin.entryPath)
     }
   }, [src, attempt])
 

@@ -38,6 +38,7 @@ import { trackOf } from './lib/track-of'
 import { planBackgroundUpdate } from './lib/update-background'
 import { currentZoom } from './lib/use-free-drag'
 import { useGlobalShortcuts } from './lib/use-global-shortcuts'
+import { installAudioFocus } from './state/audio-focus'
 import { subscribeCastState, useDlna } from './state/dlna'
 import { installMediaCommands } from './state/media-commands'
 import { songInfoOf, useSongInfo } from './state/song-info'
@@ -453,6 +454,11 @@ export function App() {
     const disposers = [
       installMediaSessionHandlers(),
       installNowPlayingSync(),
+      /*
+       * 音频焦点：音乐与扩展页不会同时出声（后起者胜，见 state/audio-focus）。
+       * 与上面几项同批安装、同批摘除 —— 它订阅的是播放器与投送状态，早装晚装都会漏事件。
+       */
+      installAudioFocus(),
       installMediaCommands({
         toggleLyrics: () => void window.songloft.subtitle.setOpen(!subtitleWinOpenRef.current)
       })

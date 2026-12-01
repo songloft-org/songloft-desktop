@@ -226,6 +226,8 @@ src/
    │                 随机 = 洗牌 + 当前曲留队首；★ 任何重建 order 的地方都必须走它）/
    │                 hls-source（电台 HLS 的播放通道：hls.js 动态加载 + 失败分类 +
    │                 没 CORS 的源改走主进程中继，见 §5.3、§8.25）/
+   │                 audio-focus（音乐 ↔ 扩展页的音频焦点：后起者胜，见 §8.26）+
+   │                 audio-focus-policy（相位机：纯函数，有单测）/
    │                 usePlayer（真播放器的唯一出口，见 §8.17）/
    │                 local-lyrics（本地歌词文本的中转站：元数据写入、播放器读取）/
    │                 media-commands（托盘 / 媒体键的命令 —— 主窗口这一份）/
@@ -1214,6 +1216,38 @@ NSIS 是静默重跑安装器，任何一步半路失败，用户手上就剩一
 
 `registerSchemesAsPrivileged` **整个进程只能调一次**，所以两条自定义协议（`songloft-media` /
 `songloft-hls`）都在 `main/media-protocol.ts` 的 `registerMediaSchemes()` 里一起声明。
+
+### 8.26 音频互斥：应用内天然一路，跨「扩展页」才要一层编排
+
+**先说结论，免得白改**：应用内的音乐、视频歌曲、视频电台**本来就只有一个声音源**（§8.24 的
+单元素设计），不存在「音乐 vs 视频」两路要互斥。真正会叠音的只有**扩展页**：切回音乐面时
+扩展面只是 `display:none`（两个常驻 `.surface`），`<webview>` 不卸载、声音照旧。
+
+**口径是「后起者胜」**（`state/audio-focus-policy` 的三相位机，纯函数、有单测）：
+
+| 事件 | 结果 |
+|---|---|
+| 扩展页起播（`media-started-playing`） | 音乐在放 → `playerCore.pause()` + 一条 toast「扩展正在播放，已暂停音乐」 |
+| 音乐起播（`playerCore.playing` 由假变真） | 向扩展推 `audioFocus: 'music'`，**由扩展自己暂停** |
+| 音乐停下 / 让出 | 推 `audioFocus: 'idle'`，扩展可自行恢复 |
+
+四条必须守住的：
+
+1. **客户端不代劳**：**不调用** `webview.setAudioMuted`。整页静音会让扩展「看起来在放、其实
+   没声」，扩展也就不知道自己该不该恢复；代价是不理 `audioFocus` 的扩展仍会与音乐同时出声
+   —— 这是显式取舍，不是遗漏。要兜底就得回到静音，别在没想清楚前两件事一起做。
+2. **先切相位，再暂停音乐**：`pause()` 会立刻引发 `playing: false`，若相位还停在 `music`，
+   那条 `music-stop` 会被当成「用户自己暂停」而推 `idle` 给扩展（等于叫它继续放），互斥当场失效。
+3. **`plugin` 相位必须无视 `music-stop`**、**`music` 相位必须无视 `plugin-stop`**：这两条分别
+   对应「我们刚为它按的暂停」和「它听了通知自己停的」。少了任一条，两边会来回抢。
+4. **投送（DLNA）不参与判定**：投送时本机不出声（`castBridge` 分支不给 audio 设 src），
+   与扩展不构成争用。所以判据是 `playing && !casting`。
+
+**落点**：`state/audio-focus.ts`（注册表 + 订阅 + 推送）在 `App` 的启动编排里与媒体键同批安装；
+`components/ExtendedMode.tsx` 的 `PluginWebView` 接 `media-started-playing` / `media-paused`
+并在 `dom-ready` 后调 `syncExtensionFocus()`（音乐在放时新开扩展要补一次通知，否则它会一加载
+就自己响）。协议常量与推送脚本在 `lib/plugin-host-bridge.ts` 的 `audioFocusScript`。
+**E2E 覆盖不到**（要有真扩展），改动只能靠单测 + 手验两个方向。
 
 ---
 

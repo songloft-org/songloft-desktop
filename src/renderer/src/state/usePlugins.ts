@@ -31,9 +31,22 @@ import { requireClient } from './useAuth'
  * 每次播放/暂停都触发一遍列表重排与全部入口按钮重渲染。后端对这两样一无所知。
  */
 export interface ExtensionRuntime {
-  /** 该扩展正在出声 */
+  /**
+   * 该扩展页**此刻在出声**。
+   *
+   * ★ 来源是 webview 的 `media-started-playing` / `media-paused` 两个 guest 级事件
+   *   （见 components/ExtendedMode 的 PluginWebView）—— 不是扩展自己报的，扩展想瞒也瞒不住。
+   * ★ 语音焦点分发（state/audio-focus）只**读**它、不写它：那边管的是「谁该让路」，
+   *   这里记的是「它到底在不在放」，两件事不要混。
+   */
   playing: boolean
-  /** 用户对它静音了（由 PluginSurface 落到 webview.setAudioMuted） */
+  /**
+   * 用户手动把这一页静音了。
+   *
+   * ★ 目前**没有任何入口写它**（原渲染层那颗「静音」右键项还没搬回来），留着是为了让
+   *   将来的手动静音与「音频焦点」互不覆盖：焦点分发走的是 `audioFocus` 通知，**从不**调用
+   *   `setAudioMuted`（见 state/audio-focus 的取舍说明），所以这一位永远代表用户的意图。
+   */
   muted: boolean
 }
 
