@@ -1089,171 +1089,44 @@ export function LibraryPane({ route, active = true }: { route: LibraryRoute; act
           </div>
         </div>
 
-        <div className="lib-bar items-center flex flex-none gap-2 min-h-6">
-          {/* 页内搜索：只筛本页三种来源，与标题栏搜索（独立结果页）互不影响 */}
-          <label className="field-search min-w-[88px] flex-1 max-w-[200px]">
-            <Icon name="i-search" />
-            <input
-              value={kwInput}
-              aria-label="搜索曲库"
-              placeholder="搜索歌名 / 歌手"
-              onChange={(e) => setKwInput(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter') {
-                  e.preventDefault()
-                  // 不等防抖：回车就是要现在看结果
-                  setKeyword(kwInput.trim())
-                } else if (e.key === 'Escape') {
-                  // 只清本页关键词，别让 Esc 继续冒泡去收别的浮层
-                  e.stopPropagation()
-                  clearKeyword()
-                }
-              }}
-            />
-            {kwInput ? (
-              <Tooltip content="清空搜索">
-                <button
-                  type="button"
-                  aria-label="清空曲库搜索"
-                  className="grid h-4 place-items-center rounded-full text-ink-3 hover:bg-surface hover:text-ink"
-                  onClick={clearKeyword}
-                >
-                  <Icon name="i-close" className="h-2.5 w-2.5" />
-                </button>
-              </Tooltip>
-            ) : null}
-          </label>
-          {authed ? (
-            <div className={`lib-src ${SEG}`}>
-              {(['local', 'radio', 'server'] as const).map((v) => (
-                <button
-                  key={v}
-                  className={src === v ? 'active' : ''}
-                  onClick={() =>
-                    // 来源切换 = 换一条路由：筛选/排序的清空由上面的 src 变化 effect 统一做
-                    navigate(v === 'server' ? { name: 'library' } : { name: v })
-                  }
-                >
-                  {v === 'local' ? '本地' : v === 'radio' ? '电台' : '服务器'}
-                </button>
-              ))}
-            </div>
-          ) : null}
-          {src === 'server' ? (
-            <div className={LIB_SUB}>
-              {['全部', '本地', '网络'].map((label, i) => (
-                <button
-                  key={label}
-                  className={sub === i ? 'on' : ''}
-                  onClick={() => {
-                    setSub(i)
-                    setEntry('')
-                  }}
-                >
-                  {label}
-                  <b>{totals[i]}</b>
-                </button>
-              ))}
-            </div>
-          ) : null}
-
-          <div className="lib-tools items-center flex flex-none gap-0.5 ml-[auto]">
-            {!localEmpty ? (
-              <div
-                ref={sortRef}
-                className={`sortdd [&.open_#lib-sort]:bg-surface-2 [&.open_#lib-sort]:text-ink [&.open_#lib-sort_.caret]:[transform:rotate(180deg)] [&.open_#lib-sort_.icon]:text-accent [&.open_.dd-menu]:opacity-100 [&.open_.dd-menu]:pointer-events-auto [&.open_.dd-menu]:[transform:none] [&.open_.dd-menu]:visible flex-none relative${sortOpen ? ' open' : ''}`}
-              >
-                <Tooltip content={'排序方式：' + sortDefs[sortIdx][0] + '（点击展开可选）'}>
+        {/* 工具条分两行：上面「看哪一批、用什么看法」，下面「找歌与筛选动作」 */}
+        <div className="lib-bars flex flex-none flex-col gap-2">
+          {/* 第一行：来源与视图 —— 「看哪一批数据」与「用什么看法」是同一层决定，放一起 */}
+          <div className="lib-bar items-center flex flex-none gap-2 min-h-6">
+            {authed ? (
+              <div className={`lib-src ${SEG}`}>
+                {(['local', 'radio', 'server'] as const).map((v) => (
                   <button
-                    className={LIB_LNK}
-                    aria-expanded={sortOpen ? 'true' : 'false'}
-                    aria-haspopup="listbox"
-                    onClick={() => setSortOpen((v) => !v)}
+                    key={v}
+                    className={src === v ? 'active' : ''}
+                    onClick={() =>
+                      // 来源切换 = 换一条路由：筛选/排序的清空由上面的 src 变化 effect 统一做
+                      navigate(v === 'server' ? { name: 'library' } : { name: v })
+                    }
                   >
-                    <Icon name="i-sort" />
-                    <span>{sortDefs[sortIdx][0]}</span>
-                    <Icon name="i-chev-down" className="caret ml-[-1px] h-2.5 w-2.5" />
+                    {v === 'local' ? '本地' : v === 'radio' ? '电台' : '服务器'}
                   </button>
-                </Tooltip>
-                <div className={DD_MENU} role="listbox" aria-label="排序方式">
-                  {sortDefs.map(([label, hint], i) => (
-                    <button
-                      key={`${label}:${hint}`}
-                      className={`${DD_ITEM}${i === sortIdx ? ' on' : ''}`}
-                      role="option"
-                      aria-selected={i === sortIdx ? 'true' : 'false'}
-                      onClick={() => {
-                        setSortIdx(i)
-                        setSortOpen(false)
-                      }}
-                    >
-                      <Icon name="i-check" className="ck" />
-                      <span className="nm">{label}</span>
-                      <span className="hint">{hint}</span>
-                    </button>
-                  ))}
-                </div>
+                ))}
               </div>
             ) : null}
-            {src === 'local' ? (
-              <Tooltip content="刷新元数据">
-                <button
-                  className={`${LIB_LNK} icobtn`}
-                  aria-label="刷新元数据"
-                  onClick={() => {
-                    useLocalFiles.getState().refreshMetadata(localFiles.map((song) => song.id))
-                    notify('已重新读取本地元数据')
-                  }}
-                >
-                  <Icon name="i-refresh" />
-                </button>
-              </Tooltip>
-            ) : null}
-            {src !== 'local' ? (
-              <Tooltip content="刷新列表">
-                <button
-                  className={`${LIB_LNK} icobtn`}
-                  aria-label="刷新列表"
-                  onClick={() => {
-                    // 曲库 = 服务器列表整表重取（含页头计数）；电台源 = 重拉电台；本地收件箱没有远端数据不显示
-                    if (src === 'server') refreshServerAll()
-                    else void loadStations()
-                  }}
-                >
-                  <Icon name="i-refresh" />
-                </button>
-              </Tooltip>
-            ) : null}
-            {src === 'server' && view !== 'fold' ? (
-              <Tooltip content="按分类浏览">
-                <button
-                  className={`${LIB_LNK} icobtn${dimBrowse ? ' on' : ''}`}
-                  onClick={() => {
-                    if (dimBrowse) {
-                      setDimBrowse(false)
-                      setDim('')
-                    } else {
-                      setDimBrowse(true)
-                      setDim(dimLast || 'artist')
-                    }
-                    setEntry('')
-                  }}
-                >
-                  <Icon name="i-tag" />
-                </button>
-              </Tooltip>
-            ) : null}
             {src === 'server' ? (
-              <Tooltip content={showHidden ? '已显示隐藏歌曲（点击恢复隐藏）' : '显示隐藏歌曲'}>
-                <button
-                  className={`${LIB_LNK} icobtn${showHidden ? ' on' : ''}`}
-                  aria-pressed={showHidden ? 'true' : 'false'}
-                  onClick={() => setShowHidden((v) => !v)}
-                >
-                  <Icon name={showHidden ? 'i-eye' : 'i-eye-off'} />
-                </button>
-              </Tooltip>
+              <div className={LIB_SUB}>
+                {['全部', '本地', '网络'].map((label, i) => (
+                  <button
+                    key={label}
+                    className={sub === i ? 'on' : ''}
+                    onClick={() => {
+                      setSub(i)
+                      setEntry('')
+                    }}
+                  >
+                    {label}
+                    <b>{totals[i]}</b>
+                  </button>
+                ))}
+              </div>
             ) : null}
+            <div className="flex-1" />
             {src === 'radio' ? null : (
               <div className={LIB_VSW}>
                 <Tooltip content="列表视图">
@@ -1295,6 +1168,113 @@ export function LibraryPane({ route, active = true }: { route: LibraryRoute; act
                 ) : null}
               </div>
             )}
+          </div>
+
+          {/* 第二行：搜索与筛选动作 —— 找歌、换排序、按分面筛、要不要看隐藏歌 */}
+          <div className="lib-bar items-center flex flex-none gap-2 min-h-6">
+            {/* 页内搜索：只筛本页三种来源，与标题栏搜索（独立结果页）互不影响 */}
+            <label className="field-search min-w-[88px] flex-1 max-w-[200px]">
+              <Icon name="i-search" />
+              <input
+                value={kwInput}
+                aria-label="搜索曲库"
+                placeholder="搜索歌名 / 歌手"
+                onChange={(e) => setKwInput(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') {
+                    e.preventDefault()
+                    // 不等防抖：回车就是要现在看结果
+                    setKeyword(kwInput.trim())
+                  } else if (e.key === 'Escape') {
+                    // 只清本页关键词，别让 Esc 继续冒泡去收别的浮层
+                    e.stopPropagation()
+                    clearKeyword()
+                  }
+                }}
+              />
+              {kwInput ? (
+                <Tooltip content="清空搜索">
+                  <button
+                    type="button"
+                    aria-label="清空曲库搜索"
+                    className="grid h-4 place-items-center rounded-full text-ink-3 hover:bg-surface hover:text-ink"
+                    onClick={clearKeyword}
+                  >
+                    <Icon name="i-close" className="h-2.5 w-2.5" />
+                  </button>
+                </Tooltip>
+              ) : null}
+            </label>
+
+            <div className="lib-tools items-center flex flex-none gap-0.5 ml-[auto]">
+              {!localEmpty ? (
+                <div
+                  ref={sortRef}
+                  className={`sortdd [&.open_#lib-sort]:bg-surface-2 [&.open_#lib-sort]:text-ink [&.open_#lib-sort_.caret]:[transform:rotate(180deg)] [&.open_#lib-sort_.icon]:text-accent [&.open_.dd-menu]:opacity-100 [&.open_.dd-menu]:pointer-events-auto [&.open_.dd-menu]:[transform:none] [&.open_.dd-menu]:visible flex-none relative${sortOpen ? ' open' : ''}`}
+                >
+                  <Tooltip content={'排序方式：' + sortDefs[sortIdx][0] + '（点击展开可选）'}>
+                    <button
+                      className={LIB_LNK}
+                      aria-expanded={sortOpen ? 'true' : 'false'}
+                      aria-haspopup="listbox"
+                      onClick={() => setSortOpen((v) => !v)}
+                    >
+                      <Icon name="i-sort" />
+                      <span>{sortDefs[sortIdx][0]}</span>
+                      <Icon name="i-chev-down" className="caret ml-[-1px] h-2.5 w-2.5" />
+                    </button>
+                  </Tooltip>
+                  <div className={DD_MENU} role="listbox" aria-label="排序方式">
+                    {sortDefs.map(([label, hint], i) => (
+                      <button
+                        key={`${label}:${hint}`}
+                        className={`${DD_ITEM}${i === sortIdx ? ' on' : ''}`}
+                        role="option"
+                        aria-selected={i === sortIdx ? 'true' : 'false'}
+                        onClick={() => {
+                          setSortIdx(i)
+                          setSortOpen(false)
+                        }}
+                      >
+                        <Icon name="i-check" className="ck" />
+                        <span className="nm">{label}</span>
+                        <span className="hint">{hint}</span>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              ) : null}
+              {src === 'server' && view !== 'fold' ? (
+                <Tooltip content="按分类浏览">
+                  <button
+                    className={`${LIB_LNK} icobtn${dimBrowse ? ' on' : ''}`}
+                    onClick={() => {
+                      if (dimBrowse) {
+                        setDimBrowse(false)
+                        setDim('')
+                      } else {
+                        setDimBrowse(true)
+                        setDim(dimLast || 'artist')
+                      }
+                      setEntry('')
+                    }}
+                  >
+                    <Icon name="i-tag" />
+                  </button>
+                </Tooltip>
+              ) : null}
+              {src === 'server' ? (
+                <Tooltip content={showHidden ? '已显示隐藏歌曲（点击恢复隐藏）' : '显示隐藏歌曲'}>
+                  <button
+                    className={`${LIB_LNK} icobtn${showHidden ? ' on' : ''}`}
+                    aria-pressed={showHidden ? 'true' : 'false'}
+                    onClick={() => setShowHidden((v) => !v)}
+                  >
+                    <Icon name={showHidden ? 'i-eye' : 'i-eye-off'} />
+                  </button>
+                </Tooltip>
+              ) : null}
+            </div>
           </div>
         </div>
 
