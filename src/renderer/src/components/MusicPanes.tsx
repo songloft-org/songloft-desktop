@@ -1084,9 +1084,9 @@ export function LibraryPane({ route, active = true }: { route: LibraryRoute; act
           </div>
         </div>
 
-        {/* 工具条分三行：来源 → 筛选动作与看法 → 搜索与分类标签 */}
+        {/* 工具条分两行：来源与筛选动作、看法同行，搜索与分类标签独占一行 */}
         <div className="lib-bars flex flex-none flex-col gap-2">
-          {/* 第一行：只留「看哪一批数据」——来源分段与子标签 */}
+          {/* 第一行：来源 + 子标签在左，排序 / 分面 / 隐藏歌 / 视图钮整组贴右 */}
           <div className="lib-bar items-center flex flex-none gap-2 min-h-6">
             {authed ? (
               <div className={`lib-src ${SEG}`}>
@@ -1121,10 +1121,6 @@ export function LibraryPane({ route, active = true }: { route: LibraryRoute; act
                 ))}
               </div>
             ) : null}
-          </div>
-
-          {/* 第二行：筛选动作与看法 —— 排序 / 分面 / 隐藏歌，加三颗视图钮，整组贴右 */}
-          <div className="lib-bar items-center flex flex-none gap-2 min-h-6">
             <div className="lib-tools items-center flex flex-none gap-0.5 ml-[auto]">
               {!localEmpty ? (
                 <div
@@ -1237,7 +1233,7 @@ export function LibraryPane({ route, active = true }: { route: LibraryRoute; act
             </div>
           </div>
 
-          {/* 第三行：搜索与分类标签 —— 关键词在左，分面标签在右，挤不下时标签带自己横向滚 */}
+          {/* 第二行：搜索与分类标签 —— 关键词在左，分面标签在右，挤不下时标签带自己横向滚 */}
           <div className="lib-bar items-center flex flex-none gap-2 min-h-6">
             {/* 页内搜索：只筛本页三种来源，与标题栏搜索（独立结果页）互不影响 */}
             <label className="field-search min-w-[88px] flex-1 max-w-[200px]">
