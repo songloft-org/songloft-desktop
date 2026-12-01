@@ -466,11 +466,17 @@ export function RadioList({
   /*
    * 行级「⋯ / 右键」菜单（曲库 · 电台 与 收藏 · 电台 两个调用点共用这一份）：
    * • ⋯ 点击开合（右对齐 anchor）+ 行右键（鼠标点点锚），与歌曲行 openMenu 同一规则；
-   * • ctxSel 豁免 [data-rad]：开着时右键另一行 = 挪菜单，而不是被 document 监听「先关再开」抵消。
+   * • closeSel 豁免 [data-rad-more]（⋯ 自己 toggle / 开着时点另一行 ⋯ = 挪菜单，
+   *   对齐 ExtensionsManage 的 data-ext-more 先例 —— 否则 document click 监听会把
+   *   React 处理器刚开的菜单在同一次派发里关掉，表现为「点了没反应」）；
+   * • ctxSel 豁免 [data-rad]：开着时右键另一行 = 挪菜单，而不是被监听「先关再开」抵消。
    */
   const [menu, setMenu] = useState<{ id: string; rect: DOMRect } | null>(null)
   const menuRef = useRef<HTMLDivElement>(null)
-  useRmenu(menu, setMenu, menuRef, { ctxSel: '[data-rmenu],[data-rad]' })
+  useRmenu(menu, setMenu, menuRef, {
+    closeSel: '[data-rmenu],[data-rad-more]',
+    ctxSel: '[data-rmenu],[data-rad]'
+  })
 
   // 菜单 id = 行流地址（父级对回原始 Song 的同一把钥匙；AddRadioModal 已挡重名重址）
   const openMenu = (r: RadioStationRow, e: MouseEvent<HTMLElement>) => {
@@ -612,7 +618,13 @@ export function RadioList({
                   <button
                     className={`rowbtn ${RB}`}
                     aria-haspopup="menu"
-                    onClick={(e) => openMenu(r, e)}
+                    aria-expanded={menu && menu.id === (r.url || r.n) ? 'true' : undefined}
+                    data-rad-more=""
+                    onClick={(e) => {
+                      // 歌曲行 ⋯ 同款：别让 click 冒泡进 document 收起监听，把刚开的菜单抵消掉
+                      e.stopPropagation()
+                      openMenu(r, e)
+                    }}
                   >
                     <Icon name="i-more" />
                   </button>
