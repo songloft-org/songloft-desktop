@@ -2,8 +2,9 @@
  * JS 插件（扩展）的数据模型与排序规则。
  *
  * 插件本体装在**后端**（QuickJS 沙箱 + 磁盘目录），桌面端只是遥控器：列表 / 安装 /
- * 启用 / 卸载都走 HTTP，本地不存插件二进制。本地只存两样轻量配置 —— 谁出现在标题栏、
- * 谁排在前面。
+ * 启用 / 卸载都走 HTTP，本地不存插件二进制。「谁出现在导航栏、谁排在前面」同样是
+ * 服务端的设置项（`/settings/tab-config` 的 `plugin_tabs`、`/settings/plugin-order`），
+ * 本文件只做模型与纯规则，不持有任何状态。
  *
  * 与 shared/lyric.ts 同规格：纯代码、无副作用、不 import electron。所以两侧都能用，
  * 也能直接单测（见 plugin.test.ts）。
@@ -274,6 +275,161 @@ export function pluginFallbackHue(seed: string): number {
     hash = (hash * 31 + seed.charCodeAt(index)) % 360
   }
   return hash
+}
+
+/* ─────────────────── 导航栏 Tab 配置（服务端 tab_config）─────────────────── */
+
+/**
+ * `plugin_tabs` 里的单条：**出现在导航栏 = 这一条存在**。
+ *
+ * 字段名与后端 `pluginTabEntry` 一一对应（camelCase 那份才是渲染层用的）。
+ * `name` 是服务端要求非空的展示名快照 —— 它不作为界面文案源（那边用插件列表里的
+ * 最新名字），只在写回时按后端要求带上一份。
+ */
+export interface PluginTabEntry {
+  pluginId: number
+  entryPath: string
+  name: string
+}
+
+/**
+ * 导航栏 Tab 配置（服务端 `/settings/tab-config`）。
+ *
+ * ★ `showLibrary` / `showPlaylists` 桌面端**不展示也不拥有**：本仓库没有底部导航栏，
+ *   这两项属于 Flutter / Web 端。写回时必须原样带回（服务端是整份覆盖写），
+ *   所以它们只在这里做「透明传递」。
+ * ★ 与上游一致：`pluginTabs` 为空 = 所有插件都不进导航栏 —— 不是「全部显示」。
+ *   停用插件的条目**保留**（不占名额，重新启用后自动恢复）。
+ */
+export interface PluginTabConfig {
+  showLibrary: boolean
+  showPlaylists: boolean
+  pluginTabs: PluginTabEntry[]
+}
+
+/** 线格式（snake_case）。可能缺字段，转换集中在 toPluginTabConfig */
+export interface PluginTabConfigWire {
+  show_library?: boolean | null
+  show_playlists?: boolean | null
+  plugin_tabs?: {
+    plugin_id?: number | string | null
+    entry_path?: string | null
+    name?: string | null
+  }[] | null
+}
+
+/** 服务端 `maxOptionalTabs`：可选入口（曲库 + 已启用插件）的上限，首页与设置不占名额 */
+export const MAX_OPTIONAL_TABS = 10
+
+/** 未配置时的形状（与服务端 defaultTabConfig 一致：曲库显示、没有插件 Tab） */
+export function defaultPluginTabConfig(): PluginTabConfig {
+  return { showLibrary: true, showPlaylists: true, pluginTabs: [] }
+}
+
+/**
+ * 线格式 → 模型。
+ *
+ * 与 toPlugin 同口径：所有「可能缺字段 / 坏形状」的处理只在这里做一次。服务端保存时
+ * 已经校验过 `entry_path` / `name` 非空且不重复，但配置是用户能改的 JSON —— 这一层
+ * 仍然逐条剔掉空路径与重复项（重复会让 switch 的 state 与计数对不上）。
+ */
+export function toPluginTabConfig(wire: PluginTabConfigWire | null | undefined): PluginTabConfig {
+  const raw = Array.isArray(wire?.plugin_tabs) ? wire.plugin_tabs : []
+  const seen = new Set<string>()
+  const pluginTabs: PluginTabEntry[] = []
+  for (const item of raw) {
+    const entryPath = text(item?.entry_path)
+    if (!entryPath || seen.has(entryPath)) continue
+    seen.add(entryPath)
+    pluginTabs.push({
+      pluginId: toId(item?.plugin_id),
+      entryPath,
+      // 名字缺失时退回 entryPath：写回时后端要求非空，界面上也总得有个能读的东西
+      name: text(item?.name) || entryPath
+    })
+  }
+  return {
+    showLibrary: wire?.show_library !== false,
+    showPlaylists: wire?.show_playlists !== false,
+    pluginTabs
+  }
+}
+
+/** 模型 → 线格式（PUT 整份配置时用；`show_library` / `show_playlists` 原样带回） */
+export function toPluginTabConfigWire(config: PluginTabConfig): PluginTabConfigWire {
+  return {
+    show_library: config.showLibrary,
+    show_playlists: config.showPlaylists,
+    plugin_tabs: config.pluginTabs.map((entry) => ({
+      plugin_id: entry.pluginId,
+      entry_path: entry.entryPath,
+      name: entry.name
+    }))
+  }
+}
+
+/** 出现在导航栏的插件 entryPath 集合（界面按它决定 tab / 开关的显隐） */
+export function tabVisiblePaths(config: PluginTabConfig | null): Set<string> {
+  if (!config) return new Set()
+  return new Set(config.pluginTabs.map((entry) => entry.entryPath))
+}
+
+/** 这一个插件是否显示在导航栏（未加载配置时一律 false，避免先亮后收） */
+export function isTabVisible(config: PluginTabConfig | null, entryPath: string): boolean {
+  if (!config || !entryPath) return false
+  return config.pluginTabs.some((entry) => entry.entryPath === entryPath)
+}
+
+/**
+ * 增 / 删某一个插件的条目，**只动这一条**。
+ *
+ * 保留其它条目（含已停用插件的、以及它们的先后位置）—— 服务端是整份覆盖写，
+ * 拿一份只含当前插件的列表去覆盖，会把别处的选择与顺序一起抹掉。
+ * 没有 entryPath 的插件不参与（它的页面压根拼不出地址）。
+ */
+export function withTabEntry(
+  config: PluginTabConfig,
+  plugin: JSPlugin,
+  shown: boolean
+): PluginTabConfig {
+  const entryPath = plugin.entryPath
+  if (!entryPath) return config
+  const exists = config.pluginTabs.some((entry) => entry.entryPath === entryPath)
+  if (!shown) {
+    // 不在里面就原样返回同一份（别为了「删一个不存在的东西」造新对象，memo 会白失效）
+    if (!exists) return config
+    return {
+      ...config,
+      pluginTabs: config.pluginTabs.filter((entry) => entry.entryPath !== entryPath)
+    }
+  }
+  // 已经在里面就原样返回（保持顺序，不做「先删后加」把它挪到末尾）
+  if (exists) return config
+  return {
+    ...config,
+    pluginTabs: [
+      ...config.pluginTabs,
+      { pluginId: plugin.id, entryPath, name: pluginDisplayName(plugin) }
+    ]
+  }
+}
+
+/**
+ * 已占用的可选名额：曲库（`showLibrary`）+ 处于 **active** 的插件条目。
+ *
+ * 与服务端 `maxOptionalTabs` 的计数口径完全一致：孤儿条目与停用插件的条目不占名额
+ * （服务端保存时也会清掉孤儿、跳过停用）。前端算这一份只是为了「满了就置灰」，
+ * 真正的裁决仍在服务端。
+ */
+export function tabSlotsUsed(config: PluginTabConfig, plugins: JSPlugin[]): number {
+  const active = new Set(plugins.filter(isDisplayable).map((plugin) => plugin.entryPath))
+  const used = config.pluginTabs.filter((entry) => active.has(entry.entryPath)).length
+  return used + (config.showLibrary ? 1 : 0)
+}
+
+/** 可选名额是否已满（满了就别让用户再点 —— 点了只会吃服务端 400） */
+export function tabSlotsFull(config: PluginTabConfig, plugins: JSPlugin[]): boolean {
+  return tabSlotsUsed(config, plugins) >= MAX_OPTIONAL_TABS
 }
 
 export interface PluginPageContext {

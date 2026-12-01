@@ -5,14 +5,24 @@ import {
   entryPathsOf,
   isDisplayable,
   isLynxPlugin,
+  isTabVisible,
+  MAX_OPTIONAL_TABS,
   pluginDisplayName,
   pluginFallbackHue,
   pluginIconPath,
   pluginPageUrl,
   pluginTipText,
+  tabSlotsFull,
+  tabSlotsUsed,
+  tabVisiblePaths,
   toPlugin,
   toPluginList,
-  type JSPlugin
+  toPluginTabConfig,
+  toPluginTabConfigWire,
+  withTabEntry,
+  defaultPluginTabConfig,
+  type JSPlugin,
+  type PluginTabConfig
 } from './plugin'
 
 /**
@@ -228,6 +238,135 @@ describe('pluginTipText', () => {
     expect(pluginTipText(plugin('', { status: 'error' })).split('\n')[1]).toBe(
       '运行异常，暂时打不开（后端在重试）'
     )
+  })
+})
+
+/**
+ * 导航栏 Tab 配置（服务端 tab_config 的 `plugin_tabs`）。
+ *
+ * 锁的是**整份覆盖写**这件事的边界：我们只增删自己这一条，其它条目（含已停用插件的、
+ * 以及它们的先后位置）必须原样留在原地；写回时曲库 / 歌单这两项桌面端不拥有，也不能
+ * 被改写。这几条错了不会报错，只会安静地改掉别的设备上的导航栏。
+ */
+describe('导航栏 Tab 配置', () => {
+  const config = (pluginTabs: PluginTabConfig['pluginTabs'] = []): PluginTabConfig => ({
+    showLibrary: true,
+    showPlaylists: true,
+    pluginTabs
+  })
+
+  it('线格式缺字段时回默认（曲库显示、没有插件 Tab）', () => {
+    expect(toPluginTabConfig(undefined)).toEqual({
+      showLibrary: true,
+      showPlaylists: true,
+      pluginTabs: []
+    })
+    expect(toPluginTabConfig({})).toEqual(defaultPluginTabConfig())
+  })
+
+  it('线格式剔掉空 entryPath 与重复项，name 缺失退回 entryPath', () => {
+    const parsed = toPluginTabConfig({
+      show_library: false,
+      plugin_tabs: [
+        { plugin_id: 1, entry_path: 'a', name: 'A' },
+        { plugin_id: 2, entry_path: '', name: '空路径' },
+        { plugin_id: 3, entry_path: 'a', name: '重复' },
+        { plugin_id: 4, entry_path: 'b' }
+      ]
+    })
+    expect(parsed.showLibrary).toBe(false)
+    expect(parsed.pluginTabs).toEqual([
+      { pluginId: 1, entryPath: 'a', name: 'A' },
+      { pluginId: 4, entryPath: 'b', name: 'b' }
+    ])
+  })
+
+  it('写回时 show_library / show_playlists 原样带回（桌面端不拥有这两项）', () => {
+    const wire = toPluginTabConfigWire({
+      showLibrary: false,
+      showPlaylists: true,
+      pluginTabs: [{ pluginId: 7, entryPath: 'demo', name: '示例' }]
+    })
+    expect(wire).toEqual({
+      show_library: false,
+      show_playlists: true,
+      plugin_tabs: [{ plugin_id: 7, entry_path: 'demo', name: '示例' }]
+    })
+  })
+
+  it('增一条：追加到末尾，其它条目与顺序不动', () => {
+    const before = config([{ pluginId: 1, entryPath: 'a', name: 'A' }])
+    const after = withTabEntry(before, plugin('b'), true)
+    expect(after.pluginTabs.map((entry) => entry.entryPath)).toEqual(['a', 'b'])
+    // 不改入参（派生值交给 React）
+    expect(before.pluginTabs.map((entry) => entry.entryPath)).toEqual(['a'])
+  })
+
+  it('已在里面时原样返回（不把这一条挪到末尾）', () => {
+    const before = config([
+      { pluginId: 1, entryPath: 'a', name: 'A' },
+      { pluginId: 2, entryPath: 'b', name: 'B' }
+    ])
+    expect(withTabEntry(before, plugin('a'), true)).toBe(before)
+  })
+
+  it('删一条：只剔它，停用插件的条目与顺序保留', () => {
+    const before = config([
+      { pluginId: 1, entryPath: 'a', name: 'A' },
+      { pluginId: 2, entryPath: 'off', name: 'OFF' },
+      { pluginId: 3, entryPath: 'c', name: 'C' }
+    ])
+    const after = withTabEntry(before, plugin('off'), false)
+    expect(after.pluginTabs.map((entry) => entry.entryPath)).toEqual(['a', 'c'])
+  })
+
+  it('没有 entryPath 的插件不参与（返回同一份配置）', () => {
+    const before = config()
+    expect(withTabEntry(before, plugin(''), true)).toBe(before)
+  })
+
+  it('可见判定：未加载 / 空路径一律不显示', () => {
+    const cfg = config([{ pluginId: 1, entryPath: 'a', name: 'A' }])
+    expect(isTabVisible(cfg, 'a')).toBe(true)
+    expect(isTabVisible(cfg, 'b')).toBe(false)
+    expect(isTabVisible(cfg, '')).toBe(false)
+    expect(isTabVisible(null, 'a')).toBe(false)
+    expect([...tabVisiblePaths(null)]).toEqual([])
+    expect([...tabVisiblePaths(cfg)]).toEqual(['a'])
+  })
+
+  it('名额口径与服务端一致：曲库 + 仅 active 的插件条目，停用与孤儿不占名额', () => {
+    const plugins = [
+      plugin('a'),
+      plugin('b'),
+      plugin('off', { status: 'inactive' }),
+      plugin('err', { status: 'error' })
+    ]
+    const cfg = config([
+      { pluginId: 1, entryPath: 'a', name: 'A' },
+      { pluginId: 2, entryPath: 'off', name: 'OFF' },
+      { pluginId: 3, entryPath: 'gone', name: 'GONE' }
+    ])
+    // 曲库 1 + active 的 a 1（off 停用、gone 已卸载都不算）
+    expect(tabSlotsUsed(cfg, plugins)).toBe(2)
+    expect(tabSlotsFull(cfg, plugins)).toBe(false)
+
+    // 填满上限：曲库 + 9 条 active
+    const many = Array.from({ length: MAX_OPTIONAL_TABS }, (_, index) =>
+      plugin(`p${index}`)
+    ) as JSPlugin[]
+    const fullCfg = config(
+      many.slice(0, MAX_OPTIONAL_TABS - 1).map((item, index) => ({
+        pluginId: index + 1,
+        entryPath: item.entryPath,
+        name: item.name
+      }))
+    )
+    expect(tabSlotsUsed(fullCfg, many)).toBe(MAX_OPTIONAL_TABS)
+    expect(tabSlotsFull(fullCfg, many)).toBe(true)
+
+    // 关掉曲库这一档，名额就多出来一个（服务端同样按 show_library 计）
+    expect(tabSlotsFull({ ...fullCfg, showLibrary: false }, many)).toBe(false)
   })
 })
 
