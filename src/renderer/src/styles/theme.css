@@ -458,6 +458,33 @@
   .modal-close {
     @apply grid h-5.5 w-5.5 place-items-center rounded-ctl text-ink-3 duration-150 transition-all hover:bg-surface-2 hover:text-ink [&_.icon]:h-[13px] [&_.icon]:w-[13px];
   }
+  /* ---------- 页内搜索框（曲库 / 歌单 / 歌单详情共用） ----------
+     宽度与是否可伸缩由调用方给（`w-[172px]` / `flex-1 max-w-…`），这里只定外观与
+     内部排版。聚焦态挂在 :focus-within 上 —— 真正有边框的是 label，input 是透明的。
+     图标尺寸在 utilities 层（`.field-search .icon`），原因同按钮图标：SVG 自带 h-4 w-4。 */
+  .field-search {
+    @apply items-center bg-surface-2 border-line border-solid border flex flex-none gap-1.5 h-6 px-2 rounded-ctl transition-all;
+  }
+  .field-search:focus-within {
+    @apply bg-surface border-accent;
+  }
+  .field-search input {
+    @apply bg-transparent border-0 flex-1 min-w-0 outline-none p-0 text-label text-ink;
+  }
+  .field-search input::placeholder {
+    color: var(--color-ink-3);
+  }
+  /* 搜索态空态（独立搜索页 / 曲库 / 歌单共用；`.search-state` 同时是 e2e 锚点）。
+     原来这段是 SearchPane 里的一长串原子，抽出来后曲库与歌单的空态不必再抄一遍。 */
+  .search-state {
+    @apply items-center text-ink-3 flex flex-1 flex-col gap-[7px] justify-center py-16;
+  }
+  .search-state b {
+    @apply text-ink-2 text-body font-semibold;
+  }
+  .search-state span {
+    @apply text-ink-3 text-label;
+  }
   .btn-solid {
     @apply [&.is-off]:opacity-42 [&.is-off]:pointer-events-none [&.is-off]:shadow-[none] [&_.icon]:h-3 [&_.icon]:w-3 items-center bg-accent border-transparent border-solid border text-white flex duration-150 flex-none text-label gap-1.5 hover:brightness-[1.07] px-3 py-[5px] rounded-pill shadow-accent transition-all;
   }
@@ -704,6 +731,14 @@
   .btn-soft.sm .icon,
   .btn-danger.sm .icon {
     @apply h-[11px] w-[11px];
+  }
+
+  /* 页内搜索框的放大镜与搜索空态的大图标：同样必须压过 SVG 自带的 h-4 w-4 */
+  .field-search .icon {
+    @apply h-[13px] w-[13px] text-ink-3;
+  }
+  .search-state .icon {
+    @apply h-7 w-7;
   }
 
   /* 歌单页：只有缩略图一种视图（列表视图已按需求移除，不是隐藏——相关 DOM、CSS、JS 全删了），

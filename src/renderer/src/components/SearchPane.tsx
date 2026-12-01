@@ -19,8 +19,8 @@ const V_TITLE = 'vh-title text-ink text-head font-bold tracking-[.2px]'
 const V_SUB = 'vh-sub text-ink-3 text-label mt-[3px]'
 const LNK =
   'lnk [&_.icon]:h-3 items-center text-ink-2 flex duration-150 text-label gap-[5px] hover:bg-surface-2 hover:text-ink px-[7px] py-[3px] rounded-ctl transition-all whitespace-nowrap'
-const STATE_BOX =
-  'search-state [&_.icon]:h-7 [&_.icon]:w-7 [&_b]:text-ink-2 [&_b]:text-body [&_b]:font-semibold [&_span]:text-ink-3 [&_span]:text-label items-center text-ink-3 flex flex-1 flex-col gap-[7px] justify-center py-16'
+/* 视觉与曲库 / 歌单的搜索空态共用一份（theme.css 的 .search-state，同时是 e2e 锚点） */
+const STATE_BOX = 'search-state'
 const SECTION_TITLE = 'text-ink text-body font-semibold tracking-[.2px]'
 
 type LoadState = 'idle' | 'loading' | 'done' | 'error'

@@ -540,14 +540,9 @@ export function PlaylistDetail({
       </div>
 
       <div className="pd-bar h-6 items-center flex flex-none gap-2">
-        <label className="[&:focus-within]:bg-surface [&:focus-within]:border-accent items-center bg-surface-2 border-line border-solid border flex flex-none gap-1.5 h-6 px-2 rounded-ctl transition-all w-[172px]">
-          <Icon name="i-search" className="h-[13px] w-[13px] text-ink-3" />
-          <input
-            className="bg-transparent border-0 flex-1 min-w-0 outline-none p-0 text-label text-ink"
-            placeholder="搜索歌名 / 歌手"
-            value={q}
-            onChange={(e) => setQ(e.target.value)}
-          />
+        <label className="field-search w-[172px]">
+          <Icon name="i-search" />
+          <input placeholder="搜索歌名 / 歌手" value={q} onChange={(e) => setQ(e.target.value)} />
         </label>
         <div className="pd-tools items-center flex flex-none gap-0.5 ml-[auto]">
           <div ref={sortRef} className={`sortdd flex-none relative${sortOpen ? ' open' : ''}`}>
