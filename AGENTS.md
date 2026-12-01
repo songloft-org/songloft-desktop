@@ -703,11 +703,20 @@ Wayland 下缺的永远是宿主上那份 `.desktop`。
 `anchor` / `aria-expanded`」说的是重建前的设计稿，随它一起消失的还有 `ContextMenuHost` 与
 `html[data-menu]`。
 
-菜单只剩行级一种：`components/rmenu.ts` 的 `useRmenu`（曲库、歌单详情、队列行共用）。容易做错的：
+菜单只剩行级一种：`components/rmenu.ts` 的 `useRmenu`（曲库、歌单详情、队列行、`SongMenu`，
+以及扩展管理页行尾的「更多操作」/右键菜单共用）。容易做错的：
 
 * **收起条件要成对摘掉**：外点（document 的 click / contextmenu）、Esc、滚动（捕获阶段）、
   窗口缩放，四条缺一条就很难用；加与摘都必须用**具名函数** —— 内联箭头在 cleanup 里摘不掉，
   而这四条曾经每换一次菜单目标就多挂一份。
+* **定位只在 `placeRmenu` 里算，别在 CSS 里锚方向**：它负责「下方放不下翻上方、右侧塞不下
+  翻左、四周夹 8px」，菜单类只留观感（`.rmenu` 与 `.ext-menu` 都是 `position: fixed`）。
+  扩展管理页曾经把 `.ext-menu` 写成 `position:absolute; top:calc(100% - 4px)` 贴在行下方，
+  结果最后一行（最外层 `.ext-scroll` 是 `overflow-y:auto`）的菜单落到可视区之外 —— 看不到
+  也点不到。fixed 是必须的：绝对定位既翻不了方向，也会被滚动容器裁掉。
+* **豁免选择器是菜单锚点的语义**：`closeSel` 让「再点一次锚点」由组件自己 toggle（不被
+  document 的 click 先关后开），`ctxSel` 让「右键换到另一行」由组件挪菜单（不被同一次事件里的
+  contextmenu 监听抵消）。锚点用 `data-*`（如 `data-ext-more`），不要退回类名。
 * **点到 `<webview>` 里的那一击收不到**：guest 在独立进程，click 不进宿主文档，所以
   「点扩展页收起菜单」不能指望 document 监听。
 * **管理动作只有一处**：侧栏 / 管理页里要加「停用 / 卸载」入口，走 `lib/plugin-actions`

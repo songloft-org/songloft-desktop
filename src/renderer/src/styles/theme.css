@@ -1936,16 +1936,24 @@
   .ext-icobtn.on {
     color: var(--color-accent);
   }
+  /*
+   * ★ 位置由 components/rmenu.ts 的 placeRmenu 算（内联 left/top），这里**不许**再写
+   *   top / right 把方向锚死：下方放不下时要能翻到行上方，而绝对定位挂在行上时，
+   *   最后一行往下的菜单会落到 `.ext-scroll`（overflow-y:auto）之外，看不到也点不到。
+   *   max-height + 内部滚动是「上下都放不下」（窗口极矮）时的兜底：宁可菜单自己滚，
+   *   也不要溢出窗口。outline 去掉 focus 环 —— placeRmenu 会把焦点交给菜单容器。
+   */
   .ext-menu {
     background: var(--color-surface);
     border: 1px solid var(--color-line);
     border-radius: 8px;
     box-shadow: 0 10px 28px rgba(40, 35, 80, 0.16);
+    max-height: calc(100vh - 16px);
     min-width: 138px;
+    outline: none;
+    overflow-y: auto;
     padding: 3px;
-    position: absolute;
-    right: 4px;
-    top: calc(100% - 4px);
+    position: fixed;
     z-index: 40;
   }
   .ext-menu button {

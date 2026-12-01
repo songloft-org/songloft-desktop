@@ -4,11 +4,13 @@
  * 断言口径：
  *   · 管理页三行来自插件列表 + 顺序端点 + 状态端点，**顺序与角标**一起断言；
  *   · 商店四张卡的动作文字是「按条目状态推出来的」四档，写死成一档就会红；
+ *   · 行尾「更多操作」菜单弹出后必须**完整落在视口内**（位置由 rmenu.ts 算，下方放不下翻上方）；
+
  *   · 订阅源弹窗里 GitHub 发现那张卡的 Token 不能回填（只显示「已配置（末尾 WXYZ）」）；
  *   · 扩展页是 <webview>（独立进程），判据是「挂上了 + 蒙层撤了」，只判挂上会漏掉一直转圈。
  */
 
-import { atLeast, containsAll, exactly } from '../lib/assert.mjs'
+import { atLeast, containsAll, exactly, isTrue } from '../lib/assert.mjs'
 
 export default {
   id: '80-extensions',
@@ -27,6 +29,29 @@ export default {
         extBadges: containsAll('v2.0.1', 'v1.2.0', 'v0.9.3', '运行异常'),
         extSidebar: exactly(1)
       }
+    },
+    {
+      /*
+       * ⋯「更多操作」菜单的位置由 rmenu.ts 算：下方放不下翻上方、四周夹在视口内。
+       * 这一步只证明「弹出来后完整可见」——菜单一旦回到「贴着行往下弹」的写法，
+       * 最后一行（这条已禁用的插件）的菜单就会被 .ext-scroll 裁掉，探针立刻红。
+       */
+      id: 'manage-more-menu',
+      title: '行尾「更多操作」菜单完整落在视口内',
+      run: "window.__t.click('.ext-row:last-child [data-ext-more]')",
+      probe:
+        "(() => { const m = document.querySelector('.ext-menu'); if (!m) return false; const r = m.getBoundingClientRect(); return r.top >= 0 && r.left >= 0 && r.bottom <= window.innerHeight && r.right <= window.innerWidth })()",
+      expect: {
+        menus: exactly(1),
+        menuItems: containsAll('启用', '常驻运行', '详情', '检查更新', '卸载'),
+        probe: isTrue()
+      }
+    },
+    {
+      id: 'manage-more-menu-close',
+      title: 'Esc 收起「更多操作」菜单',
+      run: "window.__t.key('Escape')",
+      expect: { menus: exactly(0) }
     },
     {
       id: 'extensions-store',

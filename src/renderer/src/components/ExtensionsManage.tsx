@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useRef, useState } from 'react'
 import { Switch } from '@headlessui/react'
 import { Icon } from './ui/Icon'
 import { ExtIcon } from './ui/ExtIcon'
@@ -7,6 +7,7 @@ import { useExtensionRuntime, usePlugins } from '@/state/usePlugins'
 import { ExtDetailModal } from './ExtDetailModal'
 import { ConfirmDialog } from './ConfirmDialog'
 import { Tooltip } from './ui/Tooltip'
+import { menuKeys, ptRect, useRmenu } from './rmenu'
 
 /**
  * 行内运行时标记：「播放中 / 已静音」+ 静音开关。
@@ -101,13 +102,21 @@ export function ExtensionsManage({
   const [overIdx, setOverIdx] = useState<number | null>(null)
   // 「上传插件」由隐藏 file input 承担：点按钮 → 触发 input（文件必须由点击直接触发）
   const fileRef = useRef<HTMLInputElement>(null)
-  // 行尾 ⋯ 菜单当前展开的扩展 id（同一时刻至多一个）。atMore = 点 ⋯ 打开
-  // （锚定按钮行内定位）；否则为行上右键打开（fixed 在鼠标坐标）
+  /**
+   * 行尾 ⋯ 菜单（同一时刻至多一个）。
+   *
+   * `rect` 是**锚点矩形**：点 ⋯ 时取按钮的矩形（菜单右对齐它），行上右键时取
+   * 宽高为 0 的点锚（鼠标位置）。`viaMore` 只用于「打开态高亮 / aria-expanded」。
+   *
+   * ★ 定位与开合一律交给 `rmenu.ts`（曲库 / 歌单 / 队列共用同一份）：菜单下方放不下
+   *   会翻到行上方、左右夹在视口内；外点 / Esc / 滚动 / 窗口缩放 / 切内容面收起。
+   *   本页曾经自己用 CSS `top: calc(100% - 4px)` 锚在行下方 —— 最后一行打开时菜单落到
+   *   滚动容器（`.ext-scroll` 的 overflow-y:auto）之外，看不到也点不到。
+   */
   const [openMenu, setOpenMenu] = useState<{
     id: string
-    atMore?: boolean
-    x: number
-    y: number
+    rect: DOMRect
+    viaMore: boolean
   } | null>(null)
   const menuRef = useRef<HTMLDivElement | null>(null)
   // 详情弹窗当前展示的扩展 id（⋯ 菜单里的「权限 N 项」打开）
@@ -152,34 +161,20 @@ export function ExtensionsManage({
     else onCheckUpdate(id)
   }
 
-  // ⋯ 菜单开着时：点菜单/按钮以外或按 Esc 收起
-  useEffect(() => {
-    if (!openMenu) return
-    const close = (ev: MouseEvent) => {
-      const t = ev.target as HTMLElement
-      if (!t.closest('.ext-menu') && !t.closest('.ext-more')) setOpenMenu(null)
-    }
-    const esc = (ev: KeyboardEvent) => {
-      if (ev.key === 'Escape') setOpenMenu(null)
-    }
-    document.addEventListener('mousedown', close)
-    document.addEventListener('keydown', esc)
-    return () => {
-      document.removeEventListener('mousedown', close)
-      document.removeEventListener('keydown', esc)
-    }
-  }, [openMenu])
-
-  // 右键菜单（fixed 在鼠标坐标）防出屏：渲染后实测自身尺寸，越界一次 clamp
-  useLayoutEffect(() => {
-    if (!openMenu || openMenu.atMore) return
-    const el = menuRef.current
-    if (!el) return
-    const r = el.getBoundingClientRect()
-    const nx = Math.max(8, Math.min(openMenu.x, window.innerWidth - r.width - 8))
-    const ny = Math.max(8, Math.min(openMenu.y, window.innerHeight - r.height - 8))
-    if (nx !== openMenu.x || ny !== openMenu.y) setOpenMenu({ ...openMenu, x: nx, y: ny })
-  }, [openMenu])
+  /*
+   * 菜单开合与定位统一走 rmenu.ts：外点 / Esc / 滚动（捕获阶段）/ 窗口缩放 / 切内容面
+   * 收起，定位见 placeRmenu（下方放不下翻上方、左右夹紧视口）。
+   *
+   * 两个豁免选择器：
+   *  · closeSel = ⋯ 按钮：点了它是「再点一次关闭」由按钮自己 toggle，不该被 document
+   *    的 click 先关掉再开；
+   *  · ctxSel 必须含 .ext-row：右键换到另一行时组件会给菜单换锚点，同一次事件里
+   *    document 的 contextmenu 监听若把它当成「外点」就会先关后开、净效果是没开。
+   */
+  useRmenu(openMenu, setOpenMenu, menuRef, {
+    closeSel: '[data-ext-more]',
+    ctxSel: '[data-ext-more], .ext-row'
+  })
 
   return (
     <div className="flex flex-1 flex-col gap-3 mt-3 pb-2.5">
@@ -291,11 +286,12 @@ export function ExtensionsManage({
                   setDragIdx(null)
                   setOverIdx(null)
                 }}
-                // 右键=更多菜单（fixed 在鼠标处）；菜单内部右键交还浏览器默认菜单
+                // 右键=更多菜单（点锚 = 鼠标位置，越界由 placeRmenu 翻上/夹紧）；
+                // 菜单内部右键不重开（交给菜单容器自己 preventDefault）
                 onContextMenu={(ev) => {
                   ev.preventDefault()
                   if ((ev.target as HTMLElement).closest('.ext-menu')) return
-                  setOpenMenu({ id: e.id, x: ev.clientX, y: ev.clientY })
+                  setOpenMenu({ id: e.id, rect: ptRect(ev.clientX, ev.clientY), viaMore: false })
                 }}
               >
                 {/* 抓手行首常隐、hover 显形：整行可拖，抓手只是提示 */}
@@ -394,13 +390,19 @@ export function ExtensionsManage({
                 {/* ⋯ 菜单收偏好与低频动作：启停也收进来（文案即动作），危险的卸载殿后 */}
                 <Tooltip content="更多操作">
                   <button
-                    className={`ext-icobtn ext-more${openMenu?.id === e.id && openMenu.atMore ? ' on' : ''}`}
-                    aria-expanded={openMenu?.id === e.id && openMenu.atMore}
-                    onClick={() =>
+                    className={`ext-icobtn ext-more${openMenu?.id === e.id && openMenu.viaMore ? ' on' : ''}`}
+                    aria-expanded={openMenu?.id === e.id && openMenu.viaMore}
+                    /* 既是「再点一次收起」的豁免锚点（useRmenu 的 closeSel），也是 e2e 锚点 */
+                    data-ext-more={e.id}
+                    onClick={(ev) =>
                       setOpenMenu(
-                        openMenu?.id === e.id && openMenu.atMore
+                        openMenu?.id === e.id && openMenu.viaMore
                           ? null
-                          : { id: e.id, atMore: true, x: 0, y: 0 }
+                          : {
+                              id: e.id,
+                              rect: ev.currentTarget.getBoundingClientRect(),
+                              viaMore: true
+                            }
                       )
                     }
                   >
@@ -409,19 +411,17 @@ export function ExtensionsManage({
                 </Tooltip>
                 {openMenu?.id === e.id ? (
                   <div
-                    ref={openMenu.atMore ? undefined : menuRef}
+                    ref={menuRef}
                     className="ext-menu"
-                    style={
-                      openMenu.atMore
-                        ? undefined
-                        : // right: 'auto' 必须——类里的 right: 4px 与 fixed left 同设会把
-                          // 菜单宽度拉伸到近满屏，clamp 测量随之永不收敛（死循环）
-                          { position: 'fixed', left: openMenu.x, top: openMenu.y, right: 'auto' }
-                    }
+                    role="menu"
+                    tabIndex={-1}
+                    onKeyDown={menuKeys}
+                    data-ext-menu={e.id}
                   >
                     {/* 启停：文案即动作 —— 启用中的显示「禁用」，点击发 enabled=false
                         真正停用；禁用中的显示「启用」。store 乐观翻转，失败回滚并弹错 */}
                     <button
+                      role="menuitem"
                       onClick={() => {
                         setOpenMenu(null)
                         toggle(e.id)
@@ -430,7 +430,7 @@ export function ExtensionsManage({
                       <Icon name="i-switch" />
                       {enabled ? '禁用' : '启用'}
                     </button>
-                    <button onClick={() => togglePin(e.id)}>
+                    <button role="menuitem" onClick={() => togglePin(e.id)}>
                       <Icon name="i-pin" />
                       常驻运行
                       {e.pinned ? <Icon name="i-check" className="chk" /> : null}
@@ -438,6 +438,7 @@ export function ExtensionsManage({
                     <div className="sep"></div>
                     {/* 详情：完整权限清单 + 行内放不下的 meta（描述全文也不截断） */}
                     <button
+                      role="menuitem"
                       onClick={() => {
                         setOpenMenu(null)
                         setDetailId(e.id)
@@ -447,6 +448,7 @@ export function ExtensionsManage({
                       详情
                     </button>
                     <button
+                      role="menuitem"
                       onClick={() => {
                         setOpenMenu(null)
                         checkUpdate(e.id)
@@ -457,6 +459,7 @@ export function ExtensionsManage({
                     </button>
                     <button
                       className="danger"
+                      role="menuitem"
                       onClick={() => {
                         setOpenMenu(null)
                         uninstall(e)
