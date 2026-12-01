@@ -1084,9 +1084,9 @@ export function LibraryPane({ route, active = true }: { route: LibraryRoute; act
           </div>
         </div>
 
-        {/* 工具条分两行：上面「看哪一批、用什么看法」，下面「找歌与筛选动作」 */}
+        {/* 工具条分三行：来源 → 筛选动作与看法 → 搜索与分类标签 */}
         <div className="lib-bars flex flex-none flex-col gap-2">
-          {/* 第一行：来源与视图 —— 「看哪一批数据」与「用什么看法」是同一层决定，放一起 */}
+          {/* 第一行：只留「看哪一批数据」——来源分段与子标签 */}
           <div className="lib-bar items-center flex flex-none gap-2 min-h-6">
             {authed ? (
               <div className={`lib-src ${SEG}`}>
@@ -1121,86 +1121,10 @@ export function LibraryPane({ route, active = true }: { route: LibraryRoute; act
                 ))}
               </div>
             ) : null}
-            <div className="flex-1" />
-            {src === 'radio' ? null : (
-              <div className={LIB_VSW}>
-                <Tooltip content="列表视图">
-                  <button
-                    className={view === 'list' ? 'on' : ''}
-                    onClick={() => {
-                      if (isFolders) navigate({ name: 'library' })
-                      chooseView('list')
-                    }}
-                  >
-                    <Icon name="i-list-music" />
-                  </button>
-                </Tooltip>
-                <Tooltip content="缩略图视图">
-                  <button
-                    className={view === 'grid' ? 'on' : ''}
-                    onClick={() => {
-                      if (isFolders) navigate({ name: 'library' })
-                      chooseView('grid')
-                    }}
-                  >
-                    <Icon name="i-grid" />
-                  </button>
-                </Tooltip>
-                {/* 文件夹只在服务器曲库有意义（本地 / 电台没有目录树） */}
-                {src === 'server' ? (
-                  <Tooltip content="文件夹视图">
-                    <button
-                      className={view === 'fold' ? 'on' : ''}
-                      onClick={() => {
-                        setEntry('')
-                        // 已经在文件夹里就不重复压历史（同一路由 navigate 会 no-op）
-                        navigate({ name: 'folders', path: routePath })
-                      }}
-                    >
-                      <Icon name="i-folder" />
-                    </button>
-                  </Tooltip>
-                ) : null}
-              </div>
-            )}
           </div>
 
-          {/* 第二行：搜索与筛选动作 —— 找歌、换排序、按分面筛、要不要看隐藏歌 */}
+          {/* 第二行：筛选动作与看法 —— 排序 / 分面 / 隐藏歌，加三颗视图钮，整组贴右 */}
           <div className="lib-bar items-center flex flex-none gap-2 min-h-6">
-            {/* 页内搜索：只筛本页三种来源，与标题栏搜索（独立结果页）互不影响 */}
-            <label className="field-search min-w-[88px] flex-1 max-w-[200px]">
-              <Icon name="i-search" />
-              <input
-                value={kwInput}
-                aria-label="搜索曲库"
-                placeholder="搜索歌名 / 歌手"
-                onChange={(e) => setKwInput(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter') {
-                    e.preventDefault()
-                    // 不等防抖：回车就是要现在看结果
-                    setKeyword(kwInput.trim())
-                  } else if (e.key === 'Escape') {
-                    // 只清本页关键词，别让 Esc 继续冒泡去收别的浮层
-                    e.stopPropagation()
-                    clearKeyword()
-                  }
-                }}
-              />
-              {kwInput ? (
-                <Tooltip content="清空搜索">
-                  <button
-                    type="button"
-                    aria-label="清空曲库搜索"
-                    className="grid h-4 place-items-center rounded-full text-ink-3 hover:bg-surface hover:text-ink"
-                    onClick={clearKeyword}
-                  >
-                    <Icon name="i-close" className="h-2.5 w-2.5" />
-                  </button>
-                </Tooltip>
-              ) : null}
-            </label>
-
             <div className="lib-tools items-center flex flex-none gap-0.5 ml-[auto]">
               {!localEmpty ? (
                 <div
@@ -1269,36 +1193,113 @@ export function LibraryPane({ route, active = true }: { route: LibraryRoute; act
                   </button>
                 </Tooltip>
               ) : null}
+              {src === 'radio' ? null : (
+                <div className={LIB_VSW}>
+                  <Tooltip content="列表视图">
+                    <button
+                      className={view === 'list' ? 'on' : ''}
+                      onClick={() => {
+                        if (isFolders) navigate({ name: 'library' })
+                        chooseView('list')
+                      }}
+                    >
+                      <Icon name="i-list-music" />
+                    </button>
+                  </Tooltip>
+                  <Tooltip content="缩略图视图">
+                    <button
+                      className={view === 'grid' ? 'on' : ''}
+                      onClick={() => {
+                        if (isFolders) navigate({ name: 'library' })
+                        chooseView('grid')
+                      }}
+                    >
+                      <Icon name="i-grid" />
+                    </button>
+                  </Tooltip>
+                  {/* 文件夹只在服务器曲库有意义（本地 / 电台没有目录树） */}
+                  {src === 'server' ? (
+                    <Tooltip content="文件夹视图">
+                      <button
+                        className={view === 'fold' ? 'on' : ''}
+                        onClick={() => {
+                          setEntry('')
+                          // 已经在文件夹里就不重复压历史（同一路由 navigate 会 no-op）
+                          navigate({ name: 'folders', path: routePath })
+                        }}
+                      >
+                        <Icon name="i-folder" />
+                      </button>
+                    </Tooltip>
+                  ) : null}
+                </div>
+              )}
             </div>
           </div>
-        </div>
 
-        {dimBrowse && src === 'server' && view !== 'fold' ? (
-          <div className="dims dims-has-on">
-            {DIMS.map((d) => (
-              <button
-                key={d.id}
-                data-dim={d.id}
-                className={`${CHIP}${dim === d.id ? ' on' : ''}`}
-                onClick={() => {
-                  if (dim === d.id) {
-                    setDimBrowse(false)
-                    setDim('')
-                    setDimLast(d.id)
-                  } else {
-                    setDim(d.id)
-                    setDimBrowse(true)
-                    setDimLast(d.id)
+          {/* 第三行：搜索与分类标签 —— 关键词在左，分面标签在右，挤不下时标签带自己横向滚 */}
+          <div className="lib-bar items-center flex flex-none gap-2 min-h-6">
+            {/* 页内搜索：只筛本页三种来源，与标题栏搜索（独立结果页）互不影响 */}
+            <label className="field-search min-w-[88px] flex-1 max-w-[200px]">
+              <Icon name="i-search" />
+              <input
+                value={kwInput}
+                aria-label="搜索曲库"
+                placeholder="搜索歌名 / 歌手"
+                onChange={(e) => setKwInput(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') {
+                    e.preventDefault()
+                    // 不等防抖：回车就是要现在看结果
+                    setKeyword(kwInput.trim())
+                  } else if (e.key === 'Escape') {
+                    // 只清本页关键词，别让 Esc 继续冒泡去收别的浮层
+                    e.stopPropagation()
+                    clearKeyword()
                   }
-                  setEntry('')
                 }}
-              >
-                {d.label}
-                <em>{dimTotals[d.id] ?? dimCount(songs, d.id)}</em>
-              </button>
-            ))}
+              />
+              {kwInput ? (
+                <Tooltip content="清空搜索">
+                  <button
+                    type="button"
+                    aria-label="清空曲库搜索"
+                    className="grid h-4 place-items-center rounded-full text-ink-3 hover:bg-surface hover:text-ink"
+                    onClick={clearKeyword}
+                  >
+                    <Icon name="i-close" className="h-2.5 w-2.5" />
+                  </button>
+                </Tooltip>
+              ) : null}
+            </label>
+            {dimBrowse && src === 'server' && view !== 'fold' ? (
+              <div className="dims dims-has-on ml-auto shrink min-w-0">
+                {DIMS.map((d) => (
+                  <button
+                    key={d.id}
+                    data-dim={d.id}
+                    className={`${CHIP}${dim === d.id ? ' on' : ''}`}
+                    onClick={() => {
+                      if (dim === d.id) {
+                        setDimBrowse(false)
+                        setDim('')
+                        setDimLast(d.id)
+                      } else {
+                        setDim(d.id)
+                        setDimBrowse(true)
+                        setDimLast(d.id)
+                      }
+                      setEntry('')
+                    }}
+                  >
+                    {d.label}
+                    <em>{dimTotals[d.id] ?? dimCount(songs, d.id)}</em>
+                  </button>
+                ))}
+              </div>
+            ) : null}
           </div>
-        ) : null}
+        </div>
 
         <div className="lib-body flex grow shrink-0 flex-col">
           {isFolders ? (
