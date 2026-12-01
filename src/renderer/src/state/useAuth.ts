@@ -411,3 +411,17 @@ export function requireClient(): ApiClient {
   if (!client || !client.getAccessToken()) throw new ApiError('尚未登录', 401, '', null)
   return client
 }
+
+/**
+ * 没登录时返回 null：服务端动作的统一守卫，调用方负责把「要用先登录」说出口。
+ *
+ * ★ 判据与 requireClient 完全一致（client 存在**且**已装 token）—— 「有 client」不等于
+ *   「已登录」：bootstrap 先建 client、后装 token，中间那段窗口发出去的请求必 401。
+ */
+export function tryClient(): ApiClient | null {
+  try {
+    return requireClient()
+  } catch {
+    return null
+  }
+}

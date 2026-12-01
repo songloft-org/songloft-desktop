@@ -30,18 +30,20 @@ import {
   setTagSyncToFile,
   setVolumeNormalize
 } from '@/api/endpoints'
-import type { AutoScanSetting, PlaylistMode } from '@shared/types'
+import type { AutoScanSetting } from '@shared/types'
 import { UI_BOOLEAN_KEYS, UI_SETTING_RANGES, type AppSettings, type UiRangeKey } from '@shared/ipc'
+import {
+  LOG_LEVELS,
+  PLAYLIST_MODE_VALUES,
+  QUALITY_VALUES,
+  SCAN_SECONDS,
+  UPDATE_MODE_VALUES
+} from '@shared/ui-settings'
 import { DEFAULT_SETTINGS, type Settings } from '@/lib/settings'
-import { requireClient } from './useAuth'
+import { requireClient, tryClient } from './useAuth'
 import { useSettings } from './useSettings'
 
-const QUALITIES = ['original', '320', '192', '128'] as const
-const UPDATE_MODES = ['check', 'off', 'download'] as const
-const CACHE_BYTES = [0, 1024 ** 3, 5 * 1024 ** 3, 10 * 1024 ** 3] as const
-const SCAN_SECONDS = [0, 600, 1800, 3600, 10_800, 21_600, 43_200, 86_400] as const
-const PLAYLIST_MODES: PlaylistMode[] = ['directory', 'top_level', 'bubble_up']
-const LOG_LEVELS = ['warn', 'error', 'info', 'debug'] as const
+const errText = (error: unknown): string => (error instanceof Error ? error.message : String(error))
 
 /** 服务端项：这些键改动时要同步调后端；其余只落本地 config.json */
 const SERVER_KEYS = [
@@ -140,11 +142,12 @@ function toAppPatch(settings: Settings): Partial<AppSettings> {
     inkDark: settings.inkDark,
     // 音量与播放模式**不再双写**：真源是 AppSettings 顶层（播放核心随时 patch 落盘），
     // 设置页已无对应入口，uiSettings 里的镜像字段也已删除
-    quality: QUALITIES[settings.quality],
+    quality: QUALITY_VALUES[settings.quality],
     volumeNormalize: settings.normalize,
     allowInsecureTls: settings.skipTlsVerify,
-    localCacheMaxSize: CACHE_BYTES[settings.clientCacheMax],
-    updateMode: UPDATE_MODES[settings.updateMode],
+    // 缓存上限在 uiSettings 里就是字节（权威），顶层是它的镜像，直接传
+    localCacheMaxSize: settings.clientCacheLimit,
+    updateMode: UPDATE_MODE_VALUES[settings.updateMode],
     closeToTray: settings.trayIcon,
     // 迷你置顶同名直传：主进程的窗口形态切换（window-form.ts）只读顶层那一份
     miniAlwaysOnTop: settings.miniAlwaysOnTop
@@ -161,7 +164,7 @@ async function pushServer(client: ApiClient, patch: Partial<Settings>): Promise<
   if (patch.autoPlaylist !== undefined) {
     jobs.push(setScanAutoCreatePlaylists(client, patch.autoPlaylist !== 0))
     if (patch.autoPlaylist !== 0) {
-      jobs.push(setScanPlaylistMode(client, PLAYLIST_MODES[patch.autoPlaylist - 1]))
+      jobs.push(setScanPlaylistMode(client, PLAYLIST_MODE_VALUES[patch.autoPlaylist - 1]))
     }
   }
   if (patch.titleSource !== undefined) {
@@ -216,7 +219,7 @@ async function pullServer(base: Settings): Promise<Settings> {
   return {
     ...base,
     normalize: normalize.enabled,
-    autoPlaylist: autoCreate ? Math.max(1, PLAYLIST_MODES.indexOf(mode as PlaylistMode) + 1) : 0,
+    autoPlaylist: autoCreate ? Math.max(1, PLAYLIST_MODE_VALUES.indexOf(mode) + 1) : 0,
     titleSource: titleSource === 'filename' ? 1 : 0,
     scanInterval: intervalIdx,
     fingerprint,
@@ -224,6 +227,17 @@ async function pullServer(base: Settings): Promise<Settings> {
     hlsProxy: hls,
     logLevel: Math.max(0, LOG_LEVELS.indexOf(level))
   }
+}
+
+/**
+ * 「恢复默认」的两半结果：本机永远成功（失败会抛错），这一份说的是**服务端那一半**。
+ *
+ * `skipped` 不是失败 —— 免登录的本地模式下根本没有服务端设置可复位。
+ */
+export interface SettingsResetResult {
+  server: 'ok' | 'skipped' | 'failed'
+  /** server === 'failed' 的原因，直接进提示条 */
+  error?: string
 }
 
 interface SettingsPaneState {
@@ -237,7 +251,13 @@ interface SettingsPaneState {
    */
   syncServer: () => Promise<void>
   update: (patch: Partial<Settings>) => Promise<void>
-  reset: () => Promise<void>
+  /**
+   * 恢复默认：本机选项 + 服务端那 8 项。
+   *
+   * 本机复位失败会抛错（调用方回滚提示）；服务端同步失败**不**抛 —— 本机确实已经复位了，
+   * 调用方按 `server` 字段给出「本地已恢复，服务端未同步」的分级提示。
+   */
+  reset: () => Promise<SettingsResetResult>
   /** 别的窗口改了配置（主进程 settings:changed 推来） */
   apply: (app: AppSettings) => void
 }
@@ -311,6 +331,23 @@ export const useSettingsPane = create<SettingsPaneState>((set, get) => ({
       } catch (error) {
         if (seq === generation) set({ settings: before })
         throw error
+      }
+      /*
+       * ── 服务端那一半 ────────────────────────────────────────────────────
+       * 这 8 项（归一化 / 自动歌单 / 标题来源 / 扫描间隔 / 指纹 / 写标签 / HLS 代理 /
+       * 日志级别）的权威在后端：只改本地的话，下一次启动的 syncServer 会把服务端旧值
+       * 拉回来盖掉界面，等于「恢复默认」静默回滚。
+       * ★ 推送放在本机复位成功**之后**，失败也不回滚本机 —— 本机确实已经回到默认值，
+       *   把结果交给页面去分级提示，比谎报整次失败有用。
+       * ★ 未登录（本地模式）跳过：没有服务端设置可复位，报错反而吓人。
+       */
+      const client = tryClient()
+      if (!client) return { server: 'skipped' }
+      try {
+        await pushServer(client, DEFAULT_SETTINGS)
+        return { server: 'ok' }
+      } catch (error) {
+        return { server: 'failed', error: errText(error) }
       }
     }),
 

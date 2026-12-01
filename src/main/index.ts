@@ -729,6 +729,13 @@ function registerIpcHandlers(): void {
     broadcastSettings(next, event.sender)
     return next
   })
+  /*
+   * 恢复默认（本机那一半）：
+   *   · 选项回出厂值，会话 / 记录类数据由 store.resetSettings 保留（见 shared/ui-settings.ts）；
+   *   · 服务端那 8 项由**渲染层**在复位成功后推送 —— token 只在渲染层的会话里，主进程碰不到；
+   *   · 本机缓存上限属「下次启动生效」（Chromium 只在解析启动参数时读一次），
+   *     所以这里不调 applyLocalCacheLimit，设置页也会提示重启。
+   */
   handle(IPC.settingsReset, (event) => {
     const next = store.resetSettings()
     applyTlsPolicy(next.allowInsecureTls)

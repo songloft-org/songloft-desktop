@@ -623,7 +623,15 @@ export interface ClientUiSettings {
   writeTags: boolean
   useTagTitle: boolean
   exTab: number
-  clientCacheMax: number
+  /**
+   * 客户端磁盘缓存上限（**字节**，0 = 不限制）。
+   *
+   * ★ 以前是 0–3 的档位（`clientCacheMax`）：自定义大小表达不了，且与顶层的
+   *   `localCacheMaxSize` 各存一份、默认值一度不一致（界面 5 GB / 实际 1 GB）。
+   *   现在这里是权威，顶层那一份由 `alignDerivedTopLevel` 单向对齐。
+   * ★ 旧配置的档位键在 `shared/ui-settings.ts` 的 `normalizeUiSettings` 里一次性迁移。
+   */
+  clientCacheLimit: number
   hlsProxy: boolean
   skipTlsVerify: boolean
   updateMode: number
@@ -640,7 +648,6 @@ export const UI_SETTING_RANGES = {
   titleSource: [0, 1],
   scanInterval: [0, 7],
   exTab: [0, 2],
-  clientCacheMax: [0, 3],
   updateMode: [0, 2],
   logLevel: [0, 3]
 } as const satisfies Record<string, readonly [number, number]>
@@ -696,7 +703,8 @@ export const DEFAULT_UI_SETTINGS: ClientUiSettings = {
   writeTags: false,
   useTagTitle: true,
   exTab: 0,
-  clientCacheMax: 2,
+  // 出厂 5 GB：与设置页下拉的默认档一致（以前这里是档位 2，顶层那份却写 1 GB，新装即错）
+  clientCacheLimit: 5 * 1024 ** 3,
   hlsProxy: false,
   skipTlsVerify: false,
   updateMode: 0,
@@ -1026,8 +1034,9 @@ export const DEFAULT_SETTINGS: AppSettings = {
   volumeNormalize: false,
   quality: 'original',
   allowInsecureTls: false,
-  // 与上游客户端的默认档一致：本机缓存默认给 1 GB，再多就该自己清或调小了
-  localCacheMaxSize: 1024 ** 3,
+  // 本机缓存上限：**镜像** uiSettings.clientCacheLimit（权威在那边，store 每次合并后对齐，
+  // 见 shared/ui-settings.ts 的 alignDerivedTopLevel）。默认 5 GB，与设置页下拉默认档一致。
+  localCacheMaxSize: DEFAULT_UI_SETTINGS.clientCacheLimit,
   // 默认「仅检查更新」：查一次很便宜，而「不知道自己落后了」的代价更大；嫌烦的人可以关掉
   updateMode: 'check',
   sidebarCollapsed: false,

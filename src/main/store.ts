@@ -17,19 +17,14 @@ import { dirname, join } from 'node:path'
 
 import {
   DEFAULT_SETTINGS,
-  DEFAULT_UI_SETTINGS,
   type AppSettings,
-  type ClientUiSettings,
   isRestorablePane,
   normalizePaneViewModes,
   SESSION_QUEUE_LIMIT,
   type ServerCredentialSummary,
-  type ServerEntry,
-  type SkinId,
-  UI_SETTING_RANGES,
-  UI_BOOLEAN_KEYS,
-  type UiRangeKey
+  type ServerEntry
 } from '@shared/ipc'
+import { alignTopLevel, normalizeUiSettings, resetAppSettings } from '@shared/ui-settings'
 import { EMPTY_RENDER_CACHE_STATE, type RenderCacheState } from '@shared/render-cache'
 import { PLAY_MODES } from '@shared/types'
 import type { PendingClientUpdate } from '@shared/update'
@@ -104,7 +99,9 @@ export function walletKeyFor(url: string): string {
 function emptyConfig(): ConfigFile {
   return {
     schema: 1,
-    settings: { ...DEFAULT_SETTINGS },
+    // 走 resetAppSettings 而不是 `{ ...DEFAULT_SETTINGS }`：后者会让 uiSettings 直接
+    // 引用模块常量，且拿到的是没归一的形状（缺项 / 旧键都在）
+    settings: resetAppSettings(DEFAULT_SETTINGS),
     servers: [],
     credentials: {},
     window: { ...DEFAULT_WINDOW },
@@ -161,110 +158,11 @@ function stringMap(value: unknown): Record<string, string> {
   return result
 }
 
-function normalizeUiSettings(raw: Partial<ClientUiSettings> | undefined): ClientUiSettings {
-  const out: ClientUiSettings = {
-    ...DEFAULT_UI_SETTINGS,
-    // 两个引用类型重新拷贝，避免和 DEFAULT_UI_SETTINGS 共享数组（reset 后改一处会串到默认值）
-    excludedDirs: DEFAULT_UI_SETTINGS.excludedDirs.map((list) => [...list])
-  }
-  if (!raw || typeof raw !== 'object') return out
-
-  const num = (key: UiRangeKey): void => {
-    const value = raw[key]
-    const [min, max] = UI_SETTING_RANGES[key]
-    if (typeof value === 'number' && Number.isFinite(value)) {
-      out[key] = Math.min(max, Math.max(min, Math.round(value)))
-    }
-  }
-  Object.keys(UI_SETTING_RANGES).forEach((key) => num(key as UiRangeKey))
-
-  for (const key of UI_BOOLEAN_KEYS) {
-    if (typeof raw[key] === 'boolean') out[key] = raw[key]
-  }
-
-  const SKINS: readonly SkinId[] = ['default', 'forest', 'sun', 'sakura', 'ocean', 'graphite']
-  if (SKINS.includes(raw.theme as SkinId)) out.theme = raw.theme as SkinId
-  if (raw.themeMode === 'light' || raw.themeMode === 'dark' || raw.themeMode === 'auto') {
-    out.themeMode = raw.themeMode
-  }
-  // 主题色只认 #rrggbb（color input 的产物）；别的写法一律回落「跟随皮肤」
-  if (typeof raw.accent === 'string' && /^#[0-9a-fA-F]{6}$/.test(raw.accent)) {
-    out.accent = raw.accent
-  }
-  // 最近自定义主题色（持久化记忆值，见 ClientUiSettings.lastAccent）：同一条 hex 规则
-  if (typeof raw.lastAccent === 'string' && /^#[0-9a-fA-F]{6}$/.test(raw.lastAccent)) {
-    out.lastAccent = raw.lastAccent
-  }
-  // 底色 / 文字色的记忆值，同一条 hex 规则（明暗各一份）
-  for (const key of [
-    'lastSurfaceLight',
-    'lastSurfaceDark',
-    'lastInkLight',
-    'lastInkDark'
-  ] as const) {
-    const value = raw[key]
-    if (typeof value === 'string' && /^#[0-9a-fA-F]{6}$/.test(value)) out[key] = value
-  }
-  // 迁移兜底：lastAccent 字段晚于 accent 存在 —— 旧配置里自定义过主题色（accent 非空）
-  // 但记忆值还没来得及写。首次读盘时补记，否则之后切到「跟随主题」清掉 accent，
-  // 那份历史自定义色就永久丢了（取色块从此再也显不出来）。
-  if (out.lastAccent === '' && out.accent !== '') out.lastAccent = out.accent
-  // 同款兜底 ×4：种子有值（自定义过底色 / 文字色）而记忆值缺失 → 首次读盘补记
-  if (out.lastSurfaceLight === '' && out.surfaceLight !== '')
-    out.lastSurfaceLight = out.surfaceLight
-  if (out.lastSurfaceDark === '' && out.surfaceDark !== '') out.lastSurfaceDark = out.surfaceDark
-  if (out.lastInkLight === '' && out.inkLight !== '') out.lastInkLight = out.inkLight
-  if (out.lastInkDark === '' && out.inkDark !== '') out.lastInkDark = out.inkDark
-  // 自定义底色 / 文字色种子，同一条规则（明亮 / 暗黑各一份）
-  for (const key of ['surfaceLight', 'surfaceDark', 'inkLight', 'inkDark'] as const) {
-    const value = raw[key]
-    if (typeof value === 'string' && /^#[0-9a-fA-F]{6}$/.test(value)) out[key] = value
-  }
-  // 界面缩放：连续倍率，越界 clamp（旧配置的 density 档位串不认，自然回落默认 1）
-  if (typeof raw.uiScale === 'number' && Number.isFinite(raw.uiScale)) {
-    out.uiScale = Math.min(1.5, Math.max(0.75, raw.uiScale))
-  }
-  if (Array.isArray(raw.excludedDirs) && raw.excludedDirs.length === 3) {
-    const lists = raw.excludedDirs
-    if (
-      lists.every((list) => Array.isArray(list) && list.every((item) => typeof item === 'string'))
-    ) {
-      out.excludedDirs = lists.map((list) => [...list])
-    }
-  }
-  // cachePath/cacheMax/cacheFormat 已从 uiSettings 移除：服务端缓存配置的权威来源
-  // 是后端 /cache-manage/config（旧配置文件里的这几个键读盘时直接丢弃）
-  return out
-}
-
-/**
- * 外观几项**以 `uiSettings` 为权威**，`AppSettings` 顶层只是消费镜像。
- *
- * ★ 为什么要有这么一步、而且要「每次合并完都做」：顶层那一份是给播放核心与
- *   `useSettings.applyToDocument`（`<html>` 上 data-theme / data-mode 的唯一写入者）读的，
- *   而它自己不会跟着 uiSettings 动 —— 只 patch `uiSettings` 的调用（例如从服务端拉回偏好、
- *   见渲染层 useSettingsPane 的 load）不会顺带写顶层，于是皮肤 / 明暗会停在旧值上，
- *   表现为「服务端换了皮肤，本地界面不变，重启才跟上」。
- * ★ 老配置里顶层 accent 还可能残留旧 UI「自定义主题色」的值：权威在 uiSettings（归一后
- *   默认空 = 跟随皮肤），这里对齐顺带把它清掉 —— 否则它会作为幽灵值在启动瞬间 inline
- *   钉死 accent 三色，切皮肤时图标 / tag / 播放条全不跟随。
- * ★ 顶层的旧键留在文件里无害 —— patch 是合并不删键，且已没有按旧语义读它的路径。
+/*
+ * 归一与顶层镜像对齐都在 `@shared/ui-settings`：同一套「档位 ↔ 实值」规则主进程读盘、
+ * 渲染层提交、单测三处共用，避免两边各写一份慢慢漂移（缓存上限默认值就是这么漂的）。
+ * 这里保留调用点，不再保留实现。
  */
-function alignAppearance(settings: AppSettings): void {
-  // 皮肤与明暗：与渲染层 useSettingsPane.toAppPatch 的那两行是同一条映射
-  settings.skin = settings.uiSettings.theme
-  settings.theme =
-    settings.uiSettings.themeMode === 'auto' ? 'system' : settings.uiSettings.themeMode
-  // 主题色 / 跟随封面 / 界面缩放
-  settings.accent = settings.uiSettings.accent
-  settings.accentFromCover = settings.uiSettings.accentFromCover
-  settings.uiScale = settings.uiSettings.uiScale
-  // 自定义底色 / 文字色种子
-  settings.surfaceLight = settings.uiSettings.surfaceLight
-  settings.surfaceDark = settings.uiSettings.surfaceDark
-  settings.inkLight = settings.uiSettings.inkLight
-  settings.inkDark = settings.uiSettings.inkDark
-}
 
 export class ConfigStore {
   private readonly file: string
@@ -345,7 +243,13 @@ export class ConfigStore {
        * 逐键剔（如手改配置把 liked 写成 'fold'）—— 消费端只面对合法值（见 shared/ipc.ts）。
        */
       settings.viewModes = normalizePaneViewModes(persisted.viewModes)
-      alignAppearance(settings)
+      /*
+       * uiSettings 逐项归一（与 patch 那条路同一口径）：旧配置里的 `clientCacheMax`
+       * （0–3 档）在这里一次性迁成 `clientCacheLimit`（字节），坏值 / 缺项回落默认。
+       * ★ 必须放在 alignTopLevel 之前 —— 顶层镜像从这份归一的产物里取值。
+       */
+      settings.uiSettings = normalizeUiSettings(settings.uiSettings)
+      alignTopLevel(settings)
       return {
         schema: 1,
         settings,
@@ -416,15 +320,29 @@ export class ConfigStore {
             }
           : {})
       }
-      // 只 patch uiSettings 的调用也要把顶层镜像带过来（见 alignAppearance 的说明）
-      if (patch.uiSettings) alignAppearance(data.settings)
+      /*
+       * 顶层镜像**每次都对齐**（不再只在 patch 带 uiSettings 时做）：
+       * 外观与「档位 ↔ 实值」那 7 项都以 uiSettings 为权威，任何一次合并之后
+       * 对账都是幂等的；漏一次就会出现「界面改了、真实模块没跟上」的幽灵值。
+       */
+      alignTopLevel(data.settings)
     })
     return this.getSettings()
   }
 
+  /**
+   * 恢复默认：**选项**回出厂值，会话 / 记录类数据原样保留（见 shared/ui-settings.ts
+   * 的 RESET_PRESERVE_KEYS）。
+   *
+   * ★ 不能写成 `data.settings = { ...DEFAULT_SETTINGS }`：那是整份替换，连播放队列、
+   *   最近播放、`githubInstalls`、上次服务器一起清 —— 它们不是设置页的选项，清掉有真实
+   *   副作用（商店把自家插件判成入口冲突、最近播放整页空掉）。
+   * ★ 服务端那 8 项（归一化 / 自动歌单 / 标题来源 / 扫描间隔 / 指纹 / 写标签 / HLS 代理 /
+   *   日志级别）由渲染层在复位成功后推送 —— 主进程不持有 token，这里碰不到。
+   */
   resetSettings(): AppSettings {
     this.mutate((data) => {
-      data.settings = { ...DEFAULT_SETTINGS }
+      data.settings = resetAppSettings(data.settings)
     })
     return this.getSettings()
   }
