@@ -3232,13 +3232,54 @@
     color: var(--color-ink-3);
     font-size: var(--text-micro);
   }
+  /* 专辑横带：无滚动条 —— 由「鼠标拖拽 + 分页点」取代（隐藏口径同 .dims）。
+     仍保留 overflow-x:auto（拖拽与分页点都需要真实可滚容器）；
+     上下 1px / 6px 的 padding 是卡片 hover 抬升与阴影的余量，别删。 */
   .entity-band {
     display: flex;
     gap: 12px;
     overflow-x: auto;
     overflow-y: hidden;
     padding: 1px 1px 6px;
-    scrollbar-width: thin;
+    -ms-overflow-style: none;
+    scrollbar-width: none;
+    user-select: none;
+  }
+  .entity-band::-webkit-scrollbar {
+    display: none;
+  }
+  /* 只有真的能滚（pages > 1）才给抓手，避免「看着能拖其实没东西」 */
+  .entity-band.is-scrollable {
+    cursor: grab;
+  }
+  .entity-band.dragging {
+    cursor: grabbing;
+  }
+  /* 分页点：一屏一颗，当前颗拉长染主题色 */
+  .entity-band-dots {
+    display: flex;
+    gap: 6px;
+    justify-content: center;
+    padding-top: 7px;
+  }
+  .entity-dot {
+    background: var(--color-line);
+    border: 0;
+    border-radius: 9999px;
+    cursor: pointer;
+    height: 6px;
+    padding: 0;
+    transition:
+      background-color 0.15s,
+      width 0.15s;
+    width: 6px;
+  }
+  .entity-dot:hover {
+    background: var(--color-ink-3);
+  }
+  .entity-dot.on {
+    background: var(--color-accent);
+    width: 16px;
   }
   .entity-album {
     background: transparent;

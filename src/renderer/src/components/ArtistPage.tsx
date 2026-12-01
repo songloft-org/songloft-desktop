@@ -22,7 +22,8 @@ import { usePlaylists } from '@/state/usePlaylists'
 import { toast as pushToast } from '@/state/useToasts'
 import { useUi, type NativeRoute } from '@/state/useUi'
 
-import { AlbumCard, EntityBack, EntityCover, EntityEmpty } from './EntityPageParts'
+import { EntityAlbumBand } from './EntityAlbumBand'
+import { EntityBack, EntityCover, EntityEmpty } from './EntityPageParts'
 import { EntityToolbar } from './EntityToolbar'
 import { LibraryList } from './LibraryCore'
 import { ptRect } from './rmenu'
@@ -235,22 +236,19 @@ export function ArtistPage({ route, active = true }: { route: ArtistRoute; activ
             <b>专辑</b>
             <span>{albums.length} 张</span>
           </div>
-          <div className="entity-band">
-            {albums.map((group) => (
-              <AlbumCard
-                key={group.name || group.label}
-                group={group}
-                onOpen={() =>
-                  navigate({
-                    name: 'album',
-                    album: group.name,
-                    artist: group.artist || artist,
-                    local
-                  })
-                }
-              />
-            ))}
-          </div>
+          <EntityAlbumBand
+            /* 换歌手重挂：滚动位置与分页点一起归零 */
+            key={artist + '|' + (local ? 'local' : 'server')}
+            albums={albums}
+            onOpen={(group) =>
+              navigate({
+                name: 'album',
+                album: group.name,
+                artist: group.artist || artist,
+                local
+              })
+            }
+          />
         </section>
       ) : null}
 
