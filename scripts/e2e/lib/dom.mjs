@@ -288,6 +288,8 @@ window.__t = (() => {
         ).length,
         /* 实体页工具条：当前排序档文案 + 缩略图卡片数（视图切换的判据） */
         entitySort: txt(first('.entity-sort')),
+        /* 歌曲 / 曲目那一行的「标题 + 总数」（限定在工具条内，别撞上「专辑」区块那条） */
+        entityListHead: txt(first('.entity-bar .entity-sec-head')),
         entityCards: vis(
           '.content[data-pane="artist"] .gs-card, .content[data-pane="album"] .gs-card'
         ).length,

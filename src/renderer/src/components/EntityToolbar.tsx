@@ -14,12 +14,18 @@ import { Tooltip } from './ui/Tooltip'
  * ★ 换歌手 / 换专辑的收起交给调用方：页面给本组件一个 `key`（实体身份键），重挂即复位。
  */
 export function EntityToolbar({
+  title,
+  count,
   sorts,
   sortIdx,
   onSort,
   view,
   onView
 }: {
+  /** 左侧标题：歌手页「歌曲」、专辑页「曲目」 */
+  title: string
+  /** 该实体全部曲目数（与页脚「共 N 首」同源，不是已加载页数） */
+  count: number
   /** [主文案, 副说明]；0 档固定是「音轨顺序」 */
   sorts: readonly (readonly [string, string])[]
   sortIdx: number
@@ -51,6 +57,11 @@ export function EntityToolbar({
 
   return (
     <div className="entity-bar">
+      {/* 与「专辑」区块同款的标题 + 计数，左侧；右侧仍是排序 / 视图 */}
+      <div className="entity-sec-head">
+        <b>{title}</b>
+        <span>{count} 首</span>
+      </div>
       <div className="entity-tools">
         <div ref={wrapRef} className={`entity-sort-wrap${open ? ' open' : ''}`}>
           <Tooltip content={'排序方式：' + cur[0] + '（' + cur[1] + '）'}>

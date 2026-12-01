@@ -214,12 +214,12 @@ export function AlbumPage({ route, active = true }: { route: AlbumRoute; active?
         </div>
         {/* 操作区在右上角：与封面顶端对齐，不跟标题挤在同一列 */}
         <div className="entity-acts">
+          <button className={BTN_SOFT} onClick={data.reload}>
+            刷新
+          </button>
           <button className={`btn-solid${data.songs.length ? '' : ' is-off'}`} onClick={playAll}>
             <Icon name="i-play" />
             播放全部
-          </button>
-          <button className={BTN_SOFT} onClick={data.reload}>
-            刷新
           </button>
         </div>
       </div>
@@ -229,6 +229,8 @@ export function AlbumPage({ route, active = true }: { route: AlbumRoute; active?
         <EntityToolbar
           /* 换专辑 / 换歌手时重挂：排序菜单自动收起 */
           key={`${album}|${route.artist ?? ''}|${local ? 'local' : 'server'}`}
+          title="曲目"
+          count={data.songs.length}
           sorts={ENTITY_SORTS}
           sortIdx={sortIdx}
           onSort={setSortIdx}

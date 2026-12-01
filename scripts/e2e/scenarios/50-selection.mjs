@@ -207,6 +207,7 @@ export default {
         entityTitle: hasText(),
         entitySubtitle: hasText(),
         entityAlbumCards: atLeast(1),
+        entityListHead: containsAll('歌曲', '首'),
         entityRows: atLeast(1)
       }
     },
@@ -241,6 +242,7 @@ export default {
       expect: {
         entityPane: exactly('album'),
         entityTitle: hasText(),
+        entityListHead: containsAll('曲目', '首'),
         entityRows: atLeast(1),
         entityAlbumCards: exactly(0)
       }
