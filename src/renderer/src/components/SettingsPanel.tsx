@@ -3843,9 +3843,9 @@ export function SettingsPane({
                     <br />
                     超出上限后 Chromium 按最近最少使用淘汰文件；重启应用后生效。
                   </p>
-                  <div className="flex items-center gap-2">
+                  <div className="cache-limit-row">
                     <input
-                      className="cache-path m-0 min-w-0 flex-1"
+                      className="cache-path"
                       type="number"
                       min={1}
                       step="any"
@@ -3866,6 +3866,7 @@ export function SettingsPane({
                     />
                     <Select
                       label="单位"
+                      inModal
                       value={cacheLimitUnit}
                       options={CACHE_LIMIT_UNIT_OPTS}
                       onChange={(unit) => {
@@ -3874,9 +3875,7 @@ export function SettingsPane({
                       }}
                     />
                   </div>
-                  {cacheLimitError ? (
-                    <p className="m-0 text-body leading-[1.5] text-danger">{cacheLimitError}</p>
-                  ) : null}
+                  {cacheLimitError ? <p className="cache-limit-err">{cacheLimitError}</p> : null}
                   <div className="sd-f">
                     <button className="btn-soft" onClick={() => setCacheLimitOpen(false)}>
                       取消

@@ -1231,6 +1231,13 @@
     position: fixed;
     z-index: 200;
   }
+  /* 模态（.set-mask，250）里的下拉：弹层同样 portal 到 body，默认 200 会被遮罩压暗、
+     还会抢不到指针事件（模态内第一次出现 Select 时踩到过）。抬到 260 —— 高于遮罩、
+     低于 toast（300）。由 Select 的 inModal 显式开启：默认不抬，页面上的残留浮层
+     仍然乖乖被模态盖住。 */
+  .sel-pop.in-modal {
+    z-index: 260;
+  }
   /* 检测重复「更多选项」菜单：与 sel-pop 同一浮层视觉，fixed 右对齐（transform 兜 translateX） */
   .dup-pop {
     background: var(--color-surface);
@@ -2372,8 +2379,10 @@
   /* ---- 全局确认层 ----
      弹窗经 portal 挂到 body：fixed inset:0 盖住整个窗口（面板是 overflow-hidden 的
      absolute 遮罩曾把弹窗裁在面板自己的盒子里，层级也受面板 stacking context 牵制）。
-     z-index 250：压过浮层菜单（sel-pop / dup-pop 的 200，模态开着时点不到它们是对的），
-     让位给 toast（300，提示永远浮在弹窗之上）。
+     层级阶梯 200（页面浮层 sel-pop / dup-pop）→ 250（本遮罩）→ 260（模态内的浮层，
+     见 .sel-pop.in-modal）→ 300（toast，提示永远浮在最上）。
+     模态开着时页面上的浮层点不到是对的；但模态**内部**自己的下拉必须能点，
+     那条由 Select 的 inModal 自己抬到 260，不靠这里降级。
      面板宽 460、弹窗 330（清单类经内联放宽到 470~620），居中放得下。 */
   .set-mask {
     align-items: center;
@@ -2474,6 +2483,36 @@
   }
   .cache-path::placeholder {
     color: var(--color-ink-3);
+  }
+  /* 「自定义缓存上限」弹窗里的一行：数值输入 + 单位下拉。
+     ★ .cache-path 是为「通栏输入 + 下方按钮」写的（10.5px / 6px 9px / 12px 下边距），
+       搬进 flex 行会走形：外层 align-items:center 居中的是**含外边距的盒子**，
+       那 12px 下边距让输入框整体上浮半格；而且 .cache-path 在 utilities 层里，
+       JSX 上的 m-0 压不掉它。这里改成与 .sel-btn 同档盒模型，并用 stretch
+       让两者天然等高（不写死像素），下边距在本行内归零。 */
+  .cache-limit-row {
+    align-items: stretch;
+    display: flex;
+    gap: 6px;
+  }
+  .cache-limit-row .cache-path {
+    flex: 1;
+    font-size: 11px;
+    margin-bottom: 0;
+    min-width: 0;
+    padding: 5px 9px;
+    width: auto;
+  }
+  /* 单位只有 MB / GB 两档，146px 定宽会让右半行空出一大片；收窄后数值框拿满余下宽度 */
+  .cache-limit-row .sel-btn {
+    width: 76px;
+  }
+  /* 校验失败的就地提示：紧跟在数值行下，行内已无下边距，与行之间留 8px */
+  .cache-limit-err {
+    color: var(--color-danger);
+    font-size: var(--text-body);
+    line-height: 1.5;
+    margin: 8px 0 0;
   }
 
   /* ---- 服务端设置的内容样式 ----

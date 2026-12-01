@@ -20,18 +20,23 @@ export type SelectOption<T = number> = {
  * 会裁掉 absolute 浮层，fixed + 触发器矩形定位不受任何祖先裁切。
  *
  * ★ 泛型：默认 number（设置档位），直接写服务的字符串档位用 SelectOption<string>。
+ * ★ 层级阶梯：页面浮层 200 → 模态遮罩（.set-mask）250 → **模态内的浮层 260** → toast 300。
+ *   放在 .set-mask 这类模态里时必须传 inModal，否则弹层会被遮罩压暗且抢不到指针事件。
  */
 export function Select<T extends number | string>({
   value,
   options,
   onChange,
-  label
+  label,
+  inModal = false
 }: {
   value: T
   options: readonly SelectOption<T>[]
   onChange: (v: T) => void
   /** 无障碍名称，传行标题 */
   label: string
+  /** 触发器在模态（.set-mask）里时置 true：弹层提到遮罩之上（z-index 260） */
+  inModal?: boolean
 }) {
   const [open, setOpen] = useState(false)
   // 键盘高亮：打开时落在当前选中项，方向键移动、Enter 确认；鼠标 hover 同步它
@@ -142,7 +147,7 @@ export function Select<T extends number | string>({
         createPortal(
           <div
             ref={popRef}
-            className="sel-pop"
+            className={`sel-pop${inModal ? ' in-modal' : ''}`}
             role="listbox"
             aria-label={label}
             style={
