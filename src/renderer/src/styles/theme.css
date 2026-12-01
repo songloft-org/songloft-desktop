@@ -2487,6 +2487,24 @@
     border-radius: 7px;
     flex: none;
   }
+  /* Tooltip 给 disabled 的子元素套的那层 span（见 components/ui/Tooltip.tsx 的 data-tip-wrap）：
+     它一出现，上面两条 `>` 规则就不再命中，表现为「点下去变灰的同时也缩小」——
+     主键丢掉 flex:1 塌回内容宽、次键丢掉 7px 圆角退成胶囊。
+     包裹层原样代持这两件事，禁用前后几何一致（2026-12-01 修）。
+     ★ 只命中「有包裹层」的情形，启用态的渲染不受任何影响。 */
+  .lib-btns > [data-tip-wrap] {
+    flex: 1;
+  }
+  .lib-btns > [data-tip-wrap]:has(> .btn-soft) {
+    flex: none;
+  }
+  /* 包裹层自己是 flex 容器（inline-flex）：里面的按钮还得再撑满一层，否则本体仍是内容宽 */
+  .lib-btns > [data-tip-wrap] > .lib-primary {
+    flex: 1;
+  }
+  .lib-btns > [data-tip-wrap] > .btn-soft {
+    border-radius: 7px;
+  }
   /* 检测重复 + 下拉箭头：拼接组不留缝，主键撑满、箭头固定 28px 紧贴右缘不脱节 */
   .lib-btns.split {
     gap: 0;

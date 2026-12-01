@@ -168,12 +168,16 @@ export function Tooltip({
       </div>
     ) : null
 
-  // disabled 的按钮不派发鼠标事件，注入挂不上 —— 退回包裹模式，并让 hit-test 落到包裹层
+  // disabled 的按钮不派发鼠标事件，注入挂不上 —— 退回包裹模式，并让 hit-test 落到包裹层。
+  // ★ `data-tip-wrap` 是这层包裹的稳定钩子：它只在 disabled 时出现，会让父级的 `>` 直系
+  // 选择器失效（直系子元素从 button 变成 span）。依赖直系布局的地方要用 `[data-tip-wrap]`
+  // 把这层让过去的布局认领回来，否则会出现「一禁用就缩水」（见 theme.css 的 .lib-btns）。
   if (p.disabled === true) {
     return (
       <>
         <span
           ref={ref}
+          data-tip-wrap=""
           className="inline-flex"
           onMouseEnter={show}
           onMouseLeave={hide}
