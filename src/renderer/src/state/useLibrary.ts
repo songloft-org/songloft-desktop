@@ -88,6 +88,13 @@ function stopWatch(): void {
 /** 问一次两个后台任务的状态；在跑就记下，都停下就收工 */
 async function tick(): Promise<void> {
   /*
+   * ★ 窗口不可见时不问：这两个接口是每 3s 一次的常驻请求（扫描进度 / 元数据刷新进度），
+   *   最小化、托盘隐藏、或用户切到别的应用时，任务不会因为我们看不见而停 —— 回到可见时
+   *   下一轮 tick 自然把状态补上。document.hidden 在 Electron 里跟随窗口可见性
+   *   （backgroundThrottling 默认开启）。
+   */
+  if (typeof document !== 'undefined' && document.hidden) return
+  /*
    * requireClient() 是**抛**而不是返回 null：没会话时明确收工（轮询下去也没意义）。
    * 它必须单独一个 try 求值 —— 写成 fs.then(...).catch(...) 的话，参数求值时就同步抛了。
    */

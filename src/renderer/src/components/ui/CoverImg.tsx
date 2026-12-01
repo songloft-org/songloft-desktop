@@ -41,6 +41,8 @@ export function CoverImg({ raw, width }: { raw: string | null | undefined; width
       src={src}
       alt=""
       loading="lazy"
+      /* 解码放到别的线程：一页几十张封面同时解码会顶住主线程（滚动时最明显） */
+      decoding="async"
       draggable={false}
       className="absolute inset-0 h-full w-full object-cover"
       onError={onError}
