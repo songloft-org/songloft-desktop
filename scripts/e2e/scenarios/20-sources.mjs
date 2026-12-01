@@ -107,6 +107,40 @@ export default {
       }
     },
     {
+      /*
+       * ⋯「更多操作」与行右键弹出同一份菜单。⋯ 左键点击曾是回归盲区：触发器不在
+       * closeSel 豁免里时，document 收起监听会把 React 刚开的菜单同帧关掉（表现为
+       * 「点了没反应」，rmenu.ts 注释里的坑）——这条步骤就是它的守门员。
+       * 曲库口径六项（含「删除电台」危险项）；收藏口径无删除，由 30-playlists 间接覆盖。
+       */
+      id: 'radio-more-menu',
+      title: '电台行 ⋯「更多操作」菜单（曲库口径六项）',
+      run: "window.__t.click('.rad [data-rad-more]')",
+      expect: {
+        menus: exactly(1),
+        menuItems: containsAll(
+          '播放',
+          '下一首播放',
+          '加入播放队列',
+          '复制流地址',
+          '收藏',
+          '删除电台'
+        )
+      }
+    },
+    {
+      id: 'radio-more-menu-close',
+      title: 'Esc 收起电台菜单',
+      run: "window.__t.key('Escape')",
+      expect: { menus: exactly(0) }
+    },
+    {
+      id: 'radio-ctx-menu',
+      title: '电台行右键弹出同一份菜单',
+      run: "window.__t.ctx('.rad', 0)",
+      expect: { menus: exactly(1), menuItems: containsAll('播放', '复制流地址') }
+    },
+    {
       id: 'local',
       title: '来源切「本地」（空收件箱的空态）',
       run: "window.__t.click('.lib-src button', '本地')",
