@@ -14,6 +14,9 @@ coverage/
 .e2e-baseline/
 .e2e-diff/
 
+# 性能基线的采集产物与基线数字（绑定当轮构建产物、机器与显示路径，跨机器没有可比性）
+.perf/
+
 # 发布说明：由 .github/scripts/generate-changelog.sh 生成，release 工作流再用
 # `gh release --notes-file` 把它写进 Release。本地手动跑脚本时也会落到仓库根，不该进版本库
 # （bumpp 又要求工作区干净，留着它会让 `pnpm run release` 直接拒绝执行）。

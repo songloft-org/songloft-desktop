@@ -121,6 +121,12 @@ echo "✓ mock 后端就绪 $(curl -s http://127.0.0.1:58091/api/v1/songs/stats)
 # ── 2. 应用 ────────────────────────────────────────────────────────────────
 cd "$ROOT" || exit 1
 
+# 可选：给性能基线留一个「Electron 即将启动」的毫秒时间戳。
+# 冷启动只能从这里量 —— 从进程起来到驱动器连上 CDP 之间的时间也在里面（见 scripts/perf）。
+if [ -n "${E2E_START_MS_FILE:-}" ]; then
+  date +%s%3N >"$E2E_START_MS_FILE"
+fi
+
 ELECTRON_ARGS=(
   . --no-sandbox --disable-gpu --disable-dev-shm-usage
   "--remote-debugging-port=$CDP_PORT"

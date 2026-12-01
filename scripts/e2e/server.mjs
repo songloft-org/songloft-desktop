@@ -163,6 +163,37 @@ for (let a = 0; a < ALBUMS.length; a += 1) {
   }
 }
 
+/*
+ * 曲库放大倍数 —— **只给性能基线用**（见 scripts/perf）。
+ *
+ * 默认 1：巡检的断言与截图基线都写死了「全部 43 首」，改默认值会连累整套 e2e。
+ * 性能脚本用 `MOCK_SONG_SCALE=25` 把曲库放大到 ~1000 行，专门量长列表的滚动与重渲染成本。
+ *
+ * 只复制已生成的行：id 续着往下发、标题带卷号、文件路径多一层 `volN/` 目录 ——
+ * 于是 id / file_path 都唯一，分面统计与文件夹 `song_count` 本来就是从 SONGS 现算的，
+ * 不需要跟着改。电台那两条**不**放大：电台页与长列表无关，且断言按 2 个台写。
+ */
+const SONG_SCALE = Math.max(1, Math.floor(Number(process.env.MOCK_SONG_SCALE) || 1))
+if (SONG_SCALE > 1) {
+  const base = SONGS.slice()
+  for (let copy = 1; copy < SONG_SCALE; copy += 1) {
+    const volume = ` · 卷${copy + 1}`
+    for (const song of base) {
+      const nextId = id
+      id += 1
+      SONGS.push({
+        ...song,
+        id: nextId,
+        title: `${song.title}${volume}`,
+        file_path: song.file_path
+          ? song.file_path.replace('/music/', `/music/vol${copy + 1}/`)
+          : null,
+        url: `http://localhost:${PORT}/media/${nextId}.flac`
+      })
+    }
+  }
+}
+
 // 电台（type=radio）：一条流地址就是一个台。供电台页签与封面一致性探针用
 // （cover_url 留 null：列表与播放侧都走缺省台标；title 是渐变键，三处必须同键）
 for (const rt of [
