@@ -54,7 +54,9 @@ export function HomePane({
   active = true,
   onRandom,
   onNavigate,
-  onOpenPlaylist
+  onOpenPlaylist,
+  onOpenArtist,
+  onOpenAlbum
 }: {
   active?: boolean
   onRandom: () => void
@@ -62,6 +64,10 @@ export function HomePane({
   onNavigate?: (pane: 'liked' | 'recent' | 'playlists' | 'library') => void
   /** 歌单卡点击 → 打开歌单详情（App 的 openPlaylist） */
   onOpenPlaylist?: (id: number) => void
+  /** 常听歌手圆圈 → 歌手页（App 的 navigate） */
+  onOpenArtist?: (artist: string) => void
+  /** 最近加入的专辑卡 → 专辑页（App 的 navigate；专辑名为空时退到歌名） */
+  onOpenAlbum?: (album: string, artist?: string) => void
 }) {
   const authStatus = useAuth((s) => s.status)
   const openCreate = usePlaylistCreate((s) => s.openCreate)
@@ -366,7 +372,7 @@ export function HomePane({
       key={f.value}
       className="arcell min-w-0 flex-none cursor-pointer text-center"
       title={`${f.value} · ${f.count} 首`}
-      onClick={() => onNavigate?.('library')}
+      onClick={() => onOpenArtist?.(f.value)}
     >
       <div
         className={`relative mx-auto grid h-[110px] w-[110px] place-items-center overflow-hidden rounded-full shadow-[0_2px_8px_rgba(40,35,80,.18)] ${
@@ -444,7 +450,7 @@ export function HomePane({
           key={s.id}
           className="group min-w-0 cursor-pointer"
           title={`${s.album || s.title} · ${s.artist || ''}`}
-          onClick={() => onNavigate?.('library')}
+          onClick={() => onOpenAlbum?.(s.album || s.title, s.artist || undefined)}
         >
           <div
             className={`relative aspect-square overflow-hidden rounded-menu shadow-card transition-all duration-150 group-hover:shadow-[0_6px_16px_rgba(40,35,80,.18)] ${

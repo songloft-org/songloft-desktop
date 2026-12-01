@@ -1001,20 +1001,15 @@ export function LibraryPane({ route, active = true }: { route: LibraryRoute; act
       return
     }
     if (k === 'artist' || k === 'album') {
-      /* 跳到分面浏览的对应维度并按名称筛出该条目的歌：DimBrowseView 按
-         dimKey(s, dim) === entry 过滤，entry 就是行上的歌手 / 专辑原串 —— 菜单里
-         解析出的名字直接当筛选条件生效，与条目列表同一把键（dimKey），必然命中。
-         fold 视图没有分面浏览：程序性改显回列表（show 不落盘，保住 fold 记忆）。
-         本地 / 电台源没有分面浏览，维持原 toast 口径 */
+      /* 进独立的歌手页 / 专辑页（不再切到曲库的分面浏览）。
+         · 「本地」一档读本机文件，带 local:true；
+         · 专辑带上歌手名消歧（不同歌手可能各有一张《精选》），歌手名就取行上的原串。 */
       const name = k === 'artist' ? o.r : o.b
-      if (src === 'server' && name) {
-        if (view === 'fold') showView('list')
-        setDimBrowse(true)
-        setDim(k)
-        setDimLast(k)
-        setEntry(name)
+      if (!name) return
+      if (k === 'album') {
+        navigate({ name: 'album', album: name, artist: o.r || undefined, local: src === 'local' })
       } else {
-        notify((k === 'artist' ? '查看歌手：' : '查看专辑：') + name)
+        navigate({ name: 'artist', artist: name, local: src === 'local' })
       }
       return
     }
@@ -1513,29 +1508,30 @@ export function LibraryPane({ route, active = true }: { route: LibraryRoute; act
                 <Icon name="i-heart" />
                 <span>{favs.has(menuSong.id) ? '取消收藏' : '收藏'}</span>
               </button>
-              {menuSong.r ? (
-                <button
-                  className={RMI}
-                  role="menuitem"
-                  data-rm="artist"
-                  onClick={() => menuAct('artist')}
-                >
-                  <Icon name="i-user" />
-                  <span>查看歌手：{menuSong.r}</span>
-                </button>
-              ) : null}
-              {menuSong.b ? (
-                <button
-                  className={RMI}
-                  role="menuitem"
-                  data-rm="album"
-                  onClick={() => menuAct('album')}
-                >
-                  <Icon name="i-disc" />
-                  <span>查看专辑：{menuSong.b}</span>
-                </button>
-              ) : null}
             </>
+          ) : null}
+          {/* 查看歌手 / 查看专辑：免登录也开放（走本机文件那一份），所以放在 authed 块外 */}
+          {menuSong.r ? (
+            <button
+              className={RMI}
+              role="menuitem"
+              data-rm="artist"
+              onClick={() => menuAct('artist')}
+            >
+              <Icon name="i-user" />
+              <span>查看歌手：{menuSong.r}</span>
+            </button>
+          ) : null}
+          {menuSong.b ? (
+            <button
+              className={RMI}
+              role="menuitem"
+              data-rm="album"
+              onClick={() => menuAct('album')}
+            >
+              <Icon name="i-disc" />
+              <span>查看专辑：{menuSong.b}</span>
+            </button>
           ) : null}
           <i className="rm-sep bg-line block h-[1px] mx-0.5 my-1"></i>
           <button
@@ -2318,6 +2314,7 @@ export function PlaylistsPane({
   )
 }
 export function LikedPane({ active = true }: { active?: boolean }) {
+  const navigate = useUi((s) => s.navigate)
   const [tab, setTab] = useState<'server' | 'radio'>('server')
   const [sub, setSub] = useState(0)
   const { view, choose: chooseView } = usePaneView('liked')
@@ -2517,17 +2514,13 @@ export function LikedPane({ active = true }: { active?: boolean }) {
       return
     }
     if (k === 'artist' || k === 'album') {
-      /* 跳到分面浏览的对应维度并按名称筛出该条目的歌（与曲库页同一套接线）：
-         entry 用行上的歌手 / 专辑原串，与 dimKey 同一把键，必然命中；
-         电台页签没有分面浏览，维持原 toast 口径 */
+      // 进独立的歌手页 / 专辑页（与曲库页同一套落点，不再切分面浏览）
       const name = k === 'artist' ? o.r : o.b
-      if (tab === 'server' && name) {
-        setDimBrowse(true)
-        setDim(k)
-        setDimLast(k)
-        setEntry(name)
+      if (!name) return
+      if (k === 'album') {
+        navigate({ name: 'album', album: name, artist: o.r || undefined })
       } else {
-        notify((k === 'artist' ? '查看歌手：' : '查看专辑：') + name)
+        navigate({ name: 'artist', artist: name })
       }
       return
     }
@@ -3139,6 +3132,7 @@ export function LikedPane({ active = true }: { active?: boolean }) {
 }
 
 export function RecentPane({ active = true }: { active?: boolean }) {
+  const navigate = useUi((s) => s.navigate)
   const { view, choose: chooseView } = usePaneView('recent')
   // current 要传给 LibraryList（♫ 标记落在点过的那行）；"h0" 是 mock 时代的死值残留
   const { current, select } = useSelection()
@@ -3385,12 +3379,16 @@ export function RecentPane({ active = true }: { active?: boolean }) {
       notify('选择要加入的歌单…')
       return
     }
-    if (k === 'artist') {
-      notify('查看歌手：' + o.r)
-      return
-    }
-    if (k === 'album') {
-      notify('查看专辑：' + o.b)
+    if (k === 'artist' || k === 'album') {
+      // 免登录的最近播放来自本机文件，页面也读本机那一份（带 local）
+      const name = k === 'artist' ? o.r : o.b
+      if (!name) return
+      const local = !authed
+      if (k === 'album') {
+        navigate({ name: 'album', album: name, artist: o.r || undefined, local })
+      } else {
+        navigate({ name: 'artist', artist: name, local })
+      }
       return
     }
   }
@@ -3554,29 +3552,30 @@ export function RecentPane({ active = true }: { active?: boolean }) {
                 <Icon name="i-heart" />
                 <span>{favs.has(menuSong.id) ? '取消收藏' : '收藏'}</span>
               </button>
-              {menuSong.r ? (
-                <button
-                  className={RMI}
-                  role="menuitem"
-                  data-rm="artist"
-                  onClick={() => menuAct('artist')}
-                >
-                  <Icon name="i-user" />
-                  <span>查看歌手：{menuSong.r}</span>
-                </button>
-              ) : null}
-              {menuSong.b ? (
-                <button
-                  className={RMI}
-                  role="menuitem"
-                  data-rm="album"
-                  onClick={() => menuAct('album')}
-                >
-                  <Icon name="i-disc" />
-                  <span>查看专辑：{menuSong.b}</span>
-                </button>
-              ) : null}
             </>
+          ) : null}
+          {/* 免登录的本机记录也能看歌手 / 专辑（页面按 local 读本机文件） */}
+          {menuSong.r ? (
+            <button
+              className={RMI}
+              role="menuitem"
+              data-rm="artist"
+              onClick={() => menuAct('artist')}
+            >
+              <Icon name="i-user" />
+              <span>查看歌手：{menuSong.r}</span>
+            </button>
+          ) : null}
+          {menuSong.b ? (
+            <button
+              className={RMI}
+              role="menuitem"
+              data-rm="album"
+              onClick={() => menuAct('album')}
+            >
+              <Icon name="i-disc" />
+              <span>查看专辑：{menuSong.b}</span>
+            </button>
           ) : null}
           {RM_SEP}
           <button

@@ -867,6 +867,8 @@ export function App() {
                         onRandom={playRandom}
                         onNavigate={(next) => navigate(routeOfNav(next))}
                         onOpenPlaylist={openPlaylist}
+                        onOpenArtist={(artist) => navigate({ name: 'artist', artist })}
+                        onOpenAlbum={(album, artist) => navigate({ name: 'album', album, artist })}
                       />
                     </div>
                   ) : null}

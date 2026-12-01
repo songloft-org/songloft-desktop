@@ -8,6 +8,7 @@ import { useAuth } from '@/state/useAuth'
 import { usePlayer } from '@/state/usePlayer'
 import { usePlaylists } from '@/state/usePlaylists'
 import { usePaneView } from '@/state/usePaneView'
+import { useUi } from '@/state/useUi'
 import { LibraryList } from './LibraryCore'
 import { CoverImg } from './ui/CoverImg'
 import { RMI, RMH } from '@/lib/wbui'
@@ -93,6 +94,7 @@ export function PlaylistDetail({
   const sortRef = useRef<HTMLDivElement>(null)
   const closeSort = useCallback(() => setSortOpen(false), [])
   useDismissOnOutside(sortRef, sortOpen, closeSort)
+  const navigate = useUi((s) => s.navigate)
   const [dim, setDim] = useState('')
   const [showHidden, setShowHidden] = useState(false)
   const [playId, setPlayId] = useState('')
@@ -267,12 +269,15 @@ export function PlaylistDetail({
       notify('选择要加入的歌单…')
       return
     }
-    if (k === 'artist') {
-      notify('查看歌手：' + o.r)
-      return
-    }
-    if (k === 'album') {
-      notify('查看专辑：' + o.b.replace(/[《》]/g, ''))
+    if (k === 'artist' || k === 'album') {
+      // 进独立的歌手页 / 专辑页（歌单里的歌都在服务器上，不带 local）
+      const name = k === 'artist' ? o.r : o.b.replace(/[《》]/g, '')
+      if (!name) return
+      if (k === 'album') {
+        navigate({ name: 'album', album: name, artist: o.r || undefined })
+      } else {
+        navigate({ name: 'artist', artist: name })
+      }
       return
     }
   }
