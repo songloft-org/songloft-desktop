@@ -554,6 +554,8 @@ export const playerCore = create<PlayerState>((set, get) => {
    *   id 为正（本地文件 id 是负的，拿负数去问后端只会 404）。本地文件另记路径到
    *   `recentLocalPaths`，与曲库歌曲的最近播放分开，免得反查后端得到「已从曲库删除」。
    * ★ 投送路径也调它：投送是一次真实的收听，只是声音不从本机出。
+   * ★ 电台 / 直播（type=radio 或 is_live）只上报、不进最近播放：直播没有「这一首听完了」
+   *   的概念，混进「最近播放」反查列表只会占位。判定口径同 isLiveNow() / track-of。
    */
   function markPlayed(song: Song, ctx: PlaybackContext | null): void {
     if (accountedSong === song.id) return
@@ -561,10 +563,11 @@ export const playerCore = create<PlayerState>((set, get) => {
     // 真的响了就说明这一轮不是「整条路都断了」，连续失败与换源次数都重新开始
     consecutiveFailures = 0
     currentAttempt = 0
+    const live = song.type === 'radio' || song.is_live === true
     const client = useAuth.getState().client
     if (client && song.id > 0) {
       void reportPlayed(client, song.id, { type: 'play', context: ctx }).catch(() => undefined)
-      rememberRecent(song.id)
+      if (!live) rememberRecent(song.id)
     } else {
       rememberLocalRecent(song)
     }

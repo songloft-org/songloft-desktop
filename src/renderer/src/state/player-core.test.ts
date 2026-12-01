@@ -218,6 +218,28 @@ describe('起播：地址与状态落到媒体元素上', () => {
     expect(settingsStub.recentSongIds).toEqual([])
   })
 
+  it('电台出声只上报后端，不进最近播放记录', async () => {
+    const radio = song(9, { type: 'radio' })
+    await playerCore.getState().playSongs([radio], 0, null)
+    media.emit('playing')
+    await flush()
+
+    expect(vi.mocked(reportPlayed)).toHaveBeenCalledWith(
+      expect.anything(),
+      9,
+      expect.objectContaining({ type: 'play' })
+    )
+    expect(patchSpy).not.toHaveBeenCalledWith(expect.objectContaining({ recentSongIds: [9] }))
+  })
+
+  it('普通歌曲出声后照记最近播放（电台是唯一被剔除的）', async () => {
+    await playerCore.getState().playSongs([song(1)], 0, null)
+    media.emit('playing')
+    await flush()
+
+    expect(patchSpy).toHaveBeenCalledWith({ recentSongIds: [1] })
+  })
+
   it('本地文件有内嵌/同名歌词时直接解析本地文本，不问后端', async () => {
     localLyricRef.text = '[00:01.00]第一句\n[00:02.00]第二句'
     const local = song(-7, { type: 'local', file_path: '/music/夜曲.flac' })
