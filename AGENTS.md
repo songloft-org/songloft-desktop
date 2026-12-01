@@ -106,6 +106,7 @@ pnpm run check            # ★ 提交前必跑：typecheck + lint + lint:class 
 pnpm run build            # 产出 out/（main + preload + renderer）
 pnpm run e2e              # 全量巡检：10 个场景（先 build；报告在 .e2e/report/）
 pnpm run e2e:smoke        # 打包产物启动冒烟（先 pack:linux；解包 tar.gz 在 Xvfb 里起一次）
+pnpm run perf             # 性能基线（先 build；报告在 .perf/，指标含义见 scripts/perf/README.md）
 pnpm run shots            # 把巡检截图整理成文档用图（docs/screenshots + docs/e2e-walkthrough.png）
 pnpm run shots:baseline   # ★ 重建视觉基线：按语义定位走主要界面，图存 .e2e-baseline/
 pnpm run shots:diff       # ★ 逐页比对基线（TOL 默认 0.5%；差异图落 .e2e-diff/<时间戳>/）
