@@ -9,7 +9,9 @@
 
 import type { Song } from '@shared/types'
 
+import type { SongRow } from './dataset'
 import { gradOf } from './grad-of'
+import { sortSongs } from './row-sort'
 
 /** 一张专辑在歌手页横带里的身份与摘要 */
 export type AlbumGroup = {
@@ -153,4 +155,51 @@ export function artistTracks(songs: readonly Song[]): Song[] {
     if (oa !== ob) return oa - ob
     return compareTracks(a, b)
   })
+}
+
+/**
+ * 歌手页 / 专辑页的排序档位：**[主文案, 副说明]**。
+ *
+ * ★ 0 是「音轨顺序」而不是曲库那套的「加入时间」：这两页的默认语义就是
+ *   「专辑 → 音轨」（`artistTracks` / `albumTracks` 已经排好），把默认换掉会让
+ *   专辑页的曲目表当场变得不像一张专辑。
+ * ★ 1..5 与 `row-sort.ts` 的 2..6 一一对应，不另写比较器。
+ */
+export const ENTITY_SORTS: readonly (readonly [string, string])[] = [
+  ['音轨顺序', '专辑 · 音轨'],
+  ['名称', 'A → Z'],
+  ['歌手', 'A → Z'],
+  ['专辑', 'A → Z'],
+  ['时长', '长 → 短'],
+  ['年份', '新 → 旧']
+]
+
+/**
+ * 按档位重排展示行：0（及非法值）原样返回 —— 顺序由 `artistTracks` / `albumTracks` 保证；
+ * 其余档位映射到 `sortSongs` 的 2..6。纯函数，不改入参。
+ */
+export function sortEntityRows<T extends SongRow>(rows: T[], idx: number): T[] {
+  if (!Number.isFinite(idx) || idx <= 0) return rows
+  const mapped = Math.min(Math.max(Math.trunc(idx) + 1, 2), 6)
+  return sortSongs(rows, mapped)
+}
+
+/**
+ * 展示行顺序 → 原始 Song 顺序（按 id 对回）。
+ *
+ * 「播放全部」必须与屏幕上看到的顺序一致：`rows` 是排过序的展示行，
+ * 直接拿 `songs` 起播就会按相反的默认顺序放。对不上的行直接跳过
+ * （排序期间数据被刷新掉的那几首，宁可少放也不放错）。
+ */
+export function orderSongsByRows<T extends { id: number }>(
+  songs: readonly T[],
+  rows: readonly { id: string }[]
+): T[] {
+  const byId = new Map(songs.map((song) => [String(song.id), song]))
+  const out: T[] = []
+  for (const row of rows) {
+    const song = byId.get(row.id)
+    if (song) out.push(song)
+  }
+  return out
 }

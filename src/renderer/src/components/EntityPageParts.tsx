@@ -1,5 +1,3 @@
-import type { ReactNode } from 'react'
-
 import type { AlbumGroup } from '@/lib/entity'
 
 import { CoverImg } from './ui/CoverImg'
@@ -64,10 +62,6 @@ export function EntityEmpty({
       ) : null}
     </div>
   )
-}
-
-export function EntityFoot({ children }: { children: ReactNode }) {
-  return <div className="entity-foot">{children}</div>
 }
 
 /** 歌手页的专辑横带卡：封面 + 专辑名 + 「年份 · N 首」 */

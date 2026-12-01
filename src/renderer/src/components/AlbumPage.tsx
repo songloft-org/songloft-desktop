@@ -4,21 +4,27 @@ import type { MouseEvent } from 'react'
 import type { Song } from '@shared/types'
 import {
   durationText,
+  ENTITY_SORTS,
+  orderSongsByRows,
   pickCoverUrl,
+  sortEntityRows,
   totalDuration,
   truncatedNote,
   UNKNOWN_ALBUM
 } from '@/lib/entity'
 import { gradOf } from '@/lib/grad-of'
+import { InfiniteFoot, useInfinite } from '@/lib/infinite'
 import { BTN_SOFT } from '@/lib/wbui'
 import { useEntitySongs } from '@/lib/use-entity-songs'
 import { useAuth } from '@/state/useAuth'
+import { usePaneView } from '@/state/usePaneView'
 import { usePlayer } from '@/state/usePlayer'
 import { usePlaylists } from '@/state/usePlaylists'
 import { toast as pushToast } from '@/state/useToasts'
 import { useUi, type NativeRoute } from '@/state/useUi'
 
-import { EntityBack, EntityCover, EntityEmpty, EntityFoot } from './EntityPageParts'
+import { EntityBack, EntityCover, EntityEmpty } from './EntityPageParts'
+import { EntityToolbar } from './EntityToolbar'
 import { LibraryList } from './LibraryCore'
 import { ptRect } from './rmenu'
 import { SongMenu, type SongMenuAction } from './SongMenu'
@@ -52,9 +58,12 @@ export function AlbumPage({ route, active = true }: { route: AlbumRoute; active?
   const paneRef = useRef<HTMLDivElement>(null)
   const menuRef = useRef<HTMLDivElement>(null)
   const [menu, setMenu] = useState<{ id: string; rect: DOMRect } | null>(null)
+  const { view, choose: chooseView } = usePaneView('album')
+  const [sortIdx, setSortIdx] = useState(0)
 
   useEffect(() => {
     setMenu(null)
+    setSortIdx(0)
     paneRef.current?.closest('.page-keep')?.scrollTo(0, 0)
   }, [album, route.artist, local])
 
@@ -63,6 +72,13 @@ export function AlbumPage({ route, active = true }: { route: AlbumRoute; active?
   const albumArtist = route.artist || data.songs.find((song) => !!song.artist)?.artist || ''
   const menuSong = menu ? (data.songs.find((song) => String(song.id) === menu.id) ?? null) : null
 
+  /* 与歌手页同一套：重排 → 分页 → 播放顺序回排 */
+  const rows = useMemo(() => sortEntityRows(data.rows, sortIdx), [data.rows, sortIdx])
+  const inf = useInfinite(rows, {
+    resetKey: `${album}|${route.artist ?? ''}|${local}|${sortIdx}`
+  })
+  const orderedSongs = useMemo(() => orderSongsByRows(data.songs, rows), [data.songs, rows])
+
   const goBack = () => {
     if (useUi.getState().history.length) back()
     else navigate({ name: 'library' })
@@ -70,17 +86,17 @@ export function AlbumPage({ route, active = true }: { route: AlbumRoute; active?
   const notify = (message: string) => pushToast(message)
 
   const playRow = (id: string) => {
-    const index = data.songs.findIndex((song) => String(song.id) === id)
+    const index = orderedSongs.findIndex((song) => String(song.id) === id)
     if (index < 0) return
-    void usePlayer.getState().playSongs(data.songs, index, { type: 'album', key: album })
+    void usePlayer.getState().playSongs(orderedSongs, index, { type: 'album', key: album })
   }
   const playAll = () => {
-    if (!data.songs.length) {
+    if (!orderedSongs.length) {
       notify('这张专辑还没有可播放的歌')
       return
     }
-    void usePlayer.getState().playSongs(data.songs, 0, { type: 'album', key: album })
-    notify('播放「' + albumLabel + '」全部 ' + data.songs.length + ' 首')
+    void usePlayer.getState().playSongs(orderedSongs, 0, { type: 'album', key: album })
+    notify('播放「' + albumLabel + '」全部 ' + orderedSongs.length + ' 首')
   }
   const queue = (song: Song, position: 'next' | 'end') => {
     usePlayer.getState().addToQueue([song], position)
@@ -153,11 +169,10 @@ export function AlbumPage({ route, active = true }: { route: AlbumRoute; active?
 
   const total = totalDuration(data.songs)
   const foot = [
-    '共 ' + data.songs.length + ' 首',
     year ? String(year) + ' 年' : '',
     data.songs.length ? durationText(total) : '',
     local ? '本机文件' : truncatedNote(data.total, data.limit),
-    '按音轨排序'
+    sortIdx === 0 ? '按音轨排序' : '按「' + (ENTITY_SORTS[sortIdx]?.[0] ?? '') + '」排序'
   ]
     .filter(Boolean)
     .join(' · ')
@@ -196,17 +211,31 @@ export function AlbumPage({ route, active = true }: { route: AlbumRoute; active?
             {year ? <span>{' · ' + year}</span> : null}
             <span>{' · ' + sub}</span>
           </div>
-          <div className="entity-acts">
-            <button className={`btn-solid${data.songs.length ? '' : ' is-off'}`} onClick={playAll}>
-              <Icon name="i-play" />
-              播放全部
-            </button>
-            <button className={BTN_SOFT} onClick={data.reload}>
-              刷新
-            </button>
-          </div>
+        </div>
+        {/* 操作区在右上角：与封面顶端对齐，不跟标题挤在同一列 */}
+        <div className="entity-acts">
+          <button className={`btn-solid${data.songs.length ? '' : ' is-off'}`} onClick={playAll}>
+            <Icon name="i-play" />
+            播放全部
+          </button>
+          <button className={BTN_SOFT} onClick={data.reload}>
+            刷新
+          </button>
         </div>
       </div>
+
+      {/* 工具条贴着曲目列表：排序与视图切换只作用于下面这份列表 */}
+      {data.songs.length ? (
+        <EntityToolbar
+          /* 换专辑 / 换歌手时重挂：排序菜单自动收起 */
+          key={`${album}|${route.artist ?? ''}|${local ? 'local' : 'server'}`}
+          sorts={ENTITY_SORTS}
+          sortIdx={sortIdx}
+          onSort={setSortIdx}
+          view={view}
+          onView={chooseView}
+        />
+      ) : null}
 
       {data.loading && !data.songs.length ? (
         <div className="entity-loading">正在读取…</div>
@@ -237,15 +266,15 @@ export function AlbumPage({ route, active = true }: { route: AlbumRoute; active?
       ) : (
         <LibraryList
           flow
-          songs={data.rows}
-          view="list"
+          songs={inf.items}
+          view={view === 'grid' ? 'grid' : 'list'}
           current={active ? currentId : null}
           selected={null}
           withSrc={!local}
           withAct
           favs={favs}
           moreId={menu?.id}
-          footer={<EntityFoot>{foot}</EntityFoot>}
+          footer={<InfiniteFoot inf={inf} extra={foot} />}
           onSelect={() => undefined}
           onPlay={playRow}
           onFav={authed ? toggleFav : undefined}

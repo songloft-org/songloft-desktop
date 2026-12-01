@@ -2,13 +2,17 @@ import { describe, expect, it } from 'vitest'
 
 import type { Song } from '@shared/types'
 
+import type { LibraryRow } from './song-row'
 import {
   albumGroups,
   albumTracks,
   artistTracks,
   compareTracks,
   durationText,
+  ENTITY_SORTS,
   leadingTrackNo,
+  orderSongsByRows,
+  sortEntityRows,
   totalDuration,
   trackNo,
   truncatedNote,
@@ -160,5 +164,54 @@ describe('时长与截断文案', () => {
     expect(truncatedNote(2000, 2000)).toBe('')
     expect(truncatedNote(2345, 2000)).toBe('仅显示前 2000 首（共 2345 首）')
     expect(truncatedNote(10, 0)).toBe('')
+  })
+})
+
+describe('sortEntityRows · 六档（0 = 音轨顺序）', () => {
+  let rid = 0
+  const row = (over: Partial<LibraryRow> = {}): LibraryRow => ({
+    id: `r${++rid}`,
+    t: '',
+    r: '',
+    b: '',
+    cv: 'g1',
+    f: '',
+    d: '03:00',
+    ...over
+  })
+  const rows = [
+    row({ id: 'a', t: 'Gamma', r: '乙歌手', b: '乙专辑', d: '05:00', yr: 2019 }),
+    row({ id: 'b', t: 'Alpha', r: '丙歌手', b: '甲专辑', d: '02:00', yr: 2024 }),
+    row({ id: 'c', t: 'Beta', r: '甲歌手', b: '丙专辑', d: '04:00', yr: 2021 })
+  ]
+  const titles = (list: LibraryRow[]) => list.map((item) => item.t)
+
+  it('默认档（0）原样返回，不改变入参顺序', () => {
+    const before = titles(rows)
+    expect(sortEntityRows(rows, 0)).toBe(rows)
+    expect(titles(rows)).toEqual(before)
+  })
+
+  it('名称档真的重排，且不动入参数组', () => {
+    expect(titles(sortEntityRows(rows, 1))).toEqual(['Alpha', 'Beta', 'Gamma'])
+    expect(titles(rows)).toEqual(['Gamma', 'Alpha', 'Beta'])
+  })
+
+  it('越界档不崩：负数按默认、超大值夹到最后一档（年份 新 → 旧）', () => {
+    expect(sortEntityRows(rows, -3)).toBe(rows)
+    expect(titles(sortEntityRows(rows, 99))).toEqual(['Alpha', 'Beta', 'Gamma'])
+  })
+
+  it('档位文案覆盖六档（0 是音轨顺序）', () => {
+    expect(ENTITY_SORTS).toHaveLength(6)
+    expect(ENTITY_SORTS[0][0]).toBe('音轨顺序')
+  })
+})
+
+describe('orderSongsByRows · 播放顺序跟随列表', () => {
+  it('按展示行顺序回排；查不到的行跳过', () => {
+    const songs = [song({ id: 1, title: '一' }), song({ id: 2, title: '二' })]
+    const ordered = orderSongsByRows(songs, [{ id: '2' }, { id: '404' }, { id: '1' }])
+    expect(ordered.map((item) => item.title)).toEqual(['二', '一'])
   })
 })

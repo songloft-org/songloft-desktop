@@ -2,16 +2,28 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import type { MouseEvent } from 'react'
 
 import type { Song } from '@shared/types'
-import { albumGroups, durationText, pickCoverUrl, totalDuration, truncatedNote } from '@/lib/entity'
+import {
+  albumGroups,
+  durationText,
+  ENTITY_SORTS,
+  orderSongsByRows,
+  pickCoverUrl,
+  sortEntityRows,
+  totalDuration,
+  truncatedNote
+} from '@/lib/entity'
+import { InfiniteFoot, useInfinite } from '@/lib/infinite'
 import { BTN_SOFT } from '@/lib/wbui'
 import { useEntitySongs } from '@/lib/use-entity-songs'
 import { useAuth } from '@/state/useAuth'
+import { usePaneView } from '@/state/usePaneView'
 import { usePlayer } from '@/state/usePlayer'
 import { usePlaylists } from '@/state/usePlaylists'
 import { toast as pushToast } from '@/state/useToasts'
 import { useUi, type NativeRoute } from '@/state/useUi'
 
-import { AlbumCard, EntityBack, EntityCover, EntityEmpty, EntityFoot } from './EntityPageParts'
+import { AlbumCard, EntityBack, EntityCover, EntityEmpty } from './EntityPageParts'
+import { EntityToolbar } from './EntityToolbar'
 import { LibraryList } from './LibraryCore'
 import { ptRect } from './rmenu'
 import { SongMenu, type SongMenuAction } from './SongMenu'
@@ -46,10 +58,14 @@ export function ArtistPage({ route, active = true }: { route: ArtistRoute; activ
   const paneRef = useRef<HTMLDivElement>(null)
   const menuRef = useRef<HTMLDivElement>(null)
   const [menu, setMenu] = useState<{ id: string; rect: DOMRect } | null>(null)
+  /* 视图档是用户偏好（按页各记一份，落进本机设置），排序档是「当前这位歌手的看法」 */
+  const { view, choose: chooseView } = usePaneView('artist')
+  const [sortIdx, setSortIdx] = useState(0)
 
-  // 换歌手 / 换来源：菜单收起、页面滚回顶部（槽常驻，不重置就会停在上一位歌手的滚动位置）
+  // 换歌手 / 换来源：菜单收起、排序回默认、页面滚回顶部（槽常驻，不重置就会停在上一位的位置）
   useEffect(() => {
     setMenu(null)
+    setSortIdx(0)
     paneRef.current?.closest('.page-keep')?.scrollTo(0, 0)
   }, [artist, local])
 
@@ -63,6 +79,12 @@ export function ArtistPage({ route, active = true }: { route: ArtistRoute; activ
   const grad = albums.find((group) => group.coverUrl)?.grad ?? 'g1'
   const menuSong = menu ? (data.songs.find((song) => String(song.id) === menu.id) ?? null) : null
 
+  /* 展示行按档位重排；分页吃重排后的行（排序变了要回第一页，所以档位进 resetKey）。
+     播放用同一份顺序回排原始 Song —— 「看到的顺序」与「播放的顺序」必须是一回事。 */
+  const rows = useMemo(() => sortEntityRows(data.rows, sortIdx), [data.rows, sortIdx])
+  const inf = useInfinite(rows, { resetKey: `${artist}|${local}|${sortIdx}` })
+  const orderedSongs = useMemo(() => orderSongsByRows(data.songs, rows), [data.songs, rows])
+
   const goBack = () => {
     // 历史为空（深链 / 刷新后直接落在这一页）：回曲库，不要让返回键变成死按钮
     if (useUi.getState().history.length) back()
@@ -72,17 +94,17 @@ export function ArtistPage({ route, active = true }: { route: ArtistRoute; activ
   const notify = (message: string) => pushToast(message)
 
   const playRow = (id: string) => {
-    const index = data.songs.findIndex((song) => String(song.id) === id)
+    const index = orderedSongs.findIndex((song) => String(song.id) === id)
     if (index < 0) return
-    void usePlayer.getState().playSongs(data.songs, index, { type: 'artist', key: artist })
+    void usePlayer.getState().playSongs(orderedSongs, index, { type: 'artist', key: artist })
   }
   const playAll = () => {
-    if (!data.songs.length) {
+    if (!orderedSongs.length) {
       notify('这位歌手还没有可播放的歌')
       return
     }
-    void usePlayer.getState().playSongs(data.songs, 0, { type: 'artist', key: artist })
-    notify('播放「' + artist + '」全部 ' + data.songs.length + ' 首')
+    void usePlayer.getState().playSongs(orderedSongs, 0, { type: 'artist', key: artist })
+    notify('播放「' + artist + '」全部 ' + orderedSongs.length + ' 首')
   }
   const queue = (song: Song, position: 'next' | 'end') => {
     usePlayer.getState().addToQueue([song], position)
@@ -162,12 +184,14 @@ export function ArtistPage({ route, active = true }: { route: ArtistRoute; activ
       ]
     : []
 
+  /* 页脚只写「首数以外的补充」：分页状态条自己会给出「已经到底了 · 共 N 首」 */
   const foot = [
-    '共 ' + data.songs.length + ' 首',
     albums.length ? albums.length + ' 张专辑' : '',
     data.songs.length ? durationText(totalDuration(data.songs)) : '',
     local ? '本机文件' : truncatedNote(data.total, data.limit),
-    '按专辑分组，同一专辑内按音轨'
+    sortIdx === 0
+      ? '按专辑分组，同一专辑内按音轨'
+      : '按「' + (ENTITY_SORTS[sortIdx]?.[0] ?? '') + '」排序'
   ]
     .filter(Boolean)
     .join(' · ')
@@ -192,15 +216,16 @@ export function ArtistPage({ route, active = true }: { route: ArtistRoute; activ
           <EntityBack onClick={goBack} />
           <div className="entity-name">{artist}</div>
           <div className="entity-sub">{sub}</div>
-          <div className="entity-acts">
-            <button className={`btn-solid${data.songs.length ? '' : ' is-off'}`} onClick={playAll}>
-              <Icon name="i-play" />
-              播放全部
-            </button>
-            <button className={BTN_SOFT} onClick={data.reload}>
-              刷新
-            </button>
-          </div>
+        </div>
+        {/* 操作区在右上角：与封面顶端对齐，不跟标题挤在同一列 */}
+        <div className="entity-acts">
+          <button className={`btn-solid${data.songs.length ? '' : ' is-off'}`} onClick={playAll}>
+            <Icon name="i-play" />
+            播放全部
+          </button>
+          <button className={BTN_SOFT} onClick={data.reload}>
+            刷新
+          </button>
         </div>
       </div>
 
@@ -227,6 +252,19 @@ export function ArtistPage({ route, active = true }: { route: ArtistRoute; activ
             ))}
           </div>
         </section>
+      ) : null}
+
+      {/* 工具条贴着歌曲列表：排序与视图切换只作用于下面这份列表，不作用于上面的专辑横带 */}
+      {data.songs.length ? (
+        <EntityToolbar
+          /* 换歌手时重挂：排序菜单自动收起 */
+          key={artist + '|' + (local ? 'local' : 'server')}
+          sorts={ENTITY_SORTS}
+          sortIdx={sortIdx}
+          onSort={setSortIdx}
+          view={view}
+          onView={chooseView}
+        />
       ) : null}
 
       {data.loading && !data.songs.length ? (
@@ -258,15 +296,15 @@ export function ArtistPage({ route, active = true }: { route: ArtistRoute; activ
       ) : (
         <LibraryList
           flow
-          songs={data.rows}
-          view="list"
+          songs={inf.items}
+          view={view === 'grid' ? 'grid' : 'list'}
           current={active ? currentId : null}
           selected={null}
           withSrc={!local}
           withAct
           favs={favs}
           moreId={menu?.id}
-          footer={<EntityFoot>{foot}</EntityFoot>}
+          footer={<InfiniteFoot inf={inf} extra={foot} />}
           onSelect={() => undefined}
           onPlay={playRow}
           onFav={authed ? toggleFav : undefined}

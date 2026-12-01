@@ -726,7 +726,7 @@ export const DEFAULT_UI_SETTINGS: ClientUiSettings = {
  * ★ fold（文件夹视图）只有曲库有：它按目录树浏览「服务器曲库」，收藏 / 最近播放 / 歌单
  *   都没有目录结构可折。
  */
-export const PANE_VIEW_KEYS = ['library', 'liked', 'recent', 'playlist'] as const
+export const PANE_VIEW_KEYS = ['library', 'liked', 'recent', 'playlist', 'artist', 'album'] as const
 export type PaneViewKey = (typeof PANE_VIEW_KEYS)[number]
 export type PaneViewMode = 'list' | 'grid' | 'fold'
 export type PaneViewModes = Partial<Record<PaneViewKey, PaneViewMode>>
@@ -736,7 +736,10 @@ const PANE_VIEW_MODE_SETS = {
   library: ['list', 'grid', 'fold'],
   liked: ['list', 'grid'],
   recent: ['list', 'grid'],
-  playlist: ['list', 'grid']
+  playlist: ['list', 'grid'],
+  // 歌手页 / 专辑页只有列表与缩略图（没有目录树可折）
+  artist: ['list', 'grid'],
+  album: ['list', 'grid']
 } as const
 
 /** 某一页允许的视图档并集（hook 的 view/choose/show 按它收窄，别处不要再抄字面量） */
@@ -745,7 +748,7 @@ export type PaneViewOf<K extends PaneViewKey> = (typeof PANE_VIEW_MODE_SETS)[K][
 /** 运行时白名单（归一与 resolvePaneView 共用；与 PANE_VIEW_MODE_SETS 同源同序） */
 export const PANE_VIEW_MODES: Record<PaneViewKey, readonly PaneViewMode[]> = PANE_VIEW_MODE_SETS
 
-/** 缓存缺失 / 读取失败时的默认视图（四页当前都是列表起步） */
+/** 缓存缺失 / 读取失败时的默认视图（各页当前都是列表起步） */
 export const PANE_VIEW_DEFAULT: PaneViewMode = 'list'
 
 /**
@@ -906,7 +909,7 @@ export interface AppSettings {
   /**
    * 各内容页记住的视图类型：`页键 → 档位`。
    *
-   * 与 playlistView 那个死字段的差别在**分页**：曲库 / 收藏 / 最近播放 / 歌单详情各自一份，
+   * 与 playlistView 那个死字段的差别在**分页**：曲库 / 收藏 / 最近播放 / 歌单详情 / 歌手页 / 专辑页各自一份，
    * 在哪页切过视图就只记住哪页的（页与页互不影响）。缺页 / 非法档位由 normalizePaneViewModes
    * 与 resolvePaneView 双层兜底回默认档 —— 配置是用户数据，永远不能信。
    */

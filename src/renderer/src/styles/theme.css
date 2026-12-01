@@ -3058,13 +3058,158 @@
   .entity-link:hover {
     color: var(--color-accent);
   }
+  /* 头部右上角操作区：与封面顶端对齐、靠右（不再跟在标题下面） */
   .entity-acts {
     align-items: center;
     display: flex;
     flex: none;
     flex-wrap: wrap;
     gap: 6px;
-    margin-top: 9px;
+    margin-left: auto;
+    margin-top: 0;
+  }
+  /* 列表上方工具条：左侧留空，右侧一组排序 + 视图切换 */
+  .entity-bar {
+    align-items: center;
+    display: flex;
+    flex: none;
+    gap: 8px;
+    min-height: 24px;
+  }
+  .entity-tools {
+    align-items: center;
+    display: flex;
+    flex: none;
+    gap: 4px;
+    margin-left: auto;
+  }
+  .entity-sort-wrap {
+    flex: none;
+    position: relative;
+  }
+  .entity-sort {
+    align-items: center;
+    background: transparent;
+    border: 0;
+    border-radius: var(--radius-ctl);
+    color: var(--color-ink-3);
+    cursor: pointer;
+    display: inline-flex;
+    font-size: var(--text-label);
+    gap: 5px;
+    padding: 3px 7px;
+    transition:
+      background-color 0.15s,
+      color 0.15s;
+    white-space: nowrap;
+  }
+  .entity-sort:hover,
+  .entity-sort-wrap.open .entity-sort {
+    background: var(--color-surface-2);
+    color: var(--color-ink);
+  }
+  .entity-sort-menu {
+    background: var(--color-surface);
+    border: 1px solid var(--color-line);
+    border-radius: var(--radius-card);
+    box-shadow: var(--shadow);
+    min-width: 170px;
+    opacity: 0;
+    padding: 4px;
+    pointer-events: none;
+    position: absolute;
+    right: 0;
+    top: calc(100% + 6px);
+    transform: scale(0.98);
+    transform-origin: top right;
+    transition:
+      opacity 0.12s,
+      transform 0.12s,
+      visibility 0.12s;
+    visibility: hidden;
+    z-index: 60;
+  }
+  .entity-sort-wrap.open .entity-sort-menu {
+    opacity: 1;
+    pointer-events: auto;
+    transform: none;
+    visibility: visible;
+  }
+  .entity-sort-opt {
+    align-items: center;
+    background: transparent;
+    border: 0;
+    border-radius: var(--radius-menu);
+    color: var(--color-ink-2);
+    cursor: pointer;
+    display: flex;
+    font-size: var(--text-label);
+    gap: 6px;
+    padding: 5px 8px 5px 6px;
+    text-align: left;
+    transition:
+      background-color 0.1s,
+      color 0.1s;
+    width: 100%;
+  }
+  .entity-sort-opt:hover {
+    background: var(--color-surface-2);
+    color: var(--color-ink);
+  }
+  .entity-sort-opt.on {
+    background: var(--color-accent-soft);
+    color: var(--color-accent);
+    font-weight: 600;
+  }
+  .entity-sort-opt .nm {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .entity-sort-opt .hint {
+    color: var(--color-ink-3);
+    flex: none;
+    font-size: var(--text-micro);
+  }
+  .entity-sort-opt.on .hint {
+    color: var(--color-accent);
+    opacity: 0.72;
+  }
+  /* 视图切换：两颗方形图标钮的分段控件（观感同曲库的 .vsw） */
+  .entity-view {
+    align-items: center;
+    background: var(--color-surface-2);
+    border: 1px solid var(--color-line);
+    border-radius: var(--radius-ctl);
+    display: inline-flex;
+    flex: none;
+    gap: 1px;
+    padding: 1px;
+  }
+  .entity-view button {
+    background: transparent;
+    border: 0;
+    border-radius: calc(var(--radius-ctl) - 1px);
+    color: var(--color-ink-3);
+    cursor: pointer;
+    display: grid;
+    height: 18px;
+    place-items: center;
+    transition:
+      background-color 0.15s,
+      box-shadow 0.15s,
+      color 0.15s;
+    width: 22px;
+  }
+  .entity-view button:hover {
+    color: var(--color-accent);
+  }
+  .entity-view button.on {
+    background: var(--color-surface);
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.07);
+    color: var(--color-accent);
   }
   .entity-section {
     display: flex;
@@ -3147,12 +3292,6 @@
     white-space: nowrap;
     width: 100%;
   }
-  .entity-foot {
-    color: var(--color-ink-3);
-    flex: none;
-    font-size: var(--text-micro);
-    padding: 6px 6px 0;
-  }
   .entity-empty {
     align-items: center;
     color: var(--color-ink-3);
@@ -3190,6 +3329,11 @@
       height: 76px;
       width: 76px;
     }
+    /* 纵向堆叠后操作区仍贴右侧，不跟着标题一起左对齐 */
+    .entity-acts {
+      align-self: flex-end;
+      margin-left: 0;
+    }
   }
 }
 
@@ -3208,5 +3352,27 @@
   .entity-album .cover .icon {
     height: 24px;
     width: 24px;
+  }
+  /* 排序触发器：排序图标 12px、折叠箭头 10px（末位那颗更小，与曲库 sortdd 同观感） */
+  .entity-sort .icon {
+    height: 12px;
+    width: 12px;
+  }
+  .entity-sort .icon:last-child {
+    height: 10px;
+    width: 10px;
+  }
+  /* 选项里的勾：占位常驻、未选中隐藏（文字左缘才对得齐） */
+  .entity-sort-opt .icon {
+    height: 11px;
+    opacity: 0;
+    width: 11px;
+  }
+  .entity-sort-opt.on .icon {
+    opacity: 1;
+  }
+  .entity-view .icon {
+    height: 11px;
+    width: 11px;
   }
 }
