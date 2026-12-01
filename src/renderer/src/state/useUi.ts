@@ -34,6 +34,9 @@ export type ExtensionRoute =
  *   这一层；搜索关键词在 `useSearch` 里（输入草稿与已提交关键词分开两份）。
  * ★ `folders` 的 `path` 是服务器的绝对目录（`''` = 根）。每一级目录都是一条路由，
  *   Alt+← 因此天生能逐级退回，不需要页面自己记路径栈。
+ * ★ `artist` / `album` 是歌曲右键菜单「查看歌手 / 查看专辑」的落点，**不再是曲库的
+ *   分面视图**。`local: true` 表示数据取自本机文件（免登录，或登录用户在本地档里点的），
+ *   不带它则查服务器曲库。专辑名可能跨歌手重名，所以 album 路由带上 artist 一起过滤。
  */
 export type NativeRoute =
   | { name: 'home' }
@@ -46,12 +49,16 @@ export type NativeRoute =
   | { name: 'search' }
   | { name: 'playlists' }
   | { name: 'playlist'; id: number }
+  | { name: 'artist'; artist: string; local?: boolean }
+  | { name: 'album'; album: string; artist?: string; local?: boolean }
   | { name: 'settings' }
 
 /** 曲库那一页的四种内容（共用 `MusicPanes.tsx` 的 LibraryPane） */
 export type LibraryRoute = Extract<NativeRoute, { name: 'library' | 'folders' | 'radio' | 'local' }>
 /** 歌单网格与详情（共用 PlaylistsPane） */
 export type PlaylistRoute = Extract<NativeRoute, { name: 'playlists' | 'playlist' }>
+/** 歌手页与专辑页（共用 EntityPageParts 的头部/横带与 useEntitySongs 数据源） */
+export type EntityRoute = Extract<NativeRoute, { name: 'artist' | 'album' }>
 
 /** 跳转目标的并集：写进哪一份由它的 `name` 决定（见 navigate） */
 export type Route = NativeRoute | ExtensionRoute
@@ -71,6 +78,10 @@ export function isLibraryRoute(route: NativeRoute): route is LibraryRoute {
 
 export function isPlaylistRoute(route: NativeRoute): route is PlaylistRoute {
   return route.name === 'playlists' || route.name === 'playlist'
+}
+
+export function isEntityRoute(route: NativeRoute): route is EntityRoute {
+  return route.name === 'artist' || route.name === 'album'
 }
 
 interface UiState {

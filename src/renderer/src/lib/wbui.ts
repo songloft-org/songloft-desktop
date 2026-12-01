@@ -30,6 +30,9 @@ export const GF =
   '[&.on]:opacity-100 [&.on]:text-white [&.on_.icon]:[filter:none] [&.on_.icon]:fill-current [&:hover]:bg-[rgba(255,255,255,.18)] [&:not(.on)_.icon]:stroke-[2.4] [&_.icon]:[filter:drop-shadow(0_0_4px_rgba(4,2,12,.62))] [&_.icon]:h-[10px] [&_.icon]:w-[10px] absolute bottom-[2px] duration-150 focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/70 grid h-[21px] hover:opacity-100 left-[2px] opacity-0 place-items-center rounded-full text-[rgba(255,255,255,.95)] transition-all w-[21px] z-3'
 export const GM =
   '[&:active]:bg-[rgba(255,255,255,.94)] [&:active]:text-accent [&_.icon]:[filter:drop-shadow(0_1px_3px_rgba(4,2,12,.7))] [&_.icon]:h-[13px] [&_.icon]:w-[13px] duration-150 flex-none focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/70 grid h-[21px] hover:bg-[rgba(255,255,255,.18)] opacity-0 place-items-center absolute right-[2px] rounded-full text-[rgba(255,255,255,.95)] top-[2px] transition-all w-[21px] z-3'
+/** 次级按钮（语义类 + 一层浅底）：写进常量而不是 JSX 字面量，lint:class 的 D 规则盯的是前者 */
+export const BTN_SOFT = 'btn-soft bg-surface-2'
+
 export const RMI =
   '[&.danger:hover]:bg-[rgba(217,112,107,.11)] [&.danger]:text-[#C8625C] [&.danger_.icon]:text-[#C8625C] [&.on]:text-accent [&.on_.icon]:text-accent [&.on_.icon]:fill-current [&:hover_.icon]:text-accent [&_.icon]:text-ink-3 [&_.icon]:duration-150 [&_.icon]:h-[13px] [&_.icon]:transition-all [&_.icon]:w-[13px] [&_span]:min-w-0 [&_span]:overflow-hidden [&_span]:text-ellipsis [&_span]:whitespace-nowrap items-center text-ink-2 flex duration-100 text-label gap-[9px] hover:bg-surface-2 hover:text-ink px-2 py-1.5 rounded-md text-left transition-all w-full'
 export const RMH =
