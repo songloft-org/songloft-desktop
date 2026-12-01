@@ -40,9 +40,11 @@ import {
   cancelClientUpdate,
   downloadedFileIntact,
   downloadClientUpdate,
+  inFlightUpdatePaths,
   revealDownloadedUpdate,
   reuseDownloadedUpdate
 } from './update-download'
+import { pruneUpdatePackages } from './update-cleanup'
 import { dlnaController } from './dlna'
 import { openTextFile, saveTextFile } from './files'
 import {
@@ -946,12 +948,15 @@ function registerIpcHandlers(): void {
    * 下完之后**落两份记录**：待安装记录（main/pending-update.ts，下次启动时提示安装）
    * 与已下载版本记录（上面的去重依据）。前者只在目标版本确实比当前新时记 —— 拿它去
    * 拉起安装器装一个同版本或旧版本没有意义；后者无条件记，去重只看「下没下过」。
+   * 最后清一遍旧包（main/update-cleanup.ts）：只留这一份与待安装那份；同时把在途下载
+   * 的 `.part` 报给清理，避免多窗口下第二次下载刚起就被顺手删掉。
    */
   handle(IPC.clientUpdateDownload, async (event, request: ClientUpdateDownloadRequest) => {
     const known = request.version ? store.getDownloadedUpdate(request.version) : null
     if (known && (await downloadedFileIntact(known))) {
       reuseDownloadedUpdate(known)
       if (isNewerVersion(request.version, app.getVersion())) store.setPendingUpdate(known)
+      await pruneUpdatePackages(store, inFlightUpdatePaths())
       return { path: known.path, bytes: known.size }
     }
 
@@ -969,6 +974,7 @@ function registerIpcHandlers(): void {
     if (request.version && isNewerVersion(request.version, app.getVersion())) {
       store.setPendingUpdate(record)
     }
+    await pruneUpdatePackages(store, inFlightUpdatePaths())
     return result
   })
   handle(IPC.clientUpdateCancel, () => cancelClientUpdate())
@@ -1072,6 +1078,11 @@ if (gotTheLock) {
      * 后端版本与插件列表那两路要等渲染层拿到（它们经 IPC 报回来，见 registerIpcHandlers）。
      */
     void reconcileClientCache(store)
+    /*
+     * 顺手清掉历史攒下的旧安装包（下载成功后也会清一次）：启动时没有窗口、更不会有
+     * 在途下载，不必 await。清理内部自己吞错，不会把启动带崩。
+     */
+    void pruneUpdatePackages(store)
     registerIpcHandlers()
     installAppMenu(() => mainWindow)
 

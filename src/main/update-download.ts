@@ -43,6 +43,20 @@ const PROGRESS_INTERVAL_MS = 200
 /** 同时在跑的下载。安装包动辄上百 MB，不做队列 —— 第二个请求直接拒绝 */
 let current: AbortController | null = null
 
+/** 正在写的 `.part`（与 current 同生共死），清理旧安装包时避开它 */
+let currentTemp: string | null = null
+
+/**
+ * 在途下载正在写的文件（正常情况下最多一个）。
+ *
+ * 清理由下载完成后 / 启动时触发，通常撞不上在途下载；但多窗口下第二次下载完全可能在
+ * 第一次回包后、清理跑完前开始。若这时把它的 `.part` 删掉，`rename(temp, file)` 会
+ * ENOENT —— 一次成功的下载被报成失败。所以清理前把这份路径一并认作保留。
+ */
+export function inFlightUpdatePaths(): string[] {
+  return currentTemp ? [currentTemp] : []
+}
+
 /**
  * 安装包的落盘目录：应用数据目录下的 updates/。
  *
@@ -275,6 +289,7 @@ export async function downloadClientUpdate(
 
     const file = await uniquePath(dir, safeName(request.asset.name))
     const temp = `${file}.part`
+    currentTemp = temp
 
     let lastError: unknown = null
     for (const [index, route] of routes.entries()) {
@@ -307,6 +322,7 @@ export async function downloadClientUpdate(
     throw new Error(routes.length > 1 ? `${reason}（代理与直连都没成功）` : reason)
   } finally {
     current = null
+    currentTemp = null
   }
 }
 

@@ -544,6 +544,19 @@ export class ConfigStore {
     })
   }
 
+  /** 枚举所有已下载记录（供主进程清理旧安装包，见 main/update-cleanup.ts） */
+  listDownloadedUpdates(): PendingClientUpdate[] {
+    return Object.values(this.data.downloadedUpdates).map((record) => ({ ...record }))
+  }
+
+  /** 一次批量裁掉若干版本的记录；版本不存在时静默跳过 */
+  removeDownloadedUpdates(versions: readonly string[]): void {
+    if (versions.length === 0) return
+    this.mutate((data) => {
+      for (const version of versions) delete data.downloadedUpdates[version]
+    })
+  }
+
   // ── window ─────────────────────────────────────────────────────────────
   getWindowBounds(): WindowBounds {
     const saved = { ...this.data.window }
