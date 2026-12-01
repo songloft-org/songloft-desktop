@@ -9,7 +9,8 @@ import {
   type JSPlugin
 } from '@shared/plugin'
 import type { Song } from '@shared/types'
-import { getSong } from '@/api/endpoints'
+import type { ApiClient } from '@/api/client'
+import { getGithubProxy, getSong } from '@/api/endpoints'
 import {
   authTokenScript,
   handlePluginHostCall,
@@ -26,6 +27,7 @@ import {
 import { usePlayer } from '@/state/usePlayer'
 import { ExtensionsPane, type ExtView } from './ExtensionsPane'
 import type { InstalledExt } from '@/lib/extensions'
+import type { PluginUpdateInfo } from '@/lib/plugin-updates'
 import { pluginToInstalledExt } from '@/lib/plugin-view'
 import { togglePlugin } from '@/lib/plugin-actions'
 import {
@@ -35,11 +37,13 @@ import {
   usePlugins
 } from '@/state/usePlugins'
 import { useAuth } from '@/state/useAuth'
+import { useSettings } from '@/state/useSettings'
+import { usePluginUpdates } from '@/state/usePluginUpdates'
 import { toast } from '@/state/useToasts'
 import {
   checkPluginUpdate,
   cleanupPluginStorage,
-  updateAllPlugins,
+  installFromRegistry,
   updatePlugin,
   uploadPlugin
 } from '@/api/plugins'
@@ -520,15 +524,37 @@ export function ExtendedMode({
   // 与 Flutter / Web 端共享同一份；未加载完成时一律不显示，避免先亮后收闪一下。
   const tabConfig = usePlugins((s) => s.tabConfig)
   const visiblePaths = useMemo(() => tabVisiblePaths(tabConfig), [tabConfig])
-  const [updates, setUpdates] = useState<Record<number, string>>({})
+  // 更新事实与商店共用一份：管理页只订阅它，不再自己存一份局部 state
+  const updates = usePluginUpdates((s) => s.updates)
+  const updatesLoading = usePluginUpdates((s) => s.loading)
+  const updatesLoadedFor = usePluginUpdates((s) => s.loadedFor)
+  const patchSettings = useSettings((s) => s.patch)
   const client = useAuth((s) => s.client)
   const baseUrl = useAuth((s) => s.baseUrl)
   const authStatus = useAuth((s) => s.status)
+  // GitHub 加速代理存在服务端而不是设置里：与商店页同一口径现读一次
+  const [githubProxy, setGithubProxy] = useState('')
   // 插件列表是按**服务器**加载的：记住已经拉到哪一台，同一台不重复拉
   // （从前每次切到扩展面都会并发打三个接口）。换服务器时 baseUrl 变 → 自动重拉。
   const loadedFor = usePlugins((s) => s.loadedFor)
   const loading = storeLoading || (authStatus === 'booting' && active)
   const error = authStatus === 'unauthenticated' && !client ? '尚未连接服务器' : storeError
+
+  useEffect(() => {
+    if (!client) {
+      setGithubProxy('')
+      return
+    }
+    let alive = true
+    getGithubProxy(client)
+      .then((proxy) => {
+        if (alive) setGithubProxy(proxy)
+      })
+      .catch(() => {})
+    return () => {
+      alive = false
+    }
+  }, [client])
 
   const load = useCallback(async () => {
     if (!useAuth.getState().client) return
@@ -542,12 +568,23 @@ export function ExtendedMode({
     if (active && client && loadedFor !== (baseUrl ?? '')) void load()
   }, [active, client, baseUrl, loadedFor, load])
 
+  // 进入扩展面后主动扫一次订阅源：社区源插件包里没有 updateUrl，单插件检查永远查不到，
+  // 只有注册表自带的 has_update 能发现它们。后端有 5 分钟缓存，同一台服务器不重复扫；
+  // 列表本身还没就绪时不发（那时拿不到已装插件去对号）。
+  useEffect(() => {
+    if (!active || !client || !loadedFor || loadedFor !== (baseUrl ?? '')) return
+    if (updatesLoadedFor === (baseUrl ?? '') || updatesLoading) return
+    void usePluginUpdates.getState().refreshRegistryUpdates(client, usePlugins.getState().plugins, {
+      githubProxy
+    })
+  }, [active, client, baseUrl, loadedFor, updatesLoadedFor, updatesLoading, githubProxy])
+
   const toExt = useCallback(
     (p: JSPlugin): InstalledExt =>
       pluginToInstalledExt(p, {
         pinned: keepAlive.includes(p.entryPath),
         showInNav: visiblePaths.has(p.entryPath),
-        update: updates[p.id]
+        update: updates[p.id]?.version
       }),
     [keepAlive, visiblePaths, updates]
   )
@@ -618,51 +655,105 @@ export function ExtendedMode({
         toast('排序保存失败', 'error', e instanceof Error ? e.message : undefined)
       )
   }
+  /**
+   * 按更新来源分派升级。
+   *
+   * ★ 社区源 / GitHub 发现必须走 /jsplugins/registry/install：后端在 entry_path + 身份
+   *   一致时自动走更新并热重载；插件自带 updateUrl 才用原生 /jsplugins/{id}/update。
+   */
+  const installUpdate = async (
+    api: ApiClient,
+    p: JSPlugin,
+    info: PluginUpdateInfo | undefined
+  ): Promise<string> => {
+    if (!info || info.source === 'self') {
+      const updated = await updatePlugin(api, p.id)
+      usePlugins.getState().applyUpdated(updated)
+      return updated.version
+    }
+    const res = await installFromRegistry(api, {
+      downloadUrl: info.downloadUrl ?? '',
+      sourceUrl: info.sourceUrl ?? '',
+      githubProxy: info.source === 'github' ? (info.githubProxy ?? githubProxy) : undefined
+    })
+    if (res.failed > 0 || res.success === 0) {
+      throw new Error(res.message || res.results[0]?.error || '安装失败')
+    }
+    if (info.source === 'github' && info.githubRepoId != null) {
+      await patchSettings({
+        githubInstalls: {
+          ...useSettings.getState().settings.githubInstalls,
+          [p.entryPath]: { repositoryId: info.githubRepoId, version: info.version }
+        }
+      })
+    }
+    // 从商店通道装进来的版本先让 store 刷新，详情/入口上的版本号才不会停在旧值
+    await load()
+    return info.version
+  }
+
   const onCheckUpdate = (id: string) => {
     const p = pluginById(id)
     const api = useAuth.getState().client
     if (!p || !api) return
-    void checkPluginUpdate(api, p.id)
-      .then((res) => {
+    const check = async () => {
+      if (p.updateUrl) {
+        const res = await checkPluginUpdate(api, p.id)
         if (res.hasUpdate) {
-          setUpdates((prev) => ({ ...prev, [p.id]: res.remoteVersion }))
+          usePluginUpdates.getState().applySelfUpdate(p.id, res.remoteVersion)
           toast(`「${p.name}」有新版 v${res.remoteVersion}`)
         } else {
           toast(`「${p.name}」已是最新版`)
         }
-      })
-      .catch((e: unknown) =>
-        toast('检查更新失败', 'error', e instanceof Error ? e.message : undefined)
-      )
+        return
+      }
+      // 社区源 / GitHub 发现的包里通常没有 updateUrl：注册表按版本号比较的 has_update
+      // 才是权威判据（与商店同一份数据）
+      await usePluginUpdates
+        .getState()
+        .refreshRegistryUpdates(api, usePlugins.getState().plugins, { force: true, githubProxy })
+      const info = usePluginUpdates.getState().updates[p.id]
+      if (info) toast(`「${p.name}」有新版 v${info.version}`)
+      else toast(`「${p.name}」已是最新版`)
+    }
+    void check().catch((e: unknown) =>
+      toast('检查更新失败', 'error', e instanceof Error ? e.message : undefined)
+    )
   }
+
   const onUpdate = (id: string) => {
     const p = pluginById(id)
     const api = useAuth.getState().client
     if (!p || !api) return
-    void updatePlugin(api, p.id)
-      .then((updated) => {
-        usePlugins.getState().applyUpdated(updated)
-        setUpdates((prev) => {
-          const next = { ...prev }
-          delete next[p.id]
-          return next
-        })
-        toast(`「${p.name}」已更新至 v${updated.version}`, 'success')
+    const info = usePluginUpdates.getState().updates[p.id]
+    void installUpdate(api, p, info)
+      .then((version) => {
+        usePluginUpdates.getState().clearUpdate(p.id)
+        toast(`「${p.name}」已更新至 v${version}`, 'success')
       })
       .catch((e: unknown) => toast('更新失败', 'error', e instanceof Error ? e.message : undefined))
   }
+
   const onUpdateAll = () => {
     const api = useAuth.getState().client
     if (!api) return
-    void updateAllPlugins(api)
-      .then((res) => {
-        toast(`已更新 ${res.updated} 个扩展，跳过 ${res.skipped} 个`, 'success')
-        setUpdates({})
-        return load()
-      })
-      .catch((e: unknown) =>
-        toast('批量更新失败', 'error', e instanceof Error ? e.message : undefined)
-      )
+    const pending = Object.entries(usePluginUpdates.getState().updates)
+    if (!pending.length) return
+    const run = async () => {
+      let done = 0
+      // 串行安装：会写磁盘与插件目录，并发容易互相踩
+      for (const [key, info] of pending) {
+        const p = pluginById(key)
+        if (!p) continue
+        await installUpdate(api, p, info)
+        usePluginUpdates.getState().clearUpdate(p.id)
+        done += 1
+      }
+      toast(`已更新 ${done} 个扩展`, 'success')
+    }
+    void run().catch((e: unknown) =>
+      toast('批量更新失败', 'error', e instanceof Error ? e.message : undefined)
+    )
   }
   const onUninstall = (id: string) => {
     const p = pluginById(id)
@@ -976,7 +1067,19 @@ export function ExtendedMode({
             onUpdateAll={onUpdateAll}
             onUninstall={onUninstall}
             onUpload={onUpload}
-            onRefresh={() => void load()}
+            onRefresh={() => {
+              void load().then(() => {
+                const api = useAuth.getState().client
+                if (api) {
+                  void usePluginUpdates
+                    .getState()
+                    .refreshRegistryUpdates(api, usePlugins.getState().plugins, {
+                      force: true,
+                      githubProxy
+                    })
+                }
+              })
+            }}
             onCleanup={onCleanup}
           />
         </div>
