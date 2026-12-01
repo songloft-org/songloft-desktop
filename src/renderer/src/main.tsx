@@ -4,6 +4,7 @@ import { createRoot } from 'react-dom/client'
 import { App } from './App'
 import { SubtitleApp } from './SubtitleApp'
 import { windowRole } from './lib/window-role'
+import { installCoverRescueSignals } from './state/cover-epoch'
 import { installLocalFileIntake } from './state/useLocalFiles'
 import { useAuth } from './state/useAuth'
 import { useSettings } from './state/useSettings'
@@ -46,6 +47,12 @@ if (!subtitle) {
       useAuth.setState({ status: 'unauthenticated' })
     })
   installLocalFileIntake()
+  /*
+   * 封面失败自愈的「环境好转」信号（见 state/cover-epoch）：窗口重新可见 / 获得焦点 /
+   * 用户开始操作 / 登录成功 / 曲库刷新 —— 只让还停在失败态的封面再试一轮。
+   * ★ 只主窗口装：歌词窗不显示封面；模块级调用一次即可（不随渲染重跑）。
+   */
+  installCoverRescueSignals()
 }
 // 应用设置（含最近播放 recentSongIds / 歌词偏好）：曲库、播放核心与歌词窗都读它。
 // ★ 失败也要把 loaded 放行 —— 播放核心的启动编排等这条线（App.tsx 的

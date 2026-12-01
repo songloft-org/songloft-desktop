@@ -1,5 +1,6 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useMemo } from 'react'
 
+import { useCoverRetry } from '@/lib/use-cover-retry'
 import { buildCoverUrl } from '@/lib/url'
 import { useAuth } from '@/state/useAuth'
 
@@ -13,17 +14,27 @@ import { useAuth } from '@/state/useAuth'
  * 变化重算（token 刷新后旧地址失效，这里跟着换新）。加载失败就隐藏自己 ——
  * 底下的品牌渐变 / CoverArt 自然露出来。
  *
+ * ★ 失败不是终局：重试口径在 lib/use-cover-retry（退避 + 环境好转时再来一轮）。
+ *   以前这里是「一次 onError 就永久隐藏、只随 src 复位」，而侧栏与首页的 `<img>` 从启动
+ *   起常驻（页面保活只切 display），客户端又常常比后端先起来 —— 一次失败就再也回不来，
+ *   表现为「歌单页的封面加载出来了，侧栏和首页永远是占位图」。别把它简化回去。
+ *
  * 父容器必须有定位（relative）且收边（overflow-hidden）：本组件是 absolute inset-0 的一张图。
  */
 export function CoverImg({ raw, width }: { raw: string | null | undefined; width?: number }) {
   const baseUrl = useAuth((s) => s.client?.getMediaBaseUrl() ?? s.baseUrl ?? '')
   const accessToken = useAuth((s) => s.accessToken)
-  const [failed, setFailed] = useState(false)
-  const src = useMemo(
+  const base = useMemo(
     () => (raw && baseUrl ? buildCoverUrl(raw, { baseUrl, accessToken }, width) : ''),
     [raw, baseUrl, accessToken, width]
   )
-  useEffect(() => setFailed(false), [src])
+  /*
+   * 只有本机后端的相对路径才允许追加重试参数：data URL 加了会失效，外链 CDN 可能带签名
+   * （改 query 直接 404），本地媒体协议也不需要。判据看**原始** raw，不是拼好的绝对地址。
+   */
+  const allow = typeof raw === 'string' && raw.startsWith('/')
+  const { src, failed, onError, onLoad } = useCoverRetry({ base, allow })
+
   if (!src || failed) return null
   return (
     <img
@@ -32,7 +43,8 @@ export function CoverImg({ raw, width }: { raw: string | null | undefined; width
       loading="lazy"
       draggable={false}
       className="absolute inset-0 h-full w-full object-cover"
-      onError={() => setFailed(true)}
+      onError={onError}
+      onLoad={onLoad}
     />
   )
 }
