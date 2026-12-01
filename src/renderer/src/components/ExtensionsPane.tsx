@@ -11,6 +11,8 @@ export interface ExtensionsPaneProps {
   exts: InstalledExt[]
   loading: boolean
   error: string | null
+  /** 导航栏可选入口是否已满（曲库 + active 插件 ≤ 10）：满时未显示的开关置灰 */
+  navFull: boolean
   onToggle: (id: string, enabled: boolean) => void
   onToggleNav: (id: string) => void
   onTogglePin: (id: string) => void

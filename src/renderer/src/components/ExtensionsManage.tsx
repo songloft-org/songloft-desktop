@@ -57,12 +57,14 @@ function RuntimeBadge({ entryPath }: { entryPath: string }) {
  * 行上右键（fixed 在鼠标坐标，防出屏）。
  * 禁用态整行置灰 + 「已禁用」徽标，状态由 store 乐观更新驱动，翻转即同步样式。
  * 已装列表（exts）受控于外层：标题栏扩展 tab 与这里共用一份数据，「显示在导航栏」开关
- * 改的就是它——本组件只做展示与交互，不持有数据。
+ * 改的是服务端 tab-config 的 plugin_tabs（出现即显示，与 Flutter / Web 共享）——
+ * 本组件只做展示与交互，不持有数据。
  */
 export function ExtensionsManage({
   exts,
   loading,
   error,
+  navFull,
   onToggle,
   onToggleNav,
   onTogglePin,
@@ -79,6 +81,8 @@ export function ExtensionsManage({
   exts: InstalledExt[]
   loading: boolean
   error: string | null
+  /** 导航栏可选入口已满（曲库 + active 插件 ≤ 10，服务端同一口径）：未显示的开关置灰 */
+  navFull: boolean
   onToggle: (id: string, enabled: boolean) => void
   onToggleNav: (id: string) => void
   onTogglePin: (id: string) => void
@@ -368,11 +372,20 @@ export function ExtensionsManage({
                 </div>
                 {/* 「显示在导航栏」用开关表达开/关（高频偏好，原在 ⋯ 菜单里）：
                     开 = 以 tab 形态显示在扩展模式标题栏；关 = 收进「更多扩展」折叠菜单。
-                    停用项始终不进任何入口位，开关一并置灰，避免设了却看不到效果 */}
-                <Tooltip content="显示在导航栏">
+                    状态来自服务端 tab-config 的 plugin_tabs（出现即显示）。
+                    停用项始终不进任何入口位，开关一并置灰，避免设了却看不到效果；
+                    可选入口已满（曲库 + active 插件 ≤ 10）且当前未显示的也置灰 ——
+                    点了只会吃服务端 400 */}
+                <Tooltip
+                  content={
+                    navFull && e.showInNav !== true
+                      ? '导航栏入口已满（最多 10 个）'
+                      : '显示在导航栏'
+                  }
+                >
                   <Switch
                     checked={e.showInNav !== false}
-                    disabled={!enabled}
+                    disabled={!enabled || (navFull && e.showInNav !== true)}
                     aria-label={`显示在导航栏：${e.name}`}
                     onChange={() => toggleNav(e.id)}
                     className={`switch${e.showInNav !== false ? ' on' : ''}`}

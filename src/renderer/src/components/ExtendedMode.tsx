@@ -1,5 +1,13 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { isLynxPlugin, PLUGIN_PARTITION, pluginPageUrl, type JSPlugin } from '@shared/plugin'
+import {
+  isLynxPlugin,
+  isTabVisible,
+  PLUGIN_PARTITION,
+  pluginPageUrl,
+  tabSlotsFull,
+  tabVisiblePaths,
+  type JSPlugin
+} from '@shared/plugin'
 import type { Song } from '@shared/types'
 import { getSong } from '@/api/endpoints'
 import {
@@ -497,8 +505,8 @@ export function ExtendedMode({
     setSelFrom('manage')
     onView?.('manage')
   }
-  // ── 已装扩展：唯一事实源是 usePlugins（/jsplugins + plugin-order + keep-alive）。
-  // 这里只派生 UI 需要的三份本地状态：导航栏显示偏好、更新检查结果、以及适配后的展示行。
+  // ── 已装扩展：唯一事实源是 usePlugins（/jsplugins + plugin-order + keep-alive +
+  // tab-config）。这里只派生 UI 需要的三份东西：导航栏显示集、更新检查结果、适配后的展示行。
   const plugins = useOrderedPlugins()
   // 侧栏 / 标题栏 / 更多菜单的可展示子集：停用与运行异常没有可打开的页面，
   // 不进入口位（isDisplayable 口径与上游 ActiveDestinations 一致）
@@ -506,7 +514,10 @@ export function ExtendedMode({
   const keepAlive = usePlugins((s) => s.keepAlive)
   const storeLoading = usePlugins((s) => s.loading)
   const storeError = usePlugins((s) => s.error)
-  const [hiddenNav, setHiddenNav] = useState<ReadonlySet<string>>(() => new Set())
+  // 导航栏显示偏好是**服务端设置**（tab_config 的 plugin_tabs，「出现即显示」），
+  // 与 Flutter / Web 端共享同一份；未加载完成时一律不显示，避免先亮后收闪一下。
+  const tabConfig = usePlugins((s) => s.tabConfig)
+  const visiblePaths = useMemo(() => tabVisiblePaths(tabConfig), [tabConfig])
   const [updates, setUpdates] = useState<Record<number, string>>({})
   const client = useAuth((s) => s.client)
   const baseUrl = useAuth((s) => s.baseUrl)
@@ -533,14 +544,20 @@ export function ExtendedMode({
     (p: JSPlugin): InstalledExt =>
       pluginToInstalledExt(p, {
         pinned: keepAlive.includes(p.entryPath),
-        showInNav: !hiddenNav.has(p.entryPath),
+        showInNav: visiblePaths.has(p.entryPath),
         update: updates[p.id]
       }),
-    [keepAlive, hiddenNav, updates]
+    [keepAlive, visiblePaths, updates]
   )
   // 管理页用全量（停用项留在那里才能重新启用）；入口位只用可展示的那一份
   const exts = useMemo(() => plugins.map(toExt), [plugins, toExt])
   const navExts = useMemo(() => displayable.map(toExt), [displayable, toExt])
+  // 导航栏可选入口是否已满（曲库 + active 插件 ≤ 10，与服务端 tab-config 同一口径）：
+  // 满了且当前未显示的开关置灰 —— 不置灰的话用户点了才吃 400
+  const navFull = useMemo(
+    () => (tabConfig ? tabSlotsFull(tabConfig, plugins) : false),
+    [tabConfig, plugins]
+  )
 
   const pluginById = (id: string) => plugins.find((p) => String(p.id) === id) ?? null
   // 已选中的扩展后来被停用：退回管理页，别让停用插件的页面继续挂在画布上
@@ -570,12 +587,12 @@ export function ExtendedMode({
   const onToggleNav = (id: string) => {
     const p = pluginById(id)
     if (!p) return
-    setHiddenNav((prev) => {
-      const next = new Set(prev)
-      if (next.has(p.entryPath)) next.delete(p.entryPath)
-      else next.add(p.entryPath)
-      return next
-    })
+    void usePlugins
+      .getState()
+      .setTabVisible(p, !isTabVisible(tabConfig, p.entryPath))
+      .catch((e: unknown) =>
+        toast('导航栏设置保存失败', 'error', e instanceof Error ? e.message : undefined)
+      )
   }
   const onTogglePin = (id: string) => {
     const p = pluginById(id)
@@ -689,8 +706,10 @@ export function ExtendedMode({
   const tabsRef = useRef<HTMLDivElement | null>(null)
   const ovBtnRef = useRef<HTMLButtonElement | null>(null)
 
-  // tab 候选：只有「启用（非禁用/非异常）」且「显示在导航栏」开关打开的才进标题栏。
-  // 按 navRank 排优先级，同级保持已装顺序（sort 稳定）
+  // tab 候选：只有「启用（非禁用/非异常）」且「显示在导航栏」打开（= 在服务端
+  // tab-config 的 plugin_tabs 里）的才进标题栏。按 navRank 排优先级，同级保持已装顺序
+  // （sort 稳定）。★ 顺序刻意不取 plugin_tabs 的条目顺序：标题栏排序已在 plugin-order
+  // 里由用户拖出来，两套顺序源迟早对不上 —— 这是与上游（底部导航按配置顺序）有意的差异
   const tabExts = useMemo(
     () =>
       navExts
@@ -962,6 +981,7 @@ export function ExtendedMode({
             exts={exts}
             loading={loading}
             error={error}
+            navFull={navFull}
             onToggle={onToggle}
             onToggleNav={onToggleNav}
             onTogglePin={onTogglePin}
