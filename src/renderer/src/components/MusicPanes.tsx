@@ -30,6 +30,7 @@ import {
 import { isUserPlaylist } from '@shared/playlist'
 import { useSongInfo } from '@/state/song-info'
 import { useSettings } from '@/state/useSettings'
+import { confirmDialog } from '@/state/useConfirm'
 import { usePaneView } from '@/state/usePaneView'
 import { usePlayer } from '@/state/usePlayer'
 import { toast as pushToast } from '@/state/useToasts'
@@ -1382,6 +1383,35 @@ export function LibraryPane({ route, active = true }: { route: LibraryRoute; act
                 }
                 // 播 = 从队列里单播这个台
                 if (raw) playAt([raw], 0, { type: 'radio', key: r.url })
+              }}
+              onQueue={(r, pos) => {
+                const raw = stationSongs.find((s) => (s.source_url || s.url || '') === r.url)
+                if (!raw) return
+                queueSong(raw, pos)
+                notify(pos === 'next' ? '已加入下一首播放' : '已加入播放队列')
+              }}
+              onDelete={(r) => {
+                if (!client) return
+                const raw = stationSongs.find((s) => (s.source_url || s.url || '') === r.url)
+                if (!raw) return
+                void confirmDialog({
+                  title: `删除电台「${r.n}」`,
+                  message:
+                    '电台只保存一条流地址，删除后要从服务器曲库里消失，重新添加得再填一次地址。',
+                  confirmLabel: '删除',
+                  danger: true
+                }).then((ok) => {
+                  if (!ok) return
+                  deleteSong(client, raw.id)
+                    .then(() => {
+                      notify('已删除电台「' + r.n + '」')
+                      // revision +1 → 电台列表与计数沿既有加载线自动重拉
+                      useLibrary.getState().invalidate()
+                    })
+                    .catch((error: unknown) => {
+                      notify('删除失败：' + (error instanceof Error ? error.message : '未知错误'))
+                    })
+                })
               }}
             />
           ) : src === 'local' && localEmpty ? (
@@ -2938,7 +2968,18 @@ export function LikedPane({ active = true }: { active?: boolean }) {
 
         <div className="lib-body flex grow shrink-0 flex-col">
           {tab === 'radio' ? (
-            <RadioList stations={favRadios} favAll onPlay={playLikedRadio} />
+            <RadioList
+              stations={favRadios}
+              favAll
+              onPlay={playLikedRadio}
+              onQueue={(r, pos) => {
+                // 收藏电台没有 songId 行 → 按 url 对回原始歌（playLikedRadio 同一口径）
+                const raw = favRadioSongs.find((s) => (s.source_url || s.url || '') === r.url)
+                if (!raw) return
+                queueSong(raw, pos)
+                notify(pos === 'next' ? '已加入下一首播放' : '已加入播放队列')
+              }}
+            />
           ) : !client ? (
             <div className={LIB_EMPTY}>
               <Icon name="i-heart" />

@@ -1,13 +1,15 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
+import type { MouseEvent } from 'react'
 import type { Song } from '@/lib/data'
 import type { RadioRow } from '@/lib/dataset'
-import { CARD, CV, GS_FLOW, LT_FLOW, RB, ROW } from '@/lib/wbui'
+import { CARD, CV, GS_FLOW, LT_FLOW, RB, RMI, RMH, ROW } from '@/lib/wbui'
 import { usePlayer } from '@/state/usePlayer'
 import { usePlaylists } from '@/state/usePlaylists'
 import { Icon } from './ui/Icon'
 import { CoverImg } from './ui/CoverImg'
 import { Tooltip } from './ui/Tooltip'
 import { LibraryList, TrackRow, useExplorerRowClick } from './LibraryCore'
+import { menuKeys, ptRect, useRmenu } from './rmenu'
 
 const FOOT = 'lt-foot border-line border-t text-ink-3 flex-none text-micro mt-1 pb-0 pt-1.5 px-1.5'
 const LIB_SCROLL =
@@ -424,15 +426,26 @@ const RAD_TAG =
 const RAD_PLAY =
   'rad-play [&_.icon]:fill-current [&_.icon]:h-[9px] [&_.icon]:stroke-none [&_.icon]:w-[9px] bg-accent text-white grid flex-none h-5.5 place-items-center rounded-full shadow-[0_2px_6px_rgba(127,119,221,.32)] w-5.5'
 
+/** 电台行菜单与歌曲行菜单共用的分隔线（MusicPanes 的 RM_SEP 同款字符串，避免新增类名计数） */
+const RM_SEP_RADIO = <i className="rm-sep bg-line block h-[1px] mx-0.5 my-1"></i>
+
+type RadioStationRow = RadioRow & { vid?: boolean }
+
 export function RadioList({
   stations,
   favAll = false,
-  onPlay
+  onPlay,
+  onQueue,
+  onDelete
 }: {
-  stations: (RadioRow & { vid?: boolean })[]
+  stations: RadioStationRow[]
   favAll?: boolean
   /** 点播放/暂停钮：true = 要播这个台；false = 要暂停（调用方转给播放器，这里只上报意图） */
-  onPlay?: (station: RadioRow & { vid?: boolean }, play: boolean) => void
+  onPlay?: (station: RadioStationRow, play: boolean) => void
+  /** 菜单「下一首播放 / 加入播放队列」：父级持有原始 Song（按流地址对回），这里只上报意图 */
+  onQueue?: (station: RadioStationRow, pos: 'next' | 'end') => void
+  /** 菜单「删除电台」（危险项）：父级负责确认与真删；不传就不渲染这一条（收藏口径） */
+  onDelete?: (station: RadioStationRow) => void
 }) {
   const [copied, setCopied] = useState('')
   // mock 行（无 songId）仍走本地记账；真数据行读真实收藏集合（内置歌单 2，loadFavorites 同步）
@@ -450,6 +463,30 @@ export function RadioList({
     return song ? song.source_url || song.url || '' : ''
   })
 
+  /*
+   * 行级「⋯ / 右键」菜单（曲库 · 电台 与 收藏 · 电台 两个调用点共用这一份）：
+   * • ⋯ 点击开合（右对齐 anchor）+ 行右键（鼠标点点锚），与歌曲行 openMenu 同一规则；
+   * • ctxSel 豁免 [data-rad]：开着时右键另一行 = 挪菜单，而不是被 document 监听「先关再开」抵消。
+   */
+  const [menu, setMenu] = useState<{ id: string; rect: DOMRect } | null>(null)
+  const menuRef = useRef<HTMLDivElement>(null)
+  useRmenu(menu, setMenu, menuRef, { ctxSel: '[data-rmenu],[data-rad]' })
+
+  // 菜单 id = 行流地址（父级对回原始 Song 的同一把钥匙；AddRadioModal 已挡重名重址）
+  const openMenu = (r: RadioStationRow, e: MouseEvent<HTMLElement>) => {
+    const id = r.url || r.n
+    if (e.type === 'contextmenu') {
+      e.preventDefault()
+      setMenu({ id, rect: ptRect(e.clientX, e.clientY) })
+      return
+    }
+    if (menu && menu.id === id) {
+      setMenu(null)
+      return
+    } // 再点同一个 ⋯ = 收起
+    setMenu({ id, rect: e.currentTarget.getBoundingClientRect() })
+  }
+
   const copy = (r: RadioRow) => {
     try {
       navigator.clipboard?.writeText(r.url)
@@ -458,6 +495,45 @@ export function RadioList({
     }
     setCopied(r.n)
     window.setTimeout(() => setCopied((v) => (v === r.n ? '' : v)), 1300)
+  }
+
+  // 收藏切换的真源：行内红心与菜单「收藏/取消收藏」都走这里（favAll 页签恒为已收藏）
+  const isFav = (r: RadioStationRow) =>
+    favAll || (r.songId != null ? favoriteIds.has(r.songId) : !!localFavs[r.n])
+  const toggleFav = (r: RadioStationRow) => {
+    // 真数据行 → 内置歌单 2（电台收藏）；mock 行退回本地记账
+    if (r.songId != null) void setFavorite(r.songId, !isFav(r), { radio: true })
+    else setLocalFavs((m) => ({ ...m, [r.n]: !m[r.n] }))
+  }
+
+  const menuRow = menu ? (stations.find((r) => (r.url || r.n) === menu.id) ?? null) : null
+  const menuOn = !!(menuRow && playing && currentUrl === menuRow.url)
+  const menuAct = (k: string) => {
+    if (!menuRow) {
+      setMenu(null)
+      return
+    }
+    setMenu(null)
+    if (k === 'play') {
+      // 与行内播放钮同口径：地址失效的台不起播
+      if (menuRow.live) onPlay?.(menuRow, !menuOn)
+      return
+    }
+    if (k === 'next' || k === 'queue') {
+      onQueue?.(menuRow, k === 'next' ? 'next' : 'end')
+      return
+    }
+    if (k === 'copy') {
+      copy(menuRow)
+      return
+    }
+    if (k === 'fav') {
+      toggleFav(menuRow)
+      return
+    }
+    if (k === 'del') {
+      onDelete?.(menuRow)
+    }
   }
 
   return (
@@ -470,7 +546,7 @@ export function RadioList({
       >
         {stations.map((r) => {
           const on = playing && currentUrl === r.url
-          const fav = favAll || (r.songId != null ? favoriteIds.has(r.songId) : !!localFavs[r.n])
+          const fav = isFav(r)
           const title = on
             ? '暂停'
             : r.live
@@ -483,6 +559,7 @@ export function RadioList({
               key={r.songId ?? r.n}
               data-rad={r.n}
               className={`${RAD}${r.live ? '' : ' off'}${on ? ' on' : ''}`}
+              onContextMenu={(e) => openMenu(r, e)}
             >
               <div className="rad-row items-center flex gap-[9px] px-[9px] py-[7px]">
                 <span className={`${RAD_LOGO}${r.cv}`}>
@@ -526,17 +603,17 @@ export function RadioList({
                   <button
                     className={`rowbtn fav ${RB}${fav ? ' on' : ''}`}
                     aria-pressed={fav ? 'true' : 'false'}
-                    onClick={() => {
-                      // 真数据行 → 内置歌单 2（电台收藏）；mock 行退回本地记账
-                      if (r.songId != null) void setFavorite(r.songId, !fav, { radio: true })
-                      else setLocalFavs((m) => ({ ...m, [r.n]: !m[r.n] }))
-                    }}
+                    onClick={() => toggleFav(r)}
                   >
                     <Icon name="i-heart" />
                   </button>
                 </Tooltip>
                 <Tooltip content="更多操作">
-                  <button className={`rowbtn ${RB}`} aria-haspopup="menu">
+                  <button
+                    className={`rowbtn ${RB}`}
+                    aria-haspopup="menu"
+                    onClick={(e) => openMenu(r, e)}
+                  >
                     <Icon name="i-more" />
                   </button>
                 </Tooltip>
@@ -546,6 +623,59 @@ export function RadioList({
         })}
       </div>
       {footHTML(stations.length + ' 个电台 · 顺序巡台 · 点地址可复制 · 地址失效的台会标灰')}
+      {menu && menuRow ? (
+        <div
+          ref={menuRef}
+          className="rmenu outline-none"
+          role="menu"
+          tabIndex={-1}
+          onKeyDown={menuKeys}
+          onContextMenu={(e) => e.preventDefault()}
+          data-rmenu={menuRow.n}
+        >
+          <div className={RMH}>{menuRow.n}</div>
+          <button className={RMI} role="menuitem" data-rm="play" onClick={() => menuAct('play')}>
+            <Icon name={menuOn ? 'i-pause' : 'i-play'} />
+            <span>{menuOn ? '暂停' : '播放'}</span>
+          </button>
+          <button className={RMI} role="menuitem" data-rm="next" onClick={() => menuAct('next')}>
+            <Icon name="i-next" />
+            <span>下一首播放</span>
+          </button>
+          <button className={RMI} role="menuitem" data-rm="queue" onClick={() => menuAct('queue')}>
+            <Icon name="i-queue" />
+            <span>加入播放队列</span>
+          </button>
+          {RM_SEP_RADIO}
+          <button className={RMI} role="menuitem" data-rm="copy" onClick={() => menuAct('copy')}>
+            <Icon name="i-link" />
+            <span>复制流地址</span>
+          </button>
+          <button
+            className={`${RMI}${isFav(menuRow) ? ' on' : ''}`}
+            role="menuitem"
+            data-rm="fav"
+            onClick={() => menuAct('fav')}
+          >
+            <Icon name="i-heart" />
+            <span>{isFav(menuRow) ? '取消收藏' : '收藏'}</span>
+          </button>
+          {onDelete ? (
+            <>
+              {RM_SEP_RADIO}
+              <button
+                className={`${RMI} danger`}
+                role="menuitem"
+                data-rm="del"
+                onClick={() => menuAct('del')}
+              >
+                <Icon name="i-trash" />
+                <span>删除电台</span>
+              </button>
+            </>
+          ) : null}
+        </div>
+      ) : null}
     </>
   )
 }
