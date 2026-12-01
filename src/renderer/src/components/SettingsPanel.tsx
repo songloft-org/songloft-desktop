@@ -2312,6 +2312,9 @@ export function SettingsPane({
                     : '登录后曲库与歌单跟随账号；本地模式下与账号无关的设置照常生效'}
                 </span>
               </div>
+              <Row title="隐藏程序名" sub="隐藏程序左上角的‘SONGLOFT’">
+                <Toggle on={settings.hideBrandName} onChange={set('hideBrandName')} />
+              </Row>
               <Row title="关闭窗口时最小化到托盘" sub="开启后窗口不会退出，托盘图标继续控制播放">
                 <Toggle on={settings.trayIcon} onChange={set('trayIcon')} />
               </Row>

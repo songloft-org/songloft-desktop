@@ -614,6 +614,8 @@ export interface ClientUiSettings {
    * 才有意义）。主窗口置顶已移除（大窗口是拿来并排用的）。
    */
   miniAlwaysOnTop: boolean
+  /** 隐藏顶栏左上角的 SONGLOFT 程序名文字（LOGO 图标保留）；纯渲染层项，不与顶层双写 */
+  hideBrandName: boolean
   quality: number
   normalize: boolean
   autoPlaylist: number
@@ -665,7 +667,8 @@ export const UI_BOOLEAN_KEYS = [
   'writeTags',
   'useTagTitle',
   'hlsProxy',
-  'skipTlsVerify'
+  'skipTlsVerify',
+  'hideBrandName'
 ] as const satisfies readonly (keyof ClientUiSettings)[]
 
 export const DEFAULT_UI_SETTINGS: ClientUiSettings = {
@@ -694,6 +697,8 @@ export const DEFAULT_UI_SETTINGS: ClientUiSettings = {
   trayIcon: true,
   // 与 AppSettings 顶层那份同名字段同值起步（迷你条开），保存时双写保证不漂移
   miniAlwaysOnTop: true,
+  // 程序名默认显示：隐藏是少数人的偏好，出厂保持品牌可见
+  hideBrandName: false,
   quality: 0,
   normalize: false,
   autoPlaylist: 0,
