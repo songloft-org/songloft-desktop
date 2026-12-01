@@ -101,6 +101,11 @@ const LIB_VSW =
   'vsw [&_button.on]:bg-surface [&_button.on]:text-accent [&_button.on]:shadow-[0_1px_2px_rgba(0,0,0,.07)] [&_button:not(.on):hover]:text-accent [&_button]:text-ink-3 [&_button]:grid [&_button]:duration-150 [&_button]:h-4.5 [&_button]:place-items-center [&_button]:rounded [&_button]:transition-all [&_button]:w-5.5 [&_button_.icon]:h-[11px] [&_button_.icon]:w-[11px] items-center bg-surface-2 border-line border-solid border flex flex-none gap-[1px] ml-1 p-[1px] rounded-md'
 const LIB_SUB =
   'lib-sub [&_button.on]:bg-surface [&_button.on]:text-accent [&_button.on]:shadow-[0_1px_2px_rgba(0,0,0,.08)] [&_button.on_b]:opacity-75 [&_button:not(.on):hover]:text-accent [&_button]:text-ink-3 [&_button]:duration-150 [&_button]:text-label [&_button]:px-[9px] [&_button]:py-0.5 [&_button]:rounded-ctl [&_button]:transition-all [&_button]:whitespace-nowrap [&_button_b]:font-semibold [&_button_b]:tabular-nums [&_button_b]:ml-[3px] [&_button_b]:opacity-50 items-center bg-surface-2 border-line border-solid border flex flex-none gap-0.5 p-0.5 rounded-ctl'
+const SRC_LABEL: Record<'local' | 'radio' | 'server', string> = {
+  local: '本地',
+  radio: '电台',
+  server: '服务器'
+}
 const DD_MENU =
   'dd-menu bg-surface border-line border-solid border min-w-[170px] opacity-0 origin-top-right p-1 pointer-events-none absolute rounded-card right-0 shadow-[var(--shadow)] scale-.98 top-[calc(100%_+_6px)] transition-[opacity_.12s,transform_.12s,visibility_.12s] invisible z-[60]'
 const CHIP =
@@ -375,6 +380,11 @@ export function LibraryPane({ route, active = true }: { route: LibraryRoute; act
   const sortRef = useRef<HTMLDivElement>(null)
   const closeSort = useCallback(() => setSortOpen(false), [])
   useDismissOnOutside(sortRef, sortOpen, closeSort)
+  // 行宽不够（容器查询收窄）时来源分段收成下拉：与排序同一套 sortdd / dd-menu 结构
+  const [srcOpen, setSrcOpen] = useState(false)
+  const srcRef = useRef<HTMLDivElement>(null)
+  const closeSrc = useCallback(() => setSrcOpen(false), [])
+  useDismissOnOutside(srcRef, srcOpen, closeSrc)
   const [dimBrowse, setDimBrowse] = useState(false)
   const [dim, setDim] = useState<string>('')
   const [dimLast, setDimLast] = useState<string>('artist')
@@ -1087,9 +1097,9 @@ export function LibraryPane({ route, active = true }: { route: LibraryRoute; act
         {/* 工具条分两行：来源与筛选动作、看法同行，搜索与分类标签独占一行 */}
         <div className="lib-bars flex flex-none flex-col gap-2">
           {/* 第一行：来源 + 子标签在左，排序 / 分面 / 隐藏歌 / 视图钮整组贴右 */}
-          <div className="lib-bar items-center flex flex-none gap-2 min-h-6">
+          <div className="lib-bar @container items-center flex flex-none gap-2 min-h-6">
             {authed ? (
-              <div className={`lib-src ${SEG}`}>
+              <div className={`lib-src @max-[660px]:hidden ${SEG}`}>
                 {(['local', 'radio', 'server'] as const).map((v) => (
                   <button
                     key={v}
@@ -1099,9 +1109,47 @@ export function LibraryPane({ route, active = true }: { route: LibraryRoute; act
                       navigate(v === 'server' ? { name: 'library' } : { name: v })
                     }
                   >
-                    {v === 'local' ? '本地' : v === 'radio' ? '电台' : '服务器'}
+                    {SRC_LABEL[v]}
                   </button>
                 ))}
+              </div>
+            ) : null}
+            {authed ? (
+              /* 行宽不够（@container ≤660px）时替代分段：显隐纯 CSS，开合与外点收起走 sortRef 同款 */
+              <div
+                ref={srcRef}
+                className={`sortdd [&.open]:bg-surface-2 [&.open]:text-ink [&.open_.caret]:[transform:rotate(180deg)] [&.open_.icon]:text-accent [&.open_.dd-menu]:opacity-100 [&.open_.dd-menu]:pointer-events-auto [&.open_.dd-menu]:[transform:none] [&.open_.dd-menu]:visible hidden @max-[660px]:flex flex-none relative${srcOpen ? ' open' : ''}`}
+              >
+                <Tooltip content={'曲库来源：' + SRC_LABEL[src] + '（点击展开可选）'}>
+                  <button
+                    className={LIB_LNK}
+                    aria-expanded={srcOpen ? 'true' : 'false'}
+                    aria-haspopup="listbox"
+                    onClick={() => setSrcOpen((v) => !v)}
+                  >
+                    <Icon name="i-disc" />
+                    <span>{SRC_LABEL[src]}</span>
+                    <Icon name="i-chev-down" className="caret ml-[-1px] h-2.5 w-2.5" />
+                  </button>
+                </Tooltip>
+                <div className={DD_MENU} role="listbox" aria-label="曲库来源">
+                  {(['local', 'radio', 'server'] as const).map((v) => (
+                    <button
+                      key={v}
+                      className={`${DD_ITEM}${src === v ? ' on' : ''}`}
+                      role="option"
+                      aria-selected={src === v ? 'true' : 'false'}
+                      onClick={() => {
+                        // 与分段同一口径：换路由，筛选/排序的清空由 src 变化 effect 统一做
+                        navigate(v === 'server' ? { name: 'library' } : { name: v })
+                        setSrcOpen(false)
+                      }}
+                    >
+                      <Icon name="i-check" className="ck" />
+                      <span className="nm">{SRC_LABEL[v]}</span>
+                    </button>
+                  ))}
+                </div>
               </div>
             ) : null}
             {src === 'server' ? (
