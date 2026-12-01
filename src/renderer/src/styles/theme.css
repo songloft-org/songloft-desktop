@@ -2918,6 +2918,58 @@
   }
 }
 
+/* ── 列表首屏骨架屏 ──────────────────────────────────────────────────────────
+   首屏还在拉数据时用灰块 + 扫光占位，版式与真实行 / 卡 / 目录树共用同一套几何常量。
+   .skel-b 只管底色与扫光，尺寸由 JSX 的原子类与 style 给；整棵骨架禁指针事件，
+   占位期间点不到任何一行。扫光走 --sk-shine（浅底白 60% / 深底白 6%），
+   与扩展商店的 .ext-skel-b 共用令牌但各留一套动画，互不牵连。 */
+@layer components {
+  .skel-root {
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    pointer-events: none;
+  }
+  .skel-b {
+    background: var(--color-surface-2);
+    border-radius: var(--radius-ctl);
+    overflow: hidden;
+    position: relative;
+  }
+  .skel-b::after {
+    animation: sk-shimmer 1.4s ease-in-out infinite;
+    background: linear-gradient(100deg, transparent 25%, var(--sk-shine) 50%, transparent 75%);
+    content: '';
+    inset: 0;
+    position: absolute;
+    transform: translateX(-100%);
+  }
+  @keyframes sk-shimmer {
+    to {
+      transform: translateX(100%);
+    }
+  }
+  .skel-fold-body {
+    display: flex;
+    flex: 1 1 auto;
+    flex-direction: column;
+    min-height: 0;
+    overflow: hidden;
+    padding: 0 5px;
+  }
+  .skel-fold-tree {
+    display: flex;
+    flex-direction: column;
+    gap: 1px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .skel-b::after {
+    animation: none;
+  }
+}
+
 /* ── 大屏动画降级（prefers-reduced-motion）──────────────────────────────────
    只作用于大屏子树：进出场抽屉、切歌滑入、均衡器跳动与所有过渡压到 0.01ms。
    animation-fill-mode 的 both 保留，元素停在终态（不会卡在半透明 / 位移中间）。

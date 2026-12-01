@@ -197,7 +197,8 @@ function treeStat(node: TreeNode): { songs: number; dirs: number } {
   return { songs, dirs }
 }
 
-const FS_SONGS =
+/** 骨架屏复用的目录树几何（只导出常量，不改组件逻辑） */
+export const FS_SONGS =
   'lt fs-songs [&_.c-a]:flex-none [&_.c-a]:h-6 [&_.c-a]:rounded [&_.c-a]:w-6 [&_.c-act]:items-center [&_.c-act]:flex [&_.c-act]:flex-none [&_.c-act]:gap-0.5 [&_.c-act]:justify-end [&_.c-act]:w-11 [&_.c-b]:text-ink-3 [&_.c-b]:flex-[1.5] [&_.c-b]:text-label [&_.c-b]:min-w-0 [&_.c-b]:overflow-hidden [&_.c-b]:text-ellipsis [&_.c-b]:whitespace-nowrap [&_.c-bd]:items-center [&_.c-bd]:flex [&_.c-bd]:flex-none [&_.c-bd]:w-10 [&_.c-d]:text-ink-3 [&_.c-d]:flex-none [&_.c-d]:text-micro [&_.c-d]:tabular-nums [&_.c-d]:text-right [&_.c-d]:w-8.5 [&_.c-n]:text-ink-3 [&_.c-n]:flex-none [&_.c-n]:text-micro [&_.c-n]:tabular-nums [&_.c-n]:text-right [&_.c-n]:w-4 [&_.c-r]:text-ink-3 [&_.c-r]:flex-none [&_.c-r]:text-label [&_.c-r]:overflow-hidden [&_.c-r]:text-ellipsis [&_.c-r]:whitespace-nowrap [&_.c-r]:w-[118px] [&_.c-t]:items-center [&_.c-t]:text-ink [&_.c-t]:flex [&_.c-t]:flex-[1.3] [&_.c-t]:text-ui [&_.c-t]:gap-1.5 [&_.c-t]:min-w-0 [&_.c-t]:overflow-hidden [&_.c-t_.hid-tag]:flex-none [&_.c-t_.tt]:min-w-0 [&_.c-t_.tt]:overflow-hidden [&_.c-t_.tt]:text-ellipsis [&_.c-t_.tt]:whitespace-nowrap [&_.c-x]:text-ink-3 [&_.c-x]:flex-none [&_.c-x]:text-micro [&_.c-x]:overflow-hidden [&_.c-x]:text-ellipsis [&_.c-x]:whitespace-nowrap [&_.c-x]:w-23.5 flex flex-col gap-[1px] min-h-0 overflow-hidden [&_.lt-row]:h-6.5 mb-[5px] min-w-0 mt-[3px] mx-0'
 
 function FolderSongs({
@@ -237,7 +238,8 @@ function FolderSongs({
   )
 }
 
-const FROW =
+/** 骨架屏复用的目录行几何（只导出常量，不改组件逻辑） */
+export const FROW =
   'frow dir [&.dir:hover_.fgo]:opacity-85 [&.dir]:cursor-pointer [&_.fcvt:hover]:bg-surface [&_.fcvt:hover]:text-accent [&_.fcvt]:text-ink-2 [&_.fcvt]:grid [&_.fcvt]:flex-none [&_.fcvt]:h-[13px] [&_.fcvt]:place-items-center [&_.fcvt]:rounded-ctl [&_.fcvt]:w-[13px] [&_.fcvt_.icon]:duration-150 [&_.fcvt_.icon]:h-2.5 [&_.fcvt_.icon]:[transform:rotate(-90deg)] [&_.fcvt_.icon]:transition-[transform] [&_.fcvt_.icon]:w-2.5 [&_.fdot]:flex-1 [&_.fdot]:min-w-1.5 [&_.fgo]:items-center [&_.fgo]:text-accent [&_.fgo]:flex [&_.fgo]:duration-150 [&_.fgo]:flex-none [&_.fgo]:text-micro [&_.fgo]:gap-[1px] [&_.fgo]:justify-end [&_.fgo]:opacity-0 [&_.fgo]:transition-all [&_.fgo]:whitespace-nowrap [&_.fgo]:w-8 [&_.fgo_.icon]:h-[9px] [&_.fgo_.icon]:[transform:rotate(-90deg)] [&_.fgo_.icon]:w-[9px] [&_.fico]:text-accent [&_.fico]:flex-none [&_.fico]:h-[13px] [&_.fico]:opacity-80 [&_.fico]:w-[13px] [&_.fmeta]:text-ink-3 [&_.fmeta]:flex-none [&_.fmeta]:text-micro [&_.fmeta]:tabular-nums [&_.fnm]:text-ink-2 [&_.fnm]:flex-[0_1_auto] [&_.fnm]:text-label [&_.fnm]:min-w-0 [&_.fnm]:overflow-hidden [&_.fnm]:text-ellipsis [&_.fnm]:whitespace-nowrap items-center flex duration-150 gap-1.5 h-[23px] hover:bg-surface-2 px-1.5 py-0 rounded-ctl transition-all'
 
 function FolderNode({
