@@ -14,14 +14,22 @@
  *
  *   所以：**锁形结构只在本文档里有一份**，要用它的顶栏直接 `<BrandLockup />`，
  *   不要在外面再套 flex 容器。真需要调整，改这里，两个面一起变。
+ *
+ * ★ 设置页「隐藏程序名」（uiSettings.hideBrandName）开着时只隐藏字样节点，
+ *   LOGO 图保留 —— 锁形仍是 Fragment 的直接子节点，隐藏一个不影响布局约束。
  */
+import { useSettingsPane } from '@/state/useSettingsPane'
+
 export function BrandLockup() {
+  const hideBrandName = useSettingsPane((s) => s.settings.hideBrandName)
   return (
     <>
       <div className="brand-mark bg-[image:var(--logo-url)] bg-center bg-no-repeat bg-contain flex-none h-5 w-5"></div>
-      <div className="win-logo items-center flex flex-none text-body font-semibold gap-2 whitespace-nowrap">
-        SONGLOFT
-      </div>
+      {hideBrandName ? null : (
+        <div className="win-logo items-center flex flex-none text-body font-semibold gap-2 whitespace-nowrap">
+          SONGLOFT
+        </div>
+      )}
     </>
   )
 }
