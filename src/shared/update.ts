@@ -160,3 +160,43 @@ export function isPendingUpdateUsable(
   if (!installableExtensions(host).some((extension) => name.endsWith(extension))) return false
   return actualSize === pending.size
 }
+
+/**
+ * 已下载的安装包里「留谁、删谁」。
+ *
+ * 只留最近下载的那一份；`downloadedAt` 并列时版本号更高者优先，再并列取靠前的那条
+ * （保证结果与顺序无关，别让清理随记录顺序漂移）。`pendingPath` 是下次启动要装的那一
+ * 份，即使不是最新也必须留下 —— 用户可能下载了更新的包又回退到旧版。
+ *
+ * ★ 这里只做纯判定，不碰文件系统：路径是否落在更新目录内、是不是普通文件，由主进程
+ *   那一半（main/update-cleanup.ts）逐条校验。配置 JSON 是用户可改的，这道闸不能省。
+ */
+export function partitionDownloadedUpdates(
+  records: readonly PendingClientUpdate[],
+  pendingPath: string | null
+): { keep: PendingClientUpdate[]; drop: PendingClientUpdate[] } {
+  if (records.length === 0) return { keep: [], drop: [] }
+
+  let newest = records[0] as PendingClientUpdate
+  for (const record of records.slice(1)) {
+    if (record.downloadedAt > newest.downloadedAt) {
+      newest = record
+    } else if (
+      record.downloadedAt === newest.downloadedAt &&
+      isNewerVersion(record.version, newest.version)
+    ) {
+      newest = record
+    }
+  }
+
+  const keep: PendingClientUpdate[] = []
+  const drop: PendingClientUpdate[] = []
+  for (const record of records) {
+    if (record === newest || (pendingPath !== null && record.path === pendingPath)) {
+      keep.push(record)
+    } else {
+      drop.push(record)
+    }
+  }
+  return { keep, drop }
+}

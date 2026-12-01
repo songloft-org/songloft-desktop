@@ -9,7 +9,13 @@
 
 import { describe, expect, it } from 'vitest'
 
-import { pickUpdateAsset, isPendingUpdateUsable, type ClientUpdateAsset } from './update'
+import {
+  pickUpdateAsset,
+  isPendingUpdateUsable,
+  partitionDownloadedUpdates,
+  type ClientUpdateAsset,
+  type PendingClientUpdate
+} from './update'
 
 function asset(name: string): ClientUpdateAsset {
   return { name, size: 1024, url: `https://github.com/o/r/releases/download/v1.3.3/${name}` }
@@ -87,6 +93,60 @@ describe('pickUpdateAsset', () => {
     expect(
       pickUpdateAsset(RELEASE, { platform: 'freebsd', arch: 'x64', appImage: false })
     ).toBeNull()
+  })
+})
+
+describe('partitionDownloadedUpdates', () => {
+  function record(
+    version: string,
+    downloadedAt: number,
+    name = `pkg-${version}.deb`
+  ): PendingClientUpdate {
+    return { path: `/updates/${name}`, version, name, size: 1024, downloadedAt }
+  }
+
+  it('空列表与单条都只给出空的一边', () => {
+    expect(partitionDownloadedUpdates([], null)).toEqual({ keep: [], drop: [] })
+    const only = record('v1.0.0', 1)
+    expect(partitionDownloadedUpdates([only], null)).toEqual({ keep: [only], drop: [] })
+  })
+
+  it('只留下载时间最新的那一份', () => {
+    const old = record('v1.0.0', 100)
+    const latest = record('v1.2.0', 300)
+    const middle = record('v1.1.0', 200)
+    expect(partitionDownloadedUpdates([old, latest, middle], null)).toEqual({
+      keep: [latest],
+      drop: [old, middle]
+    })
+  })
+
+  it('时间并列时版本号高的赢，再并列取靠前的那条', () => {
+    const low = record('v1.0.0', 100)
+    const high = record('v1.1.0', 100)
+    expect(partitionDownloadedUpdates([low, high], null).keep).toEqual([high])
+    expect(partitionDownloadedUpdates([high, low], null).keep).toEqual([high])
+
+    const twin = record('v1.1.0', 100, 'pkg-twin.deb')
+    expect(partitionDownloadedUpdates([high, twin], null).keep).toEqual([high])
+  })
+
+  it('待安装那一份即使不是最新也保留', () => {
+    const pending = record('v1.0.0', 100)
+    const latest = record('v1.2.0', 300)
+    expect(partitionDownloadedUpdates([pending, latest], pending.path)).toEqual({
+      keep: [pending, latest],
+      drop: []
+    })
+  })
+
+  it('待安装路径不在记录里时不影响判定（那份由主进程的目录扫描守住）', () => {
+    const old = record('v1.0.0', 100)
+    const latest = record('v1.2.0', 300)
+    expect(partitionDownloadedUpdates([old, latest], '/updates/elsewhere.deb')).toEqual({
+      keep: [latest],
+      drop: [old]
+    })
   })
 })
 
