@@ -571,19 +571,37 @@ export function LibraryPane({ route, active = true }: { route: LibraryRoute; act
   // 本地：本机文件收件箱（双击关联 / 「打开文件」/ 收件线带来的路径都收在这）
   const localFiles = useLocalFiles((s) => s.songs)
   const localRows = useSongRows(localFiles)
-  const localSize = formatBytes(localFiles.reduce((sum, s) => sum + (s.file_size || 0), 0))
+  /*
+   * ★ 下面这几条派生必须包 useMemo：它们都是 O(n) 甚至 O(n log n)（1075 行排序实测
+   *   有过一次几毫秒），而这个组件的 state 变化很密（hover、菜单开合、选中、排序下拉）。
+   *   写在渲染体内等于「鼠标动一下就重排整份曲库」。
+   */
+  const localSize = useMemo(
+    () => formatBytes(localFiles.reduce((sum, s) => sum + (s.file_size || 0), 0)),
+    [localFiles]
+  )
   // 服务器：显示行从原始 Song 派生（useSongRows 顺带 overlay 补齐结果 + 后台补齐）；
   // 播放/入队用 serverInf.items 里的原始歌
   const serverRows = useSongRows(serverInf.items)
-  const localBase = src === 'local' ? localRows : []
+  // 非本地源时给一个稳定空数组：字面量 `[]` 每次渲染都是新引用，会让下面全部缓存失效
+  const localBase = useMemo(() => (src === 'local' ? localRows : []), [src, localRows])
   const localEmpty = src === 'local' && !localBase.length
-  const subFiltered = src === 'server' ? serverRows : localBase
+  const subFiltered = useMemo(
+    () => (src === 'server' ? serverRows : localBase),
+    [src, serverRows, localBase]
+  )
   // 「隐藏歌曲」的筛选与计数只有一份实现（见 lib/row-visibility），别再就地 filter 两遍
-  const { visible, hidden: hiddenCount } = splitHidden(subFiltered, showHidden)
+  const { visible, hidden: hiddenCount } = useMemo(
+    () => splitHidden(subFiltered, showHidden),
+    [subFiltered, showHidden]
+  )
   const sortKind: 'radio' | 'server' = src === 'radio' ? 'radio' : 'server'
   const sortDefs = SORT_SETS[sortKind]
   // 非服务器源（本地收件箱）客户端排序；服务器源已经是服务端排序，不再重排
-  const sortedMock = src === 'server' ? [] : sortSongs(visible, sortIdx)
+  const sortedMock = useMemo(
+    () => (src === 'server' ? [] : sortSongs(visible, sortIdx)),
+    [src, visible, sortIdx]
+  )
   const songs = src === 'server' ? serverRows : sortedMock
   // 无限滚动分页：服务器走远端真分页，mock 数据源切片展示；数据源/子标签/隐藏切换重置
   const mockInf = useInfinite(sortedMock, { resetKey: `${src}:${sub}:${showHidden}` })
@@ -2350,15 +2368,22 @@ export function LikedPane({ active = true }: { active?: boolean }) {
     }
   }
 
-  const subFiltered =
-    sub === 1
-      ? libSongs.filter((s) => s.src === 'loc')
-      : sub === 2
-        ? libSongs.filter((s) => s.src === 'net')
-        : libSongs
+  // ★ 与曲库页同一口径：这三条是 O(n) / O(n log n)，必须包 useMemo（见那边注释）
+  const subFiltered = useMemo(
+    () =>
+      sub === 1
+        ? libSongs.filter((s) => s.src === 'loc')
+        : sub === 2
+          ? libSongs.filter((s) => s.src === 'net')
+          : libSongs,
+    [sub, libSongs]
+  )
   // 「隐藏歌曲」的筛选与计数只有一份实现（见 lib/row-visibility），别再就地 filter 两遍
-  const { visible, hidden: hiddenCount } = splitHidden(subFiltered, showHidden)
-  const songs = sortSongs(visible, sortIdx)
+  const { visible, hidden: hiddenCount } = useMemo(
+    () => splitHidden(subFiltered, showHidden),
+    [subFiltered, showHidden]
+  )
+  const songs = useMemo(() => sortSongs(visible, sortIdx), [visible, sortIdx])
   // 无限滚动分页（收藏歌曲 tab）：数据源/子标签/隐藏切换重置，纯排序不重置
   const inf = useInfinite(songs, { resetKey: `liked:${sub}:${showHidden}` })
 

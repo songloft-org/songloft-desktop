@@ -228,7 +228,7 @@ function FolderSongs({
           selected={false}
           picked={selection?.has(s.id) ?? false}
           withSrc
-          onSelect={(_, e) => rowClick(i, e)}
+          onSelect={rowClick}
         />
       ))}
     </div>

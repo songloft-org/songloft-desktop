@@ -1,11 +1,15 @@
-import { useMemo, useRef, type MouseEvent, type ReactNode } from 'react'
+import { memo, useMemo, useRef, type MouseEvent, type ReactNode } from 'react'
 import type { Song } from '@/lib/data'
 import { explorerSelect } from '@/lib/row-select'
 import { useRowWindow } from '@/lib/use-row-window'
+import { useStableCallback } from '@/lib/use-stable-callback'
 import { CARD, CV, GF, GM, GS, GS_FLOW, LT, LT_FLOW, RB, ROW } from '@/lib/wbui'
 import { CoverImg } from './ui/CoverImg'
 import { Icon } from './ui/Icon'
 import { Tooltip } from './ui/Tooltip'
+
+/** 稳定化包装的空实现：调用方没传回调时用它占位（行组件内部本来也是可选调用） */
+const NOOP = (): void => undefined
 
 const HID_TAG =
   'hid-tag items-center bg-surface-2 border-line border-solid border text-ink-3 inline-flex text-micro not-italic font-medium h-3 leading-[1] ml-[5px] px-1 py-0 rounded-ctl align-[1px]'
@@ -35,7 +39,7 @@ export function ListHead({
   )
 }
 
-export function TrackRow({
+function TrackRowBase({
   song,
   index,
   on,
@@ -67,10 +71,14 @@ export function TrackRow({
   favOn?: boolean
   moreId?: string
   locLabel?: string
-  /** 单击行。多选模型下库层只透传事件，语义由上层（LibraryList 的 rowClick）裁决 */
-  onSelect: (id: string, e: MouseEvent<HTMLElement>) => void
+  /**
+   * 单击行。多选模型下库层只透传事件，语义由上层（LibraryList 的 rowClick）裁决。
+   * ★ 收的是**行号**而不是 id：父级因此可以传一个稳定的回调，每行不必再新建闭包
+   *   （否则 memo 一行都命中不了）。
+   */
+  onSelect: (index: number, e: MouseEvent<HTMLElement>) => void
   /** 双击行起播（旧 renderer 同交互：单击只选中） */
-  onPlay?: () => void
+  onPlay?: (id: string) => void
   onFav?: (id: string) => void
   onMore?: (id: string, e: MouseEvent<HTMLElement>) => void
   onRemove?: (id: string) => void
@@ -79,8 +87,8 @@ export function TrackRow({
     <div
       className={`${ROW}${song.hid ? ' hid' : ''}${on ? ' on' : ''}${picked ? ' sel' : ''}`}
       data-sid={song.id}
-      onClick={(e) => onSelect(song.id, e)}
-      onDoubleClick={onPlay}
+      onClick={(e) => onSelect(index, e)}
+      onDoubleClick={onPlay ? () => onPlay(song.id) : undefined}
       onContextMenu={(e) => {
         onMore?.(song.id, e)
       }}
@@ -158,8 +166,16 @@ export function TrackRow({
   )
 }
 
-export function TrackCard({
+/**
+ * 行组件加 memo：窗口化之后一次渲染只有几十行，而每次滚动 / 选中 / 补齐都会让父级
+ * 重渲染 —— 没有 memo 的话这几十行全部重跑一遍。props 全是标量或稳定引用
+ * （song / 回调 / 布尔），默认浅比较就够，**不要**写自定义 areEqual（容易漏字段）。
+ */
+export const TrackRow = memo(TrackRowBase)
+
+function TrackCardBase({
   song,
+  index,
   on,
   picked = false,
   favOn = false,
@@ -171,26 +187,28 @@ export function TrackCard({
   onPick
 }: {
   song: Song
+  index: number
   on: boolean
   /** 多选选中态：封面描 accent 环（列表行同款 .sel 语义） */
   picked?: boolean
   favOn?: boolean
   moreId?: string
-  onSelect: (id: string, e: MouseEvent<HTMLElement>) => void
+  /** 收行号而不是 id（理由同 TrackRow.onSelect） */
+  onSelect: (index: number, e: MouseEvent<HTMLElement>) => void
   /** 双击卡片起播 / hover 播放钮单击起播（与列表行的交互一致） */
-  onPlay?: () => void
+  onPlay?: (id: string) => void
   onFav?: (id: string) => void
   onMore?: (id: string, e: MouseEvent<HTMLElement>) => void
-  /** 左上角选择框：传了才渲染（未启用多选的调用方不出现一颗死按钮） */
-  onPick?: () => void
+  /** 左上角选择框：传了才渲染（未启用多选的调用方不出现一颗死按钮）。收行号 */
+  onPick?: (index: number) => void
 }) {
   return (
     <Tooltip content={`${song.t} — ${song.r}${song.hid ? '（服务器已隐藏）' : ''}`}>
       <div
         className={`${CARD}${song.hid ? ' hid' : ''}${on ? ' on' : ''}${picked ? ' sel' : ''}`}
         data-sid={song.id}
-        onClick={(e) => onSelect(song.id, e)}
-        onDoubleClick={onPlay}
+        onClick={(e) => onSelect(index, e)}
+        onDoubleClick={onPlay ? () => onPlay(song.id) : undefined}
         onContextMenu={(e) => {
           onMore?.(song.id, e)
         }}
@@ -220,7 +238,7 @@ export function TrackCard({
             tabIndex={-1}
             onClick={(e) => {
               e.stopPropagation()
-              onPlay?.()
+              onPlay?.(song.id)
             }}
           >
             <Icon name="i-play" />
@@ -237,7 +255,7 @@ export function TrackCard({
                 aria-pressed={picked ? 'true' : 'false'}
                 onClick={(e) => {
                   e.stopPropagation()
-                  onPick()
+                  onPick(index)
                 }}
               >
                 <Icon name="i-check" />
@@ -282,6 +300,9 @@ export function TrackCard({
     </Tooltip>
   )
 }
+
+/** 缩略图卡片的 memo 包装（理由同 TrackRow） */
+export const TrackCard = memo(TrackCardBase)
 
 /**
  * 行点击选中语义的 React 包装（explorerSelect，见 lib/row-select.ts）：
@@ -415,6 +436,18 @@ export function LibraryList({
   )
 
   /*
+   * ★ 回调稳定化：行组件是 memo 的，而调用方传进来的 onPlay / onFav / onMore 多半是
+   *   每次渲染新建的箭头函数（MusicPanes 与 PlaylistDetail 都是）。在**这里**统一包一层，
+   *   比要求每个调用方去补 useCallback 可靠 —— 调用方一行都不用改，也不会漏掉某一页。
+   *   见 lib/use-stable-callback：调用时永远拿到最新闭包，引用身份却恒定。
+   */
+  const stablePlay = useStableCallback(onPlay ?? NOOP)
+  const stableFav = useStableCallback(onFav ?? NOOP)
+  const stableMore = useStableCallback(onMore ?? NOOP)
+  const stableRemove = useStableCallback(onRemove ?? NOOP)
+  const stablePick = useStableCallback(toggleAt)
+
+  /*
    * 长列表只挂视口附近那一段（见 lib/use-row-window）。
    *
    * ★ 只有 list 形态参与：grid 的行高不统一（卡片宽高随列宽浮动），继续全量渲染。
@@ -461,11 +494,11 @@ export function LibraryList({
             favOn={favs ? favs.has(s.id) : favAll}
             moreId={moreId}
             locLabel={locLabel}
-            onSelect={(_, e) => rowClick(index, e)}
-            onPlay={onPlay ? () => onPlay(s.id) : undefined}
-            onFav={onFav}
-            onMore={onMore}
-            onRemove={onRemove}
+            onSelect={rowClick}
+            onPlay={onPlay ? stablePlay : undefined}
+            onFav={stableFav}
+            onMore={stableMore}
+            onRemove={stableRemove}
           />
         )
       })}
@@ -481,16 +514,17 @@ export function LibraryList({
         <TrackCard
           key={s.id}
           song={s}
+          index={i}
           on={current === s.id}
           picked={selection?.has(s.id) ?? false}
           favOn={favs ? favs.has(s.id) : favAll}
           moreId={moreId}
-          onSelect={(_, e) => rowClick(i, e)}
-          onPlay={onPlay ? () => onPlay(s.id) : undefined}
-          onFav={onFav}
-          onMore={onMore}
+          onSelect={rowClick}
+          onPlay={onPlay ? stablePlay : undefined}
+          onFav={stableFav}
+          onMore={stableMore}
           /* 选择框只在启用多选时给：点它 = Ctrl+点击这张卡（锚点一并更新） */
-          onPick={onSelectionChange ? () => toggleAt(i) : undefined}
+          onPick={onSelectionChange ? stablePick : undefined}
         />
       ))}
       {footer}
