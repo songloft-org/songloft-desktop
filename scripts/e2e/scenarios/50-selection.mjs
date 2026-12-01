@@ -207,6 +207,7 @@ export default {
         entityTitle: hasText(),
         entitySubtitle: hasText(),
         entityAlbumCards: atLeast(1),
+        entityDots: exactly(0),
         entityListHead: containsAll('歌曲', '首'),
         entityRows: atLeast(1)
       }

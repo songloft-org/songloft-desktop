@@ -283,6 +283,8 @@ window.__t = (() => {
         entitySubtitle: txt(first('.entity-sub')),
         entityAlbumCards: vis('.entity-album').length,
         entityAlbumNames: texts('.entity-album b'),
+        /* 横带分页点：只有专辑溢出（pages > 1）才渲染；mock 每位歌手两张专辑，应为 0 */
+        entityDots: vis('.entity-dot').length,
         entityRows: vis(
           '.content[data-pane="artist"] .lt-row, .content[data-pane="album"] .lt-row'
         ).length,

@@ -246,7 +246,8 @@ src/
    │                 ArtistPage / AlbumPage（歌曲右键「查看歌手 / 查看专辑」的落点，
    │                 共用 EntityPageParts 的头部与 useEntitySongs 数据源；操作区在右上
    │                 （刷新在左、播放全部最右），列表上方 EntityToolbar 左侧给「歌曲 / 曲目 N 首」、
-   │                 右侧管排序（音轨顺序为默认）与列表 / 缩略图视图）/
+   │                 右侧管排序（音轨顺序为默认）与列表 / 缩略图视图；专辑横带无滚动条，
+   │                 EntityAlbumBand 提供鼠标拖拽与按屏分页点（lib/carousel 算页、lib/use-drag-scroll 拖）/
    │                 SongMenu（新页面复用的歌曲右键菜单；rmenu 只管定位与键盘）/
    │                 SettingsPanel / LoginPage / HomePane / BigScreen（满窗播放）/
    │                 VideoStage（视频画面：把播放核心那颗 <video> 搬进满窗 + 叠当前歌词行）/
