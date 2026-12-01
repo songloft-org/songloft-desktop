@@ -39,6 +39,8 @@ import { CoverImg } from './ui/CoverImg'
 import { Icon } from './ui/Icon'
 import { Tooltip } from './ui/Tooltip'
 import { PlaylistMetaModal } from './ui/PlaylistMetaModal'
+import { isFirstLoad } from '@/lib/first-load'
+import { SongListSkeleton } from './ui/SongListSkeleton'
 import { LibraryList } from './LibraryCore'
 import { PlaylistDetail } from './PlaylistDetail'
 import {
@@ -1439,16 +1441,8 @@ export function LibraryPane({ route, active = true }: { route: LibraryRoute; act
               <b>未连接服务器</b>
               <span>连接服务器后，这里显示服务器曲库</span>
             </div>
-          ) : src === 'server' && serverInf.loading && !serverInf.total ? (
-            <div className={LIB_EMPTY}>
-              <Icon name={searching ? 'i-search' : 'i-disc'} />
-              <b>{searching ? '正在搜索…' : '正在读取…'}</b>
-              <span>
-                {searching
-                  ? '正在服务器曲库里查找匹配的歌曲'
-                  : '正在从服务器拉取曲库（后端负载高时可能要等上一会儿）'}
-              </span>
-            </div>
+          ) : src === 'server' && isFirstLoad(serverInf.loading, serverInf.total) ? (
+            <SongListSkeleton view={view} />
           ) : src === 'server' && serverInf.error && !serverInf.total ? (
             <div className={LIB_EMPTY}>
               <Icon name="i-disc" />
@@ -2986,6 +2980,8 @@ export function LikedPane({ active = true }: { active?: boolean }) {
               <b>未连接服务器</b>
               <span>连接服务器后，收藏会同步显示在这里</span>
             </div>
+          ) : isFirstLoad(likedLoading, libSongs.length) ? (
+            <SongListSkeleton view={view} />
           ) : !likedLoading && !libSongs.length ? (
             <div className={LIB_EMPTY}>
               <Icon name="i-heart" />
@@ -3541,7 +3537,9 @@ export function RecentPane({ active = true }: { active?: boolean }) {
           </div>
         </div>
         <div className="lib-body flex grow shrink-0 flex-col">
-          {empty ? (
+          {isFirstLoad(loadingRec, songs.length) ? (
+            <SongListSkeleton view={view} />
+          ) : empty ? (
             <div className="lib-empty [&_.icon]:h-7 [&_.icon]:opacity-42 [&_.icon]:w-7 [&_b]:text-ink-2 [&_b]:text-body [&_b]:font-semibold [&_span]:text-ink-3 [&_span]:text-label items-center text-ink-3 flex flex-1 flex-col gap-[7px] justify-center">
               <Icon name="i-clock" />
               <b>还没有播放记录</b>

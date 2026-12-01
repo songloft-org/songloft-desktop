@@ -28,6 +28,8 @@ import { EntityToolbar } from './EntityToolbar'
 import { LibraryList } from './LibraryCore'
 import { ptRect } from './rmenu'
 import { SongMenu, type SongMenuAction } from './SongMenu'
+import { isFirstLoad } from '@/lib/first-load'
+import { SongListSkeleton } from './ui/SongListSkeleton'
 import { Icon } from './ui/Icon'
 
 type ArtistRoute = Extract<NativeRoute, { name: 'artist' }>
@@ -267,8 +269,8 @@ export function ArtistPage({ route, active = true }: { route: ArtistRoute; activ
         />
       ) : null}
 
-      {data.loading && !data.songs.length ? (
-        <div className="entity-loading">正在读取…</div>
+      {isFirstLoad(data.loading, data.songs.length) ? (
+        <SongListSkeleton view={view} />
       ) : data.error === 'no-client' ? (
         <EntityEmpty
           icon="i-alert"

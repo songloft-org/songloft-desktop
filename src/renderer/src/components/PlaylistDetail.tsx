@@ -16,6 +16,8 @@ import { Icon } from './ui/Icon'
 import { Tooltip } from './ui/Tooltip'
 import { menuKeys, ptRect, useRmenu } from './rmenu'
 import { InfiniteFoot, useInfinite } from '@/lib/infinite'
+import { isFirstLoad } from '@/lib/first-load'
+import { SongListSkeleton } from './ui/SongListSkeleton'
 import { markFresh, useStaleReload } from '@/lib/stale'
 import { useSelectAllShortcut } from '@/lib/use-select-all-shortcut'
 import { toast as pushToast } from '@/state/useToasts'
@@ -116,12 +118,16 @@ export function PlaylistDetail({
   const client = useAuth((s) => (s.status === 'authenticated' ? s.client : null))
   const [rawSongs, setRawSongs] = useState<ServerSong[]>([])
   const [loadFailed, setLoadFailed] = useState(false)
+  // 首屏在途：初值 true 让 effect 执行前的首帧就显示骨架；刷新 / 保活重拉不再点亮，
+  // 否则手上已有旧歌时会先抹成灰块（判据见 isFirstLoad）。
+  const [songsLoading, setSongsLoading] = useState(true)
   // 请求序号：手动刷新与切页重取可能同时在途，旧响应不许覆盖新响应（也不许冒充成功/失败）
   const loadReqRef = useRef(0)
   const loadSongs = useCallback((): Promise<'ok' | 'failed' | 'stale'> => {
     const token = ++loadReqRef.current
     if (!client) {
       setRawSongs([])
+      setSongsLoading(false)
       return Promise.resolve('failed')
     }
     return getPlaylistSongs(client, plId, { limit: 500 })
@@ -130,11 +136,13 @@ export function PlaylistDetail({
         markFresh(`playlist:${plId}`)
         setRawSongs(res.songs)
         setLoadFailed(false)
+        setSongsLoading(false)
         return 'ok' as const
       })
       .catch(() => {
         if (token !== loadReqRef.current) return 'stale' as const
         setLoadFailed(true)
+        setSongsLoading(false)
         return 'failed' as const
       })
   }, [client, plId])
@@ -634,7 +642,9 @@ export function PlaylistDetail({
       ) : null}
 
       <div ref={bodyRef} className="flex flex-1 flex-col" id="pd-body">
-        {visible.length ? (
+        {isFirstLoad(songsLoading, rawSongs.length) ? (
+          <SongListSkeleton view={view} />
+        ) : visible.length ? (
           <LibraryList
             flow
             songs={inf.items}
