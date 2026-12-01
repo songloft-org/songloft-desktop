@@ -1,6 +1,7 @@
 import { useMemo, useRef, type MouseEvent, type ReactNode } from 'react'
 import type { Song } from '@/lib/data'
 import { explorerSelect } from '@/lib/row-select'
+import { useRowWindow } from '@/lib/use-row-window'
 import { CARD, CV, GF, GM, GS, GS_FLOW, LT, LT_FLOW, RB, ROW } from '@/lib/wbui'
 import { CoverImg } from './ui/CoverImg'
 import { Icon } from './ui/Icon'
@@ -413,31 +414,65 @@ export function LibraryList({
     onSelect
   )
 
+  /*
+   * 长列表只挂视口附近那一段（见 lib/use-row-window）。
+   *
+   * ★ 只有 list 形态参与：grid 的行高不统一（卡片宽高随列宽浮动），继续全量渲染。
+   *   flow（页面层滚动）**也**参与 —— 曲库 / 歌单 / 收藏 / 最近四页全是 flow，
+   *   不把 flow 算进来等于这套机制永不生效。滚动容器由 hook 自己向上找（`.shell-body`）。
+   * ★ 窗口化之后 **行号必须还原成原下标**：序号显示、Shift 区间选择、选中集换算全都
+   *   按「第几行」算，拿切片下标喂进去会让选中区间整体偏移。
+   */
+  const listRef = useRef<HTMLDivElement>(null)
+  const win = useRowWindow({ total: songs.length, listRef, enabled: view === 'list' })
+  const windowed = win.start > 0 || win.end < songs.length
+  const shown = windowed ? songs.slice(win.start, win.end) : songs
+  const padTop = windowed && win.rowHeight > 0 ? win.start * win.rowHeight : 0
+  const padBottom = windowed && win.rowHeight > 0 ? (songs.length - win.end) * win.rowHeight : 0
+
   return view === 'list' ? (
-    <div className={flow ? LT_FLOW : LT}>
+    <div
+      ref={listRef}
+      className={flow ? LT_FLOW : LT}
+      data-row-total={songs.length}
+      /* 窗口区间（诊断用：e2e / 性能脚本不数 DOM 行时靠它看窗口有没有跟着滚） */
+      data-row-window={`${win.start}-${win.end}`}
+    >
       <ListHead withSrc={withSrc} withTime={withTime} withAct={withAct} />
-      {songs.map((s, i) => (
-        <TrackRow
-          key={s.id}
-          song={s}
-          index={i}
-          on={current === s.id}
-          selected={selected === s.id}
-          picked={selection?.has(s.id) ?? false}
-          withSrc={withSrc}
-          withTime={withTime}
-          withAct={withAct}
-          actKind={actKind}
-          favOn={favs ? favs.has(s.id) : favAll}
-          moreId={moreId}
-          locLabel={locLabel}
-          onSelect={(_, e) => rowClick(i, e)}
-          onPlay={onPlay ? () => onPlay(s.id) : undefined}
-          onFav={onFav}
-          onMore={onMore}
-          onRemove={onRemove}
-        />
-      ))}
+      {/* 上占位：撑出滚到窗口之前的高度（flex 容器里必须自己声明不伸缩） */}
+      {padTop > 0 ? (
+        <div aria-hidden="true" className="flex-none" style={{ height: padTop }} />
+      ) : null}
+      {shown.map((s, i) => {
+        // ★ 原下标 = 窗口起点 + 切片下标（见上面那条注释）
+        const index = win.start + i
+        return (
+          <TrackRow
+            key={s.id}
+            song={s}
+            index={index}
+            on={current === s.id}
+            selected={selected === s.id}
+            picked={selection?.has(s.id) ?? false}
+            withSrc={withSrc}
+            withTime={withTime}
+            withAct={withAct}
+            actKind={actKind}
+            favOn={favs ? favs.has(s.id) : favAll}
+            moreId={moreId}
+            locLabel={locLabel}
+            onSelect={(_, e) => rowClick(index, e)}
+            onPlay={onPlay ? () => onPlay(s.id) : undefined}
+            onFav={onFav}
+            onMore={onMore}
+            onRemove={onRemove}
+          />
+        )
+      })}
+      {/* 下占位：撑出窗口之后的高度 */}
+      {padBottom > 0 ? (
+        <div aria-hidden="true" className="flex-none" style={{ height: padBottom }} />
+      ) : null}
       {footer}
     </div>
   ) : (
