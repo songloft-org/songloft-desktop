@@ -6,6 +6,8 @@ import { findCurrentLine } from '@shared/lyric'
 import type { PlayMode, Song as ServerSong } from '@shared/types'
 
 import { getGithubProxy, getHttpProxy, getRandomSongs } from './api/endpoints'
+import { AlbumPage } from './components/AlbumPage'
+import { ArtistPage } from './components/ArtistPage'
 import { BigScreen } from './components/BigScreen'
 import { DlnaDialog } from './components/DlnaDialog'
 import { ExtendedMode } from './components/ExtendedMode'
@@ -60,10 +62,12 @@ import { useSettingsPane } from './state/useSettingsPane'
 import { useSearch } from './state/useSearch'
 import { toast as pushToast } from './state/useToasts'
 import {
+  isEntityRoute,
   isLibraryRoute,
   isPlaylistRoute,
   routeFromPath,
   useUi,
+  type EntityRoute,
   type LibraryRoute,
   type PlaylistRoute
 } from './state/useUi'
@@ -269,8 +273,19 @@ export function App() {
    */
   const lastLibraryRoute = useRef<LibraryRoute>({ name: 'library' })
   const lastPlaylistsRoute = useRef<PlaylistRoute>({ name: 'playlists' })
+  /* 实体页各自一槽：从歌手页点进专辑页时，歌手页仍要按「上一位歌手」渲染（保活不失忆） */
+  const lastArtistRoute = useRef<Extract<EntityRoute, { name: 'artist' }>>({
+    name: 'artist',
+    artist: ''
+  })
+  const lastAlbumRoute = useRef<Extract<EntityRoute, { name: 'album' }>>({
+    name: 'album',
+    album: ''
+  })
   if (isLibraryRoute(route)) lastLibraryRoute.current = route
   if (isPlaylistRoute(route)) lastPlaylistsRoute.current = route
+  if (isEntityRoute(route) && route.name === 'artist') lastArtistRoute.current = route
+  if (isEntityRoute(route) && route.name === 'album') lastAlbumRoute.current = route
   // 设置页的状态源 = 主进程 config.json；改完立即回写并刷新（见 useSettingsPane）
   const settings = useSettingsPane((state) => state.settings)
   const update = useSettingsPane((state) => state.update)
@@ -908,6 +923,29 @@ export function App() {
                         active={surface === 'native' && slot === 'search'}
                         onBack={back}
                         onOpenPlaylist={openPlaylist}
+                      />
+                    </div>
+                  ) : null}
+                  {/* 歌手页 / 专辑页：从歌曲右键菜单与首页入口进入，各自一槽保活 */}
+                  {visitedSlots.has('artist') ? (
+                    <div
+                      className="page-keep lib-outer flex min-h-0 flex-1 flex-col overflow-x-hidden overflow-y-auto"
+                      data-hidden={slot !== 'artist' ? 'true' : undefined}
+                    >
+                      <ArtistPage
+                        route={lastArtistRoute.current}
+                        active={surface === 'native' && slot === 'artist'}
+                      />
+                    </div>
+                  ) : null}
+                  {visitedSlots.has('album') ? (
+                    <div
+                      className="page-keep lib-outer flex min-h-0 flex-1 flex-col overflow-x-hidden overflow-y-auto"
+                      data-hidden={slot !== 'album' ? 'true' : undefined}
+                    >
+                      <AlbumPage
+                        route={lastAlbumRoute.current}
+                        active={surface === 'native' && slot === 'album'}
                       />
                     </div>
                   ) : null}

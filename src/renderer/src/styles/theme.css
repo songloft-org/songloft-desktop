@@ -2920,3 +2920,225 @@
   white-space: nowrap;
   z-index: 6;
 }
+
+/* ── 歌手页 / 专辑页 ──────────────────────────────────────────────────────────
+   版式落成语义类而不是堆在 TSX 里：lint:class 要求新增组件不出现任意字号/圆角、
+   后代变体与超长类串；图标尺寸另见下方 utilities 层（层序优先于特异性）。
+   结构与歌单详情同一套信息层级：返回链 → 封面 → 标题 → 统计 → 按钮行 → 内容。 */
+@layer components {
+  .entity-head {
+    align-items: flex-start;
+    display: flex;
+    flex: none;
+    gap: 14px;
+  }
+  .entity-cv {
+    border-radius: var(--radius-menu);
+    box-shadow: 0 4px 14px rgba(40, 35, 80, 0.16);
+    display: grid;
+    flex: none;
+    height: 92px;
+    overflow: hidden;
+    place-items: center;
+    position: relative;
+    width: 92px;
+  }
+  .entity-cv.round {
+    border-radius: 9999px;
+  }
+  .entity-ini {
+    color: rgba(255, 255, 255, 0.94);
+    font-size: var(--text-hero);
+    font-weight: 700;
+    line-height: 1;
+    text-shadow: 0 1px 6px rgba(4, 2, 12, 0.32);
+  }
+  .entity-info {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    min-width: 0;
+  }
+  .entity-name {
+    color: var(--color-ink);
+    font-size: var(--text-display);
+    font-weight: 700;
+    letter-spacing: 0.2px;
+    line-height: 1.25;
+    margin-top: 1px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .entity-sub {
+    color: var(--color-ink-3);
+    font-size: var(--text-label);
+    margin-top: 3px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .entity-link {
+    background: transparent;
+    border: 0;
+    color: var(--color-ink-2);
+    cursor: pointer;
+    font: inherit;
+    padding: 0;
+    transition: color 0.15s;
+  }
+  .entity-link:hover {
+    color: var(--color-accent);
+  }
+  .entity-acts {
+    align-items: center;
+    display: flex;
+    flex: none;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin-top: 9px;
+  }
+  .entity-section {
+    display: flex;
+    flex: none;
+    flex-direction: column;
+    gap: 6px;
+    min-width: 0;
+  }
+  .entity-sec-head {
+    align-items: baseline;
+    display: flex;
+    gap: 8px;
+  }
+  .entity-sec-head b {
+    color: var(--color-ink);
+    font-size: var(--text-ui);
+    font-weight: 600;
+  }
+  .entity-sec-head span {
+    color: var(--color-ink-3);
+    font-size: var(--text-micro);
+  }
+  .entity-band {
+    display: flex;
+    gap: 12px;
+    overflow-x: auto;
+    overflow-y: hidden;
+    padding: 1px 1px 6px;
+    scrollbar-width: thin;
+  }
+  .entity-album {
+    background: transparent;
+    border: 0;
+    cursor: pointer;
+    display: flex;
+    flex: none;
+    flex-direction: column;
+    min-width: 0;
+    padding: 0;
+    text-align: left;
+    width: 118px;
+  }
+  .entity-album .cover {
+    align-items: center;
+    aspect-ratio: 1;
+    border-radius: var(--radius-menu);
+    box-shadow: var(--shadow-card);
+    color: rgba(255, 255, 255, 0.9);
+    display: flex;
+    justify-content: center;
+    overflow: hidden;
+    position: relative;
+    transition:
+      box-shadow 0.15s,
+      transform 0.15s;
+    width: 100%;
+  }
+  .entity-album:hover .cover {
+    box-shadow: 0 6px 16px rgba(40, 35, 80, 0.18);
+    transform: translateY(-1px);
+  }
+  .entity-album b {
+    color: var(--color-ink);
+    display: block;
+    font-size: var(--text-label);
+    font-weight: 600;
+    margin-top: 6px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    width: 100%;
+  }
+  .entity-album-meta {
+    color: var(--color-ink-3);
+    display: block;
+    font-size: var(--text-micro);
+    margin-top: 1px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    width: 100%;
+  }
+  .entity-foot {
+    color: var(--color-ink-3);
+    flex: none;
+    font-size: var(--text-micro);
+    padding: 6px 6px 0;
+  }
+  .entity-empty {
+    align-items: center;
+    color: var(--color-ink-3);
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    gap: 7px;
+    justify-content: center;
+    padding: 48px 0;
+  }
+  .entity-empty b {
+    color: var(--color-ink-2);
+    font-size: var(--text-body);
+    font-weight: 600;
+  }
+  .entity-empty span {
+    color: var(--color-ink-3);
+    font-size: var(--text-label);
+    text-align: center;
+  }
+  .entity-empty .btn-solid {
+    margin-top: 5px;
+  }
+  .entity-loading {
+    color: var(--color-ink-3);
+    font-size: var(--text-label);
+    padding: 24px 6px;
+  }
+  /* 窄窗：头部纵向堆叠，封面缩一档；横带本来就能横向滚，不裁切 */
+  @media (max-width: 900px) {
+    .entity-head {
+      flex-direction: column;
+    }
+    .entity-cv {
+      height: 76px;
+      width: 76px;
+    }
+  }
+}
+
+/* 图标尺寸必须在 utilities 层：SVG 自带 h-4 w-4 属 utilities，components 层的
+   选择器再具体也压不过层序（与 .btn-solid .icon 同一条理由）。 */
+@layer utilities {
+  .entity-back .icon {
+    height: 13px;
+    width: 13px;
+  }
+  .entity-empty .icon {
+    height: 28px;
+    opacity: 0.42;
+    width: 28px;
+  }
+  .entity-album .cover .icon {
+    height: 24px;
+    width: 24px;
+  }
+}
