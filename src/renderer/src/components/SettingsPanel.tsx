@@ -1254,7 +1254,7 @@ export function SettingsPane({
    */
   const NAV = loggedIn
     ? ALL_NAV
-    : ALL_NAV.filter((n) => n.id !== 'sec-library' && n.id !== 'sec-play').map((n) =>
+    : ALL_NAV.filter((n) => n.id !== 'sec-library').map((n) =>
         'sub' in n
           ? {
               ...n,
@@ -2312,22 +2312,6 @@ export function SettingsPane({
                     : '登录后曲库与歌单跟随账号；本地模式下与账号无关的设置照常生效'}
                 </span>
               </div>
-              <Row title="启动时" sub="打开应用时停在哪一页">
-                <div className="sr-ctl">
-                  <Select
-                    label="启动时"
-                    value={settings.startup}
-                    options={STARTUP_OPTS}
-                    onChange={set('startup')}
-                  />
-                </div>
-              </Row>
-              <Row title="记忆播放进度" sub="从上次听到的位置继续，不从头开始">
-                <Toggle on={settings.rememberProgress} onChange={set('rememberProgress')} />
-              </Row>
-              <Row title="自动播放下一首" sub="当前曲目结束后接着播队列里的下一首">
-                <Toggle on={settings.autoNext} onChange={set('autoNext')} />
-              </Row>
               <Row title="关闭窗口时最小化到托盘" sub="开启后窗口不会退出，托盘图标继续控制播放">
                 <Toggle on={settings.trayIcon} onChange={set('trayIcon')} />
               </Row>
@@ -2685,32 +2669,51 @@ export function SettingsPane({
               </Row>
             </section>
 
-            {/* 音质上限 / 音量均衡都依赖后端转码与 ffmpeg，本地模式不提供这一节 */}
-            {loggedIn ? (
-              <section id="sec-play" className="set-pane on mb-8" aria-label="播放">
-                <SecTitle label="播放" />
-                <Row
-                  title="音质上限"
-                  sub="只有后端配了对应转码等级才有效；「原始」表示不做任何处理"
-                >
-                  <div className="sr-ctl">
-                    <Select
-                      label="音质上限"
-                      value={settings.quality}
-                      options={QUALITY_OPTS}
-                      onChange={set('quality')}
-                    />
-                  </div>
-                </Row>
-                <Row
-                  title="音量均衡"
-                  tag
-                  sub="启用 EBU R128 响度均衡，消除不同音源之间的音量差异。需要 ffmpeg，会增加 CPU 和首次播放延迟"
-                >
-                  <Toggle on={settings.normalize} onChange={set('normalize')} />
-                </Row>
-              </section>
-            ) : null}
+            {/* 播放分区常驻：启动行为三项与登录无关（本地模式同样生效）；
+                音质上限 / 音量均衡依赖后端转码与 ffmpeg，仅登录态渲染 */}
+            <section id="sec-play" className="set-pane on mb-8" aria-label="播放">
+              <SecTitle label="播放" />
+              <Row title="启动时" sub="打开应用时停在哪一页">
+                <div className="sr-ctl">
+                  <Select
+                    label="启动时"
+                    value={settings.startup}
+                    options={STARTUP_OPTS}
+                    onChange={set('startup')}
+                  />
+                </div>
+              </Row>
+              <Row title="记忆播放进度" sub="从上次听到的位置继续，不从头开始">
+                <Toggle on={settings.rememberProgress} onChange={set('rememberProgress')} />
+              </Row>
+              <Row title="自动播放下一首" sub="当前曲目结束后接着播队列里的下一首">
+                <Toggle on={settings.autoNext} onChange={set('autoNext')} />
+              </Row>
+              {loggedIn ? (
+                <>
+                  <Row
+                    title="音质上限"
+                    sub="只有后端配了对应转码等级才有效；「原始」表示不做任何处理"
+                  >
+                    <div className="sr-ctl">
+                      <Select
+                        label="音质上限"
+                        value={settings.quality}
+                        options={QUALITY_OPTS}
+                        onChange={set('quality')}
+                      />
+                    </div>
+                  </Row>
+                  <Row
+                    title="音量均衡"
+                    tag
+                    sub="启用 EBU R128 响度均衡，消除不同音源之间的音量差异。需要 ffmpeg，会增加 CPU 和首次播放延迟"
+                  >
+                    <Toggle on={settings.normalize} onChange={set('normalize')} />
+                  </Row>
+                </>
+              ) : null}
+            </section>
 
             {loggedIn ? (
               <section id="sec-library" className="set-pane on mb-8" aria-label="音乐库">
