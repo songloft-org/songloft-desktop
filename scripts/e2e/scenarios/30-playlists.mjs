@@ -42,6 +42,26 @@ export default {
       expect: { pageTitle: exactly('歌单'), playlistCards: exactly(3) }
     },
     {
+      /* 页内搜索只筛卡片（本地过滤，无请求）：副标题的数字也跟着命中结果走 */
+      id: 'playlist-search',
+      title: '页内搜「深夜」→ 1 张卡',
+      run: "window.__t.type('input[aria-label=\"搜索歌单\"]', '深夜')",
+      expect: {
+        pageSubtitle: containsAll('搜索「深夜」', '1 个歌单'),
+        playlistCards: exactly(1),
+        playlistNames: containsAll('深夜写码')
+      }
+    },
+    {
+      id: 'playlist-search-clear',
+      title: '清空搜索 → 回到 3 张卡',
+      run: "window.__t.clickLabel('清空歌单搜索')",
+      expect: {
+        pageSubtitle: containsAll('3 个歌单'),
+        playlistCards: exactly(3)
+      }
+    },
+    {
       id: 'liked',
       title: '我的收藏 6 首',
       run: "window.__t.click('.nav-item', '我的收藏')",

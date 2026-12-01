@@ -36,6 +36,15 @@ export const OPEN_LIBRARY = `(async () => {
 
   window.__t.click('.lib-sub button', '全部')
 
+  /*
+   * 页内搜索是曲库页面自己的 state（页面槽保活时切走再回来会留着）：
+   * 场景内若不收口，后面所有「全部 43 首」的断言都会对着上一段的搜索结果。
+   * 清空按钮只在有关键词时才渲染，没有就什么都不用做。reload 会重置 state，
+   * 所以这里只补「同一场景内切页」这一种情况。
+   */
+  const clear = document.querySelector('button[aria-label="清空曲库搜索"]')
+  if (clear) clear.click()
+
   const page = window.__t.vis('.page-keep')[0]
   if (page) {
     page.scrollTop = 0
