@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState } from 'react'
 import type { FormEvent, KeyboardEvent } from 'react'
+import { BrandLockup } from './ui/BrandLockup'
 import { Icon } from './ui/Icon'
 import { Tooltip } from './ui/Tooltip'
+import { WindowControls } from './ui/WindowControls'
 import { useSearch } from '@/state/useSearch'
 
 const ICON_BTN =
@@ -97,18 +99,15 @@ export function WinTopBar({
 
   return (
     <div className="win-topbar titlebar items-center bg-surface border-line border-b flex gap-3.5 h-11 relative px-3.5 py-0">
-      <div className="items-center flex flex-none gap-3.5">
-        <div className="brand-mark bg-[image:var(--logo-url)] bg-center bg-no-repeat bg-contain flex-none h-5 w-5"></div>
-        <div className="win-logo items-center flex text-body font-semibold gap-2 whitespace-nowrap">
-          SONGLOFT
+      {/* ★ 锁形与 segment 都是顶栏 flex 行的**直接子元素**（不要再套一层 flex，
+          原因见 ui/BrandLockup.tsx 的注释：包裹层的小数高度会让 LOGO 少 1px）。 */}
+      <BrandLockup />
+      {authed ? (
+        <div className="segment [&_button.active]:bg-surface [&_button.active]:text-accent [&_button.active]:font-semibold [&_button.active]:shadow-[0_1px_3px_rgba(0,0,0,.08)] [&_button:not(.active):hover]:text-accent [&_button]:text-ink-3 [&_button]:text-ui [&_button]:px-2.5 [&_button]:py-[3px] [&_button]:rounded-ctl [&_button]:whitespace-nowrap flex-none items-center bg-surface-2 border-line border-solid border flex gap-0.5 p-0.5 rounded-ctl">
+          <button className="active">音乐</button>
+          <button onClick={onGotoExtended}>扩展 →</button>
         </div>
-        {authed ? (
-          <div className="segment [&_button.active]:bg-surface [&_button.active]:text-accent [&_button.active]:font-semibold [&_button.active]:shadow-[0_1px_3px_rgba(0,0,0,.08)] [&_button:not(.active):hover]:text-accent [&_button]:text-ink-3 [&_button]:text-ui [&_button]:px-2.5 [&_button]:py-[3px] [&_button]:rounded-ctl [&_button]:whitespace-nowrap items-center bg-surface-2 border-line border-solid border flex gap-0.5 p-0.5 rounded-ctl">
-            <button className="active">音乐</button>
-            <button onClick={onGotoExtended}>扩展 →</button>
-          </div>
-        ) : null}
-      </div>
+      ) : null}
 
       {/* 空白带用**空叶子 div** 承担：拖拽判定只认命中元素自身的矩形，
           容器（哪怕写了 drag）在部分平台上不算数；空 div 没有子元素，命中它就能拖。 */}
@@ -182,23 +181,7 @@ export function WinTopBar({
             <Icon name="i-pip" />
           </button>
         </Tooltip>
-        <div className="win-ctrls [&_.icon]:h-[13px] [&_.icon]:w-[13px] [&_button.close:hover]:bg-[#E5534B] [&_button.close:hover]:text-white [&_button:hover]:bg-surface-2 [&_button]:text-ink-2 [&_button]:grid [&_button]:h-6 [&_button]:place-items-center [&_button]:rounded-ctl [&_button]:w-6 items-center flex gap-0.5 ml-0.5">
-          <Tooltip content="最小化">
-            <button onClick={() => void window.songloft.window.minimize()}>
-              <Icon name="i-min" />
-            </button>
-          </Tooltip>
-          <Tooltip content="最大化">
-            <button onClick={() => void window.songloft.window.toggleMaximize()}>
-              <Icon name="i-max" />
-            </button>
-          </Tooltip>
-          <Tooltip content="关闭">
-            <button className="close" onClick={() => void window.songloft.window.close()}>
-              <Icon name="i-close" />
-            </button>
-          </Tooltip>
-        </div>
+        <WindowControls />
       </div>
     </div>
   )

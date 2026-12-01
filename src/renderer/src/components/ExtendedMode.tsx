@@ -43,9 +43,11 @@ import {
   updatePlugin,
   uploadPlugin
 } from '@/api/plugins'
+import { BrandLockup } from './ui/BrandLockup'
 import { Icon } from './ui/Icon'
 import { ExtIcon } from './ui/ExtIcon'
 import { Tooltip } from './ui/Tooltip'
+import { WindowControls } from './ui/WindowControls'
 
 /** 标题栏扩展 tab：API 图标（无图退 tone 字母头像）+ 名称；active 用 accent-soft 底 */
 const NAV_TAB =
@@ -799,12 +801,11 @@ export function ExtendedMode({
     //   真实应用外面已经有一层 .win，所以只留「铺满内容面」的职责。
     <div className="bg-surface flex min-h-0 flex-1 flex-col overflow-hidden">
       <div className="win-topbar titlebar items-center bg-surface border-line border-b flex gap-3.5 h-11 relative px-3.5 py-0">
-        <div className="brand-mark bg-[image:var(--logo-url)] bg-center bg-no-repeat bg-contain flex-none h-5 w-5"></div>
-        <div className="win-logo items-center flex text-body font-semibold gap-2 whitespace-nowrap">
-          SONGLOFT
-        </div>
+        {/* 锁形与 segment 都是顶栏 flex 行的直接子元素（别再套一层 flex，
+            原因见 ui/BrandLockup.tsx：包裹层的小数高度会让 LOGO 少 1px） */}
+        <BrandLockup />
         {/* 形态切换：标题栏左侧 */}
-        <div className="segment [&_button.active]:bg-surface [&_button.active]:text-accent [&_button.active]:font-semibold [&_button.active]:shadow-[0_1px_3px_rgba(0,0,0,.08)] [&_button:not(.active):hover]:text-accent [&_button]:text-ink-3 [&_button]:text-ui [&_button]:px-2.5 [&_button]:py-[3px] [&_button]:rounded-ctl [&_button]:whitespace-nowrap items-center bg-surface-2 border-line border-solid border flex gap-0.5 p-0.5 rounded-ctl">
+        <div className="segment [&_button.active]:bg-surface [&_button.active]:text-accent [&_button.active]:font-semibold [&_button.active]:shadow-[0_1px_3px_rgba(0,0,0,.08)] [&_button:not(.active):hover]:text-accent [&_button]:text-ink-3 [&_button]:text-ui [&_button]:px-2.5 [&_button]:py-[3px] [&_button]:rounded-ctl [&_button]:whitespace-nowrap flex-none items-center bg-surface-2 border-line border-solid border flex gap-0.5 p-0.5 rounded-ctl">
           <button onClick={() => onGotoNormal?.()}>← 音乐</button>
           <button className="active">扩展</button>
         </div>
@@ -900,23 +901,7 @@ export function ExtendedMode({
           </div>
         </div>
         {/* 扩展模式：搜索栏 / 换肤 / 设置 / 迷你播放器均不显示，顶栏只留扩展 tab 带 + 窗口按钮 */}
-        <div className="win-ctrls [&_.icon]:h-[13px] [&_.icon]:w-[13px] [&_button.close:hover]:bg-[#E5534B] [&_button.close:hover]:text-white [&_button:hover]:bg-surface-2 [&_button]:text-ink-2 [&_button]:grid [&_button]:h-6 [&_button]:place-items-center [&_button]:rounded-ctl [&_button]:w-6 items-center flex gap-0.5 ml-0.5">
-          <Tooltip content="最小化">
-            <button onClick={() => void window.songloft.window.minimize()}>
-              <Icon name="i-min" />
-            </button>
-          </Tooltip>
-          <Tooltip content="最大化">
-            <button onClick={() => void window.songloft.window.toggleMaximize()}>
-              <Icon name="i-max" />
-            </button>
-          </Tooltip>
-          <Tooltip content="关闭">
-            <button className="close" onClick={() => void window.songloft.window.close()}>
-              <Icon name="i-close" />
-            </button>
-          </Tooltip>
-        </div>
+        <WindowControls />
       </div>
       {/* 内容主体：侧栏沿用音乐模式 Sidebar 规格（150px / surface-2 / 右描边），随来源显隐——
           管理页恒显示；标题栏 tab / 折叠菜单选中插件时收起，画布占满标题栏下方全部区域；

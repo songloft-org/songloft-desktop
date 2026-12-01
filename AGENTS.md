@@ -264,7 +264,8 @@ src/
    │    看哪一份由页头那颗「本地 / 电台 / 服务器」切换决定；「服务器」内部那两种看法
    │    （曲库 / 文件夹）是工具条右端的一对图标钮。）
    ├─ components/ui/ 纯展示原语：Button / Icon / ExtIcon / Cover / CoverImg / Select / Slider /
-   │                 Tooltip / ToastHost / StatRow / PlaylistMetaModal / win-host（弹层定位）
+   │                 Tooltip / ToastHost / StatRow / PlaylistMetaModal / win-host（弹层定位）/
+   │                 BrandLockup（顶栏品牌锁形，两个顶栏共用）/ WindowControls（顶栏三颗窗口钮）
    ├─ lib/           纯逻辑（能单测的都在这里，测试与实现同目录 `*.test.ts`）：
    │                 url（资源 URL 拼接）/ color / accent / format / cn（唯一的类名合并出口）/
    │                 responsive（断点判定）/ keyboard（isTypingTarget）/ stale / concurrency /
@@ -709,10 +710,20 @@ Wayland 下缺的永远是宿主上那份 `.desktop`。
 
 标题栏的布局全写在组件里的原子类上，`base.css` 只留一条基线：`.titlebar { -webkit-app-region: drag }`
 （里面的 `button` / `input` 由紧随其后的规则让出；空白容器上**不要**再补 drag、也不要铺覆盖层，
-调试从这份基线开始）。左组 `flex-none`；中段 `basis-[320px] max-w-[320px] min-w-0`（可收缩）；
-一条 `.titlebar-gap flex-1 self-stretch` 的**空叶子 div** 吃掉剩余宽度 —— 拖拽判定只认命中元素
-自身的矩形，容器（哪怕写了 drag）在部分平台上不算数，所以这里必须是空 div；右组 `flex-none`
-永远贴右缘。任何一项都不许把窗口控制钮挤出可视区。
+调试从这份基线开始）。左组每个成员各自 `flex-none`（**没有包裹层**，见下一条）；中段
+`basis-[320px] max-w-[320px] min-w-0`（可收缩）；一条 `.titlebar-gap flex-1 self-stretch` 的
+**空叶子 div** 吃掉剩余宽度 —— 拖拽判定只认命中元素自身的矩形，容器（哪怕写了 drag）在部分
+平台上不算数，所以这里必须是空 div；右组 `flex-none` 永远贴右缘。任何一项都不许把窗口控制钮
+挤出可视区。
+
+★ **两个内容面的顶栏不要各抄一份**。品牌锁形（LOGO + `SONGLOFT`）只在
+`components/ui/BrandLockup.tsx`，窗口三颗钮只在 `components/ui/WindowControls.tsx`，
+两个顶栏都直接用。锁形返回的是 **Fragment（两个兄弟节点）**，`BrandLockup` 外面
+**不许再包一层 flex**：顶栏 `h-11` = 44px 含 1px `border-b`，内容盒 43px（奇数），
+20px 的 LOGO 居中偏移是半像素；一包上高度为小数（segment ≈27.4px、字样行高 16.8px）
+的中间盒，这个半像素就会在「小数祖先」链上被取整到另一侧，切「音乐 / 扩展」时
+LOGO 单独跳 1px、和同行字样不再同心（2026-12-01 修的就是这个）。同理，窗口钮外面
+多包一层也会让图标错一格。
 
 **两种插件图标的 URL 规则完全不同，别互相套用**：
 
