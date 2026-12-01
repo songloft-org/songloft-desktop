@@ -2356,49 +2356,53 @@ export function SettingsPane({
                   </div>
                 </div>
               </Row>
-              {/* 皮肤卡：与原「换肤」浮层同一套 theme-card / tp-* 样式（theme.css），344px 双列。
+              {/* 皮肤卡：与原「换肤」浮层同一套 theme-card / tp-* 样式（theme.css）。
+                宽屏一行 3 张（6 卡正好 2 行，卡宽与原双列几乎一致），容器不够 520px 时
+                回落双列——两档由容器查询裁决，跟随设置页实际内容宽（侧栏折叠 / 窗口缩放都算）。
                 「配色皮肤」信息行已删——卡片自带名字与勾选态，标题行是冗余的。 */}
-              <div className="theme-grid mx-auto grid gap-2.5 w-[344px] max-w-full grid-cols-[1fr_1fr]">
-                {themes.map((t) => (
-                  <div
-                    key={t.id}
-                    className={`theme-card${settings.theme === t.id ? ' active' : ''}`}
-                    onClick={() => set('theme')(t.id)}
-                  >
-                    <div className={`tp tp-${t.id}${settings.themeMode === 'dark' ? ' dk' : ''}`}>
-                      <div className="tp-top">
-                        <i></i>
-                        <i></i>
-                        <i></i>
-                      </div>
-                      <div className="tp-bd">
-                        <div className="tp-side">
+              <div className="@container mx-auto w-full max-w-[520px]">
+                <div className="theme-grid grid gap-2.5 w-full max-w-full grid-cols-[1fr_1fr] @min-[520px]:grid-cols-[1fr_1fr_1fr]">
+                  {themes.map((t) => (
+                    <div
+                      key={t.id}
+                      className={`theme-card${settings.theme === t.id ? ' active' : ''}`}
+                      onClick={() => set('theme')(t.id)}
+                    >
+                      <div className={`tp tp-${t.id}${settings.themeMode === 'dark' ? ' dk' : ''}`}>
+                        <div className="tp-top">
                           <i></i>
                           <i></i>
                           <i></i>
                         </div>
-                        <div className="tp-main">
-                          <div className="tp-head">
-                            <i className="tp-cv"></i>
-                            <span className="tp-tx">
-                              <i></i>
-                              <i></i>
-                            </span>
-                          </div>
-                          <i className="tp-prog">
+                        <div className="tp-bd">
+                          <div className="tp-side">
                             <i></i>
-                          </i>
-                          <i className="tp-line"></i>
-                          <i className="tp-line s"></i>
+                            <i></i>
+                            <i></i>
+                          </div>
+                          <div className="tp-main">
+                            <div className="tp-head">
+                              <i className="tp-cv"></i>
+                              <span className="tp-tx">
+                                <i></i>
+                                <i></i>
+                              </span>
+                            </div>
+                            <i className="tp-prog">
+                              <i></i>
+                            </i>
+                            <i className="tp-line"></i>
+                            <i className="tp-line s"></i>
+                          </div>
                         </div>
                       </div>
+                      <div className="tn">
+                        {t.label}
+                        <Icon name="i-check" className="check" />
+                      </div>
                     </div>
-                    <div className="tn">
-                      {t.label}
-                      <Icon name="i-check" className="check" />
-                    </div>
-                  </div>
-                ))}
+                  ))}
+                </div>
               </div>
               {/* 自定义颜色：在所选皮肤之上覆盖主题色 / 底色 / 文字色（明暗各存一份），
                 其余层级色由 useSettings 用 color-mix 从生效值派生；留空跟随主题 */}
