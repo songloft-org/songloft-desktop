@@ -28,6 +28,8 @@ export interface CoverRetryState {
   src: string
   /** 这一轮已经放弃：调用方该退到渐变/占位图。环境好转时会自动复位 */
   failed: boolean
+  /** 这一次请求刚失败、还在等下一轮重试：调用方此刻也别把这张 `<img>` 留在 DOM 里 */
+  broken: boolean
   onError: () => void
   onLoad: () => void
 }
@@ -37,6 +39,14 @@ export function useCoverRetry({ base, allow }: CoverRetryInput): CoverRetryState
   /** 只在重试轮次里非零：`_cr=0` 等于原地址，首次加载走的就是原地址（缓存才有意义） */
   const [token, setToken] = useState(0)
   const [failed, setFailed] = useState(false)
+  /**
+   * 这一次请求失败、但还在等下一轮重试（`failed` 还没置位）。
+   *
+   * ★ 必须单独一个 state：`onError` 到下一次重试之间有 1s / 3s / 8s，这段窗口里
+   *   `<img>` 若还挂着失败的地址，Chromium 会在它左上角画出「破碎图片」图标 ——
+   *   批量没封面的歌（404）时整页卡片都在闪这个图标。立刻隐藏，等换地址再挂回来。
+   */
+  const [broken, setBroken] = useState(false)
 
   /** 本轮连续失败次数（onLoad 归零）；不进 state，它不参与渲染 */
   const attemptRef = useRef(0)
@@ -65,10 +75,13 @@ export function useCoverRetry({ base, allow }: CoverRetryInput): CoverRetryState
     clearTimer()
     attemptRef.current = 0
     failedRef.current = false
+    setBroken(false)
   }, [clearTimer])
 
   const onError = useCallback(() => {
     clearTimer()
+    // 先撤掉这张图：等待重试的这段时间里不该让浏览器画破碎图标
+    setBroken(true)
     const delay = coverRetryDelay(attemptRef.current)
     if (delay === null) {
       // 退避用尽：这一轮认输，露出底下的渐变/占位；纪元信号会给它下一次机会
@@ -97,7 +110,12 @@ export function useCoverRetry({ base, allow }: CoverRetryInput): CoverRetryState
     setToken((value) => value + 1)
   }, [epoch, clearTimer])
 
+  // 换地址 / 重试轮次推进：撤掉上一轮的隐藏态，让新地址那张图挂回去
+  useEffect(() => {
+    setBroken(false)
+  }, [token, base, allow])
+
   const src = useMemo(() => withCoverRetryToken(base, token, allow), [base, token, allow])
 
-  return { src, failed, onError, onLoad }
+  return { src, failed, broken, onError, onLoad }
 }
