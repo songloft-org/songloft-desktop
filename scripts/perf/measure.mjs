@@ -24,11 +24,14 @@ import { gzipSync } from 'node:zlib'
 import { connect, sleep } from '../e2e/lib/cdp.mjs'
 import { HELPERS } from '../e2e/lib/dom.mjs'
 import {
+  BIG_OPEN_EXPR,
   BOOT_PROBE,
   BOOT_READY_EXPR,
+  CLOSE_BIG,
   LIST_INFO,
   LOAD_MAX_ROUNDS,
   LOAD_MORE,
+  OPEN_BIG,
   OPEN_LIBRARY,
   PERF_HELPERS,
   PLAYBACK_SAMPLE,
@@ -233,6 +236,24 @@ async function main() {
       `[perf] 播放：p95=${playback.p95Ms}ms 掉帧 ${playback.jankFrames}/${playback.samples} longtask ${(playbackRaw.longTasks ?? []).length} 次 / ${round(longTaskMs)}ms`
     )
 
+    // ── 满窗播放（大屏）：整棵树会不会被 4Hz 的 currentTime 拖着重渲染 ──────
+    const bigOpened = await session.evaluate(OPEN_BIG)
+    let bigRaw = { frames: [], longTasks: [] }
+    if (bigOpened !== 'OK') {
+      errors.push(`进大屏失败：${bigOpened}`)
+    } else if (!(await session.waitFor(BIG_OPEN_EXPR, { timeoutMs: 10000 }))) {
+      errors.push('10s 内大屏没有挂出来')
+    } else {
+      bigRaw = await session.evaluate(withTuning(PLAYBACK_SAMPLE))
+      await session.evaluate(CLOSE_BIG)
+      await sleep(600)
+    }
+    const big = summarizeFrames(bigRaw.frames ?? [])
+    const bigLongTaskMs = (bigRaw.longTasks ?? []).reduce((acc, ms) => acc + ms, 0)
+    log(
+      `[perf] 满窗：p95=${big.p95Ms}ms 掉帧 ${big.jankFrames}/${big.samples} longtask ${(bigRaw.longTasks ?? []).length} 次 / ${round(bigLongTaskMs)}ms`
+    )
+
     // ── 设置写盘往返（每次都会落一次盘；同步 IO 会直接顶在这条时间上）──────
     const patchTimes = await session.evaluate(withTuning(SETTINGS_PATCH))
     const patch = summarizeFrames(patchTimes ?? [])
@@ -262,6 +283,10 @@ async function main() {
       playbackJankFrames: playback.jankFrames,
       playbackLongTasks: (playbackRaw.longTasks ?? []).length,
       playbackLongTaskMs: round(longTaskMs),
+      bigP95Ms: big.p95Ms,
+      bigJankFrames: big.jankFrames,
+      bigLongTasks: (bigRaw.longTasks ?? []).length,
+      bigLongTaskMs: round(bigLongTaskMs),
       settingsPatchP50Ms: patch.p50Ms,
       settingsPatchMaxMs: patch.maxMs,
       bundleJsBytes: bundle.jsBytes,
@@ -279,7 +304,16 @@ async function main() {
         songScale: Number(process.env.MOCK_SONG_SCALE ?? 1)
       },
       metrics,
-      details: { boot, list, scrolled, playback: playbackRaw, patch: patchTimes, bundle, errors },
+      details: {
+        boot,
+        list,
+        scrolled,
+        playback: playbackRaw,
+        big: bigRaw,
+        patch: patchTimes,
+        bundle,
+        errors
+      },
       baseline: null
     }
 
@@ -312,6 +346,7 @@ async function main() {
       `- 列表：已加载 ${list.loaded} / ${list.total}，DOM 行 ${list.rows}，用时 ${list.loadAllMs}ms`,
       `- 滚动：p50 ${scroll.p50Ms}ms · p95 ${scroll.p95Ms}ms · 掉帧 ${scroll.jankFrames}/${scroll.samples}`,
       `- 播放：p95 ${playback.p95Ms}ms · 掉帧 ${playback.jankFrames}/${playback.samples} · longtask ${(playbackRaw.longTasks ?? []).length} 次`,
+      `- 满窗播放：p95 ${big.p95Ms}ms · 掉帧 ${big.jankFrames}/${big.samples} · longtask ${(bigRaw.longTasks ?? []).length} 次`,
       `- 设置写盘：p50 ${patch.p50Ms}ms · max ${patch.maxMs}ms`,
       `- 包体：js ${(bundle.jsBytes / 1024).toFixed(0)}KB（gzip ${(bundle.jsGzipBytes / 1024).toFixed(0)}KB）· css ${(bundle.cssBytes / 1024).toFixed(0)}KB`,
       '',

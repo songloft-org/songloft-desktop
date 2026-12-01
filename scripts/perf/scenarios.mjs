@@ -145,6 +145,23 @@ export const PLAY_FIRST = String.raw`(() => {
 export const PLAYING_EXPR =
   'Boolean(document.querySelector(\'.playbar .play-main use[href="#i-pause"]\'))'
 
+/** 进大屏：点播放条上的封面（与用户点封面的入口同一个） */
+export const OPEN_BIG = String.raw`(() => {
+  const el = document.querySelector('.playbar .thumb')
+  if (!el) return 'NOT_FOUND:.playbar .thumb'
+  el.click()
+  return 'OK'
+})()`
+
+/** 大屏已挂出来 */
+export const BIG_OPEN_EXPR = "Boolean(document.querySelector('.bigscreen'))"
+
+/** 关大屏：Esc（与组件自己的快捷键同口径，见 BigScreen 的 keydown） */
+export const CLOSE_BIG = String.raw`(() => {
+  document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+  return 'OK'
+})()`
+
 /** 滚动采样：每帧滚 160px，记录相邻两帧的间隔 */
 export const SCROLL_SAMPLE = String.raw`(() =>
   new Promise((resolve) => {
