@@ -350,6 +350,23 @@ export function LibraryPane({ route, active = true }: { route: LibraryRoute; act
   const routePath = route.name === 'folders' ? route.path : ''
   const path = useMemo(() => routePath.split('/').filter(Boolean), [routePath])
   const [sub, setSub] = useState(0)
+  /*
+   * 页内搜索：曲库自己的关键词，与标题栏的 useSearch 完全独立（顶栏搜索仍进独立结果页）。
+   * kwInput 是输入框原文，keyword 是 300ms 防抖后才参与查询的那一份 —— 服务器列表、
+   * 子标签计数、分面计数都以它为准；回车立即落定，清空 / Esc 立即清掉。
+   * ★ 换来源时不清关键词：三种来源共用这一条搜索框，词跟着人走。
+   */
+  const [kwInput, setKwInput] = useState('')
+  const [keyword, setKeyword] = useState('')
+  useEffect(() => {
+    const timer = window.setTimeout(() => setKeyword(kwInput.trim()), 300)
+    return () => window.clearTimeout(timer)
+  }, [kwInput])
+  const clearKeyword = useCallback(() => {
+    setKwInput('')
+    setKeyword('')
+  }, [])
+  const searching = keyword !== ''
   // 视图档记忆在本机设置（viewModes.library）：fold 现在是独立路由，这里只剩列表 / 缩略图
   const { view: storedView, choose: chooseView, show: showView } = usePaneView('library')
   const view: 'list' | 'grid' | 'fold' = isFolders
@@ -460,8 +477,8 @@ export function LibraryPane({ route, active = true }: { route: LibraryRoute; act
 
   // 播放上下文：曲库按筛选条件区分（同一份筛选下播起来的算一趟，旧 renderer 同口径）
   const serverPlayCtx: PlaybackContext = useMemo(
-    () => ({ type: 'library', key: `server:${sub}:${sortIdx}:${showHidden}` }),
-    [sub, sortIdx, showHidden]
+    () => ({ type: 'library', key: `server:${sub}:${sortIdx}:${showHidden}:${keyword}` }),
+    [sub, sortIdx, showHidden, keyword]
   )
 
   // ★ items 存**原始 Song**（播放 / 入队要的是歌本身），显示行在下面派生
@@ -471,11 +488,12 @@ export function LibraryPane({ route, active = true }: { route: LibraryRoute; act
     ...serverInf
   } = useInfiniteRemote<ServerSong>({
     keyOf: (s) => s.id,
-    resetKey: `server:${sub}:${showHidden}:${sortIdx}:${auth.status}:${auth.baseUrl ?? ''}`,
+    resetKey: `server:${sub}:${showHidden}:${sortIdx}:${keyword}:${auth.status}:${auth.baseUrl ?? ''}`,
     fetch: (offset, limit) => {
       if (!client) return Promise.resolve({ items: [], total: 0 })
       return getSongs(client, {
         type: subType,
+        keyword: keyword || undefined,
         sort: serverSort.field,
         order: serverSort.order,
         // 显示隐藏 = 不排除 hidden 歌单里的歌；默认由后端排除
@@ -521,10 +539,17 @@ export function LibraryPane({ route, active = true }: { route: LibraryRoute; act
     }
     let alive = true
     const exclude = showHidden ? 'none' : undefined
+    // 计数必须跟着关键词走：否则搜出 12 首、页头还写着「全部 43 首」
+    const kw = keyword || undefined
     Promise.all([
-      getSongs(client, { type: ['local', 'remote'], limit: 1, exclude_playlist_labels: exclude }),
-      getSongs(client, { type: 'local', limit: 1, exclude_playlist_labels: exclude }),
-      getSongs(client, { type: 'remote', limit: 1, exclude_playlist_labels: exclude })
+      getSongs(client, {
+        type: ['local', 'remote'],
+        keyword: kw,
+        limit: 1,
+        exclude_playlist_labels: exclude
+      }),
+      getSongs(client, { type: 'local', keyword: kw, limit: 1, exclude_playlist_labels: exclude }),
+      getSongs(client, { type: 'remote', keyword: kw, limit: 1, exclude_playlist_labels: exclude })
     ])
       .then(([all, loc, net]) => {
         if (alive) setCounts([all.total, loc.total, net.total])
@@ -535,7 +560,7 @@ export function LibraryPane({ route, active = true }: { route: LibraryRoute; act
     return () => {
       alive = false
     }
-  }, [client, showHidden, libraryRevision, refreshTick])
+  }, [client, showHidden, keyword, libraryRevision, refreshTick])
 
   // 扫描 / 元数据刷新结束（useLibrary.revision +1）→ 保位刷新服务器列表
   useEffect(() => {
@@ -549,10 +574,13 @@ export function LibraryPane({ route, active = true }: { route: LibraryRoute; act
     if (!client || !dimBrowse) return
     let alive = true
     const exclude = showHidden ? 'none' : undefined
+    // 分面条目也要按关键词收窄：搜索态下的芯片计数必须与命中结果一致
+    const kw = keyword || undefined
     Promise.all(
       DIMS.map((d) =>
         getFacets(client, DIM_FIELD[d.id], {
           limit: 1,
+          keyword: kw,
           type: subType,
           exclude_playlist_labels: exclude
         })
@@ -565,7 +593,7 @@ export function LibraryPane({ route, active = true }: { route: LibraryRoute; act
     return () => {
       alive = false
     }
-  }, [client, dimBrowse, showHidden, subType, libraryRevision, refreshTick])
+  }, [client, dimBrowse, showHidden, keyword, subType, libraryRevision, refreshTick])
 
   // ── 各 tab 的行集 ────────────────────────────────────────────────────────
   // 本地：本机文件收件箱（双击关联 / 「打开文件」/ 收件线带来的路径都收在这）
@@ -630,7 +658,7 @@ export function LibraryPane({ route, active = true }: { route: LibraryRoute; act
    * 进出 fold / 切目录都清）。服务器源的排序是服务端重查（行整个换掉）要清；
    * 本地排序是纯重排，id 语义仍成立，不清。
    */
-  const selScopeKey = `${src}:${sub}:${showHidden}:${
+  const selScopeKey = `${src}:${sub}:${showHidden}:${keyword}:${
     view === 'fold' ? 'fold:' + path.join('/') : 'flat'
   }:${src === 'server' ? sortIdx : ''}:${auth.status}:${auth.baseUrl ?? ''}`
   useEffect(clearSel, [selScopeKey, clearSel])
@@ -765,6 +793,8 @@ export function LibraryPane({ route, active = true }: { route: LibraryRoute; act
   const totals = [counts ? counts[0] : 0, sLoc, sNet]
   const hiddenTail = hiddenSongsTail(hiddenCount, showHidden)
 
+  // 搜索态页头：先交代「在看哪些结果」，后面的来源与计数照旧
+  const srch = searching ? '搜索「' + keyword + '」· ' : ''
   const subTxt =
     src === 'local'
       ? '本地 · 已加载 ' +
@@ -779,7 +809,8 @@ export function LibraryPane({ route, active = true }: { route: LibraryRoute; act
         : !client
           ? '服务器 · 未连接'
           : sub === 0
-            ? '服务器 · 全部 ' +
+            ? srch +
+              '服务器 · 全部 ' +
               totals[0] +
               ' 首（本地 ' +
               sLoc +
@@ -789,12 +820,14 @@ export function LibraryPane({ route, active = true }: { route: LibraryRoute; act
               inf.loaded +
               (inf.loading ? ' · 正在加载…' : '')
             : sub === 1
-              ? '服务器 · 本地 ' +
+              ? srch +
+                '服务器 · 本地 ' +
                 sLoc +
                 ' 首 · 已加载 ' +
                 inf.loaded +
                 ' · 服务器磁盘上的音频文件，离线可播'
-              : '服务器 · 网络 ' +
+              : srch +
+                '服务器 · 网络 ' +
                 sNet +
                 ' 首 · 已加载 ' +
                 inf.loaded +
@@ -1027,6 +1060,39 @@ export function LibraryPane({ route, active = true }: { route: LibraryRoute; act
         </div>
 
         <div className="lib-bar items-center flex flex-none gap-2 min-h-6">
+          {/* 页内搜索：只筛本页三种来源，与标题栏搜索（独立结果页）互不影响 */}
+          <label className="field-search min-w-[88px] flex-1 max-w-[200px]">
+            <Icon name="i-search" />
+            <input
+              value={kwInput}
+              aria-label="搜索曲库"
+              placeholder="搜索歌名 / 歌手"
+              onChange={(e) => setKwInput(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') {
+                  e.preventDefault()
+                  // 不等防抖：回车就是要现在看结果
+                  setKeyword(kwInput.trim())
+                } else if (e.key === 'Escape') {
+                  // 只清本页关键词，别让 Esc 继续冒泡去收别的浮层
+                  e.stopPropagation()
+                  clearKeyword()
+                }
+              }}
+            />
+            {kwInput ? (
+              <Tooltip content="清空搜索">
+                <button
+                  type="button"
+                  aria-label="清空曲库搜索"
+                  className="grid h-4 place-items-center rounded-full text-ink-3 hover:bg-surface hover:text-ink"
+                  onClick={clearKeyword}
+                >
+                  <Icon name="i-close" className="h-2.5 w-2.5" />
+                </button>
+              </Tooltip>
+            ) : null}
+          </label>
           {authed ? (
             <div className={`lib-src ${SEG}`}>
               {(['local', 'radio', 'server'] as const).map((v) => (
@@ -1280,9 +1346,13 @@ export function LibraryPane({ route, active = true }: { route: LibraryRoute; act
             </div>
           ) : src === 'server' && serverInf.loading && !serverInf.total ? (
             <div className={LIB_EMPTY}>
-              <Icon name="i-disc" />
-              <b>正在读取…</b>
-              <span>正在从服务器拉取曲库（后端负载高时可能要等上一会儿）</span>
+              <Icon name={searching ? 'i-search' : 'i-disc'} />
+              <b>{searching ? '正在搜索…' : '正在读取…'}</b>
+              <span>
+                {searching
+                  ? '正在服务器曲库里查找匹配的歌曲'
+                  : '正在从服务器拉取曲库（后端负载高时可能要等上一会儿）'}
+              </span>
             </div>
           ) : src === 'server' && serverInf.error && !serverInf.total ? (
             <div className={LIB_EMPTY}>
@@ -1293,6 +1363,17 @@ export function LibraryPane({ route, active = true }: { route: LibraryRoute; act
                 <Icon name="i-refresh" />
                 重试
               </button>
+            </div>
+          ) : src === 'server' &&
+            searching &&
+            serverInf.done &&
+            !serverInf.total &&
+            !(dimBrowse && dim) ? (
+            /* 搜索无结果与「曲库是空的」必须分开：前者是词没命中，后者是库里真没歌 */
+            <div className="search-state" aria-live="polite">
+              <Icon name="i-search" />
+              <b>没有找到相关歌曲</b>
+              <span>「{keyword}」在服务器曲库里没有匹配，换个关键词试试</span>
             </div>
           ) : src === 'server' && serverInf.done && !serverInf.total ? (
             <div className={LIB_EMPTY}>
