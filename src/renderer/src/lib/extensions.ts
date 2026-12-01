@@ -18,8 +18,8 @@ export type InstalledExt = {
   status: ExtStatus
   /** 常驻运行（白名单）：开着 = 不随播放器退出 */
   pinned?: boolean
-  /** 显示在扩展模式标题栏（以页面 tab 形态，缺省显示）；管理页行内开关控制。
-   *  未勾选或标题栏放不下的收进「更多扩展」折叠菜单 */
+  /** 显示在扩展模式标题栏（以页面 tab 形态）。来自服务端 tab-config 的 plugin_tabs
+   *  （出现即显示，默认空 = 全部不显示）；未勾选或标题栏放不下的收进「更多扩展」折叠菜单 */
   showInNav?: boolean
   /** 有新版可升（值为新版本号）。管理页初始并不知道有没有新版，检查过才亮 */
   update?: string

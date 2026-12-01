@@ -24,7 +24,7 @@ function hostOf(url: string): string {
   }
 }
 
-/** 已装插件 → 管理页行。pinned / update / showInNav 是界面本地状态，不由后端提供 */
+/** 已装插件 → 管理页行。pinned / update / showInNav 都是外层从服务端设置或检查结果带进来的，不是插件字段 */
 export function pluginToInstalledExt(
   plugin: JSPlugin,
   options: { pinned?: boolean; update?: string; showInNav?: boolean } = {}
