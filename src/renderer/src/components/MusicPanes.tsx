@@ -1685,6 +1685,11 @@ export function PlaylistsPane({
   const loading = usePlaylists((s) => s.loading)
   const load = usePlaylists((s) => s.load)
   const [showHidden, setShowHidden] = useState(false)
+  /*
+   * 页内搜索：只筛这一页的卡片（纯本地数据，直接过滤不发请求）。
+   * 与标题栏搜索、曲库页内搜索互不影响。
+   */
+  const [kw, setKw] = useState('')
   const [selected, setSelected] = useState<Set<number>>(new Set())
   const [plMenu, setPlMenu] = useState<{
     key: string
@@ -1743,19 +1748,34 @@ export function PlaylistsPane({
     return showHidden ? items : items.filter((c) => !c.hid)
   }, [playlists, showHidden])
 
+  // 页内搜索只影响「看得见的卡」；详情查找、菜单、删除仍按全量 cards 走
+  const shownCards = useMemo(() => {
+    const k = kw.trim().toLowerCase()
+    if (!k) return cards
+    return cards.filter((c) => (c.name + ' ' + c.desc).toLowerCase().includes(k))
+  }, [cards, kw])
+
   const detail = useMemo(
     () => (detailId == null ? null : (cards.find((c) => Number(c.key) === detailId) ?? null)),
     [cards, detailId]
   )
   const plMenuCard = plMenu ? (cards.find((c) => c.key === plMenu.key) ?? null) : null
 
-  const parsed = cards.map((c) => {
+  // 页头数字跟着搜索走：搜索态下「N 个歌单 · 共 X 首」必须是命中结果的口径
+  const parsed = shownCards.map((c) => {
     const m = c.meta.match(/(\d+)\s*本地(?:\s*·\s*(\d+)\s*网络)?/)
     return { l: m ? Number(m[1]) : 0, w: m ? Number(m[2] || 0) : 0 }
   })
   const totalSongs = parsed.reduce((n, x) => n + x.l + x.w, 0)
   const totalLoc = parsed.reduce((n, x) => n + x.l, 0)
   const totalNet = parsed.reduce((n, x) => n + x.w, 0)
+  const kwTrimmed = kw.trim()
+
+  /** 换词时清掉卡片多选：选中的卡可能已经不在视野里，留着容易误删 */
+  const changeKeyword = (value: string) => {
+    setKw(value)
+    if (selected.size) setSelected(new Set())
+  }
 
   const toggleSel = (id: number) => {
     setSelected((s) => {
@@ -1919,7 +1939,9 @@ export function PlaylistsPane({
             <div className={V_SUB}>
               {authStatus !== 'authenticated'
                 ? '未连接服务器'
-                : `${cards.length} 个歌单 · 共 ${totalSongs} 首 · 本地 ${totalLoc} / 网络 ${totalNet}`}
+                : `${
+                    kwTrimmed ? '搜索「' + kwTrimmed + '」· ' : ''
+                  }${shownCards.length} 个歌单 · 共 ${totalSongs} 首 · 本地 ${totalLoc} / 网络 ${totalNet}`}
             </div>
           </div>
           <div className="vh-acts items-center flex flex-none gap-2">
@@ -1941,7 +1963,37 @@ export function PlaylistsPane({
             </button>
           </div>
         </div>
-        <div className="pl-bar h-[22px] items-center flex flex-none gap-1.5 justify-end">
+        <div className="pl-bar h-6 items-center flex flex-none gap-1.5">
+          {/* 页内搜索：只筛这一页的卡片，与标题栏搜索（独立结果页）互不影响 */}
+          {authStatus === 'authenticated' ? (
+            <label className="field-search w-[172px]">
+              <Icon name="i-search" />
+              <input
+                value={kw}
+                aria-label="搜索歌单"
+                placeholder="搜索歌单名 / 描述"
+                onChange={(e) => changeKeyword(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Escape') {
+                    e.stopPropagation()
+                    changeKeyword('')
+                  }
+                }}
+              />
+              {kw ? (
+                <Tooltip content="清空搜索">
+                  <button
+                    type="button"
+                    aria-label="清空歌单搜索"
+                    className="grid h-4 place-items-center rounded-full text-ink-3 hover:bg-surface hover:text-ink"
+                    onClick={() => changeKeyword('')}
+                  >
+                    <Icon name="i-close" className="h-2.5 w-2.5" />
+                  </button>
+                </Tooltip>
+              ) : null}
+            </label>
+          ) : null}
           {selected.size ? (
             <div className="pl-selbar items-center flex flex-none gap-2 mr-auto">
               <span className="text-ink-2 text-label whitespace-nowrap">
@@ -1962,7 +2014,7 @@ export function PlaylistsPane({
               </button>
             </div>
           ) : null}
-          <div className="pl-tools items-center flex flex-none gap-0.5">
+          <div className="pl-tools items-center flex flex-none gap-0.5 ml-auto">
             <Tooltip content="显示隐藏歌单">
               <button
                 className={`${LNK} icobtn${showHidden ? ' on' : ''}`}
@@ -1991,9 +2043,16 @@ export function PlaylistsPane({
           <b>还没有歌单</b>
           <span>点右上角「新建歌单」，或在曲库里把歌收进收藏</span>
         </div>
+      ) : shownCards.length === 0 ? (
+        /* 有歌单、只是这个词没命中：与「还没有歌单」分开说 */
+        <div className="search-state" aria-live="polite">
+          <Icon name="i-search" />
+          <b>没有匹配的歌单</b>
+          <span>「{kwTrimmed}」没有匹配到歌单名或描述，换个关键词试试</span>
+        </div>
       ) : (
         <div className="pl-grid grid grid-cols-[repeat(auto-fill,160px)] gap-x-2.5 gap-y-2 min-h-0 overflow-hidden">
-          {cards.map((p) => (
+          {shownCards.map((p) => (
             <div
               key={p.key}
               className={`${PLC}${p.hid ? ' hid' : ''}${selected.has(p.pl.id) ? ' sel' : ''}${p.pinned ? ' pin' : ''}`}
