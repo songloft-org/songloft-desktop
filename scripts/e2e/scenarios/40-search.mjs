@@ -52,7 +52,7 @@ export default {
     {
       id: 'back',
       title: '返回上一页（回到曲库）',
-      run: "window.__t.click('button', '返回上一页')",
+      run: "window.__t.clickLabel('返回上一页')",
       expect: {
         pane: exactly('library'),
         pageTitle: exactly('曲库'),

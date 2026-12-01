@@ -1728,9 +1728,14 @@
     color: #8a6520;
   }
 
+  /* 图标钮的底色 + 悬停：扩展面各页与**原生面搜索页头那颗返回钮**共用
+     （SearchPane 的 BACK_BTN），改这里两处一起变，重命名时记得一起 grep */
   .ext-icobtn {
     background: transparent;
-    border: 0;
+    /* ★ 这里**不写** `border: 0`：本层（utilities）的规则排在 Tailwind 生成的原子类之后，
+       同特异度下后写者胜，于是它会把调用方自己写的 `border-line border-solid border`
+       （商店 / 搜索页头那颗方形返回钮）静默抹成 0 宽 —— 明明写了描边却看不见。
+       零边框由 base 层的 `button { @apply border-0 }` 兜底，这里不必再写一次。 */
     color: var(--color-ink-2);
     transition:
       background 0.15s,

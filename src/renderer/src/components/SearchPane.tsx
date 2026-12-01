@@ -9,16 +9,19 @@ import { usePlaylists, regularPlaylists } from '@/state/usePlaylists'
 import { useSearch } from '@/state/useSearch'
 import { LibraryList } from './LibraryCore'
 import { Icon } from './ui/Icon'
+import { Tooltip } from './ui/Tooltip'
 import { toast } from '@/state/useToasts'
 
 /* 与曲库/收藏/最近播放共用同一套内容壳、滚动与 1280px 护栏（样式挂在 .content 上） */
 const LIST_CONTENT = 'content on gap-3.5 min-h-full relative'
 const PAGE_SCROLL = 'flex-1 flex flex-col gap-3.5 relative'
-const VHEAD = 'vhead items-end flex flex-none gap-4 justify-between'
+/* 页头一行：返回钮在标题左侧（与扩展商店页头同形），箭头居中对齐「标题 + 副标题」整块 */
+const VHEAD = 'vhead flex flex-none items-center gap-3'
 const V_TITLE = 'vh-title text-ink text-head font-bold tracking-[.2px]'
 const V_SUB = 'vh-sub text-ink-3 text-label mt-[3px]'
-const LNK =
-  'lnk [&_.icon]:h-3 items-center text-ink-2 flex duration-150 text-label gap-[5px] hover:bg-surface-2 hover:text-ink px-[7px] py-[3px] rounded-ctl transition-all whitespace-nowrap'
+/* 方形图标钮：与 ExtensionsStore 页头那颗返回钮逐字一致（含 .ext-icobtn 的底色/悬停） */
+const BACK_BTN =
+  'ext-icobtn border-line border-solid border grid h-8 w-8 place-items-center rounded-md'
 /* 视觉与曲库 / 歌单的搜索空态共用一份（theme.css 的 .search-state，同时是 e2e 锚点） */
 const STATE_BOX = 'search-state'
 const SECTION_TITLE = 'text-ink text-body font-semibold tracking-[.2px]'
@@ -119,6 +122,11 @@ export function SearchPane({
     <div className={LIST_CONTENT} data-pane="search">
       <div className={PAGE_SCROLL}>
         <div className={VHEAD}>
+          <Tooltip content="返回上一页">
+            <button type="button" className={BACK_BTN} aria-label="返回上一页" onClick={onBack}>
+              <Icon name="i-back" />
+            </button>
+          </Tooltip>
           <div className="min-w-0">
             <div className={V_TITLE}>搜索结果</div>
             <div className={V_SUB}>
@@ -129,10 +137,6 @@ export function SearchPane({
               )}
             </div>
           </div>
-          <button className={LNK} onClick={onBack}>
-            <Icon name="i-back" />
-            返回上一页
-          </button>
         </div>
 
         {!query ? (

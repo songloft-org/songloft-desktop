@@ -68,7 +68,7 @@ export default {
     {
       id: 'search-leave',
       title: '返回上一页（回到设置）',
-      run: "window.__t.click('button', '返回上一页')",
+      run: "window.__t.clickLabel('返回上一页')",
       expect: {
         setTitle: exactly('设置'),
         settingsNav: atLeast(8)
