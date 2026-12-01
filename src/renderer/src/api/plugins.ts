@@ -7,7 +7,16 @@
  * 某个源是公开还是私有）一律依赖后端 —— 版本比较与身份判定的规则都在后端，自己算必然漂移。
  */
 
-import { toPlugin, toPluginList, type JSPlugin, type PluginWire } from '@shared/plugin'
+import {
+  toPlugin,
+  toPluginList,
+  toPluginTabConfig,
+  toPluginTabConfigWire,
+  type JSPlugin,
+  type PluginTabConfig,
+  type PluginTabConfigWire,
+  type PluginWire
+} from '@shared/plugin'
 import type { ApiClient } from './client'
 
 /* ─────────────────────────── 已安装的插件 ─────────────────────────── */
@@ -135,6 +144,42 @@ export function setPluginKeepAlive(client: ApiClient, entryPaths: string[]): Pro
       body: { plugins: entryPaths }
     })
     .then((res) => res.plugins ?? [])
+}
+
+/* ───────────────────── 导航栏 Tab 配置（tab-config）───────────────────── */
+
+/**
+ * 导航栏配置：`plugin_tabs` 里有谁，谁的入口就出现在导航栏。
+ *
+ * ★ 与「常驻运行」不同的地方：这份配置**同时被 Flutter / Web 端使用**（上游的底部
+ *   导航栏），里面还有 `show_library` / `show_playlists` 两项桌面端根本没有的字段。
+ * ★ 未配置时后端返回默认值（曲库显示、`plugin_tabs` 为空），空列表表示「所有插件都
+ *   不进导航栏」—— 不是「全部显示」。界面上的开关据此变成「默认关」。
+ */
+export function getPluginTabConfig(client: ApiClient): Promise<PluginTabConfig> {
+  return client
+    .request<PluginTabConfigWire>('/settings/tab-config')
+    .then((res) => toPluginTabConfig(res))
+}
+
+/**
+ * 改导航栏里的插件条目：**现读现改**，再把整份写回去。
+ *
+ * ★ 必须先 GET 再改再 PUT：这个端点是整份覆盖写，拿本地那份（可能已经过期）去 PUT
+ *   会把别处刚加的条目抹掉 —— 与 keep-alive 同一个坑。`mutate` 只允许动 `pluginTabs`，
+ *   其余字段由 toPluginTabConfigWire 原样带回（桌面端不拥有曲库 / 歌单那两项）。
+ * ★ 以**响应**为准：服务端保存时会静默清掉插件已不存在的孤儿条目，本地那份不一定知道。
+ */
+export async function updatePluginTabEntries(
+  client: ApiClient,
+  mutate: (current: PluginTabConfig) => PluginTabConfig
+): Promise<PluginTabConfig> {
+  const current = await getPluginTabConfig(client)
+  const saved = await client.request<PluginTabConfigWire>('/settings/tab-config', {
+    method: 'PUT',
+    body: toPluginTabConfigWire(mutate(current))
+  })
+  return toPluginTabConfig(saved)
 }
 
 /** 上传结果里的单条（后端 jsPluginUploadResult，字段名与上游 Flutter 对齐） */

@@ -1,5 +1,5 @@
 /**
- * 已安装的扩展（JS 插件）与其显示顺序。
+ * 已安装的扩展（JS 插件）、它们的显示顺序、常驻白名单与导航栏配置。
  *
  * 这个 store 是**唯一**的插件事实源：扩展侧栏、插件商店、插件管理页全部从这里派生。
  * 三处各自维护一份「我拿到的插件列表」是这类功能最常见的坏法 —— 装一个插件后有的地方
@@ -12,15 +12,24 @@
 import { useMemo } from 'react'
 import { create } from 'zustand'
 
-import { applyPluginOrder, entryPathsOf, isDisplayable, type JSPlugin } from '@shared/plugin'
+import {
+  applyPluginOrder,
+  entryPathsOf,
+  isDisplayable,
+  withTabEntry,
+  type JSPlugin,
+  type PluginTabConfig
+} from '@shared/plugin'
 import {
   deletePlugin,
   getPluginKeepAlive,
   getPluginOrder,
+  getPluginTabConfig,
   listPlugins,
   setPluginEnabled,
   setPluginKeepAlive,
-  updatePluginOrder
+  updatePluginOrder,
+  updatePluginTabEntries
 } from '@/api/plugins'
 import { requireClient, useAuth } from './useAuth'
 
@@ -76,6 +85,16 @@ interface PluginsState {
    *   画布只挂当前这一个扩展（见 components/ExtendedMode 的 mountedId），这两件事无关。
    */
   keepAlive: string[]
+  /**
+   * 导航栏 Tab 配置（服务端 `/settings/tab-config`）：`pluginTabs` 里有谁，谁的入口
+   * 就出现在标题栏 / 侧栏；`null` = 尚未加载（界面按「都不显示」渲染，避免先亮后收）。
+   *
+   * ★ 它**同时属于 Flutter / Web 端**（上游的底部导航栏）：所以空列表表示「都不显示」，
+   *   而且写回时必须带上 `showLibrary` / `showPlaylists` 这两项桌面端不拥有的字段。
+   * ★ 顺序不从这里取：标题栏仍走 `plugin-order` + navRank，这是与上游有意的差异
+   *   （桌面端的拖拽排序本来就落在 plugin-order 里，两套顺序源迟早对不上）。
+   */
+  tabConfig: PluginTabConfig | null
   runtime: Record<string, ExtensionRuntime>
   loaded: boolean
   /**
@@ -94,6 +113,13 @@ interface PluginsState {
   setOrder: (order: string[]) => Promise<void>
   /** 切换常驻运行白名单（整表读改写，避免覆盖别处的改动） */
   setKeepAlive: (entryPath: string, enabled: boolean) => Promise<void>
+  /**
+   * 切换「显示在导航栏」。
+   *
+   * **乐观**：开关立刻跟着意图翻；成功后以服务端返回的整份配置为准（孤儿条目已被清理），
+   * 失败则回滚成操作前那一份并把错误**抛给调用方**（提示是界面的事，与 setEnabled 同口径）。
+   */
+  setTabVisible: (plugin: JSPlugin, shown: boolean) => Promise<void>
   /** 单个插件升级成功后的就地替换（icon 沿用本机解析过的那份） */
   applyUpdated: (plugin: JSPlugin) => void
   /**
@@ -113,6 +139,7 @@ export const usePlugins = create<PluginsState>((set, get) => ({
   plugins: [],
   order: [],
   keepAlive: [],
+  tabConfig: null,
   runtime: {},
   loaded: false,
   loadedFor: null,
@@ -126,16 +153,18 @@ export const usePlugins = create<PluginsState>((set, get) => ({
     const baseUrl = useAuth.getState().baseUrl ?? ''
     set({ loading: true })
     try {
-      // 三个请求互不依赖，并行发；任一失败都当作整体失败（少一个都会让界面不自洽）
-      const [plugins, order, keepAlive] = await Promise.all([
+      // 四个请求互不依赖，并行发；任一失败都当作整体失败（少一个都会让界面不自洽）
+      const [plugins, order, keepAlive, tabConfig] = await Promise.all([
         listPlugins(client),
         getPluginOrder(client),
-        getPluginKeepAlive(client)
+        getPluginKeepAlive(client),
+        getPluginTabConfig(client)
       ])
       set({
         plugins,
         order,
         keepAlive,
+        tabConfig,
         loaded: true,
         loadedFor: baseUrl,
         loading: false,
@@ -175,6 +204,23 @@ export const usePlugins = create<PluginsState>((set, get) => ({
       set({ keepAlive: saved })
     } catch (error) {
       set({ keepAlive: previous })
+      throw error
+    }
+  },
+
+  setTabVisible: async (plugin, shown) => {
+    const client = requireClient()
+    const previous = get().tabConfig
+    // 乐观：只在已经有一份配置时才能预演（没有配置时连 show_library 都不知道，
+    // 硬编一份去写回等于替别的客户端做决定）。管理页出现开关时 load 一定已完成。
+    if (previous) set({ tabConfig: withTabEntry(previous, plugin, shown) })
+    try {
+      const saved = await updatePluginTabEntries(client, (current) =>
+        withTabEntry(current, plugin, shown)
+      )
+      set({ tabConfig: saved })
+    } catch (error) {
+      set({ tabConfig: previous })
       throw error
     }
   },
@@ -252,9 +298,21 @@ export const usePlugins = create<PluginsState>((set, get) => ({
       // 上一个插件的静音状态与排序位置 —— 用户会觉得「新插件怎么是静音的」。
       const runtime = { ...state.runtime }
       if (target) delete runtime[target.entryPath]
+      // 导航栏条目同理（服务端其实会在下次保存时清孤儿，但本地那份在重拉列表前
+      // 还挂着它，界面上会多出一个「已卸载插件仍显示在导航栏」的鬼影）
+      const tabConfig =
+        target && state.tabConfig
+          ? {
+              ...state.tabConfig,
+              pluginTabs: state.tabConfig.pluginTabs.filter(
+                (entry) => entry.entryPath !== target.entryPath
+              )
+            }
+          : state.tabConfig
       return {
         plugins: state.plugins.filter((plugin) => plugin.id !== id),
         order: target ? state.order.filter((entry) => entry !== target.entryPath) : state.order,
+        tabConfig,
         runtime,
         error: null
       }
@@ -306,6 +364,7 @@ export const usePlugins = create<PluginsState>((set, get) => ({
       plugins: [],
       order: [],
       keepAlive: [],
+      tabConfig: null,
       runtime: {},
       loaded: false,
       loadedFor: null,

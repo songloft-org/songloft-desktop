@@ -311,11 +311,13 @@ export interface PluginTabConfig {
 export interface PluginTabConfigWire {
   show_library?: boolean | null
   show_playlists?: boolean | null
-  plugin_tabs?: {
-    plugin_id?: number | string | null
-    entry_path?: string | null
-    name?: string | null
-  }[] | null
+  plugin_tabs?:
+    | {
+        plugin_id?: number | string | null
+        entry_path?: string | null
+        name?: string | null
+      }[]
+    | null
 }
 
 /** 服务端 `maxOptionalTabs`：可选入口（曲库 + 已启用插件）的上限，首页与设置不占名额 */
