@@ -75,8 +75,8 @@ export default {
     {
       id: 'sort-menu',
       title: '排序下拉的七档与顺序',
-      run: "window.__t.click('.sortdd button')",
-      probe: "window.__t.texts('.dd-menu .dd-item .nm')",
+      run: "window.__t.click('.lib-tools .sortdd button')",
+      probe: "window.__t.texts('.lib-tools .dd-menu .dd-item .nm')",
       expect: {
         probe: equals('加入时间', '加入时间', '名称', '歌手', '专辑', '时长', '年份')
       }
@@ -84,13 +84,13 @@ export default {
     {
       id: 'sort-name',
       title: '按名称排序（触发器文字跟着变）',
-      run: "window.__t.click('.dd-menu .dd-item', '名称')",
+      run: "window.__t.click('.lib-tools .dd-menu .dd-item', '名称')",
       expect: { sortLabel: exactly('名称'), rows: atLeast(20) }
     },
     {
       id: 'sort-reset',
       title: '排序切回「加入时间 早→晚」',
-      run: "(() => { const r = window.__t.click('.sortdd button'); return r === 'OK' ? window.__t.click('.dd-menu .dd-item', '早 → 晚') : r })()",
+      run: "(() => { const r = window.__t.click('.lib-tools .sortdd button'); return r === 'OK' ? window.__t.click('.lib-tools .dd-menu .dd-item', '早 → 晚') : r })()",
       expect: { sortLabel: exactly('加入时间'), rows: atLeast(20) }
     },
     {

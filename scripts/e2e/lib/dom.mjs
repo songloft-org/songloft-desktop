@@ -303,7 +303,9 @@ window.__t = (() => {
         /* 「全部43」里的 43 是 <b> 角标：只取按钮自己的第一段文字 */
         libSub: head(first('.lib-sub button.on')),
         libSubLabels: vis('.lib-sub button').map(head),
-        sortLabel: txt(first('.sortdd button > span')),
+        /* ★ 必须限定在 .lib-tools 里：窄窗下「曲库来源」也会收成同款 .sortdd 下拉
+           （MusicPanes 的 srcOpen），它虽然 CSS 隐藏但仍在 DOM 里，不限定就会点到它 */
+        sortLabel: txt(first('.lib-tools .sortdd button > span')),
         dimChips: vis('.dims .chip').map(head),
         /*
          * 分面索引默认是**列表**（DROW = .lt-row + 尾巴），条目名在 .d-t 里；
