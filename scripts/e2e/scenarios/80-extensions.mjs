@@ -32,6 +32,18 @@ export default {
     },
     {
       /*
+       * 社区源插件包里没有 updateUrl，管理页过去只认单插件检查接口，永远看不到更新；
+       * 现在注册表自带的 has_update 回填共享表，歌词补全那行应显示「可更新 v1.3.0」。
+       * 注册表是异步拉的，断言靠轮询等到它出现（不是靠前面的 manage 步骤顺带命中）。
+       */
+      id: 'manage-update-badge',
+      title: '管理页显示订阅源扩展的更新徽标',
+      timeoutMs: 15000,
+      probe: "window.__t.texts('.ext-row .ext-badge')",
+      expect: { probe: containsAll('可更新 v1.3.0') }
+    },
+    {
+      /*
        * ⋯「更多操作」菜单的位置由 rmenu.ts 算：下方放不下翻上方、四周夹在视口内。
        * 这一步只证明「弹出来后完整可见」——菜单一旦回到「贴着行往下弹」的写法，
        * 最后一行（这条已禁用的插件）的菜单就会被 .ext-scroll 裁掉，探针立刻红。

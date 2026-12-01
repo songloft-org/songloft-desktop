@@ -40,6 +40,7 @@ import {
 } from '@/api/endpoints'
 import { useAuth } from '@/state/useAuth'
 import { useGithubDiscovery } from '@/state/useGithubDiscovery'
+import { usePluginUpdates } from '@/state/usePluginUpdates'
 import { usePlugins } from '@/state/usePlugins'
 import { useSettings } from '@/state/useSettings'
 import { toast } from '@/state/useToasts'
@@ -323,6 +324,16 @@ export function ExtensionsStore({ onBack }: { onBack: () => void }) {
     [registryEntries, githubMatches]
   )
   const total = registryTotal + githubCount
+
+  /*
+   * 商店已经算好的 has_update 回填管理页那张共享表：GitHub 发现不在管理页主动全量扫
+   * （一页就是几十个请求），逛过商店就够了。这里是**并入**而非整档替换 —— 商店分页加载，
+   * 此刻只看到第一页，不能把管理页全量扫出来的其它更新抹掉。
+   */
+  useEffect(() => {
+    if (loading || !client || entries.length === 0) return
+    usePluginUpdates.getState().applyStoreRows(entries, usePlugins.getState().plugins, githubProxy)
+  }, [entries, loading, client, githubProxy])
 
   /** 拉取一页。append=false 先清空（搜索/换源/刷新），append=true 追加下一页 */
   const loadPage = useCallback(
