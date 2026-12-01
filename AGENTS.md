@@ -244,7 +244,8 @@ src/
    │                 LibraryCore（列表外壳，表尾三态：还在加载 / 「加载更多」/ 已经到底）/
    │                 LibraryViews（文件夹树 + 分面浏览）/ PlaylistDetail / SearchPane /
    │                 ArtistPage / AlbumPage（歌曲右键「查看歌手 / 查看专辑」的落点，
-   │                 共用 EntityPageParts 的头部与 useEntitySongs 数据源）/
+   │                 共用 EntityPageParts 的头部与 useEntitySongs 数据源；操作区在右上，
+   │                 列表上方 EntityToolbar 管排序（音轨顺序为默认）与列表 / 缩略图视图）/
    │                 SongMenu（新页面复用的歌曲右键菜单；rmenu 只管定位与键盘）/
    │                 SettingsPanel / LoginPage / HomePane / BigScreen（满窗播放）/
    │                 VideoStage（视频画面：把播放核心那颗 <video> 搬进满窗 + 叠当前歌词行）/

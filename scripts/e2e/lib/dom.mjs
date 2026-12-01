@@ -286,6 +286,11 @@ window.__t = (() => {
         entityRows: vis(
           '.content[data-pane="artist"] .lt-row, .content[data-pane="album"] .lt-row'
         ).length,
+        /* 实体页工具条：当前排序档文案 + 缩略图卡片数（视图切换的判据） */
+        entitySort: txt(first('.entity-sort')),
+        entityCards: vis(
+          '.content[data-pane="artist"] .gs-card, .content[data-pane="album"] .gs-card'
+        ).length,
         folderRows: vis('.frow.dir').length,
         folderNames: texts('.frow.dir .fnm'),
         crumbs: txt(first('.crumbs')),

@@ -211,6 +211,30 @@ export default {
       }
     },
     {
+      id: 'artist-grid',
+      title: '歌手页切缩略图视图：卡片出来、行让位',
+      run: "window.__t.clickLabel('缩略图视图')",
+      expect: { entityCards: atLeast(1), entityRows: exactly(0) }
+    },
+    {
+      id: 'artist-sort-open',
+      title: '打开排序菜单（默认档是音轨顺序）',
+      run: "window.__t.clickLabel('排序方式')",
+      expect: { entitySort: exactly('音轨顺序') }
+    },
+    {
+      id: 'artist-sort-name',
+      title: '改按名称排序：档位文案跟着换，视图不变',
+      run: "window.__t.click('.entity-sort-opt', '名称')",
+      expect: { entitySort: exactly('名称'), entityCards: atLeast(1) }
+    },
+    {
+      id: 'artist-back-to-list',
+      title: '切回列表视图',
+      run: "window.__t.clickLabel('列表视图')",
+      expect: { entityRows: atLeast(1), entityCards: exactly(0) }
+    },
+    {
       id: 'artist-album-card',
       title: '点专辑横带第一张 → 专辑页',
       run: "window.__t.click('.entity-album')",
