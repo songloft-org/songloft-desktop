@@ -8,12 +8,7 @@ import { useSongRows } from '@/lib/use-song-rows'
 import { hiddenSongsTail, splitHidden } from '@/lib/row-visibility'
 import { formatBytes } from '@/lib/format'
 import { resolveRecentSongs } from '@/lib/recent'
-import {
-  pickLocalFiles,
-  playLocalFileAt,
-  useLocalFiles,
-  LOCAL_CONTEXT
-} from '@/state/useLocalFiles'
+import { pickLocalFiles, useLocalFiles, LOCAL_CONTEXT } from '@/state/useLocalFiles'
 import { PLC, PLART, RMI, RMH } from '@/lib/wbui'
 import { gradOf } from '@/lib/grad-of'
 import {
@@ -462,6 +457,16 @@ export function LibraryPane({ route, active = true }: { route: LibraryRoute; act
     setRadNew('')
   }, [radNew])
 
+  /*
+   * 电台的「展示」与「数据」分开：stations 只用来渲染（搜索态下是过滤后的一份），
+   * stationSongs 永远保留全量 —— 按 url 回查原始歌、添加电台查重都还得靠它。
+   */
+  const shownStations = useMemo(() => {
+    if (!searching) return stations
+    const k = keyword.toLowerCase()
+    return stations.filter((r) => (r.n + ' ' + r.url).toLowerCase().includes(k))
+  }, [stations, keyword, searching])
+
   // 提示统一走全局 ToastHost（顶部居中、随主题明暗、3 秒自动关）：原来各 pane 自己
   // 存一份 state + 1.5s 定时器 + 底部居中的黑色 .toast，四处重复。文案与调用时机不变。
   const notify = (msg: string) => pushToast(msg)
@@ -598,15 +603,27 @@ export function LibraryPane({ route, active = true }: { route: LibraryRoute; act
   // ── 各 tab 的行集 ────────────────────────────────────────────────────────
   // 本地：本机文件收件箱（双击关联 / 「打开文件」/ 收件线带来的路径都收在这）
   const localFiles = useLocalFiles((s) => s.songs)
-  const localRows = useSongRows(localFiles)
+  /*
+   * 本地搜索在客户端做：收件箱整份都在内存（没有后端 keyword 可用），按歌名 / 歌手 /
+   * 专辑 / 路径匹配。过滤必须发生在 useSongRows 之前 —— 页头大小、空态、播放全部
+   * 都基于同一份结果，否则各处会各算一遍。电台同理（见 shownStations）。
+   */
+  const localMatched = useMemo(() => {
+    if (!searching) return localFiles
+    const k = keyword.toLowerCase()
+    return localFiles.filter((s) =>
+      [s.title, s.artist, s.album, s.file_path].some((v) => (v ?? '').toLowerCase().includes(k))
+    )
+  }, [localFiles, keyword, searching])
+  const localRows = useSongRows(localMatched)
   /*
    * ★ 下面这几条派生必须包 useMemo：它们都是 O(n) 甚至 O(n log n)（1075 行排序实测
    *   有过一次几毫秒），而这个组件的 state 变化很密（hover、菜单开合、选中、排序下拉）。
    *   写在渲染体内等于「鼠标动一下就重排整份曲库」。
    */
   const localSize = useMemo(
-    () => formatBytes(localFiles.reduce((sum, s) => sum + (s.file_size || 0), 0)),
-    [localFiles]
+    () => formatBytes(localMatched.reduce((sum, s) => sum + (s.file_size || 0), 0)),
+    [localMatched]
   )
   // 服务器：显示行从原始 Song 派生（useSongRows 顺带 overlay 补齐结果 + 后台补齐）；
   // 播放/入队用 serverInf.items 里的原始歌
@@ -632,7 +649,9 @@ export function LibraryPane({ route, active = true }: { route: LibraryRoute; act
   )
   const songs = src === 'server' ? serverRows : sortedMock
   // 无限滚动分页：服务器走远端真分页，mock 数据源切片展示；数据源/子标签/隐藏切换重置
-  const mockInf = useInfinite(sortedMock, { resetKey: `${src}:${sub}:${showHidden}` })
+  const mockInf = useInfinite(sortedMock, {
+    resetKey: `${src}:${sub}:${showHidden}:${keyword}`
+  })
   const inf = src === 'server' ? serverInf : mockInf
   // LibraryList 吃显示行：服务器源 = 派生行（已加载即全部），mock 源 = 内存切片
   const listRows: Song[] = src === 'server' ? serverRows : mockInf.items
@@ -797,7 +816,8 @@ export function LibraryPane({ route, active = true }: { route: LibraryRoute; act
   const srch = searching ? '搜索「' + keyword + '」· ' : ''
   const subTxt =
     src === 'local'
-      ? '本地 · 已加载 ' +
+      ? srch +
+        '本地 · 已加载 ' +
         inf.loaded +
         ' / ' +
         inf.total +
@@ -805,7 +825,14 @@ export function LibraryPane({ route, active = true }: { route: LibraryRoute; act
         (localSize ? ' · ' + localSize : '') +
         ' · 只读本机文件系统，不上传'
       : src === 'radio'
-        ? '电台 · ' + stations.length + ' 个电台 · 只保存流地址（HLS / AAC / MP3）· 不需要节目单'
+        ? srch +
+          '电台 · ' +
+          shownStations.length +
+          ' 个电台' +
+          (searching && shownStations.length !== stations.length
+            ? '（共 ' + stations.length + '）'
+            : '') +
+          ' · 只保存流地址（HLS / AAC / MP3）· 不需要节目单'
         : !client
           ? '服务器 · 未连接'
           : sub === 0
@@ -911,10 +938,11 @@ export function LibraryPane({ route, active = true }: { route: LibraryRoute; act
       playAt(serverInf.items, idx, serverPlayCtx)
       return
     }
-    const idx = localFiles.findIndex((s) => String(s.id) === id)
+    // 队列就是**当前这一份结果**：搜索态双击不该把没命中的歌也塞进队列
+    const idx = localMatched.findIndex((s) => String(s.id) === id)
     if (idx < 0) return
     select(id)
-    playLocalFileAt(idx)
+    void usePlayer.getState().playSongs(localMatched, idx, LOCAL_CONTEXT)
   }
   // 播放全部（服务器）：先以已加载页起播，余下分页 loadAll 后台续拉、按 id 去重接进队尾
   //（用户按的是「播放」，不该等整份列表就位；首屏未回时由续拉的第一页起播）
@@ -950,9 +978,9 @@ export function LibraryPane({ route, active = true }: { route: LibraryRoute; act
         select(o.id)
         playAt(serverInf.items, idx, serverPlayCtx)
       } else {
-        const idx = localFiles.findIndex((s) => String(s.id) === o.id)
+        const idx = localMatched.findIndex((s) => String(s.id) === o.id)
         select(o.id)
-        playLocalFileAt(idx)
+        if (idx >= 0) void usePlayer.getState().playSongs(localMatched, idx, LOCAL_CONTEXT)
       }
       return
     }
@@ -998,13 +1026,15 @@ export function LibraryPane({ route, active = true }: { route: LibraryRoute; act
       if (src === 'server') {
         playAllServer()
       } else if (src === 'radio') {
-        if (stationSongs.length) {
-          playAt(stationSongs, 0, { type: 'radio', key: 'radio' })
-        } else {
-          notify('列表是空的')
-        }
-      } else if (localFiles.length) {
-        playLocalFileAt(0)
+        // 只播当前看得见的那几个台（搜索态下就是命中的那几个），顺序照列表
+        const byUrl = new Map(stationSongs.map((s) => [s.source_url || s.url || '', s]))
+        const list = shownStations
+          .map((r) => byUrl.get(r.url))
+          .filter((s): s is ServerSong => s !== undefined)
+        if (list.length) playAt(list, 0, { type: 'radio', key: 'radio' })
+        else notify('列表是空的')
+      } else if (localMatched.length) {
+        void usePlayer.getState().playSongs(localMatched, 0, LOCAL_CONTEXT)
       } else {
         notify('列表是空的')
       }
@@ -1314,9 +1344,15 @@ export function LibraryPane({ route, active = true }: { route: LibraryRoute; act
               onToggle={(p) => setOpenFolders((m) => ({ ...m, [p]: !m[p] }))}
               onSelect={select}
             />
+          ) : src === 'radio' && searching && !shownStations.length ? (
+            <div className="search-state" aria-live="polite">
+              <Icon name="i-search" />
+              <b>没有匹配的电台</b>
+              <span>「{keyword}」没有匹配到电台，换个关键词试试</span>
+            </div>
           ) : src === 'radio' ? (
             <RadioList
-              stations={stations}
+              stations={shownStations}
               onPlay={(r, play) => {
                 const raw = stationSongs.find((s) => (s.source_url || s.url || '') === r.url)
                 if (!play) {
@@ -1329,15 +1365,24 @@ export function LibraryPane({ route, active = true }: { route: LibraryRoute; act
               }}
             />
           ) : src === 'local' && localEmpty ? (
-            <div className={LIB_EMPTY}>
-              <Icon name="i-folder" />
-              <b>列表是空的</b>
-              <span>打开文件，或把文件夹直接拖进窗口</span>
-              <button className="btn-solid" onClick={() => actClick('打开文件…')}>
+            searching ? (
+              /* 收件箱里有歌、只是这个词没命中：别落到「列表是空的」 */
+              <div className="search-state" aria-live="polite">
+                <Icon name="i-search" />
+                <b>没有找到相关歌曲</b>
+                <span>「{keyword}」在本机文件里没有匹配，换个关键词试试</span>
+              </div>
+            ) : (
+              <div className={LIB_EMPTY}>
                 <Icon name="i-folder" />
-                打开文件…
-              </button>
-            </div>
+                <b>列表是空的</b>
+                <span>打开文件，或把文件夹直接拖进窗口</span>
+                <button className="btn-solid" onClick={() => actClick('打开文件…')}>
+                  <Icon name="i-folder" />
+                  打开文件…
+                </button>
+              </div>
+            )
           ) : src === 'server' && !client ? (
             <div className={LIB_EMPTY}>
               <Icon name="i-disc" />
