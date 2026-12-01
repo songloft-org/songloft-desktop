@@ -3,9 +3,48 @@ import { Switch } from '@headlessui/react'
 import { Icon } from './ui/Icon'
 import { ExtIcon } from './ui/ExtIcon'
 import { permDesc, type InstalledExt } from '@/lib/extensions'
+import { useExtensionRuntime, usePlugins } from '@/state/usePlugins'
 import { ExtDetailModal } from './ExtDetailModal'
 import { ConfirmDialog } from './ConfirmDialog'
 import { Tooltip } from './ui/Tooltip'
+
+/**
+ * 行内运行时标记：「播放中 / 已静音」+ 静音开关。
+ *
+ * ★ 只订阅**本行那一个 entryPath**：playing 随扩展页起停高频变化，若把这两位塞进
+ *   InstalledExt，每次起停都会重建整张列表（见 state/usePlugins 文件头那条取舍）。
+ * ★ 只在「真的在出声」或「用户静音过」时出现 —— 平时行里不该多一颗常驻按钮。
+ * ★ 管理页背后扩展继续出声是刻意的（切走不销毁页面，见 components/ExtendedMode），
+ *   所以这里必须有可见的指示与处置入口，否则用户不知道声音是从哪来的。
+ */
+function RuntimeBadge({ entryPath }: { entryPath: string }) {
+  const runtime = useExtensionRuntime(entryPath)
+  if (!runtime.playing && !runtime.muted) return null
+  return (
+    <>
+      {runtime.playing ? (
+        <Tooltip content="这个扩展正在出声（切到别的页面也会继续）">
+          <span className="ext-badge accent">播放中</span>
+        </Tooltip>
+      ) : (
+        <span className="ext-badge">已静音</span>
+      )}
+      <Tooltip content={runtime.muted ? '取消静音这个扩展' : '静音这个扩展'}>
+        <button
+          className="ext-icobtn inline-grid h-4 w-4 place-items-center rounded-ctl"
+          aria-label={`${runtime.muted ? '取消静音' : '静音'}：${entryPath}`}
+          // 行本身可点开详情：这一下别冒泡过去
+          onClick={(ev) => {
+            ev.stopPropagation()
+            usePlugins.getState().toggleMuted(entryPath)
+          }}
+        >
+          <Icon name={runtime.muted ? 'i-volume-x' : 'i-volume'} className="h-[13px] w-[13px]" />
+        </button>
+      </Tooltip>
+    </>
+  )
+}
 
 /**
  * 扩展管理页：只列已经装上的，「还能装的」在扩展商店里（页头右上角唯一入口）。
@@ -298,6 +337,7 @@ export function ExtensionsManage({
                       </Tooltip>
                     ) : null}
                     {e.pinned ? <span className="ext-badge accent">常驻</span> : null}
+                    <RuntimeBadge entryPath={e.entryPath} />
                   </div>
                   <div className="ext-meta">
                     {/* 描述单独成行：太长就省略号截断，不再挤压后面的链接信息 */}

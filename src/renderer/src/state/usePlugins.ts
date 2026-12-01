@@ -22,7 +22,7 @@ import {
   setPluginKeepAlive,
   updatePluginOrder
 } from '@/api/plugins'
-import { requireClient } from './useAuth'
+import { requireClient, useAuth } from './useAuth'
 
 /**
  * 单个扩展的**运行时**音频状态。
@@ -43,9 +43,10 @@ export interface ExtensionRuntime {
   /**
    * 用户手动把这一页静音了。
    *
-   * ★ 目前**没有任何入口写它**（原渲染层那颗「静音」右键项还没搬回来），留着是为了让
-   *   将来的手动静音与「音频焦点」互不覆盖：焦点分发走的是 `audioFocus` 通知，**从不**调用
-   *   `setAudioMuted`（见 state/audio-focus 的取舍说明），所以这一位永远代表用户的意图。
+   * ★ 入口在扩展管理页的行内（`ExtensionsManage` 的 RuntimeBadge，播放中 / 已静音时才出现），
+   *   落地在 `PluginWebView` 的 `webview.setAudioMuted`。切走再回来会重新落一次。
+   * ★ 这一位代表**用户的意图**，所以页面卸载时**不清**（见 clearRuntime）：与「音频焦点」
+   *   互不覆盖 —— 焦点分发走 `audioFocus` 通知，从不调用 `setAudioMuted`。
    */
   muted: boolean
 }
@@ -68,10 +69,23 @@ interface PluginsState {
   plugins: JSPlugin[]
   /** 用户排出来的 entryPath 序列（可能包含已卸载的残留，排序时会被跳过） */
   order: string[]
-  /** 常驻运行白名单（entryPath）；后端设置项，不是插件字段 */
+  /**
+   * 常驻运行白名单（entryPath）；后端设置项，不是插件字段。
+   *
+   * ★ 语义是「**后端常驻运行**，不随播放器退出/休眠」，**不是**画布保活 ——
+   *   画布只挂当前这一个扩展（见 components/ExtendedMode 的 mountedId），这两件事无关。
+   */
   keepAlive: string[]
   runtime: Record<string, ExtensionRuntime>
   loaded: boolean
+  /**
+   * 这份列表是从**哪台服务器**拉来的（baseUrl）。
+   *
+   * ★ 存在的理由只有一个：切到扩展面不该每次都并发重拉三个接口。界面拿它与当前
+   *   baseUrl 比，相同就跳过；换服务器（baseUrl 变）自然不等，于是自动重拉。
+   *   手动「刷新」不走这条判断，直接调 load()。
+   */
+  loadedFor: string | null
   loading: boolean
   error: string | null
 
@@ -101,11 +115,15 @@ export const usePlugins = create<PluginsState>((set, get) => ({
   keepAlive: [],
   runtime: {},
   loaded: false,
+  loadedFor: null,
   loading: false,
   error: null,
 
   load: async () => {
     const client = requireClient()
+    // 记在**发起时**那台服务器上：请求期间用户切了服务器的话，这份结果属于旧的那台，
+    // 下次仍会按新 baseUrl 重拉一次（宁可多拉一次，也不要把 A 的列表当成 B 的）。
+    const baseUrl = useAuth.getState().baseUrl ?? ''
     set({ loading: true })
     try {
       // 三个请求互不依赖，并行发；任一失败都当作整体失败（少一个都会让界面不自洽）
@@ -114,7 +132,15 @@ export const usePlugins = create<PluginsState>((set, get) => ({
         getPluginOrder(client),
         getPluginKeepAlive(client)
       ])
-      set({ plugins, order, keepAlive, loaded: true, loading: false, error: null })
+      set({
+        plugins,
+        order,
+        keepAlive,
+        loaded: true,
+        loadedFor: baseUrl,
+        loading: false,
+        error: null
+      })
     } catch (error) {
       set({
         loading: false,
@@ -258,15 +284,33 @@ export const usePlugins = create<PluginsState>((set, get) => ({
   clearRuntime: (entryPath) => {
     if (!entryPath) return
     set((state) => {
-      if (!(entryPath in state.runtime)) return state
-      const runtime = { ...state.runtime }
-      delete runtime[entryPath]
-      return { runtime }
+      const current = state.runtime[entryPath]
+      if (!current) return state
+      /*
+       * 「它还在不在出声」随页面卸载一起清零，但 **muted 是用户的意图**，不能跟着没：
+       * 否则手动静音一个扩展、切去看另一个再切回来，声音又出来了（用户会觉得开关没记住）。
+       */
+      if (!current.muted) {
+        const runtime = { ...state.runtime }
+        delete runtime[entryPath]
+        return { runtime }
+      }
+      return {
+        runtime: { ...state.runtime, [entryPath]: { ...current, playing: false } }
+      }
     })
   },
 
   reset: () =>
-    set({ plugins: [], order: [], keepAlive: [], runtime: {}, loaded: false, error: null })
+    set({
+      plugins: [],
+      order: [],
+      keepAlive: [],
+      runtime: {},
+      loaded: false,
+      loadedFor: null,
+      error: null
+    })
 }))
 
 /** 单个扩展的运行时状态（没有记录时给一份常量，避免每次渲染生成新对象） */

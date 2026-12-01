@@ -3,6 +3,7 @@ import { isLynxPlugin, PLUGIN_PARTITION, pluginPageUrl, type JSPlugin } from '@s
 import type { Song } from '@shared/types'
 import { getSong } from '@/api/endpoints'
 import {
+  authTokenScript,
   handlePluginHostCall,
   pluginPlayerState,
   type PluginHostContext,
@@ -19,7 +20,12 @@ import { ExtensionsPane, type ExtView } from './ExtensionsPane'
 import type { InstalledExt } from '@/lib/extensions'
 import { pluginToInstalledExt } from '@/lib/plugin-view'
 import { togglePlugin } from '@/lib/plugin-actions'
-import { useDisplayablePlugins, useOrderedPlugins, usePlugins } from '@/state/usePlugins'
+import {
+  useDisplayablePlugins,
+  useExtensionRuntime,
+  useOrderedPlugins,
+  usePlugins
+} from '@/state/usePlugins'
 import { useAuth } from '@/state/useAuth'
 import { toast } from '@/state/useToasts'
 import {
@@ -127,6 +133,8 @@ const BRIDGE_SCRIPT = `(() => {
 type WebviewEl = HTMLElement & {
   executeJavaScript?: (script: string) => Promise<unknown>
   isLoading?: () => boolean
+  /** Electron webview 元素方法：静音这一格 guest（不动播放状态，也不卸载页面） */
+  setAudioMuted?: (muted: boolean) => void
 }
 
 /** 宿主桥的依赖接真 store：播放器取当前快照，歌曲按 id 从后端补 */
@@ -178,14 +186,32 @@ const navRank = (e: InstalledExt) => (e.pinned ? 0 : e.status === 'active' ? 1 :
  *   `data-render-engine` 把这一分流留在 DOM 上，便于区分两种回退页。
  */
 function PluginWebView({ plugin }: { plugin: JSPlugin }) {
-  const baseUrl = useAuth((state) => state.baseUrl)
   const accessToken = useAuth((state) => state.accessToken)
   const [attempt, setAttempt] = useState(0)
   const [state, setState] = useState<'loading' | 'ready' | 'error'>('loading')
   const viewRef = useRef<HTMLElement | null>(null)
-  const theme = document.documentElement.dataset.mode === 'dark' ? 'dark' : 'light'
-  const src = useMemo(() => {
-    const url = pluginPageUrl(plugin, { baseUrl: baseUrl ?? '', accessToken, theme })
+  const runtime = useExtensionRuntime(plugin.entryPath)
+  /**
+   * 插件页 URL：**只在挂载那一次算**（useState 初值）。
+   *
+   * ★ `<webview src>` 的属性一变就会导航 —— 跟 `key` 变是同一件事，都是把页面推倒重来。
+   *   从前它写在 `useMemo` 里、依赖 `theme` / `accessToken`：换一次明暗、token 到期刷新
+   *   一次，用户正在用的扩展就白屏重载一次（插件页 HTML 是 no-cache，每次都是真冷启动）。
+   *   这两条现在各有自己的「不重载」通道：
+   *     · 主题 → 既有桥接推送（pushTheme + globalProps.theme，见下面的 MutationObserver）
+   *     · token → authTokenScript 注入 localStorage（见 lib/plugin-host-bridge）
+   *
+   * ★ 「要不要换页」由调用处给的 key 决定（插件 / 版本 / 服务器），不是这里的依赖数组。
+   *   用 useState 而非 useMemo 还挡住另一种意外：列表刷新时 `plugin` 会换引用，
+   *   useMemo 会重算并把「当时最新的 token」拼进 URL —— 那同样是偷偷重载一次。
+   *
+   * ★ theme / token 只做首帧初值：URL 里的 token 会被后端 auth-bridge 读进 localStorage
+   *   后自己清掉，之后以注入为准。
+   */
+  const [src] = useState(() => {
+    const { baseUrl, accessToken: initialToken } = useAuth.getState()
+    const theme = document.documentElement.dataset.mode === 'dark' ? 'dark' : 'light'
+    const url = pluginPageUrl(plugin, { baseUrl: baseUrl ?? '', accessToken: initialToken, theme })
     if (!url) return ''
     /*
      * 插件换了包就换一个 URL：主进程收到列表签名变化后会清插件会话缓存，但那是异步的；
@@ -193,7 +219,7 @@ function PluginWebView({ plugin }: { plugin: JSPlugin }) {
      */
     const stamp = `${plugin.id}:${plugin.version}:${plugin.updatedAt ?? ''}`
     return `${url}${url.includes('?') ? '&' : '?'}v=${encodeURIComponent(stamp)}`
-  }, [plugin, baseUrl, accessToken, theme])
+  })
   // 渲染模式只由后端声明决定；空串按普通 webview 处理（与 shared/plugin 的判定同源）
   const renderEngine = isLynxPlugin(plugin) ? 'lynx' : 'webview'
 
@@ -210,6 +236,12 @@ function PluginWebView({ plugin }: { plugin: JSPlugin }) {
       setState('ready')
       ready()
       pushTheme(view)
+      /*
+       * 页面就绪时 store 里的 token 可能已经比 URL 上那份新（加载期间刷新过）：
+       * 补一次最新值，别让插件用着挂载瞬间的旧 token 去发第一批请求。
+       */
+      const tokenScript = authTokenScript(useAuth.getState().accessToken)
+      if (tokenScript) runScript(view, tokenScript)
       pushPlayerState(view)
       /*
        * ★ 相位对齐：音乐正在放的时候新打开一个扩展，页面首帧只会看到一份 playerState，
@@ -280,7 +312,40 @@ function PluginWebView({ plugin }: { plugin: JSPlugin }) {
       unregisterExtensionView(plugin.entryPath)
       usePlugins.getState().clearRuntime(plugin.entryPath)
     }
-  }, [src, attempt])
+    // plugin.entryPath 在组件生命周期里恒定（调用处的 key 保证换插件必然重挂），
+    // 列进依赖只是为了让 lint 看得见「这里用的是谁的 entryPath」。
+  }, [src, attempt, plugin.entryPath])
+
+  /*
+   * token 刷新走注入、不走重载：auth-bridge 写入的那个 localStorage 键就是插件 SDK 的
+   * token 源，每次请求都重读（见 lib/plugin-host-bridge 的 authTokenScript）。只在页面
+   * 就绪后注入 —— 加载中 executeJavaScript 会静默失败，而 done() 那边已经补过一次。
+   */
+  useEffect(() => {
+    if (state !== 'ready') return
+    const script = authTokenScript(accessToken)
+    if (script) runScript(viewRef.current as WebviewEl | null, script)
+  }, [state, accessToken])
+
+  /*
+   * 手动静音：静的是这一格 guest（不动播放状态，也不卸载页面）。
+   * webview 重建后新元素默认不静音，所以 state 进 ready 时也要重新落一次。
+   *
+   * ★ 必须等 `ready` 才调：`setAudioMuted` 内部要取 webContentsId，而 guest 在
+   *   `dom-ready` 之前还没 attach —— 提前调用会**抛异常**（不是静默失败），
+   *   整个扩展面会因此被 React 卸载掉（实测：点开扩展页直接白屏）。
+   *   try/catch 是给 attach 与 state 之间的最后一段窗口兜底。
+   */
+  useEffect(() => {
+    if (state !== 'ready') return
+    const view = viewRef.current as WebviewEl | null
+    if (!view?.setAudioMuted) return
+    try {
+      view.setAudioMuted(runtime.muted)
+    } catch {
+      /* guest 尚未 attach 完：下一次进 ready 会重新落 */
+    }
+  }, [runtime.muted, state])
 
   // 播放状态变化才推，进度不进签名（原 renderer 同款节流）
   useEffect(() => {
@@ -356,6 +421,39 @@ function PluginWebView({ plugin }: { plugin: JSPlugin }) {
   )
 }
 
+/**
+ * 侧栏 / 标题栏那一颗状态点。
+ *
+ * ★ 单独一个组件，是为了「每行只订阅自己那一条运行时状态」：在 map 里直接调 hook 违反
+ *   规则，而把整份 runtime 读进 ExtendedMode 又会让任意一次起停都重渲染整个外壳。
+ * ★ 有声 / 静音时换成音量图标。这里只做**指示**、不做开关：侧栏行本身是 <button>，
+ *   往里再塞一个按钮既非法，点静音也会顺手把页面打开 —— 开关在扩展管理页的行内。
+ */
+function ExtStatusDot({
+  status,
+  entryPath
+}: {
+  status: InstalledExt['status']
+  entryPath: string
+}) {
+  const runtime = useExtensionRuntime(entryPath)
+  if (runtime.muted) {
+    return (
+      <Tooltip content="已静音">
+        <Icon name="i-volume-x" className="text-ink-3 h-[13px] w-[13px] flex-none" />
+      </Tooltip>
+    )
+  }
+  if (runtime.playing) {
+    return (
+      <Tooltip content="正在出声">
+        <Icon name="i-volume" className="text-accent h-[13px] w-[13px] flex-none" />
+      </Tooltip>
+    )
+  }
+  return <span className={`${DOT_CLS[status]} h-[5px] w-[5px] flex-none rounded-full`}></span>
+}
+
 export function ExtendedMode({
   active = false,
   onGotoNormal,
@@ -373,6 +471,14 @@ export function ExtendedMode({
   const [menuOpen, setMenuOpen] = useState(false)
   // 当前页：'manage' = 扩展管理/商店，其余 = 已装扩展 id（画布由它提供）
   const [sel, setSel] = useState<'manage' | string>('manage')
+  /*
+   * 画布上**还挂着**的那一个插件（与 sel 分开）。
+   *
+   * sel 回答「现在在看哪一页」，可能是管理页；这一位回答「画布上挂着谁」。去管理页时
+   * 刻意不清空 —— 回来只切显隐，不重新加载（扩展页 HTML 是 no-cache，重建就是一次冷启动）。
+   * 只有插件被停用 / 卸载 / 换成别的扩展时才换人。
+   */
+  const [mountedId, setMountedId] = useState<string | null>(null)
   // 选中来源：侧栏点 = 管理页内预览（留侧栏，画布只在右侧）；标题栏 tab / 折叠菜单点 = 插件
   // 独立页（收起侧栏，画布占满标题栏下方全部区域）。管理页恒留侧栏，不受来源影响
   const [selFrom, setSelFrom] = useState<'manage' | 'sidebar' | 'topbar'>('manage')
@@ -384,6 +490,7 @@ export function ExtendedMode({
   const selectExt = (id: string, from: 'sidebar' | 'topbar') => {
     setSel(id)
     setSelFrom(from)
+    setMountedId(id)
   }
   const selectManage = () => {
     setSel('manage')
@@ -402,7 +509,11 @@ export function ExtendedMode({
   const [hiddenNav, setHiddenNav] = useState<ReadonlySet<string>>(() => new Set())
   const [updates, setUpdates] = useState<Record<number, string>>({})
   const client = useAuth((s) => s.client)
+  const baseUrl = useAuth((s) => s.baseUrl)
   const authStatus = useAuth((s) => s.status)
+  // 插件列表是按**服务器**加载的：记住已经拉到哪一台，同一台不重复拉
+  // （从前每次切到扩展面都会并发打三个接口）。换服务器时 baseUrl 变 → 自动重拉。
+  const loadedFor = usePlugins((s) => s.loadedFor)
   const loading = storeLoading || (authStatus === 'booting' && active)
   const error = authStatus === 'unauthenticated' && !client ? '尚未连接服务器' : storeError
 
@@ -415,8 +526,8 @@ export function ExtendedMode({
     }
   }, [])
   useEffect(() => {
-    if (active && client) void load()
-  }, [active, client, load])
+    if (active && client && loadedFor !== (baseUrl ?? '')) void load()
+  }, [active, client, baseUrl, loadedFor, load])
 
   const toExt = useCallback(
     (p: JSPlugin): InstalledExt =>
@@ -443,8 +554,15 @@ export function ExtendedMode({
       setSelFrom('manage')
     }
   }, [sel, disabledIds])
-  // 画布只服务真插件：sel 可能指向已被卸载的那一项（列表没同步刷新），此时给兜底提示
-  const selectedPlugin = sel === 'manage' ? null : pluginById(sel)
+  // 画布只服务真插件：mountedId 可能指向已被卸载的那一项（列表没同步刷新），此时给兜底提示
+  const mountedPlugin = mountedId ? pluginById(mountedId) : null
+  // 挂着的那一个变得不可用了（停用 / 运行异常 / 卸载）：卸掉画布，
+  // 别让一个已经进不去的页面继续留在后台（它还在跑 JS，甚至还在出声）
+  useEffect(() => {
+    if (!mountedId) return
+    const plugin = plugins.find((item) => String(item.id) === mountedId)
+    if (!plugin || plugin.status !== 'active') setMountedId(null)
+  }, [mountedId, plugins])
   const onToggle = (id: string, enabled: boolean) => {
     const p = pluginById(id)
     if (p) togglePlugin(p, enabled)
@@ -818,54 +936,70 @@ export function ExtendedMode({
                       size={18}
                     />
                     <span className="min-w-0 flex-1 truncate">{e.name}</span>
-                    <span
-                      className={`${DOT_CLS[e.status]} h-[5px] w-[5px] flex-none rounded-full`}
-                    ></span>
+                    <ExtStatusDot status={e.status} entryPath={e.entryPath} />
                   </button>
                 </Tooltip>
               ))}
             </div>
           </aside>
         ) : null}
-        {sel === 'manage' ? (
-          <div className="flex min-w-0 flex-1 flex-col overflow-hidden px-4 pb-[6px]">
-            <ExtensionsPane
-              view={view ?? 'manage'}
-              onView={onView ?? (() => {})}
-              exts={exts}
-              loading={loading}
-              error={error}
-              onToggle={onToggle}
-              onToggleNav={onToggleNav}
-              onTogglePin={onTogglePin}
-              onMove={onMove}
-              onCheckUpdate={onCheckUpdate}
-              onUpdate={onUpdate}
-              onUpdateAll={onUpdateAll}
-              onUninstall={onUninstall}
-              onUpload={onUpload}
-              onRefresh={() => void load()}
-              onCleanup={onCleanup}
+        {/*
+          ★ 管理页与画布**两块都常驻**，只换显隐（同原生面 7 个页面槽的做法）。
+            从前这里是三元条件渲染，点一下「扩展管理」就把 <webview> 卸载掉 —— 扩展页 HTML
+            是 no-cache，再点回来就是一次完整冷启动（后端 QuickJS 懒加载 100–500ms + Lynx
+            web-core 异步创建）。现在切回去只是 display 切换，页面状态、滚动位置全在。
+          ★ 隐藏一方必须带 `data-hidden="true"`（.page-keep 那条 display:none）与 `inert`：
+            e2e 的 vis() 只认这两个判据（不认 display:none），否则 pluginWebviews 会数出两个。
+        */}
+        <div
+          className="page-keep flex min-w-0 flex-1 flex-col overflow-hidden px-4 pb-[6px]"
+          data-hidden={sel !== 'manage' ? 'true' : undefined}
+          inert={sel !== 'manage'}
+        >
+          <ExtensionsPane
+            view={view ?? 'manage'}
+            onView={onView ?? (() => {})}
+            exts={exts}
+            loading={loading}
+            error={error}
+            onToggle={onToggle}
+            onToggleNav={onToggleNav}
+            onTogglePin={onTogglePin}
+            onMove={onMove}
+            onCheckUpdate={onCheckUpdate}
+            onUpdate={onUpdate}
+            onUpdateAll={onUpdateAll}
+            onUninstall={onUninstall}
+            onUpload={onUpload}
+            onRefresh={() => void load()}
+            onCleanup={onCleanup}
+          />
+        </div>
+        <div
+          className="page-keep min-w-0 flex-1"
+          data-hidden={sel === 'manage' ? 'true' : undefined}
+          inert={sel === 'manage'}
+          style={{
+            // 插件页铺满整个内容区，不额外留 padding；只有「插件不可用」的空态才留边距
+            padding: mountedPlugin ? 0 : '18px 18px 20px',
+            background: 'var(--color-surface-2)'
+          }}
+        >
+          {mountedPlugin ? (
+            /*
+             * key = 真正决定「要不要换页」的四样：换插件、插件升版、换服务器。
+             * 主题与 token 不在这里 —— 它们各自走推送 / 注入，见 PluginWebView 里的说明。
+             */
+            <PluginWebView
+              key={`${mountedPlugin.entryPath}|${mountedPlugin.version}|${mountedPlugin.updatedAt ?? ''}|${baseUrl ?? ''}`}
+              plugin={mountedPlugin}
             />
-          </div>
-        ) : (
-          <div
-            className="min-w-0 flex-1"
-            style={{
-              // 插件页铺满整个内容区，不额外留 padding；只有「插件不可用」的空态才留边距
-              padding: selectedPlugin ? 0 : '18px 18px 20px',
-              background: 'var(--color-surface-2)'
-            }}
-          >
-            {selectedPlugin ? (
-              <PluginWebView plugin={selectedPlugin} />
-            ) : (
-              <div className="border-line text-ink-3 grid h-full min-h-[430px] place-items-center rounded-lg border border-dashed text-ui">
-                插件不可用，请回扩展管理重新安装
-              </div>
-            )}
-          </div>
-        )}
+          ) : (
+            <div className="border-line text-ink-3 grid h-full min-h-[430px] place-items-center rounded-lg border border-dashed text-ui">
+              插件不可用，请回扩展管理重新安装
+            </div>
+          )}
+        </div>
       </div>
     </div>
   )

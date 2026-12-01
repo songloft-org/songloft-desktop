@@ -116,6 +116,30 @@ export function audioFocusScript(payload: AudioFocusPayload): string {
   return `window.__songloftHostBridge?.push('${AUDIO_FOCUS_EVENT}', ${JSON.stringify(payload)})`
 }
 
+/**
+ * 后端 auth-bridge 写进 guest 的那个 localStorage 键（见服务端 `internal/jsplugin/routes.go`）。
+ *
+ * ★ 它同时是插件 SDK 的**唯一** token 来源：`common.js` 的 `buildHeaders()` 每次请求都
+ *   重新调 `getAuthToken()`，而 `getAuthToken()` 每次都从它读。所以 token 刷新后只要往
+ *   已挂载的页面里重写一次这个键，后续请求立刻换用新 token —— 不需要重载整页。
+ */
+export const PLUGIN_AUTH_STORAGE_KEY = 'songloft-auth'
+
+/**
+ * 把最新 token 写进 guest 的 localStorage。
+ *
+ * ★ 空 token 返回空串（调用方据此跳过注入）：未登录 / 已退出时不该把 `{accessToken:''}`
+ *   覆盖上去，那会让还在加载中的页面把「没有 token」当成定论。
+ * ★ token 走 `JSON.stringify` 整体转义，不做字符串拼接：JWT 里可能出现的引号、反斜杠
+ *   一旦漏转义，注入脚本就会变成语法错误，而失败是静默的（页面只是继续用旧 token）。
+ */
+export function authTokenScript(token: string): string {
+  if (!token) return ''
+  return `try { localStorage.setItem(${JSON.stringify(PLUGIN_AUTH_STORAGE_KEY)}, ${JSON.stringify(
+    JSON.stringify({ accessToken: token })
+  )}) } catch (error) {}`
+}
+
 function num(value: unknown, fallback = 0): number {
   const n = Number(value)
   return Number.isFinite(n) ? n : fallback

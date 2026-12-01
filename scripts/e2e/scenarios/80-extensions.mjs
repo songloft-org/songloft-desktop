@@ -82,6 +82,27 @@ export default {
       }
     },
     {
+      id: 'manage-keeps-page',
+      title: '回扩展管理：扩展页只是藏起来，没有被销毁',
+      run: "window.__t.click('.ext-sidebar .nav-item', '扩展管理')",
+      timeoutMs: 8000,
+      expect: {
+        /* 挂在 DOM 里（1），但不在可见面里（0）—— 证明是「切显隐」而不是「卸载重建」 */
+        pluginWebviewsAll: exactly(1),
+        pluginWebviews: exactly(0)
+      }
+    },
+    {
+      id: 'reopen-page',
+      title: '再点回同一扩展：页面仍在，立刻可见',
+      run: "window.__t.click('.ext-sidebar .nav-item', '歌词补全')",
+      timeoutMs: 8000,
+      expect: {
+        pluginWebviews: exactly(1),
+        pluginOverlays: exactly(0)
+      }
+    },
+    {
       id: 'back-native',
       title: '切回原生面',
       run: "window.__t.click('.segment button', '音乐')",

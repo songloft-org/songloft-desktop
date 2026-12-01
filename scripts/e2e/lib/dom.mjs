@@ -352,6 +352,10 @@ window.__t = (() => {
         storeActions: texts('.ext-card .ext-btn'),
         extNavItems: texts('.ext-sidebar [data-ext-pane]'),
         pluginWebviews: vis('webview').length,
+        /* ★ 挂着的**全部** webview（含被 data-hidden 藏住的那一个）：扩展画布常驻，
+           回管理页时页面应当还在（计数仍为 1），只是不可见（pluginWebviews = 0）。
+           判「有没有被销毁」只能看这个，未过滤的计数。 */
+        pluginWebviewsAll: all('webview').length,
         pluginOverlays: vis('.plugin-view-overlay').length,
 
         /* 账号 */

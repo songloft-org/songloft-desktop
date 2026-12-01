@@ -2,7 +2,9 @@ import { describe, expect, it, vi } from 'vitest'
 
 import type { Song } from '../../../shared/types'
 import {
+  authTokenScript,
   handlePluginHostCall,
+  PLUGIN_AUTH_STORAGE_KEY,
   pluginPlayerState,
   type PluginHostContext,
   type PluginPlayerSnapshot
@@ -73,6 +75,25 @@ describe('pluginPlayerState', () => {
     expect(pluginPlayerState(playlist).source_playlist_id).toBe(42)
     const other = fakePlayer({ context: { type: 'artist', key: '42' } })
     expect(pluginPlayerState(other).source_playlist_id).toBeNull()
+  })
+})
+
+describe('authTokenScript', () => {
+  it('空 token 不注入（未登录时不该把空值盖上去）', () => {
+    expect(authTokenScript('')).toBe('')
+  })
+
+  it('写到 auth-bridge 的同一个键，且 token 可原样还原', () => {
+    // JWT 不会带这些字符，但注入脚本的转义不能靠「token 一定很干净」这个假设
+    const token = 'eyJhbGciOi"JI\\UzI1NiJ9.line\nbreak'
+    const store = new Map<string, string>()
+    // 脚本就是给 guest 用的普通 JS：这里用同一个函数跑一遍，等于验证它不会语法错误
+    new Function('localStorage', authTokenScript(token))({
+      setItem: (key: string, value: string) => store.set(key, value)
+    })
+    const written = store.get(PLUGIN_AUTH_STORAGE_KEY)
+    expect(written).toBe(JSON.stringify({ accessToken: token }))
+    expect(JSON.parse(written ?? '{}').accessToken).toBe(token)
   })
 })
 
