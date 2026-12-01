@@ -60,7 +60,7 @@ hls.js 只为「Chromium 桌面版不支持 `<audio>` 直接播 HLS」而存在�
 > 现在这套渲染层的事实：
 > * 样式是 **Tailwind 4 原子类 + `styles/theme.css` 的 token 层**（六皮肤 × 明暗）。
 >   没有旧的 `components.css`；要改观感先改 token，而不是在组件里堆任意值。
-> * 外壳是「标题栏 / 两个内容面（原生 + 扩展）/ 播放条」；原生面里 **7 个页面槽**常驻，
+> * 外壳是「标题栏 / 两个内容面（原生 + 扩展）/ 播放条」；原生面里 **9 个页面槽**常驻，
 >   只换 `display`（`.page-keep[data-hidden='true']`）—— 页面组件不许自己读路由，参数由页面槽传。
 > * 逻辑层（`api/`、`state/`、`lib/`）沿用旧实现的行为语义，播放核心仍是
 >   模块级单例媒体元素，`usePlayer` 是唯一出口（无镜像分流）。
@@ -243,6 +243,9 @@ src/
    │                 MusicPanes（曲库 / 收藏 / 歌单 / 最近播放四个 pane 都在这个文件里）/
    │                 LibraryCore（列表外壳，表尾三态：还在加载 / 「加载更多」/ 已经到底）/
    │                 LibraryViews（文件夹树 + 分面浏览）/ PlaylistDetail / SearchPane /
+   │                 ArtistPage / AlbumPage（歌曲右键「查看歌手 / 查看专辑」的落点，
+   │                 共用 EntityPageParts 的头部与 useEntitySongs 数据源）/
+   │                 SongMenu（新页面复用的歌曲右键菜单；rmenu 只管定位与键盘）/
    │                 SettingsPanel / LoginPage / HomePane / BigScreen（满窗播放）/
    │                 VideoStage（视频画面：把播放核心那颗 <video> 搬进满窗 + 叠当前歌词行）/
    │                 MiniPlayer（迷你条）/ MiniForm（迷你形态的整块内容）/ LyricRow /
@@ -275,6 +278,8 @@ src/
    │                 play-all / reorder / dnd / scroll / scrollbar-hover /
    │                 window-role（「我在哪个窗口里」+「我是不是宿主」，见 §8.17）/
    │                 route（路由 → 页面槽 / 侧栏高亮 / lastPane 的映射）/
+   │                 entity（专辑归组 / 音轨号降级排序 / 时长与截断文案，有单测）+
+   │                 use-entity-songs（歌手页 / 专辑页：服务器单次查询或本机文件过滤）/
    │                 shortcuts（全局快捷键的判定）+ use-global-shortcuts（安装点）/
    │                 settings / recent / update-background /
    │                 use-dismiss-on-outside / use-free-drag / use-select-all-shortcut /
@@ -303,7 +308,7 @@ src/
 
 **原生面内部同样是「挂着，只藏不走」**：`state/useUi.ts` 的 `nativeRoute` 是**唯一路由**，
 `navigate(route)` 写路由并把上一页压进 `history`（上限 40），`back()` 就是 Alt+← 的实现。
-`App.tsx` 按「页面槽」挂载：`lib/route.ts` 的 `slotOf(route)` 把 11 条路由并成 7 个
+`App.tsx` 按「页面槽」挂载：`lib/route.ts` 的 `slotOf(route)` 把 13 条路由并成 9 个
 `.page-keep` 容器 + `data-hidden`（首次访问才挂、之后不卸）。于是切页只换「显示哪一槽」，
 页面里的筛选条件 / 排序方式 / 视图模式 / 滚动位置都还是离开时的样子（滚动因此交给每个槽
 自己的 `.page-keep`，共用一个滚动容器会把上一页的 `scrollTop` 带过去）。

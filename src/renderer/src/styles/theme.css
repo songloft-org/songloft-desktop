@@ -2932,6 +2932,27 @@
     flex: none;
     gap: 14px;
   }
+  .entity-back {
+    align-items: center;
+    align-self: flex-start;
+    background: transparent;
+    border: 0;
+    border-radius: var(--radius-ctl);
+    color: var(--color-ink-3);
+    cursor: pointer;
+    display: inline-flex;
+    font-size: var(--text-label);
+    gap: 4px;
+    margin-left: -4px;
+    padding: 1px 4px;
+    transition:
+      color 0.15s,
+      background-color 0.15s;
+  }
+  .entity-back:hover {
+    background: var(--color-surface-2);
+    color: var(--color-accent);
+  }
   .entity-cv {
     border-radius: var(--radius-menu);
     box-shadow: 0 4px 14px rgba(40, 35, 80, 0.16);

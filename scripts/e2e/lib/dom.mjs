@@ -271,6 +271,21 @@ window.__t = (() => {
         playlistCards: vis('.pl[data-plk]').length,
         playlistNames: texts('.pl[data-plk] b'),
         pdTitle: txt(first('.pd-title')),
+        /*
+         * 歌手页 / 专辑页：vis() 已经滤掉被藏起来的页面槽，所以「第一个可见的
+         * .content[data-pane=artist|album]」就是当前那张实体页（两页共用一套头部语义类）。
+         */
+        entityPane: (() => {
+          const el = first('.content[data-pane="artist"], .content[data-pane="album"]')
+          return el ? el.dataset.pane : ''
+        })(),
+        entityTitle: txt(first('.entity-name')),
+        entitySubtitle: txt(first('.entity-sub')),
+        entityAlbumCards: vis('.entity-album').length,
+        entityAlbumNames: texts('.entity-album b'),
+        entityRows: vis(
+          '.content[data-pane="artist"] .lt-row, .content[data-pane="album"] .lt-row'
+        ).length,
         folderRows: vis('.frow.dir').length,
         folderNames: texts('.frow.dir .fnm'),
         crumbs: txt(first('.crumbs')),
