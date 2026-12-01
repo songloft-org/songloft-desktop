@@ -10,7 +10,7 @@
  *   本地路径永远不发给任何外部服务。
  */
 
-import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
+import { readFileSync } from 'node:fs'
 import fs from 'node:fs/promises'
 import path from 'node:path'
 
@@ -91,14 +91,35 @@ function loadOnlineCache(): Record<string, CachedOnline> {
   return onlineCache
 }
 
+/** 合并写缓存的窗口（ms）：一批补齐会连着调好几次 saveOnlineCache */
+const ONLINE_SAVE_DELAY = 200
+let onlineSaveTimer: ReturnType<typeof setTimeout> | null = null
+
+/**
+ * 落盘（合并 + 异步）。
+ *
+ * ★ 以前是同步 writeFileSync：每补完一首都要在主进程里序列化整份缓存并写盘，
+ *   一次补齐几十首就把事件循环切碎几十次。
+ * ★ 不挂退出 flush：这份是**纯缓存**，丢了只是下次重新查一遍（命中与「确认没有」
+ *   都会重查一次而已），不值得为它阻塞退出流程。
+ */
 function saveOnlineCache(): void {
+  if (!onlineCache) return
+  if (onlineSaveTimer) return
+  onlineSaveTimer = setTimeout(() => {
+    onlineSaveTimer = null
+    void flushOnlineCache()
+  }, ONLINE_SAVE_DELAY)
+}
+
+async function flushOnlineCache(): Promise<void> {
   if (!onlineCache) return
   try {
     const file = onlineCacheFile()
-    mkdirSync(path.dirname(file), { recursive: true })
     const tmp = `${file}.${process.pid}.tmp`
-    writeFileSync(tmp, JSON.stringify(onlineCache))
-    renameSync(tmp, file)
+    await fs.mkdir(path.dirname(file), { recursive: true })
+    await fs.writeFile(tmp, JSON.stringify(onlineCache))
+    await fs.rename(tmp, file)
   } catch {
     // 缓存是快路径，写不进去就继续用内存里的那份，不影响播放
   }

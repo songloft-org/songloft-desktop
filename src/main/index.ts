@@ -529,11 +529,19 @@ function requestFlushThen(window: BrowserWindow, after: () => void): void {
 function requestFlushThenQuit(): void {
   const target = mainWindow && !mainWindow.isDestroyed() ? mainWindow : null
   if (!target) {
+    // 没有渲染层可握手：配置里若有还没合并落盘的改动，这里补一次同步写
+    store.flushSync()
     isQuitting = true
     app.quit()
     return
   }
   requestFlushThen(target, () => {
+    /*
+     * ★ 渲染层那份会话状态已经交上来了，主进程这份配置也要同步落地再退：
+     *   store 的写盘是「50ms 合并 + 异步」的（见 store.persist），此刻可能还有
+     *   一次没写完 —— 直接 quit 会把它丢掉（队列 / 进度 / 窗口尺寸）。
+     */
+    store.flushSync()
     isQuitting = true
     app.quit()
   })
@@ -1122,6 +1130,7 @@ if (gotTheLock) {
      * 没有主窗口（例如只剩歌词窗）就没有可落的会话状态，直接退。
      */
     if (!mainWindow || mainWindow.isDestroyed()) {
+      store.flushSync()
       isQuitting = true
       return
     }
@@ -1130,6 +1139,8 @@ if (gotTheLock) {
   })
 
   app.on('will-quit', () => {
+    // 兜底：任何一条退出路径漏了 flushSync，都在这一步把配置同步落盘
+    store.flushSync()
     disposeMediaKeys?.()
     disposeMediaKeys = null
     destroyTray()

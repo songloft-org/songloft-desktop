@@ -13,6 +13,7 @@
 
 import { app } from 'electron'
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
+import { mkdir, rename, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 
 import {
@@ -164,9 +165,18 @@ function stringMap(value: unknown): Record<string, string> {
  * 这里保留调用点，不再保留实现。
  */
 
+/** 异步落盘的合并窗口（ms）：这一档之内的多次改动只写一次盘 */
+const PERSIST_DELAY_MS = 50
+
 export class ConfigStore {
   private readonly file: string
   private data: ConfigFile
+  /** 有改动还没落盘 */
+  private dirty = false
+  /** 合并写盘的定时器（null = 没有排队中的写） */
+  private flushTimer: ReturnType<typeof setTimeout> | null = null
+  /** 正在跑的异步写（null = 空闲） */
+  private writing: Promise<void> | null = null
 
   constructor(fileName = 'config.json') {
     this.file = join(app.getPath('userData'), fileName)
@@ -272,12 +282,80 @@ export class ConfigStore {
     }
   }
 
+  /**
+   * 落盘：**合并 + 异步**（改动只标脏，50ms 后写一次）。
+   *
+   * ★ 为什么不再同步写：写入路径里有播放进度（5s 一跳）与队列引用变化（1.5s 合并），
+   *   一次 `writeFileSync` + `renameSync` 要在主进程事件循环上序列化并写完整份 JSON。
+   *   本机实测单次约 0.5ms，但在机械盘 / 杀软扫描的机器上会放大到几十毫秒 ——
+   *   那段时间主进程什么都做不了（IPC、托盘菜单、窗口事件全卡住）。
+   * ★ 50ms 合并：拖窗口尺寸、拖音量这类连续动作只落一次盘。
+   * ★ 退出走 `flushSync()`：异步写还在路上时进程没了，队列 / 进度就丢了。
+   * ★ 临时文件名带 pid：多实例（双击音频另起一个迷你实例）与「异步写在跑、退出又要同步写」
+   *   都不会踩同一个 tmp 文件。
+   */
   private persist(): void {
-    const dir = dirname(this.file)
-    if (!existsSync(dir)) mkdirSync(dir, { recursive: true })
-    const tmp = `${this.file}.tmp`
-    writeFileSync(tmp, JSON.stringify(this.data, null, 2), 'utf8')
-    renameSync(tmp, this.file)
+    this.dirty = true
+    if (this.flushTimer) return
+    this.flushTimer = setTimeout(() => {
+      this.flushTimer = null
+      void this.persistAsync()
+    }, PERSIST_DELAY_MS)
+  }
+
+  /** 异步写一轮；正在写就等它写完再补（dirty 保持到真正落盘为止） */
+  private async persistAsync(): Promise<void> {
+    if (!this.dirty) return
+    if (this.writing) {
+      await this.writing
+      return this.persistAsync()
+    }
+    // 先同步取快照：await 之后 this.data 可能已被下一次 mutate 换掉
+    const payload = JSON.stringify(this.data, null, 2)
+    this.dirty = false
+    const tmp = this.tmpPath()
+    this.writing = (async () => {
+      try {
+        await mkdir(dirname(this.file), { recursive: true })
+        await writeFile(tmp, payload, 'utf8')
+        await rename(tmp, this.file)
+      } catch (error) {
+        // 写失败就留着脏标记，下一次用户动作或退出时再试
+        this.dirty = true
+        console.error('[store] 配置异步落盘失败', error)
+      } finally {
+        this.writing = null
+      }
+    })()
+    await this.writing
+  }
+
+  /**
+   * 同步落盘 —— **退出路径专用**（`before-quit` / 握手完成后的 `app.quit()`）。
+   *
+   * 把还没到点的合并定时器取消掉，直接写这一份。
+   */
+  flushSync(): void {
+    if (this.flushTimer) {
+      clearTimeout(this.flushTimer)
+      this.flushTimer = null
+    }
+    if (!this.dirty) return
+    this.dirty = false
+    try {
+      const dir = dirname(this.file)
+      if (!existsSync(dir)) mkdirSync(dir, { recursive: true })
+      const tmp = this.tmpPath()
+      writeFileSync(tmp, JSON.stringify(this.data, null, 2), 'utf8')
+      renameSync(tmp, this.file)
+    } catch (error) {
+      this.dirty = true
+      console.error('[store] 配置同步落盘失败', error)
+    }
+  }
+
+  private tmpPath(): string {
+    return `${this.file}.${process.pid}.tmp`
   }
 
   /**
@@ -294,9 +372,18 @@ export class ConfigStore {
    * ★ 读回来那一份会**替换**内存里这份，顺带让本进程看到别的实例刚写下的值。
    */
   private mutate(change: (data: ConfigFile) => void): void {
-    const next = this.load()
-    change(next)
-    this.data = next
+    /*
+     * ★ 有未落盘的改动时，基线必须取**内存**这一份。
+     *
+     * 写盘改成「50ms 合并 + 异步」之后，磁盘在窗口期内是落后的：一次 mutate 刚改完
+     * 还没写下去，紧接着的第二次 mutate 若照旧 `load()` 磁盘，就会把前一次改动整个
+     * 抹掉。实测症状是「退出登录 → 切换账号」时账号框空了（凭据的 set 被随后一次
+     * 无关写入覆盖）。没有脏标记时才从磁盘重读 —— 那时磁盘是最新的，读回来是为了
+     * 让本进程看到别的实例刚写下的值。
+     */
+    const base = this.dirty ? structuredClone(this.data) : this.load()
+    change(base)
+    this.data = base
     this.persist()
   }
 
