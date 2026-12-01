@@ -271,7 +271,8 @@ export function PlaylistDetail({
     }
     if (k === 'artist' || k === 'album') {
       // 进独立的歌手页 / 专辑页（歌单里的歌都在服务器上，不带 local）
-      const name = k === 'artist' ? o.r : o.b.replace(/[《》]/g, '')
+      // ★ 用专辑原串查询：曾经这里去掉《》只是为了 toast 好看，拿去当接口参数会查不到
+      const name = k === 'artist' ? o.r : o.b
       if (!name) return
       if (k === 'album') {
         navigate({ name: 'album', album: name, artist: o.r || undefined })

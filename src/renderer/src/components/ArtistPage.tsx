@@ -53,7 +53,12 @@ export function ArtistPage({ route, active = true }: { route: ArtistRoute; activ
     paneRef.current?.closest('.page-keep')?.scrollTo(0, 0)
   }, [artist, local])
 
-  const albums = useMemo(() => albumGroups(data.songs), [data.songs])
+  /* 缺专辑名的歌（`album` 为空）仍留在下面的歌曲列表里，但不进横带：
+     横带是「进专辑页」的入口，而空专辑名没有独立的页可进。 */
+  const albums = useMemo(
+    () => albumGroups(data.songs).filter((group) => !!group.name),
+    [data.songs]
+  )
   const cover = pickCoverUrl(data.songs)
   const grad = albums.find((group) => group.coverUrl)?.grad ?? 'g1'
   const menuSong = menu ? (data.songs.find((song) => String(song.id) === menu.id) ?? null) : null
