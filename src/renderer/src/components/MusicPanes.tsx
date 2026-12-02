@@ -2345,9 +2345,9 @@ export function PlaylistsPane({
 
                   <div className="cf-song items-center bg-surface-2 flex gap-[9px] min-w-0 px-2 py-[7px] rounded-card">
                     <span
-                      className={`cf-cv ${first ? first.grad : 'g1'} bg-[linear-gradient(135deg,#F6D365,#F9A03F)] flex-none h-8.5 rounded-ctl shadow-[inset_0_0_0_1px_rgba(255,255,255,.16)] w-8.5${many ? ' grid place-items-center text-title font-semibold text-white' : ''}`}
+                      className={`cf-cv ${first ? first.grad : 'g1'} bg-[linear-gradient(135deg,#F6D365,#F9A03F)] flex-none h-8.5 relative overflow-hidden rounded-ctl shadow-[inset_0_0_0_1px_rgba(255,255,255,.16)] w-8.5${many ? ' grid place-items-center text-title font-semibold text-white' : ''}`}
                     >
-                      {many ? delReq.length : ''}
+                      {many ? delReq.length : first?.coverUrl ? <CoverImg raw={first.coverUrl} width={96} /> : null}
                     </span>
                     <span className="cf-info [&_b]:text-ink [&_b]:text-ui [&_b]:font-semibold [&_b]:overflow-hidden [&_b]:text-ellipsis [&_b]:whitespace-nowrap [&_span]:text-ink-2 [&_span]:text-micro [&_span]:overflow-hidden [&_span]:text-ellipsis [&_span]:whitespace-nowrap flex flex-1 flex-col gap-[1px] min-w-0">
                       <b>{many ? '已选 ' + delReq.length + ' 个歌单' : first ? first.name : ''}</b>
