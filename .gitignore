@@ -8,6 +8,10 @@ coverage/
 .DS_Store
 .vite/
 
+# TypeScript 增量编译缓存（composite 模式的产物）：绑定本机路径与编译时间，
+# 每次 tsc 都会重写，跨机器没有可比性，不该进版本库
+*.tsbuildinfo
+
 # 端到端巡检的产物（截图 / 日志 / 临时 userData）
 .e2e/
 # 视觉回归的基线截图与逐页差异图（绑定当轮构建产物与字体渲染，跨机器没有可比性）
