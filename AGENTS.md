@@ -103,6 +103,8 @@ pnpm install              # postinstall 会拉 Electron 二进制
 pnpm dev                  # 开发（渲染层 HMR）
 
 pnpm run check            # ★ 提交前必跑：typecheck + lint + lint:class + format:check + test
+                          #   （git commit 会自动对暂存文件跑 prettier / eslint / lint:class，
+                          #    钩子在 .githooks/pre-commit，由 prepare 脚本设置 core.hooksPath）
 pnpm run build            # 产出 out/（main + preload + renderer）
 pnpm run e2e              # 全量巡检：10 个场景（先 build；报告在 .e2e/report/）
 pnpm run e2e:smoke        # 打包产物启动冒烟（先 pack:linux；解包 tar.gz 在 Xvfb 里起一次）

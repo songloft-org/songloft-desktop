@@ -1,0 +1,82 @@
+#!/usr/bin/env bash
+# 提交前护栏：只检查本次**暂存**的文件，避免格式/规范问题被带进历史。
+#
+# 安装：package.json 的 prepare 脚本会执行 `git config core.hooksPath .githooks`，
+#      pnpm install 之后自动生效；手动安装同样跑这条命令即可。
+#
+# 覆盖范围（与 `pnpm run check` 对齐，但只针对暂存文件）：
+#   · prettier --check   暂存的代码/样式/配置
+#   · eslint             暂存的脚本文件
+#   · lint:class         暂存文件落在 src/renderer/src 时跑全仓类名基线
+#
+# 跳过：git commit --no-verify
+set -e
+
+cd "$(git rev-parse --show-toplevel)"
+
+if [ ! -x node_modules/.bin/prettier ] || [ ! -x node_modules/.bin/eslint ]; then
+  echo "⚠  未找到 node_modules 里的 prettier/eslint，跳过提交前检查（请先 pnpm install）" >&2
+  exit 0
+fi
+
+FILES=()
+while IFS= read -r -d '' file; do
+  FILES+=("$file")
+done < <(git diff --cached --name-only --diff-filter=ACMR -z)
+
+PRETTIER_FILES=()
+ESLINT_FILES=()
+CLASS_CHANGED=0
+fail=0
+
+if [ "${#FILES[@]}" -gt 0 ]; then
+  for file in "${FILES[@]}"; do
+    # 删除的文件不检查；.prettierignore 里显式排除的也不检查
+    # （prettier 对命令行显式传入的文件不套用 .prettierignore，这里手动对齐）
+    [ -f "$file" ] || continue
+    case "$file" in
+      *.md | pnpm-lock.yaml | build/icon-source.png) continue ;;
+    esac
+
+    case "$file" in
+      *.ts | *.tsx | *.mts | *.cts | *.js | *.jsx | *.mjs | *.cjs)
+        PRETTIER_FILES+=("$file")
+        ESLINT_FILES+=("$file")
+        ;;
+      *.json | *.css | *.html | *.yml | *.yaml) PRETTIER_FILES+=("$file") ;;
+    esac
+
+    case "$file" in
+      src/renderer/src/*) CLASS_CHANGED=1 ;;
+    esac
+  done
+fi
+
+if [ "${#PRETTIER_FILES[@]}" -gt 0 ]; then
+  echo "▶ prettier --check（暂存文件）"
+  if ! pnpm exec prettier --check "${PRETTIER_FILES[@]}"; then
+    echo "  → 修复：pnpm exec prettier --write <上面的文件>，再重新 git add" >&2
+    fail=1
+  fi
+fi
+
+if [ "${#ESLINT_FILES[@]}" -gt 0 ]; then
+  echo "▶ eslint（暂存文件）"
+  if ! pnpm exec eslint "${ESLINT_FILES[@]}"; then
+    fail=1
+  fi
+fi
+
+if [ "$CLASS_CHANGED" -eq 1 ]; then
+  echo "▶ lint:class（类名规范只减不增）"
+  if ! node scripts/lint-classnames.mjs; then
+    fail=1
+  fi
+fi
+
+if [ "$fail" -ne 0 ]; then
+  echo "" >&2
+  echo "✗ 提交被拦截：修复上述问题后重新 git add / commit。" >&2
+  echo "  确需跳过（不推荐）：git commit --no-verify" >&2
+  exit 1
+fi

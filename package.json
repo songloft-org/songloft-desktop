@@ -20,6 +20,7 @@
   },
   "scripts": {
     "postinstall": "install-electron",
+    "prepare": "node -e \"const{execSync}=require('child_process');try{execSync('git config core.hooksPath .githooks',{stdio:'ignore'})}catch{}\"",
     "dev": "electron-vite dev",
     "start": "electron-vite preview",
     "build": "pnpm run typecheck && electron-vite build",
