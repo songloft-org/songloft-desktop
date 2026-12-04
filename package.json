@@ -36,7 +36,7 @@
     "shots:diff": "bash scripts/e2e/diff-shots.sh",
     "lint": "eslint .",
     "lint:class": "node scripts/lint-classnames.mjs",
-    "audit": "pnpm audit --audit-level=high",
+    "audit": "pnpm audit --audit-level=high --registry=https://registry.npmjs.org",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "icons": "bash scripts/make-icons.sh",

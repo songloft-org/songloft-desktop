@@ -4,8 +4,9 @@
 # （zustand），devDependencies 却有十几个 —— 没人盯着就会长期停在旧版本，
 # 尤其 Electron 是与 Chromium 同步发版的，拖久了就是一堆未修补的 CVE。
 #
-# 注意：本项目**不**把 `pnpm audit` 放进 CI 的必过路径（安全公告会随时新增，
-# 让它挡住构建会让主干无谓变红）。需要时手动跑 `pnpm run audit`。
+# 分工：依赖漏洞全权交给 Dependabot —— alerts + security updates（Settings 里开着，
+# 不在本文件）+ 下面这份 version updates。CI 里不跑 `pnpm audit`：
+# 安全公告会随时新增，让它挡住构建只会让主干无谓变红。需要时本地手动 `pnpm run audit`。
 
 version: 2
 updates:
