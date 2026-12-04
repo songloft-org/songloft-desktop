@@ -1912,7 +1912,7 @@ export function PlaylistsPane({
     }
   }
 
-  // 二次确认后的真删：卡片、批量选择、toast 一次收尾（store 自带失败 toast）
+  // 二次确认后的真删：卡片、批量选择一次收尾（toast 由 store 统一弹，这里不再重复）
   const doDeletePl = (ids: number[]) => {
     setDelReq(null)
     void usePlaylists
@@ -1926,7 +1926,6 @@ export function PlaylistsPane({
           return n
         })
         if (detailId != null && ids.includes(detailId)) onBack()
-        notify(ids.length === 1 ? '已删除 1 个歌单' : '已删除 ' + ids.length + ' 个歌单')
       })
   }
 
