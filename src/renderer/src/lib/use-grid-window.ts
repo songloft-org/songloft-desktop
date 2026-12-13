@@ -85,8 +85,16 @@ export function useGridWindow({ total, listRef }: UseGridWindowOptions): GridWin
     // 上一次量到的好值：窗口落在末行（只剩半行卡片）时不能用「当前挂了几张」反推列数
     const lastGood = { columns: 0, rowHeight: 0 }
 
-    const measure = (): GridWindowState => {
+    const measure = (): GridWindowState | null => {
       if (!list.isConnected) return ALL(total)
+      /*
+       * 隐藏槽（page-keep data-hidden → display:none）会以 0 尺寸触发一次重算。
+       * 隐藏态下量不到任何几何，还可能把 fallback 的列数数成「全部卡片数」
+       * （隐藏时所有卡片 offsetTop 相同），进而把窗口塌成全量挂载。
+       * 这里直接保持现状不动 —— 上一帧的窗口在隐藏期间没有意义也没害处，
+       * 等切回可见（RO 以真实尺寸再触发）时自然恢复正确窗口。
+       */
+      if (list.offsetWidth === 0 && list.offsetHeight === 0) return null
       const firstCard = list.querySelector<HTMLElement>('.gs-card')
       if (!firstCard) return ALL(total)
       const scroller = findScroller(list)
@@ -150,6 +158,8 @@ export function useGridWindow({ total, listRef }: UseGridWindowOptions): GridWin
     const update = (): void => {
       frame = 0
       const next = measure()
+      // measure 返回 null = 隐藏态量不到几何，保持现状（不触发重渲染）
+      if (!next) return
       setState((prev) =>
         prev.start === next.start &&
         prev.end === next.end &&
