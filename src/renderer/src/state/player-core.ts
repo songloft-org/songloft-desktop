@@ -80,6 +80,11 @@ import {
   sourceTimeoutFor
 } from './playback-policy'
 import { orderForMode } from './play-order'
+import {
+  mergeRestoredQueue,
+  restoreQueueRequests,
+  type RestoredQueueState
+} from '@/lib/queue-restore'
 import { appendToQueue, insertNextToQueue, removeQueueIndexes } from './queue-ops'
 import { resourceContext, useAuth } from './useAuth'
 import { getLocalLyric } from './local-lyrics'
@@ -269,6 +274,8 @@ export function setCastBridge(bridge: CastBridge | null): void {
  *   而 toggle 在「本机还没载入这一首」时重新走一遍 startSong。
  */
 let loadedSongId = -1
+/** 在线队列恢复的代次：新一轮播放/队列结构变化会使旧批次的合并资格失效 */
+let queueRestoreGeneration = 0
 
 /** 卸掉本机音频（取消投送时用）：之后再点播放会重新加载当前这一首。 */
 export function unloadLocalAudio(): void {
@@ -1176,6 +1183,7 @@ export const playerCore = create<PlayerState>((set, get) => {
     },
 
     playSongs: async (songs, startIndex = 0, context = null) => {
+      queueRestoreGeneration += 1
       if (songs.length === 0) return
       // 用户挑的歌单/歌曲：这是一轮新的播放，接着上一轮「全放不出来」的账不该算到它头上
       consecutiveFailures = 0
@@ -1400,6 +1408,7 @@ export const playerCore = create<PlayerState>((set, get) => {
      *   设置的，缺陷正是这么来的；它现在也调用这个动作。
      */
     setPlayMode: (mode) => {
+      queueRestoreGeneration += 1
       const { queue, cursor, order } = get()
       const currentIndex = cursor >= 0 && cursor < order.length ? order[cursor] : -1
       const nextOrder = orderForMode(mode, queue.length, currentIndex)
@@ -1409,6 +1418,7 @@ export const playerCore = create<PlayerState>((set, get) => {
     },
 
     addToQueue: (songs, position = 'end') => {
+      queueRestoreGeneration += 1
       // 三件套（queue / order / cursor）的账目在 queue-ops 里统一算，这里只落状态
       const next =
         position === 'next' ? insertNextToQueue(get(), songs) : appendToQueue(get(), songs)
@@ -1425,6 +1435,7 @@ export const playerCore = create<PlayerState>((set, get) => {
      *     （`autoplay: false`，不替用户按播放键）。
      */
     removeFromQueue: (indexes) => {
+      queueRestoreGeneration += 1
       const before = get()
       const next = removeQueueIndexes(before, indexes)
       if (!next.removedCurrent) {
@@ -1473,6 +1484,7 @@ export const playerCore = create<PlayerState>((set, get) => {
     },
 
     moveInQueue: (from, to) => {
+      queueRestoreGeneration += 1
       const { queue, order, cursor, playMode } = get()
       if (from === to || from < 0 || to < 0 || from >= queue.length || to >= queue.length) return
       const currentIndex = cursor >= 0 && cursor < order.length ? order[cursor] : -1
@@ -1491,6 +1503,7 @@ export const playerCore = create<PlayerState>((set, get) => {
     },
 
     clearQueue: () => {
+      queueRestoreGeneration += 1
       // 队列没了就没有「下一首」可预热，退避中的换源也不该再发生
       cancelPendingSwitch()
       resetPrefetch()
@@ -1561,6 +1574,7 @@ export const playerCore = create<PlayerState>((set, get) => {
     },
 
     restoreQueue: (songs, index, context, position = null) => {
+      queueRestoreGeneration += 1
       if (songs.length === 0) return
       const settings = useSettings.getState().settings
       /*
@@ -1658,36 +1672,70 @@ export const playerCore = create<PlayerState>((set, get) => {
 
     restoreLastQueue: async () => {
       const { settings } = useSettings.getState()
-      if (settings.lastQueue.length === 0) return
+      const wanted = settings.lastQueue
+      if (wanted.length === 0) return
       const client = useAuth.getState().client
       // 队列里存的都是曲库 id，没有会话就取不回来（免登录时开机照常不恢复，不是错误）
       if (!client) return
+
+      const wantedIndex = settings.lastQueueIndex
+      const generation = ++queueRestoreGeneration
+      const position = {
+        songId: settings.lastPositionSongId,
+        seconds: settings.lastPosition
+      }
+      let restored: RestoredQueueState<Song> | null = null
+      let baseQueue: Song[] = []
+      let baseOrder: number[] = []
+
+      const isActive = (): boolean => {
+        if (generation !== queueRestoreGeneration) return false
+        if (!restored) return true
+        // 切歌只改 cursor，queue/order 引用不变，仍可补齐；用户增删/重排/新一轮播放会换掉它们。
+        return get().queue === baseQueue && get().order === baseOrder
+      }
+
       try {
-        const wanted = settings.lastQueue
-        const fetched = await Promise.all(
-          wanted.map((id) => client.request<Song>(`/songs/${id}`).catch(() => null))
-        )
-        /*
-         * ★ 游标按 **id**（也就是落盘时那个下标）重新定位，不能沿用原下标去索引剔过的数组：
-         *   中间只要有一首取不回来（被删 / 请求失败），剔掉它之后整个下标就整体前移，
-         *   恢复出来的「当前曲」会变成另一首 —— 用户看到的是「开机后停在别的歌上」。
-         */
-        const wantedIndex = settings.lastQueueIndex
-        const songs: Song[] = []
-        let currentIndex = -1
-        fetched.forEach((song, at) => {
-          if (!song) return
-          if (at === wantedIndex) currentIndex = songs.length
-          songs.push(song)
-        })
-        if (songs.length === 0) return
-        // 进度与队列一起还原；「记忆播放进度」那个开关由 restoreQueue 自己判
-        get().restoreQueue(songs, currentIndex, settings.lastQueueContext, {
-          songId: settings.lastPositionSongId,
-          seconds: settings.lastPosition
+        await restoreQueueRequests<Song>({
+          wanted,
+          currentIndex: wantedIndex,
+          fetchSong: (id) => client.request<Song>(`/songs/${id}`),
+          isActive,
+          onBatch: (fetched) => {
+            if (!restored) {
+              /*
+               * 首批只包含当前曲附近的原始下标。当前索引必须按**过滤后的数组**重定位，
+               * 否则前面有缺失歌曲时会落到另一首；游标 -1 则保持“只摆队列、不选中”。
+               */
+              const positions = [...fetched.keys()].sort((a, b) => a - b)
+              const songs = positions.map((at) => fetched.get(at)!).filter(Boolean)
+              if (songs.length === 0) return
+              let currentIndex = -1
+              if (wantedIndex >= 0) currentIndex = positions.indexOf(wantedIndex)
+              get().restoreQueue(songs, currentIndex, settings.lastQueueContext, position)
+              // restoreQueue 会推进 generation；这里是同一次恢复的内部初始化，不代表被用户取消。
+              // 用独立 token 记录“结构快照”，后续 isActive 只比较队列/order 引用。
+              queueRestoreGeneration = generation
+              baseQueue = get().queue
+              baseOrder = get().order
+              restored = {
+                queue: baseQueue,
+                order: baseOrder,
+                cursor: get().cursor,
+                positions: positions.filter((at) => fetched.get(at))
+              }
+              return
+            }
+
+            const next = mergeRestoredQueue(restored, fetched, get().playMode)
+            restored = next
+            baseQueue = next.queue
+            baseOrder = next.order
+            set({ queue: next.queue, order: next.order, cursor: next.cursor })
+          }
         })
       } catch {
-        /* 队列恢复失败不该拦住启动 */
+        /* 队列恢复失败不该拦住启动；已恢复的部分继续可用 */
       }
     }
   }
