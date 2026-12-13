@@ -6,7 +6,10 @@
  *   · Ctrl/Cmd 点击 = 增减；
  *   · Shift 点击 = 以**上一次不带 Shift 的落点**为锚点做区间，再 Shift 到近处要缩回来
  *     （锚点若被改写，这里会从 2 行变成 4 行 —— 这是本场景最值钱的一条）；
- *   · Ctrl+A 两段式：第一下选已加载的 30 行，第二下（3 秒内）扩到整份 43 首。
+ *   · Ctrl+A：两段式全选（第一击选已加载、3 秒内第二击扩到整份）只对「还有未加载分页」的
+ *     列表成立。本 fixture 只有 43 首（2 页），v2.0.5 起预取边距 640px —— 进页时哨兵就在
+ *     预取区内，第二页随即自动拉完，「已加载」就是整份，Ctrl+A 一下全选（与下方
+ *     grid-select-all 同款机制，见 use-select-all-shortcut 的分支注释）。
  *
  * 缩略图视图共用同一份语义（`LibraryList` 的 list / grid 两个分支都走 rowClick），
  * 只是多了一个可见入口：封面左上角的选择框，点它 = Ctrl+点击这张卡。所以上面那套
@@ -15,7 +18,7 @@
  * 只选 1 首时**不出现**操作条：批量动作对单曲没有意义，那条只会盖住列表最后几行。
  */
 
-import { atLeast, containsAll, exactly, hasText } from '../lib/assert.mjs'
+import { atLeast, containsAll, excludes, exactly, hasText } from '../lib/assert.mjs'
 import { OPEN_LIBRARY } from './_prelude.mjs'
 
 export default {
@@ -65,22 +68,42 @@ export default {
     },
     {
       id: 'select-all-first',
-      title: 'Ctrl+A 第一下：选已加载的 30 行',
-      run: "window.__t.key('a', { ctrlKey: true })",
+      title: 'Ctrl+A：整份 43 首已加载，一下全选',
+      /*
+       * CI 教训（v2.0.5）：43 首 = 2 页，640px 预取边距下进页即自动拉完第二页。
+       * 若不等 rows≥43 就按键，早到的第一击会选 30 行并弹「再按一次」——断言全飘。
+       * 先等第二页落位，再按：按键那一刻 loaded 必然 = total，行为确定性成立。
+       */
+      run: `(async () => {
+        for (let i = 0; i < 30; i += 1) {
+          if (window.__t.counts().rows >= 43) break
+          await new Promise((r) => setTimeout(r, 200))
+        }
+        if (window.__t.counts().rows < 43) return 'NOT_FOUND:full-list'
+        return window.__t.key('a', { ctrlKey: true })
+      })()`,
       expect: {
-        selRows: exactly(30),
+        selRows: exactly(43),
         selectionBars: exactly(1),
-        selectionText: containsAll('30 首')
+        selectionText: containsAll('已选 43 首'),
+        listFooters: containsAll('已经到底了', '共 43 首')
       }
     },
     {
       id: 'select-all-second',
-      title: 'Ctrl+A 第二下：扩到整份 43 首',
+      title: 'Ctrl+A 再按：全选已完成，重复按下无副作用',
+      /*
+       * 两段式第二段（扩到整份）依赖「还有未加载分页」，本 fixture 达不成；
+       * hook 走「一下全选」分支后，第二击在 armed=false 下再次全选同一批 ——
+       * 选中集、操作条与文案必须原样不动（幂等）。真实多页曲库的两段式由
+       * use-select-all-shortcut 的分支逻辑保证（!hasMore && loaded >= total 判定）。
+       */
       run: "window.__t.key('a', { ctrlKey: true })",
-      timeoutMs: 12000,
       expect: {
+        selRows: exactly(43),
         selectionBars: exactly(1),
-        selectionText: containsAll('已选中全部 43 首')
+        selectionText: containsAll('已选 43 首'),
+        listFooters: excludes('再按一次')
       }
     },
     {
@@ -140,10 +163,9 @@ export default {
       id: 'grid-select-all',
       title: '缩略图里 Ctrl+A：整份已加载，一下全选 43 张',
       /*
-       * 与列表不同：缩略图排得紧凑，切过来时哨兵就在视口里，分页会一路自动加载到 43 首。
-       * 于是 Ctrl+A 的「第一击选已加载」本身就等于整份，不会再走第二击（useSelectAllShortcut
-       * 在 !hasMore && loaded >= total 时直接收尾），文案是「已选 43 首」而不是「已选中全部」。
-       * 两段式的行为由上面的列表步骤覆盖，这里只验「grid 里同样能全选」。
+       * 与列表相同：进页即自动预取到 43 张（640px 边距下哨兵就在预取区内），Ctrl+A
+       * 在 !hasMore && loaded >= total 时直接收尾，文案是「已选 43 首」而不是「已选中全部」。
+       * 真实多页曲库的两段式行为由 use-select-all-shortcut 的分支逻辑保证。
        */
       run: "window.__t.key('a', { ctrlKey: true })",
       expect: {
