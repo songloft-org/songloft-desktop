@@ -1,6 +1,14 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-import { isStale, markAllStale, markFresh, markStale, RESOURCE_TTL_MS } from './stale'
+import {
+  isStale,
+  markAllStale,
+  markFresh,
+  markStale,
+  RESOURCE_TTL_MS,
+  shouldReloadOnActivation,
+  type StaleActivation
+} from './stale'
 
 describe('stale · 页面数据新鲜度登记表', () => {
   beforeEach(() => {
@@ -43,5 +51,40 @@ describe('stale · 页面数据新鲜度登记表', () => {
     expect(isStale('playlists')).toBe(false)
     markStale('playlists')
     expect(isStale('playlists')).toBe(true)
+  })
+})
+
+describe('stale · 页面激活状态机', () => {
+  const state = (): StaleActivation => ({ initialized: false, inactiveSeen: false })
+
+  it('首次 active 不刷新', () => {
+    const s = state()
+    expect(shouldReloadOnActivation(s, true)).toBe(false)
+  })
+
+  it('StrictMode setup→cleanup→setup 的重复 active 不刷新', () => {
+    const s = state()
+    expect(shouldReloadOnActivation(s, true)).toBe(false)
+    // effect cleanup 本身不改变 active；随后第二次 setup 仍是 active=true。
+    expect(shouldReloadOnActivation(s, true)).toBe(false)
+    expect(s.inactiveSeen).toBe(false)
+  })
+
+  it('真正 inactive→active 只刷新一次，连续重放不重复刷新', () => {
+    const s = state()
+    shouldReloadOnActivation(s, true)
+    expect(shouldReloadOnActivation(s, false)).toBe(false)
+    expect(shouldReloadOnActivation(s, true)).toBe(true)
+    expect(shouldReloadOnActivation(s, true)).toBe(false)
+
+    expect(shouldReloadOnActivation(s, false)).toBe(false)
+    expect(shouldReloadOnActivation(s, false)).toBe(false)
+    expect(shouldReloadOnActivation(s, true)).toBe(true)
+  })
+
+  it('首挂时 active=false，之后第一次变 active 仍视为首跑', () => {
+    const s = state()
+    expect(shouldReloadOnActivation(s, false)).toBe(false)
+    expect(shouldReloadOnActivation(s, true)).toBe(false)
   })
 })

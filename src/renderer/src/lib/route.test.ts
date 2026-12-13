@@ -6,7 +6,8 @@ import {
   restorableOf,
   routeOfNav,
   routeOfRestorable,
-  slotOf
+  slotOf,
+  startupRestoreRoute
 } from './route'
 
 describe('页面槽', () => {
@@ -51,6 +52,35 @@ describe('落盘恢复', () => {
     expect(routeOfRestorable('library', false)).toEqual({ name: 'local' })
     expect(routeOfRestorable('home', false)).toEqual({ name: 'local' })
     expect(routeOfRestorable('recent', false)).toEqual({ name: 'recent' })
+  })
+})
+
+describe('启动路由裁决', () => {
+  it('就绪前返回 undefined，禁止提前挂载默认首页', () => {
+    expect(
+      startupRestoreRoute({ ready: false, startup: 0, lastPane: 'library', authed: true })
+    ).toBeUndefined()
+  })
+
+  it('打开首页或没有可恢复页时返回 null', () => {
+    expect(
+      startupRestoreRoute({ ready: true, startup: 1, lastPane: 'library', authed: true })
+    ).toBeNull()
+    expect(
+      startupRestoreRoute({ ready: true, startup: 0, lastPane: null, authed: true })
+    ).toBeNull()
+  })
+
+  it('恢复上次页面，并按登录态应用本地回退', () => {
+    expect(
+      startupRestoreRoute({ ready: true, startup: 0, lastPane: 'library', authed: true })
+    ).toEqual({ name: 'library' })
+    expect(
+      startupRestoreRoute({ ready: true, startup: 0, lastPane: 'playlists', authed: false })
+    ).toEqual({ name: 'playlists' })
+    expect(
+      startupRestoreRoute({ ready: true, startup: 0, lastPane: 'home', authed: false })
+    ).toEqual({ name: 'local' })
   })
 })
 

@@ -178,6 +178,26 @@ const GUEST_BLOCKED: ReadonlySet<NativeRoute['name']> = new Set([
   'search'
 ])
 
+/**
+ * 启动时“恢复上次停留页”的裁决。
+ *
+ * 返回 `undefined` = 会话/设置尚未就绪，**调用方不得先挂载默认首页**：否则恢复到曲库时，
+ * 首页仍会先发出一整套请求，再被藏进页面槽。`null` = 无需恢复（用户选择打开首页，
+ * 或没有可恢复的页面）；此时保留现有路由与免登录守卫的结果。
+ */
+export function startupRestoreRoute(input: {
+  ready: boolean
+  startup: number | undefined
+  lastPane: RestorablePane | null | undefined
+  authed: boolean
+}): NativeRoute | null | undefined {
+  const { ready, startup, lastPane, authed } = input
+  if (!ready) return undefined
+  // 与设置页约定一致：1 = 打开首页；其它值（含旧配置缺省）= 恢复上次页面。
+  if (startup === 1 || !lastPane) return null
+  return routeOfRestorable(lastPane, authed)
+}
+
 /** 免登录时该落到哪一页；返回 null 表示当前页可以留 */
 export function guestFallback(route: NativeRoute, authed: boolean): NativeRoute | null {
   if (authed) return null
