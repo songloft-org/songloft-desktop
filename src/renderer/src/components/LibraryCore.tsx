@@ -2,6 +2,7 @@ import { memo, useMemo, useRef, type MouseEvent, type ReactNode } from 'react'
 import type { Song } from '@/lib/data'
 import { explorerSelect } from '@/lib/row-select'
 import { useRowWindow } from '@/lib/use-row-window'
+import { useGridWindow } from '@/lib/use-grid-window'
 import { useStableCallback } from '@/lib/use-stable-callback'
 import { CARD, CV, GF, GM, GS, GS_FLOW, LT, LT_FLOW, RB, ROW } from '@/lib/wbui'
 import { CoverImg } from './ui/CoverImg'
@@ -450,9 +451,9 @@ export function LibraryList({
   /*
    * 长列表只挂视口附近那一段（见 lib/use-row-window）。
    *
-   * ★ 只有 list 形态参与：grid 的行高不统一（卡片宽高随列宽浮动），继续全量渲染。
-   *   flow（页面层滚动）**也**参与 —— 曲库 / 歌单 / 收藏 / 最近四页全是 flow，
-   *   不把 flow 算进来等于这套机制永不生效。滚动容器由 hook 自己向上找（`.shell-body`）。
+   * ★ 只有 list 形态参与这一套；grid 走 `useGridWindow`（列数随窗口宽度变，按行折算），
+   *   不把 flow 算进来等于这套机制永不生效 —— 曲库 / 歌单 / 收藏 / 最近四页全是 flow，
+   *   滚动容器由 hook 自己向上找（`.shell-body`）。
    * ★ 窗口化之后 **行号必须还原成原下标**：序号显示、Shift 区间选择、选中集换算全都
    *   按「第几行」算，拿切片下标喂进去会让选中区间整体偏移。
    */
@@ -462,6 +463,20 @@ export function LibraryList({
   const shown = windowed ? songs.slice(win.start, win.end) : songs
   const padTop = windowed && win.rowHeight > 0 ? win.start * win.rowHeight : 0
   const padBottom = windowed && win.rowHeight > 0 ? (songs.length - win.end) * win.rowHeight : 0
+
+  /*
+   * 缩略图网格同样窗口化，但按「行」算（列数随窗口宽度变，见 lib/use-grid-window）。
+   *
+   * ★ 缩略图模式的 DOM 数是另一个量级：曲库实测 3244 张卡、约 65,800 个节点，全量挂时
+   *   每次滚动 / 选中都要重排整片。窗口化后卡片数只跟视口高度有关。
+   * ★ 卡片下标同样必须还原成原下标（选择集 / 双击 / 右键菜单都按「第几张」记账）。
+   */
+  const gridRef = useRef<HTMLDivElement>(null)
+  const winGrid = useGridWindow({ total: songs.length, listRef: gridRef })
+  const shownCards =
+    winGrid.start > 0 || winGrid.end < songs.length
+      ? songs.slice(winGrid.start, winGrid.end)
+      : songs
 
   return view === 'list' ? (
     <div
@@ -509,24 +524,40 @@ export function LibraryList({
       {footer}
     </div>
   ) : (
-    <div className={flow ? GS_FLOW : GS}>
-      {songs.map((s, i) => (
-        <TrackCard
-          key={s.id}
-          song={s}
-          index={i}
-          on={current === s.id}
-          picked={selection?.has(s.id) ?? false}
-          favOn={favs ? favs.has(s.id) : favAll}
-          moreId={moreId}
-          onSelect={rowClick}
-          onPlay={onPlay ? stablePlay : undefined}
-          onFav={stableFav}
-          onMore={stableMore}
-          /* 选择框只在启用多选时给：点它 = Ctrl+点击这张卡（锚点一并更新） */
-          onPick={onSelectionChange ? stablePick : undefined}
-        />
-      ))}
+    <div
+      ref={gridRef}
+      className={flow ? GS_FLOW : GS}
+      /* 窗口上下留白：用**容器 padding** 而不是占位行 —— 占位行会额外吃一行 gap，
+         滚动位置在窗口切换时会跳一格 */
+      style={
+        winGrid.start > 0 || winGrid.end < songs.length
+          ? { paddingTop: winGrid.padTop, paddingBottom: winGrid.padBottom }
+          : undefined
+      }
+      /* 窗口区间（诊断用：与列表分支同一口径，性能脚本据此看窗口有没有跟着滚） */
+      data-grid-window={`${winGrid.start}-${winGrid.end}`}
+    >
+      {shownCards.map((s, i) => {
+        // ★ 原下标 = 窗口起点 + 切片下标（与列表分支同一套，选择/双击/右键都靠它）
+        const index = winGrid.start + i
+        return (
+          <TrackCard
+            key={s.id}
+            song={s}
+            index={index}
+            on={current === s.id}
+            picked={selection?.has(s.id) ?? false}
+            favOn={favs ? favs.has(s.id) : favAll}
+            moreId={moreId}
+            onSelect={rowClick}
+            onPlay={onPlay ? stablePlay : undefined}
+            onFav={stableFav}
+            onMore={stableMore}
+            /* 选择框只在启用多选时给：点它 = Ctrl+点击这张卡（锚点一并更新） */
+            onPick={onSelectionChange ? stablePick : undefined}
+          />
+        )
+      })}
       {footer}
     </div>
   )
