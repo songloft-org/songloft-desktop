@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 
+import { PageSequence, prefetchReached, prefetchRootMargin } from './list-prefetch'
+
 /**
  * 无限滚动分页：数据集整体已在内存（曲库 / 收藏 / 最近播放 / 歌单详情），
  * 「加载下一页」= 对全量数组做切片 + 模拟异步延迟，页面行为与真实接口一致
@@ -191,16 +193,17 @@ export function useInfinite<T>(
     }
   })
 
-  // 追加一页后，若哨兵仍在触发区（页数据太少没填满视口），链式补载下一页
+  // 追加一页后，若哨兵仍在预取区（页数据太少没填满视口），链式补载下一页
   const chainCheckRef = useRef<(() => void) | null>(null)
   chainCheckRef.current = () => {
     const el = sentEl.current
     if (!el) return
     const sp = scrollParent(el)
-    const a = el.getBoundingClientRect()
-    const near = sp
-      ? a.top - sp.getBoundingClientRect().bottom < 240
-      : a.top < window.innerHeight + 240
+    const near = prefetchReached({
+      sentinelTop: el.getBoundingClientRect().top,
+      containerBottom: sp ? sp.getBoundingClientRect().bottom : null,
+      viewportHeight: window.innerHeight
+    })
     if (near) loadMore()
   }
 
@@ -230,7 +233,7 @@ export function useInfinite<T>(
     if (base > countRef.current && !loadingRef.current) bump(base)
   }, [total, bump, pageSize])
 
-  // 哨兵挂载 → 建观察器：root 取运行时滚动祖先，rootMargin 提前 240px 触发
+  // 哨兵挂载 → 建观察器：root 取运行时滚动祖先，预取距离见 list-prefetch
   const sentinelRef = useCallback(
     (el: HTMLElement | null) => {
       if (sentEl.current === el) return
@@ -250,7 +253,7 @@ export function useInfinite<T>(
             if (e.isIntersecting) loadMore() // 自动加载；done / loading 由 loadMore 自行拦截
           }
         },
-        { root, rootMargin: '240px 0px' }
+        { root, rootMargin: prefetchRootMargin() }
       )
       io.observe(el)
       ioRef.current = io
@@ -321,6 +324,8 @@ export function useInfiniteRemote<T>(opts: {
   const [nearBottom, setNearBottom] = useState(false)
 
   const seq = useRef(0)
+  // 取页序号：offset 与「这一轮还算不算数」由同一处认领（见 list-prefetch 的 PageSequence）
+  const pages = useRef(new PageSequence())
   // 同步镜像：回调 / 链式补载里读的必须是最新值（见上方竞态说明）
   const itemsRef = useRef<T[]>([])
   const totalRef = useRef(0)
@@ -352,7 +357,7 @@ export function useInfiniteRemote<T>(opts: {
 
   /** 作废当前代次并唤醒等闸者：refresh / resetKey / 卸载都让在途 loadAll 立即返回 cancelled */
   const invalidate = useCallback(() => {
-    seq.current += 1
+    seq.current = pages.current.invalidate()
     wakeIdleWaiters()
   }, [wakeIdleWaiters])
 
@@ -386,18 +391,24 @@ export function useInfiniteRemote<T>(opts: {
         if (!replace) return
         invalidate()
       }
-      const limit = replace ? Math.max(pageSize, itemsRef.current.length) : pageSize
-      const token = ++seq.current
+      // offset 与代次由同一处认领：已有在途时 begin 返回 null（调用方让路，不重复发同一页）
+      const claim = pages.current.begin({
+        loaded: itemsRef.current.length,
+        pageSize,
+        replace
+      })
+      if (!claim) return
+      seq.current = claim.token
       loadingRef.current = true
       setLoading(true)
       setError(false)
       fetchRef
-        .current(replace ? 0 : itemsRef.current.length, limit)
+        .current(claim.offset, claim.limit)
         .then((page) => {
-          if (token !== seq.current) return
+          if (!pages.current.isCurrent(claim.token)) return
           if (scrollbarDrag.current) {
             // 请求恰好在拖拽中回来：结果先记账、闸保持占用，松手后落位（onDragEnd）
-            dragPendingPage.current = { items: page.items, total: page.total, token }
+            dragPendingPage.current = { items: page.items, total: page.total, token: claim.token }
             return
           }
           const next = replace ? page.items : [...itemsRef.current, ...page.items]
@@ -407,15 +418,16 @@ export function useInfiniteRemote<T>(opts: {
           setTotal(page.total)
         })
         .catch(() => {
-          if (token !== seq.current) return
+          if (!pages.current.isCurrent(claim.token)) return
           setError(true)
         })
         .finally(() => {
-          if (token !== seq.current) return
+          if (!pages.current.isCurrent(claim.token)) return
           // 冻结中：闸保持占用（IO 再触发 run 会被入口拦成 pendingMore），松手由 onDragEnd 收尾
-          if (dragPendingPage.current?.token === token) return
+          if (dragPendingPage.current?.token === claim.token) return
+          pages.current.settle(claim.token)
           releaseGate()
-          // 页太少没填满视口时哨兵仍在触发区：链式补载下一页（此刻 loading 已解除）
+          // 页太少没填满视口时哨兵仍在预取区：链式补载下一页（此刻 loading 已解除）
           chainCheckRef.current?.()
         })
     },
@@ -479,17 +491,18 @@ export function useInfiniteRemote<T>(opts: {
     [pageSize, waitForIdle, releaseGate]
   )
 
-  // 追加一页后，若哨兵仍在触发区（页数据太少没填满视口），链式补载下一页
+  // 追加一页后，若哨兵仍在预取区（页数据太少没填满视口），链式补载下一页
   const chainCheckRef = useRef<(() => void) | null>(null)
   chainCheckRef.current = () => {
     const el = sentEl.current
     if (!el || loadingRef.current) return
     if (itemsRef.current.length >= totalRef.current) return
     const sp = scrollParent(el)
-    const a = el.getBoundingClientRect()
-    const near = sp
-      ? a.top - sp.getBoundingClientRect().bottom < 240
-      : a.top < window.innerHeight + 240
+    const near = prefetchReached({
+      sentinelTop: el.getBoundingClientRect().top,
+      containerBottom: sp ? sp.getBoundingClientRect().bottom : null,
+      viewportHeight: window.innerHeight
+    })
     if (near) loadMore()
   }
 
@@ -502,6 +515,7 @@ export function useInfiniteRemote<T>(opts: {
       totalRef.current = page.total
       setItems(itemsRef.current)
       setTotal(page.total)
+      pages.current.settle(page.token) // 冻结期间闸一直占着：落位这一下才真正放开
       releaseGate()
       chainCheckRef.current?.()
     } else if (dragPendingMore.current) {
@@ -529,7 +543,7 @@ export function useInfiniteRemote<T>(opts: {
     run(false)
   }, [resetKey, run, invalidate, releaseGate])
 
-  // 哨兵挂载 → 建观察器：root 取运行时滚动祖先，rootMargin 提前 240px 触发
+  // 哨兵挂载 → 建观察器：root 取运行时滚动祖先，预取距离见 list-prefetch（比原 240 更早）
   const sentinelRef = useCallback(
     (el: HTMLElement | null) => {
       if (sentEl.current === el) return
@@ -549,7 +563,7 @@ export function useInfiniteRemote<T>(opts: {
             if (e.isIntersecting) loadMore()
           }
         },
-        { root, rootMargin: '240px 0px' }
+        { root, rootMargin: prefetchRootMargin() }
       )
       io.observe(el)
       ioRef.current = io
