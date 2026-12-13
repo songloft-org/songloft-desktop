@@ -10,6 +10,7 @@ import {
 } from '@/api/endpoints'
 import { gradOf } from '@/lib/grad-of'
 import { mapLimit } from '@/lib/concurrency'
+import { favoritesQuery, pickRecentAlbums, recentAddedQuery } from '@/lib/home-feeds'
 import { markFresh, useStaleReload } from '@/lib/stale'
 import { formatRelative } from '@/lib/format'
 import { useAuth } from '@/state/useAuth'
@@ -108,19 +109,10 @@ export function HomePane({
       return
     }
     const token = ++addedReqRef.current
-    getSongs(client, { sort: 'added_at', order: 'desc', limit: 50 }).then((res) => {
+    getSongs(client, recentAddedQuery()).then((res) => {
       if (token !== addedReqRef.current) return
-      const seen = new Set<string>()
-      const albums: ServerSong[] = []
-      for (const s of res.songs) {
-        const key = s.album || s.title // 无专辑信息的歌用歌名自己占一张卡
-        if (seen.has(key)) continue
-        seen.add(key)
-        albums.push(s)
-        if (albums.length >= 6) break
-      }
       markFresh('home:added')
-      setRecentAdded(albums)
+      setRecentAdded(pickRecentAlbums(res.songs))
     })
   }, [client])
   useEffect(() => {
@@ -170,7 +162,6 @@ export function HomePane({
   }, [loadHomeArtists])
 
   // 档位机制已删（单列上下结构不分支）：收藏与随机的条数给足一屏横带
-  const FAV_LIMIT = 10
   const [favSongs, setFavSongs] = useState<ServerSong[]>([])
   const favsReqRef = useRef(0)
   const loadHomeFavs = useCallback(() => {
@@ -179,14 +170,14 @@ export function HomePane({
       return
     }
     const token = ++favsReqRef.current
-    getPlaylistSongs(client, FAVORITE_PLAYLIST_ID, { limit: 500 })
+    getPlaylistSongs(client, FAVORITE_PLAYLIST_ID, favoritesQuery())
       .then((res) => {
         if (token !== favsReqRef.current) return
         markFresh('home:favs')
-        setFavSongs(res.songs.slice(0, FAV_LIMIT))
+        setFavSongs(res.songs)
       })
       .catch(() => {})
-  }, [client, FAV_LIMIT])
+  }, [client])
   useEffect(() => {
     loadHomeFavs()
   }, [loadHomeFavs])
