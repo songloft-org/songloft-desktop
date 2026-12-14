@@ -103,11 +103,20 @@ export interface TrayDeps {
   /** 播放控制（播放/暂停、上一首、下一首、收藏）：由调用方转给主窗口 */
   onCommand: (command: MediaCommand) => void
   /**
-   * 点托盘图标（左键）。单击不做事，**双击激活**主窗口（单击/双击由调用方区分，
-   * Linux AppIndicator 只发 'click' 不发 'double-click'，两次点击靠调用方计时判定）。
+   * 托盘图标的左键 'click'。单击不做事，**双击激活**主窗口；这里只负责把 'click'
+   * 转给调用方 —— 双击的判定有两条路：Linux（AppIndicator）不发 'double-click'，
+   * 两次点击靠调用方计时判定；Windows / macOS 双击的第二击是原生 'double-click'
+   * 事件，走 onDoubleClick。
    * 收起主窗口走 windowItem 那一项。
    */
   onActivate: () => void
+  /**
+   * Electron 原生 'double-click' 事件（Windows / macOS 会发；Linux AppIndicator
+   * 不发它，注册了也没副作用）。Windows 上双击的第二击被系统识别成 double-click
+   * 而不是第二次 click，只数 click 会把整个双击漏掉（issue #28）——收到它直接按
+   * 双击处理。
+   */
+  onDoubleClick: () => void
   /**
    * 「显示 / 隐藏……」那一项。返回 null 就整项不出现。
    *
@@ -131,6 +140,8 @@ export function createTray(deps: TrayDeps): Tray | null {
     tray.setToolTip('Songloft Desktop')
     render(deps, { title: null, artist: null, playing: false, favorite: false })
     tray.on('click', () => deps.onActivate())
+    // Windows / macOS 的双击第二击走这条（Linux 不发，见 onDoubleClick 注释）
+    tray.on('double-click', () => deps.onDoubleClick())
     return tray
   } catch (error) {
     console.warn('[tray] 创建失败（GNOME 下需要 AppIndicator 扩展），继续运行', error)

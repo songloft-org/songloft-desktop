@@ -558,15 +558,18 @@ const TRAY_DOUBLE_CLICK_MS = 400
 let lastTrayClickAt = 0
 
 /**
- * 托盘图标那颗的点击：**单击什么都不做，双击激活**。
+ * 托盘图标的左键 'click'：**单击什么都不做，双击激活**。
  *
- * ★ 不用 Electron 的 'double-click' 事件：Linux（AppIndicator）不发它，只有 'click' ——
- *   双击只能自己数。两次 'click' 落在 TRAY_DOUBLE_CLICK_MS 内算一次双击，其余全是单击。
+ * ★ 双击有两个来源，两条路都要认：
+ *   * Linux（AppIndicator）不发 'double-click'，双击只会连发两次 'click' —— 只能自己数：
+ *     两次 'click' 落在 TRAY_DOUBLE_CLICK_MS 内算一次双击，其余全是单击。
+ *   * Windows / macOS 双击的第二击被系统识别为原生 'double-click' 事件而不是第二次
+ *     'click'，计数永远凑不齐（issue #28：双击不弹主界面，三连击才歪打正着）——
+ *     那条路走 onTrayIconDoubleClick 直接激活。
  * ★ 双击 = 激活：还最小化着就先还原，然后 show + focus 置前，不做任何显隐翻转 ——
  *   收起主窗口请走托盘菜单里那一项（即时的 toggleWindowVisibility）。
  */
 function onTrayIconActivate(): void {
-  if (!mainWindow || mainWindow.isDestroyed()) return
   const now = Date.now()
   if (now - lastTrayClickAt > TRAY_DOUBLE_CLICK_MS) {
     // 单击：只记下时刻等第二击，不做事
@@ -575,6 +578,22 @@ function onTrayIconActivate(): void {
   }
   // 双击的第二击：清掉前击并激活
   lastTrayClickAt = 0
+  showMainWindowFromTray()
+}
+
+/**
+ * 托盘图标的原生 'double-click'（Windows / macOS 双击的第二击，见 onTrayIconActivate）：
+ * 不经过 click 计数，直接按双击激活 —— 顺手清掉可能还挂着的那次单击计数，
+ * 免得它把紧随其后的一次真实单击误判成第二击。
+ */
+function onTrayIconDoubleClick(): void {
+  lastTrayClickAt = 0
+  showMainWindowFromTray()
+}
+
+/** 双击判定命中后的共同动作：还原最小化 → show + focus → 菜单文案跟着变 */
+function showMainWindowFromTray(): void {
+  if (!mainWindow || mainWindow.isDestroyed()) return
   if (mainWindow.isMinimized()) mainWindow.restore()
   mainWindow.show()
   mainWindow.focus()
@@ -1004,9 +1023,11 @@ function registerIpcHandlers(): void {
 const trayDeps: TrayDeps = {
   onCommand: (command: MediaCommand) => broadcastMediaCommand(command),
   // 双击文件起的那一趟也有主窗口，托盘行为与普通启动完全一致；
-  // 图标点击走单击/双击区分（见 onTrayIconActivate）：单击不做事，双击激活。
+  // 图标点击走单击/双击区分（见 onTrayIconActivate）：单击不做事，双击激活
+  // —— Linux 靠两次 click 计数，Windows / macOS 的第二击走 onTrayIconDoubleClick。
   // 收起主窗口走托盘菜单那一项（即时的 toggleWindowVisibility）
   onActivate: () => onTrayIconActivate(),
+  onDoubleClick: () => onTrayIconDoubleClick(),
   windowItem: () => ({
     label: mainWindow?.isVisible() ? '隐藏主窗口' : '显示主窗口',
     click: () => toggleWindowVisibility()
