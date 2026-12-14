@@ -28,6 +28,13 @@ export function useSmoothProgress(position: number, duration: number): number {
   }, [position])
 
   useEffect(() => {
+    /* 暂停 ↔ 恢复都把基点时刻重置到「现在」：暂停期间 position 不再步进，
+       baseAt 还停在暂停前，恢复时不重置会把整段暂停时长外推进去（进度条
+       先跳到几十秒外、等下一个 timeupdate 才弹回来）。base 不动，只是换起点。 */
+    baseAt.current = performance.now()
+  }, [playing])
+
+  useEffect(() => {
     if (!playing) return
     let raf = 0
     const tick = (): void => {

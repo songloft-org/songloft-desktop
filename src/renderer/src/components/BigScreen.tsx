@@ -23,7 +23,7 @@ import { fetchCoverLuminance } from '@/lib/accent'
 import { formatDuration, sec } from '@/lib/format'
 import { clampLineIndex, lineIndexAtY, wheelToPixels, type LineRectLike } from '@/lib/lyric-scrub'
 import { scrollRowToCenter } from '@/lib/scroll'
-import { findCurrentLine, findWordProgress } from '@shared/lyric'
+import { findCurrentLine } from '@shared/lyric'
 import type { Song } from '@shared/types'
 import { buildCoverUrl } from '@/lib/url'
 import { useAuth } from '@/state/useAuth'
@@ -200,14 +200,10 @@ export function BigScreen({
   const [showTranslation, setShowTranslation] = useState(true)
   const [showRoman, setShowRoman] = useState(false)
   const activeLine = activeIdx >= 0 ? lyricLines[activeIdx] : undefined
-  const activeWord =
-    activeLine && activeLine.words.length > 0
-      ? findWordProgress(
-          activeLine.words,
-          position,
-          lyricLines[activeIdx + 1]?.time ?? Math.max(duration, activeLine.time + 3)
-        )
-      : null
+  /* 逐字行的填充兜底终点：下一行时间；末行用曲长（无曲长退 3 秒）兜底。
+     平滑外推与渐变都在 LyricRow 内部（叶子组件），这里只给位置与终点。 */
+  const fallbackEndOf = (i: number): number =>
+    lyricLines[i + 1]?.time ?? Math.max(duration, lyricLines[i]!.time + 3)
 
   type LyricPreviewKind = 'pointer' | 'wheel'
   interface LyricPreview {
@@ -795,12 +791,14 @@ export function BigScreen({
           {track.video ? (
             /*
              * 视频歌曲（is_video）：整块「左封面右歌词」让给画面 —— 与原版桌面端一致。
-             * 字幕 = 当前歌词行（BigScreen 已经算好 activeLine / activeWord，与歌词列表同源）。
+             * 字幕 = 当前歌词行（与歌词列表同源：position / fallbackEnd 同口径，
+             * 逐字平滑外推收在 LyricRow 内部）。
              * VideoStage 只负责把播放核心那颗 <video> append 进来，不另建元素。
              */
             <VideoStage
               line={activeLine}
-              activeWord={activeWord}
+              position={position}
+              fallbackEnd={activeIdx >= 0 ? fallbackEndOf(activeIdx) : undefined}
               showTranslation={showTranslation}
               showRoman={showRoman}
             />
@@ -1039,7 +1037,8 @@ export function BigScreen({
                             line={line}
                             index={i}
                             activeIndex={activeIdx}
-                            activeWord={activeWord}
+                            position={position}
+                            fallbackEnd={fallbackEndOf(i)}
                             showTranslation={showTranslation}
                             showRoman={showRoman}
                           />

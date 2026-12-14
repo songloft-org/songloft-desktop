@@ -12,7 +12,7 @@
  */
 import { useEffect, useRef } from 'react'
 
-import type { LyricLine, LyricWordProgress } from '@shared/lyric'
+import type { LyricLine } from '@shared/lyric'
 
 import { mediaElement, parkMediaElement } from '@/state/player-core'
 import { LyricRow } from './LyricRow'
@@ -20,15 +20,18 @@ import { LyricRow } from './LyricRow'
 export interface VideoStageProps {
   /** 当前歌词行（未同步 / 无词时为空，画面就是纯视频） */
   line?: LyricLine
-  /** 当前行的逐字进度（与满窗歌词列表同一份） */
-  activeWord: LyricWordProgress | null
+  /** 当前播放位置（秒）：逐字行内部 rAF 平滑外推，口径与歌词列表一致 */
+  position: number
+  /** 当前行的逐字填充兜底终点（下一行时间或曲长），与歌词列表同源 */
+  fallbackEnd?: number
   showTranslation: boolean
   showRoman: boolean
 }
 
 export function VideoStage({
   line,
-  activeWord,
+  position,
+  fallbackEnd,
   showTranslation,
   showRoman
 }: VideoStageProps): React.JSX.Element {
@@ -51,7 +54,8 @@ export function VideoStage({
             line={line}
             index={0}
             activeIndex={0}
-            activeWord={activeWord}
+            position={position}
+            fallbackEnd={fallbackEnd}
             showTranslation={showTranslation}
             showRoman={showRoman}
           />
