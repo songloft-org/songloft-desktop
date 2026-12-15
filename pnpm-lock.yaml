@@ -176,8 +176,8 @@ importers:
         specifier: ^1.7.5
         version: 1.7.5
       music-metadata:
-        specifier: ^13.0.5
-        version: 13.0.5(supports-color@7.2.0)
+        specifier: ^13.3.1
+        version: 13.3.1(supports-color@7.2.0)
       tailwind-merge:
         specifier: ^3.7.2
         version: 3.7.2
@@ -1504,10 +1504,6 @@ packages:
   concat-map@0.0.1:
     resolution: {integrity: sha512-/Srv4dswyQNBfohGpz9o6Yb3Gz3SrUDqBH5rTuhGR7ahtlbYKnVxw2bCFMRljaA7EXHaXZ8wsHdodFvbkhKmqg==}
 
-  content-type@3.1.1:
-    resolution: {integrity: sha512-GW4qUsfFo59d0HbUibDlWv5wPz+vAAcaTWbKIuKCf0JkC7wWkSyf8f13IpXn5JkeMlB2P8iTSSIjwXljorg2vA==}
-    engines: {node: '>=22'}
-
   convert-source-map@2.0.0:
     resolution: {integrity: sha512-Kvp459HrV2FEJ1CAsi1Ku+MY3kasH19TFykTz2xWmMeq6bk2NU3XXvfJ+Q61m0xktWwt+1HSYf3JZsTms3aRJg==}
 
@@ -2211,9 +2207,9 @@ packages:
   ms@2.1.3:
     resolution: {integrity: sha512-6FlzubTLZG3J2a/NVCAleEhjzq5oxgHyaCU9yYXvcLsvoVaHJq/s5xXI6/XXP6tz7R9xAOtHnSO/tXtF3WRTlA==}
 
-  music-metadata@13.0.5:
-    resolution: {integrity: sha512-X/J4Zg956RSbcujM2PA3RYAV5LbS2QRneg96oLFLjLnc+i3cCwOXVLTgatcgmCsJEAY4DD9Y02n+3wMHzeORaw==}
-    engines: {node: '>=22'}
+  music-metadata@13.3.1:
+    resolution: {integrity: sha512-IQJOwE7PwNoK0Skk54pwNYME4McMWbU5SRiVa5O3LGKTPv30+72r+V+N+aoQ7aYerAKJcgXIzmgpJa6t5fKjtw==}
+    engines: {node: '>=20'}
 
   nanoid@3.3.20:
     resolution: {integrity: sha512-uKdg2G3GNCKQn9byYOpxbGqrT2fGO5KRt5J/8b3pok8rT6qxGWF6hxMyJiEYtAf+FVyYuD9hRaDqX5uPFYJ4ZQ==}
@@ -4045,8 +4041,6 @@ snapshots:
 
   concat-map@0.0.1: {}
 
-  content-type@3.1.1: {}
-
   convert-source-map@2.0.0: {}
 
   core-util-is@1.0.3: {}
@@ -4825,11 +4819,10 @@ snapshots:
 
   ms@2.1.3: {}
 
-  music-metadata@13.0.5(supports-color@7.2.0):
+  music-metadata@13.3.1(supports-color@7.2.0):
     dependencies:
       '@borewit/text-codec': 0.2.3
       '@tokenizer/token': 0.3.0
-      content-type: 3.1.1
       debug: 4.4.3(supports-color@7.2.0)
       media-typer: 2.0.0
       strtok3: 10.8.0
