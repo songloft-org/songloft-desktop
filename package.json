@@ -54,7 +54,7 @@
   "dependencies": {
     "@headlessui/react": "^2.2.10",
     "clsx": "^2.1.1",
-    "hls.js": "^1.7.4",
+    "hls.js": "^1.7.5",
     "music-metadata": "^13.0.5",
     "tailwind-merge": "^3.7.2",
     "zustand": "^5.1.0"
