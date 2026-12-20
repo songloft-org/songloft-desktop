@@ -700,8 +700,12 @@ export function ExtendedMode({
       if (p.updateUrl) {
         const res = await checkPluginUpdate(api, p.id)
         if (res.hasUpdate) {
-          usePluginUpdates.getState().applySelfUpdate(p.id, res.remoteVersion)
-          toast(`「${p.name}」有新版 v${res.remoteVersion}`)
+          // applySelfUpdate 以本机版本复核远端版本：后端说有更新但版本对不上时不入表，
+          // 文案落回「已是最新版」，不能弹「有新版 v(与本机相同的版本号)」。
+          const applied = usePluginUpdates
+            .getState()
+            .applySelfUpdate(p.id, res.remoteVersion, p.version)
+          toast(applied ? `「${p.name}」有新版 v${res.remoteVersion}` : `「${p.name}」已是最新版`)
         } else {
           toast(`「${p.name}」已是最新版`)
         }
@@ -874,7 +878,13 @@ export function ExtendedMode({
   }
 
   // 菜单开着时点其它任意区域就收回：pointerdown 捕获阶段监听。落点在菜单内交给
-  // 菜单项自己的 onClick；在 ⋯ 按钮上则跳过——按钮 click 自己 toggle，避免二次翻转
+  // 菜单项自己的 onClick；在 ⋯ 按钮上则跳过——按钮 click 自己 toggle，避免二次翻转。
+  //
+  // ★ 点到 <webview> 里的那一击，document 收不到 pointerdown（guest 在独立进程）。
+  //   实测（Electron 44 + CDP 真实鼠标事件）：宿主文档只能收到 <webview> 的 focus
+  //   （不冒泡，必须捕获阶段才接得住）与 window 的 blur。guest 被点中时两条都会来，
+  //   所以都拿来当「点了别处」的信号——否则菜单悬在插件页上方，点页面关不掉它。
+  //   window blur 顺带覆盖「切去别的应用窗口」，也是外点应有之义。
   useEffect(() => {
     if (!menuOpen) return
     const onDocDown = (ev: PointerEvent) => {
@@ -883,8 +893,18 @@ export function ExtendedMode({
       if (ovBtnRef.current?.contains(t)) return
       setMenuOpen(false)
     }
+    const onDocFocus = (ev: FocusEvent) => {
+      if ((ev.target as HTMLElement)?.tagName === 'WEBVIEW') setMenuOpen(false)
+    }
+    const onWinBlur = () => setMenuOpen(false)
     document.addEventListener('pointerdown', onDocDown, true)
-    return () => document.removeEventListener('pointerdown', onDocDown, true)
+    document.addEventListener('focus', onDocFocus, true)
+    window.addEventListener('blur', onWinBlur)
+    return () => {
+      document.removeEventListener('pointerdown', onDocDown, true)
+      document.removeEventListener('focus', onDocFocus, true)
+      window.removeEventListener('blur', onWinBlur)
+    }
   }, [menuOpen])
 
   return (

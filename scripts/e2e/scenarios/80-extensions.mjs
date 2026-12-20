@@ -8,9 +8,12 @@
 
  *   · 订阅源弹窗里 GitHub 发现那张卡的 Token 不能回填（只显示「已配置（末尾 WXYZ）」）；
  *   · 扩展页是 <webview>（独立进程），判据是「挂上了 + 蒙层撤了」，只判挂上会漏掉一直转圈。
+ *   · 顶栏 ⋯ 折叠菜单：真实点击 <webview>（CDP Input 派发，合成事件到不了 guest）
+ *     也要能收起——pointerdown 不进宿主文档，靠 webview focus / window blur；
+ *     点宿主区域则收起且点击穿透（顺带把页面切走）。
  */
 
-import { atLeast, containsAll, exactly, isTrue } from '../lib/assert.mjs'
+import { atLeast, containsAll, equals, excludes, exactly, isTrue } from '../lib/assert.mjs'
 
 export default {
   id: '80-extensions',
@@ -41,6 +44,16 @@ export default {
       timeoutMs: 15000,
       probe: "window.__t.texts('.ext-row .ext-badge')",
       expect: { probe: containsAll('可更新 v1.3.0') }
+    },
+    {
+      // 豆瓣标签：mock 后端把 has_update 误报成 true，但远端与本机同为 0.9.3。
+      // 客户端要按本机已装版本复核（updateBeatInstalled）——「可更新 v0.9.3」
+      // 这种跟自己版本角标打架的徽标不该出现。上一步已等到注册表扫描落表。
+      id: 'manage-update-badge-recheck',
+      title: '同版本的误报 has_update 不弹「可更新」徽标',
+      timeoutMs: 8000,
+      probe: "window.__t.texts('.ext-row .ext-badge')",
+      expect: { probe: excludes('可更新 v0.9.3') }
     },
     {
       /*
@@ -137,6 +150,55 @@ export default {
       expect: {
         pluginWebviews: exactly(1),
         pluginOverlays: exactly(0)
+      }
+    },
+    {
+      /*
+       * 顶栏 ⋯ 折叠菜单 + webview 外点收起（regression）。这份 mock 只有「歌词补全」
+       * 是 active，且它已在标题栏占位（plugin_tabs）——收不下的扩展恰好为零个，
+       * 菜单是个空盒；这里断言的就是这条 fixture 事实，mock 的插件状态变了要跟着改。
+       * 真实点击插件页那一击 pointerdown 不进宿主文档（guest 独立进程），合成事件
+       * 同样派不进真实输入管线，所以下一步用 cdpPoint 走 Input.dispatchMouseEvent
+       * ——菜单靠 webview focus / blur 收起。
+       */
+      id: 'topbar-overflow-open',
+      title: '顶栏 ⋯ 折叠菜单：收不下的扩展列在里面',
+      run: "window.__t.click('.overflow-btn')",
+      timeoutMs: 8000,
+      expect: {
+        overflowMenu: exactly(1),
+        overflowItems: equals()
+      }
+    },
+    {
+      id: 'overflow-closes-on-webview-click',
+      title: '真实点击插件页（webview）：菜单自动收起',
+      cdpPoint:
+        "(() => { const w = window.__t.vis('webview')[0]; if (!w) return null; const r = w.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 } })()",
+      timeoutMs: 8000,
+      expect: { overflowMenu: exactly(0) }
+    },
+    {
+      id: 'topbar-overflow-reopen',
+      title: '再开折叠菜单',
+      run: "window.__t.click('.overflow-btn')",
+      timeoutMs: 8000,
+      expect: { overflowMenu: exactly(1) }
+    },
+    {
+      /*
+       * 宿主内点击也走真实输入：window.__t.click 只派 click 事件，
+       * 而收起信号是 pointerdown（菜单内 / ⋯ 按钮上豁免）。真实输入顺带验证
+       * 「点击穿透」——菜单收起的同时把页面切到扩展管理（webview 随之隐藏）。
+       */
+      id: 'overflow-closes-on-host-click',
+      title: '真实点击宿主区域（侧栏「扩展管理」）：菜单收起且点击穿透切页',
+      cdpPoint:
+        "(() => { const el = window.__t.vis('.ext-sidebar .nav-item').find((e) => (e.textContent || '').includes('扩展管理')); if (!el) return null; const r = el.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 } })()",
+      timeoutMs: 8000,
+      expect: {
+        overflowMenu: exactly(0),
+        pluginWebviews: exactly(0)
       }
     },
     {

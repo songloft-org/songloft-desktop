@@ -60,6 +60,29 @@ function recentEvents(list, since) {
 }
 
 async function runAction(session, step) {
+  // cdpPoint：真实鼠标事件（走浏览器输入管线，Input.dispatchMouseEvent）。
+  // 页面内合成 click 到不了 <webview> 的 guest（独立进程，事件根本不进宿主文档），
+  // 只有真实输入才能复现「点到插件页」。表达式在页面上下文求值，须回 { x, y }。
+  if (step.cdpPoint) {
+    try {
+      const point = await session.evaluate(step.cdpPoint)
+      if (!point || typeof point.x !== 'number' || typeof point.y !== 'number') {
+        return 'ERR cdpPoint 没取到坐标'
+      }
+      const base = {
+        x: Math.round(point.x),
+        y: Math.round(point.y),
+        button: 'left',
+        buttons: 1,
+        clickCount: 1
+      }
+      await session.send('Input.dispatchMouseEvent', { ...base, type: 'mousePressed' })
+      await session.send('Input.dispatchMouseEvent', { ...base, type: 'mouseReleased' })
+      return 'OK'
+    } catch (error) {
+      return `ERR ${error instanceof Error ? error.message : String(error)}`
+    }
+  }
   if (!step.run) return 'OK'
   try {
     return await session.evaluate(step.run)

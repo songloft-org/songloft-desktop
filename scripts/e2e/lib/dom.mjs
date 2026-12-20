@@ -383,6 +383,15 @@ window.__t = (() => {
            判「有没有被销毁」只能看这个，未过滤的计数。 */
         pluginWebviewsAll: all('webview').length,
         pluginOverlays: vis('.plugin-view-overlay').length,
+        /* 顶栏 ⋯ 折叠菜单：开合靠 style.display 切（vis() 只排除 data-hidden / inert），
+           判「开着」只能量 rect 宽高；行内容取按钮文案（打开时才断言它） */
+        overflowMenu: (() => {
+          const el = first('.overflow-menu')
+          if (!el) return 0
+          const r = el.getBoundingClientRect()
+          return r.width > 0 && r.height > 0 ? 1 : 0
+        })(),
+        overflowItems: texts('.overflow-menu button'),
 
         /* 账号 */
         loginForm: vis('#login-user').length ? 1 : 0,

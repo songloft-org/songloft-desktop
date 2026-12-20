@@ -13,6 +13,7 @@ import {
   type StoreActionKind,
   type StoreExt
 } from '@/lib/extensions'
+import { updateBeatInstalled } from '@/lib/plugin-updates'
 import { discoveryToStoreExt, registryToStoreExt } from '@/lib/plugin-view'
 import { DISCOVERY_FAILURE_TEXT, discoveryNote } from '@/lib/github-view'
 import { mergeStoreEntries } from '@/lib/store-merge'
@@ -85,6 +86,9 @@ const GITHUB_SOURCE: RegistrySource = {
   special: 'github'
 }
 
+/** 后端的 has_update 复核一道：远端不比本机已装版本新（同版本 / 更旧）不算更新 */
+const updateAvailable = (e: StoreExt) => updateBeatInstalled(e.version, e.installedVersion ?? '')
+
 /** 动作按钮状态：不兼容 > 冲突 > 更新 > 已装 > 安装，顺序不可反 */
 function actionOf(e: StoreExt): {
   kind: StoreActionKind
@@ -96,7 +100,7 @@ function actionOf(e: StoreExt): {
     return { kind: 'blocked', label: '版本不兼容', icon: 'i-alert', cls: 'ext-btn' }
   if (e.conflict)
     return { kind: 'conflict', label: '覆盖安装', icon: 'i-download', cls: 'ext-btn danger' }
-  if (e.hasUpdate)
+  if (e.hasUpdate && updateAvailable(e))
     return { kind: 'update', label: '立即更新', icon: 'i-download', cls: 'ext-btn warn' }
   if (e.installed)
     return { kind: 'installed', label: '重新安装', icon: 'i-refresh', cls: 'ext-btn' }
@@ -164,7 +168,9 @@ function StoreCard({
             <span className="ext-badge perm">权限 {e.permissions.length}</span>
           </Tooltip>
         ) : null}
-        {e.hasUpdate ? <span className="ext-badge accent">有新版本</span> : null}
+        {e.hasUpdate && updateAvailable(e) ? (
+          <span className="ext-badge accent">有新版本</span>
+        ) : null}
         {e.conflict ? <span className="ext-badge danger">入口冲突</span> : null}
         {e.incompatible ? <span className="ext-badge danger">宿主版本过低</span> : null}
       </div>
@@ -569,7 +575,7 @@ export function ExtensionsStore({ onBack }: { onBack: () => void }) {
     homepage: e.homepage || e.releaseUrl,
     permissions: e.permissions ?? [],
     minHostVersion: e.minHostVersion,
-    update: e.hasUpdate ? e.version : undefined
+    update: e.hasUpdate && updateAvailable(e) ? e.version : undefined
   })
   const detail = entries.find((e) => e.id === detailId) ?? null
   // 详情弹窗复用卡片那套动作口径（不兼容 > 冲突 > 更新 > 已装 > 安装），避免两处按钮行为分叉

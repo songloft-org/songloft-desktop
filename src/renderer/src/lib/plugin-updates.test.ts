@@ -7,6 +7,7 @@ import {
   mergePluginUpdates,
   prunePluginUpdates,
   selfPluginUpdate,
+  updateBeatInstalled,
   updatesFromStoreRows
 } from './plugin-updates'
 
@@ -88,6 +89,15 @@ describe('updatesFromStoreRows', () => {
     expect(updatesFromStoreRows([row({ entryPath: 'another' })], installed)).toEqual({})
     expect(updatesFromStoreRows([row({ version: '' })], installed)).toEqual({})
   })
+
+  it('后端说有更新但远端不比本机新（同版本 / 更旧）时不进表', () => {
+    const installed = [plugin(7, 'demo')]
+    expect(updatesFromStoreRows([row({ version: '1.0.0' })], installed)).toEqual({})
+    expect(updatesFromStoreRows([row({ version: '0.9.0' })], installed)).toEqual({})
+    // v 前缀写在远端也不算「另一个版本」
+    expect(updatesFromStoreRows([row({ version: 'v1.0.0' })], installed)).toEqual({})
+    expect(updatesFromStoreRows([row({ version: '1.0.1' })], installed)[7]?.version).toBe('1.0.1')
+  })
 })
 
 describe('mergePluginUpdates', () => {
@@ -109,7 +119,22 @@ describe('mergePluginUpdates', () => {
   })
 
   it('自带更新源的结果统一成同一张表', () => {
-    expect(selfPluginUpdate(7, '2.0.0')).toEqual({ 7: { version: '2.0.0', source: 'self' } })
-    expect(selfPluginUpdate(7, '')).toEqual({})
+    expect(selfPluginUpdate(7, '2.0.0', '1.0.0')).toEqual({
+      7: { version: '2.0.0', source: 'self' }
+    })
+    expect(selfPluginUpdate(7, '1.0.0', '1.0.0')).toEqual({})
+    expect(selfPluginUpdate(7, '', '1.0.0')).toEqual({})
+  })
+})
+
+describe('updateBeatInstalled', () => {
+  it('严格更新才放行；认不出的版本维持后端结论', () => {
+    expect(updateBeatInstalled('1.0.1', '1.0.0')).toBe(true)
+    expect(updateBeatInstalled('1.0.0', '1.0.0')).toBe(false)
+    expect(updateBeatInstalled('0.9.9', '1.0.0')).toBe(false)
+    expect(updateBeatInstalled('', '1.0.0')).toBe(false)
+    // 本机版本缺失 / 不可解析（dev 这类）时不拦后端的结论
+    expect(updateBeatInstalled('1.1.0', '')).toBe(true)
+    expect(updateBeatInstalled('1.1.0', 'dev')).toBe(true)
   })
 })

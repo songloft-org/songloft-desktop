@@ -47,6 +47,22 @@ export type PluginUpdateMap = Record<number, PluginUpdateInfo>
  * ★ 商店行缺水版本 / 没标 installed / 本机找不到对应插件，一律跳过 —— 宁可少提示一次，
  *   也不要给用户一个点下去必失败的「可更新」。
  */
+/**
+ * 后端判出的 has_update 的最后一道复核：声称的远端版本必须**严格比本机已装版本新**。
+ *
+ * ★ 为什么客户端还要再比一次：`has_update` 是后端按它自己那份数据判的（注册表条目对
+ *   后端记录的已装版本），后端记录过期或比较口径不一致时，会出现「本机装的就是这个
+ *   版本，徽标还提示可更新到这个版本」。界面显示的已装版本来自客户端自己的插件表，
+ *   以它为基准再卡一道，徽标就永远不会跟版本角标自相矛盾。
+ * ★ 任一侧版本认不出来（含 dev 这类写法）时维持后端结论 —— 宁可错信一次后端，
+ *   不把真更新藏掉；解析得出的「同版本 / 更旧」才判否。远端为空串永远不算更新。
+ */
+export function updateBeatInstalled(remote: string, installed: string): boolean {
+  if (!remote) return false
+  const comparison = comparePluginVersions(remote, installed)
+  return comparison == null ? true : comparison > 0
+}
+
 export function updatesFromStoreRows(
   rows: readonly StoreExt[],
   installed: readonly JSPlugin[],
@@ -61,6 +77,9 @@ export function updatesFromStoreRows(
     if (!row.hasUpdate || !row.installed || !row.entryPath || !row.version) continue
     const plugin = byEntry.get(row.entryPath)
     if (!plugin) continue
+    // has_update 是后端按它自己那份已装记录判的；以界面显示的本机版本再复核一道，
+    // 「已是这个版本还提示可更新到这个版本」的徽标不该出现（见 updateBeatInstalled）。
+    if (!updateBeatInstalled(row.version, plugin.version)) continue
     const source = row.sourceKind === 'github' ? 'github' : 'registry'
     const info: PluginUpdateInfo = {
       version: row.version,
@@ -110,7 +129,12 @@ export function prunePluginUpdates(
   return result
 }
 
-/** 单插件自带更新源那条线的结果，形状与商店来源统一 */
-export function selfPluginUpdate(id: number, version: string): PluginUpdateMap {
-  return version ? { [id]: { version, source: 'self' } } : {}
+/** 单插件自带更新源那条线的结果，形状与商店来源统一；远端不比已装新时不进表 */
+export function selfPluginUpdate(
+  id: number,
+  version: string,
+  installedVersion: string
+): PluginUpdateMap {
+  if (!version || !updateBeatInstalled(version, installedVersion)) return {}
+  return { [id]: { version, source: 'self' } }
 }

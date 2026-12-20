@@ -455,7 +455,12 @@ const pluginRegistries = {
 
 /**
  * 商店条目。四条刻意覆盖 `describeAction` 的四档按钮：
- *   未装「安装」/ 已装且有新版本「更新至 v1.3.0」/ 已装且最新「v0.9.3」/ 撞名「覆盖安装」
+ *   未装「安装」/ 已装有新版本「更新至 v1.3.0」/ 已装「重新安装」/ 撞名「覆盖安装」。
+ *
+ * 豆瓣标签那条刻意让后端把 has_update 报成 true 而版本与本机相同（都是 0.9.3）：
+ * 后端的已装记录可能过期，客户端必须按本机版本复核掉（updateBeatInstalled）——
+ * 管理页不弹「可更新 v0.9.3」、商店按钮仍是「重新安装」。不复核的话这条会把
+ * 四档动作覆盖冲掉（多一个「立即更新」、少一个「重新安装」）。
  *
  * 另有一条 `warnings` —— 私有源连不上时后端就是这么报的，界面得把它显示出来
  * （否则用户只会看到「少了几条」）。聚合模式下这条警告必然出现。
@@ -508,7 +513,7 @@ const REGISTRY_ENTRIES = [
     download_url: 'https://registry.example/douban-tags-0.9.3.zip',
     installed: true,
     installed_version: '0.9.3',
-    has_update: false,
+    has_update: true, // 后端误报：远端与本机同版本（客户端复核用例）
     source_url: 'https://registry.example/index.json',
     source_name: '官方源',
     identity: 'mock-labs',

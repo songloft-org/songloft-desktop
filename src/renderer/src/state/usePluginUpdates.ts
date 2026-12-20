@@ -56,7 +56,12 @@ export interface PluginUpdatesState {
     installed: readonly JSPlugin[],
     githubProxy?: string
   ) => void
-  applySelfUpdate: (id: number, version: string) => void
+  /**
+   * 插件自带 updateUrl 的检查结果写进表。远端版本不比已装版本新时不写
+   * （后端 has_update 与本机版本对不上，见 lib/plugin-updates 的复核），返回是否真的
+   * 写入，调用方据此定文案（「有新版」还是「已是最新版」）。
+   */
+  applySelfUpdate: (id: number, version: string, installedVersion: string) => boolean
   clearUpdate: (id: number) => void
   clearAll: () => void
   reset: () => void
@@ -130,11 +135,11 @@ export const usePluginUpdates = create<PluginUpdatesState>((set, get) => {
       }))
     },
 
-    applySelfUpdate: (id, version) => {
+    applySelfUpdate: (id, version, installedVersion) => {
       syncServer()
-      set((state) => ({
-        updates: mergePluginUpdates(state.updates, selfPluginUpdate(id, version))
-      }))
+      const incoming = selfPluginUpdate(id, version, installedVersion)
+      set((state) => ({ updates: mergePluginUpdates(state.updates, incoming) }))
+      return id in incoming
     },
 
     clearUpdate: (id) =>
