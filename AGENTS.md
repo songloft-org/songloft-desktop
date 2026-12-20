@@ -123,6 +123,13 @@ pnpm run desktop:uninstall
 pnpm run release          # ★ 发版：升版本 + 提交 + 打 v* 标签 + 推送，之后由 CI 三平台发布
 ```
 
+★ **Agent / 沙箱环境（`$HOME` 只读）里 pnpm 会整体失败**：项目用 `packageManager` 锁定 pnpm
+版本，pnpm 要把它装进 engine store（`~/.local/share/pnpm`），只读时拿不到 store 锁直接报
+`ERR_PNPM_STORE_DIR_OPEN_OPERATION_LOCK`，连 `pnpm exec` 都起不来（pre-commit 钩子因此被拦）。
+跑 `git commit`（带钩子）/ `pnpm exec` / `pnpm run check` 时加前缀
+`npm_config_manage_package_manager_versions=false`，pnpm 就不再碰那个只读目录、直接用自己跑。
+**`pnpm install` 不用它**——装依赖仍走 `packageManager` 锁定的版本，lockfile 兼容性靠它保证。
+
 | 想改的东西 | 至少跑这些 |
 |---|---|
 | `src/shared/` 的纯函数 | `pnpm run check` |
