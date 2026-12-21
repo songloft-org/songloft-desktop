@@ -6,7 +6,16 @@ export default tseslint.config(
   {
     // .Trash-*：GNOME 回收站在工作区根下落的那一份（把文件删进回收站时出现），
     // 是环境产物不是仓库内容 —— 不忽略的话 eslint . 会拿几千条垃圾报错把 lint 打挂
-    ignores: ['out/**', 'release/**', 'node_modules/**', 'build/**', 'coverage/**', '.Trash-*/**']
+    // .tmp/**：一次性探针脚本（不进仓库的临时文件），同理
+    ignores: [
+      'out/**',
+      'release/**',
+      'node_modules/**',
+      'build/**',
+      'coverage/**',
+      '.Trash-*/**',
+      '.tmp/**'
+    ]
   },
 
   // ★ 核心规则必须显式引入：typescript-eslint 的 recommended 不含核心规则，
