@@ -78,8 +78,9 @@ export interface PluginUpdateCheck {
  *   更新源（manifest 里的 updateUrl，见 jsplugin/auto_update.go）。所以调用方的文案只能说
  *   「已是最新版」，别去断言「有更新源但无新版」。
  *
- * 它背后要去 GitHub 拉 release，可能慢（上游给 45s 超时）；本客户端的 fetch 层一律不设超时
- * （全仓如此），所以调用方要自己把「正在检查」这个状态显示出来。
+ * 它背后要去 GitHub 拉 release，可能慢（上游给 45s 超时）；这里显式放宽到 60s
+ * （client.request 的默认 15s 只按「最慢的正常请求」定，见 DEFAULT_REQUEST_TIMEOUT_MS），
+ * 让「正在检查」这个状态显示得比超时更久。
  */
 export function checkPluginUpdate(
   client: ApiClient,
@@ -93,7 +94,7 @@ export function checkPluginUpdate(
       current_version?: string
       remote_version?: string
       download_url?: string
-    }>(`/jsplugins/${id}/check-update${query}`)
+    }>(`/jsplugins/${id}/check-update${query}`, { timeoutMs: 60_000 })
     .then((res) => ({
       hasUpdate: Boolean(res.has_update),
       currentVersion: res.current_version ?? '',
@@ -116,6 +117,8 @@ export function updatePlugin(
   return client
     .request<{ plugin: PluginWire }>(`/jsplugins/${id}/update`, {
       method: 'POST',
+      // 更新要下载远程包再热重载（后端 60s 下载超时 + 30s 激活），远超默认 15s
+      timeoutMs: 120_000,
       body: { github_proxy: options.githubProxy ?? '', force: options.force ?? false }
     })
     .then((res) => toPlugin(res.plugin))
@@ -306,6 +309,8 @@ export function updateAllPlugins(
   return client
     .request<PluginBatchUpdateWire>('/jsplugins/update-all', {
       method: 'POST',
+      // 逐个下载安装，最慢的正经操作之一（与单插件更新同量级，可能分钟级）
+      timeoutMs: 120_000,
       body: { github_proxy: options.githubProxy ?? '', force: options.force ?? false }
     })
     .then((res) => ({
@@ -532,6 +537,8 @@ export function refreshRegistry(
       warnings?: string[]
     }>('/jsplugins/registry/refresh', {
       method: 'POST',
+      // 后端要逐源拉注册表树（GitHub 慢、源多时更慢），远超默认 15s
+      timeoutMs: 60_000,
       body: {
         all_sources: !query.sourceUrl,
         registry_url: query.sourceUrl ?? '',
@@ -587,6 +594,9 @@ export interface RegistryInstallParams {
  * ★ 同 entryPath 被另一个作者的插件占用时后端返回 **409** 且不做任何写入 ——
  * 调用方要接住这个状态码，向用户说明「会替换掉本地那个插件」后再带 `overwrite: true`
  * 重发。`installed / has_update` 的那些正常路径返回 200/201。
+ *
+ * ★ 这是全仓最慢的同步请求：后端在一个请求里完成「下载 ZIP（它自己给 60s）+ 安装 +
+ *   激活（30s）」，正常流程就可能超出默认的 15s —— 放宽到 120s 兜住慢网与大包。
  */
 export function installFromRegistry(
   client: ApiClient,
@@ -595,6 +605,7 @@ export function installFromRegistry(
   return client
     .request<PluginUploadWire>('/jsplugins/registry/install', {
       method: 'POST',
+      timeoutMs: 120_000,
       body: {
         download_url: params.downloadUrl,
         source_url: params.sourceUrl ?? '',
