@@ -1203,7 +1203,9 @@ const server = createServer((req, res) => {
     const pid = Number(m[1])
     const ids = pid === 1 ? FAVORITE_IDS : (PLAYLIST_SONGS[pid] ?? [])
     const songs = ids.map((sid) => SONGS.find((s) => s.id === sid)).filter(Boolean)
-    return json(res, 200, { songs, total: songs.length })
+    const offset = Number(url.searchParams.get('offset') ?? 0)
+    const limit = Number(url.searchParams.get('limit') ?? 200)
+    return json(res, 200, { songs: songs.slice(offset, offset + limit), total: songs.length })
   }
   m = /^\/api\/v1\/playlists\/(\d+)$/.exec(path)
   if (m) {

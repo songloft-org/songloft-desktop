@@ -441,7 +441,7 @@ describe('播放结束 / 暂停 / 清空队列', () => {
   })
 
   it('清空队列把源摘掉、状态归零', async () => {
-    await playerCore.getState().playSongs([song(1)], 0, null)
+    await playerCore.getState().playSongs([song(1)], 0, { type: 'playlist', key: '3' })
     media.emit('playing')
 
     playerCore.getState().clearQueue()
@@ -450,6 +450,18 @@ describe('播放结束 / 暂停 / 清空队列', () => {
     expect(playerCore.getState().cursor).toBe(-1)
     expect(playerCore.getState().playing).toBe(false)
     expect(playerCore.getState().currentSong()).toBeNull()
+    expect(playerCore.getState().context).toBeNull()
+  })
+
+  it('删掉正在播的最后一首后清掉播放上下文', async () => {
+    await playerCore.getState().playSongs([song(1)], 0, { type: 'playlist', key: '3' })
+    media.emit('playing')
+
+    playerCore.getState().removeFromQueue([0])
+
+    expect(playerCore.getState().cursor).toBe(-1)
+    expect(playerCore.getState().playing).toBe(false)
+    expect(playerCore.getState().context).toBeNull()
   })
 
   it('音量钳在 0–1 并落到元素上', async () => {

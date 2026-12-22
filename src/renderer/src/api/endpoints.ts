@@ -463,6 +463,35 @@ export function getPlaylistSongs(
   })
 }
 
+/**
+ * 把一个歌单的歌曲全部拉完（按 offset 续页）。
+ *
+ * `/playlists/{id}/songs` 是分页接口：单次最多返回 `limit` 首（界面上限 500）。
+ * 详情页与首页歌单卡要的都是整份歌单，只拉一页会让大歌单在界面上被截断成 500 首。
+ * 终止条件同时看「空页」与「已取够 total」：后端 total 异常时也不至于无限循环。
+ */
+export async function getAllPlaylistSongs(
+  client: ApiClient,
+  id: number,
+  options: { limit?: number; sort?: string; order?: 'asc' | 'desc'; keyword?: string } = {}
+): Promise<Song[]> {
+  const limit = options.limit ?? 500
+  const songs: Song[] = []
+  for (;;) {
+    const res = await getPlaylistSongs(client, id, {
+      limit,
+      offset: songs.length,
+      sort: options.sort,
+      order: options.order,
+      keyword: options.keyword
+    })
+    const page = res.songs ?? []
+    songs.push(...page)
+    if (page.length === 0 || songs.length >= (res.total ?? 0)) break
+  }
+  return songs
+}
+
 export function getPlaylistSongIds(
   client: ApiClient,
   id: number,

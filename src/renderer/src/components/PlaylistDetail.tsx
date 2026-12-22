@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent } from 'react'
 import type { PlaybackContext, Song as ServerSong } from '@shared/types'
-import { getPlaylistSongs } from '@/api/endpoints'
+import { getAllPlaylistSongs } from '@/api/endpoints'
 import { sec as secOf } from '@/lib/format'
 import { useSongRows } from '@/lib/use-song-rows'
 import type { LibraryRow } from '@/lib/song-row'
@@ -99,7 +99,6 @@ export function PlaylistDetail({
   const navigate = useUi((s) => s.navigate)
   const [dim, setDim] = useState('')
   const [showHidden, setShowHidden] = useState(false)
-  const [playId, setPlayId] = useState('')
   const [menu, setMenu] = useState<{ id: string; rect: DOMRect } | null>(null)
   const [refreshing, setRefreshing] = useState(false)
   const [editing, setEditing] = useState(false)
@@ -111,8 +110,9 @@ export function PlaylistDetail({
   const bodyRef = useRef<HTMLDivElement>(null)
   const menuRef = useRef<HTMLDivElement>(null)
   /*
-   * 真数据：GET /playlists/{id}/songs（歌单 id 就在 playlist.key —— 父级用 String(id) 当 key）。
-   * 行走 songToRow（曲库同口径：真封面 / 加入时间 / 隐藏语义都在），raw 按行序对回播放队列。
+   * 真数据：GET /playlists/{id}/songs 分页续拉完整份歌单（歌单 id 就在 playlist.key ——
+   * 父级用 String(id) 当 key）。行走 songToRow（曲库同口径：真封面 / 加入时间 / 隐藏语义都在），
+   * raw 按行序对回播放队列。
    */
   const plId = Number(playlist.key)
   const client = useAuth((s) => (s.status === 'authenticated' ? s.client : null))
@@ -130,11 +130,11 @@ export function PlaylistDetail({
       setSongsLoading(false)
       return Promise.resolve('failed')
     }
-    return getPlaylistSongs(client, plId, { limit: 500 })
-      .then((res) => {
+    return getAllPlaylistSongs(client, plId)
+      .then((allSongs) => {
         if (token !== loadReqRef.current) return 'stale' as const
         markFresh(`playlist:${plId}`)
-        setRawSongs(res.songs)
+        setRawSongs(allSongs)
         setLoadFailed(false)
         setSongsLoading(false)
         return 'ok' as const
@@ -169,7 +169,6 @@ export function PlaylistDetail({
   const reload = () => {
     if (refreshing) return
     setRefreshing(true)
-    setPlayId('')
     // 滚动层=page-keep：列表根已切 flow 外滚形态，不再自身可滚
     scrollTop()
     clearSel()
@@ -209,7 +208,6 @@ export function PlaylistDetail({
     if (!s) return
     // 本地先摘掉（界面即时反馈），后端成功与否 store 自带 toast
     setRawSongs((list) => list.filter((x) => String(x.id) !== id))
-    if (playId === id) setPlayId('')
     setSelIds((prev) => {
       if (!prev.has(id)) return prev
       const next = new Set(prev)
@@ -232,7 +230,6 @@ export function PlaylistDetail({
   const playRow = (id: string) => {
     const idx = songs.findIndex((r) => r.id === id)
     if (idx < 0) return
-    setPlayId(id)
     void usePlayer.getState().playSongs(rawSorted, idx, playCtx)
   }
   const queueSong = (song: ServerSong, position: 'next' | 'end') => {
@@ -243,6 +240,18 @@ export function PlaylistDetail({
     const cur = s.currentSong()
     return cur ? String(cur.id) : null
   })
+  /*
+   * 主按钮必须读真实播放器：当前队列的上下文就是这份歌单才算「当前歌单」，且确实在出声
+   * 才算「正在播」。之前用本地 playId 记「从这页起播过」，切歌单 / 暂停 / 清空队列都不会
+   * 把它复位，按钮于是永远停在「停止播放」。
+   */
+  const isCurrentPlaylist = usePlayer(
+    (s) => s.cursor >= 0 && s.context?.type === 'playlist' && s.context.key === String(plId)
+  )
+  const playerPlaying = usePlayer((s) => s.playing)
+  // 暂停时也算「当前歌单」（isCurrentPlaylist 不看 playing）：再点主按钮接回播放器，
+  // 而不是从头重播整个歌单
+  const playing = isCurrentPlaylist && playerPlaying
 
   const menuAct = (k: string) => {
     if (!menu) return
@@ -355,8 +364,8 @@ export function PlaylistDetail({
   const pickedFavAll = pickedSongs.length > 0 && pickedSongs.every((s) => favs.has(s.id))
 
   // Ctrl/⌘+A 两段式全选（lib/use-select-all-shortcut，旧 renderer 同口径）：整份筛选虽然
-  // 都在手（≤500 一次拉全），但无限滚动只渲染了前几页 ——「第一下选已渲染的，再按一次
-  // 扩到整份」的分层照旧成立。
+  // 都在手（分页续拉完整份歌单），但无限滚动只渲染了前几页 ——「第一下选已渲染的，再按
+  // 一次扩到整份」的分层照旧成立。
   useSelectAllShortcut({
     active: Boolean(active),
     loaded: inf.loaded,
@@ -376,7 +385,6 @@ export function PlaylistDetail({
   // ── 多选操作条的动作（播放 / 入队按可见行序；收藏与移除复用本页既有口径）──
   const playPicked = () => {
     if (!pickedRaw.length) return
-    setPlayId(pickedSongs[0].id)
     void usePlayer.getState().playSongs(pickedRaw, 0, playCtx)
     notify('播放选中的 ' + pickedSongs.length + ' 首 · 从「' + pickedSongs[0].t + '」开始')
   }
@@ -396,7 +404,6 @@ export function PlaylistDetail({
     const ids = new Set(pickedSongs.map((s) => s.id))
     // 本地先摘掉（界面即时反馈），后端成功与否 store 自带 toast
     setRawSongs((list) => list.filter((x) => !ids.has(String(x.id))))
-    if (playId && ids.has(playId)) setPlayId('')
     for (const row of pickedSongs) {
       void usePlaylists.getState().removeSong(plId, Number(row.id))
     }
@@ -431,11 +438,16 @@ export function PlaylistDetail({
     { id: 'album', label: '专辑', count: new Set(live.map((s) => s.b)).size },
     { id: 'genre', label: '流派', count: new Set(live.map((s) => s.gen)).size }
   ]
-  // 正在播时主按钮变「停止播放」+ 暂停图标；播放态落在 playId 上（原稿 pdSyncBtns）
-  const playing = !!playId
+  /*
+   * 主按钮跟随真实播放状态：
+   * · 当前歌单正在播 →「停止播放」+ 暂停图标（再点 = 暂停，与底栏同一个 toggle）；
+   * · 当前歌单已暂停 →「继续播放」+ 播放图标（点了接着放，不从头开始）；
+   * · 不是当前歌单（别的歌单 / 其他来源 / 队列已清空）→「播放全部」。
+   */
+  const mainLabel = playing ? '停止播放' : isCurrentPlaylist ? '继续播放' : '播放全部'
   const playAll = () => {
-    if (playId) {
-      // 再点一次主按钮 = 暂停 / 继续（播放态归播放器，本页只标记「从这份歌单起播过」）
+    if (isCurrentPlaylist) {
+      // 当前队列就是这份歌单：播放 / 暂停都归播放器，不重头开始
       void usePlayer.getState().toggle()
       return
     }
@@ -443,7 +455,6 @@ export function PlaylistDetail({
       notify('这个歌单里没有可播放的歌')
       return
     }
-    setPlayId(visible[0].id)
     void usePlayer.getState().playSongs(rawSorted, 0, playCtx)
     scrollTop()
     notify(
@@ -504,10 +515,18 @@ export function PlaylistDetail({
           </div>
           <div className="pd-sub mt-[3px] text-label text-ink-3">{sub}</div>
           <div className="items-center flex flex-none gap-1.5 mt-[9px]">
-            <Tooltip content={playing ? '停止播放这个歌单' : '从第一首开始播这个歌单'}>
+            <Tooltip
+              content={
+                playing
+                  ? '停止播放这个歌单'
+                  : isCurrentPlaylist
+                    ? '继续播放这个歌单'
+                    : '从第一首开始播这个歌单'
+              }
+            >
               <button className={BTN_SOLID} onClick={playAll}>
                 <Icon name={playing ? 'i-pause' : 'i-play'} />
-                {playing ? '停止播放' : '播放全部'}
+                {mainLabel}
               </button>
             </Tooltip>
             <Tooltip content="重新读取这个歌单的歌曲文件">
@@ -649,7 +668,7 @@ export function PlaylistDetail({
             flow
             songs={inf.items}
             view={view}
-            current={currentId ?? playId}
+            current={currentId}
             selected={null}
             selection={pickedIds}
             /* 单击 / Ctrl / Shift 的选中语义在库层裁决（见 LibraryList.rowClick）；
@@ -658,7 +677,7 @@ export function PlaylistDetail({
               setAllPicked(false)
               setSelIds(new Set(ids))
             }}
-            /* 多选模型接管了单击（不再点亮 playId 高亮）；起播由双击 / 菜单承担 */
+            /* 多选模型接管了单击；起播由双击 / 菜单承担 */
             onSelect={() => undefined}
             withSrc
             withAct
@@ -666,7 +685,6 @@ export function PlaylistDetail({
             moreId={menu?.id}
             footer={<InfiniteFoot inf={inf} />}
             onPlay={(id) => {
-              setPlayId(id)
               playRow(id)
             }}
             onFav={toggleFav}

@@ -8,7 +8,8 @@
 
 import { describe, expect, it } from 'vitest'
 
-import { songQuery } from './endpoints'
+import type { ApiClient } from './client'
+import { getAllPlaylistSongs, songQuery } from './endpoints'
 
 describe('songQuery', () => {
   it('type 数组 → 逗号组合透传', () => {
@@ -49,5 +50,43 @@ describe('songQuery', () => {
 
   it("'none' 的 exclude_playlist_labels 有语义，不能被 truthy 判断吞掉", () => {
     expect(songQuery({ exclude_playlist_labels: 'none' }).exclude_playlist_labels).toBe('none')
+  })
+})
+
+describe('getAllPlaylistSongs', () => {
+  it('按 offset 续页，直到取够 total（946 首 = 500 + 446）', async () => {
+    const calls: Array<Record<string, unknown>> = []
+    const all = Array.from({ length: 946 }, (_, i) => ({ id: i + 1 }))
+    const client = {
+      request: async (_path: string, options?: { query?: Record<string, unknown> }) => {
+        const q = options?.query ?? {}
+        calls.push(q)
+        const offset = Number(q.offset ?? 0)
+        const limit = Number(q.limit ?? 200)
+        return { songs: all.slice(offset, offset + limit), total: all.length }
+      }
+    } as unknown as ApiClient
+
+    const songs = await getAllPlaylistSongs(client, 7)
+
+    expect(songs.map((s) => s.id)).toEqual(all.map((s) => s.id))
+    expect(calls).toHaveLength(2)
+    expect(calls[0]).toMatchObject({ limit: 500, offset: 0 })
+    expect(calls[1]).toMatchObject({ limit: 500, offset: 500 })
+  })
+
+  it('后端 total 报 0 但首页有歌时只取一页，不死循环', async () => {
+    let count = 0
+    const client = {
+      request: async () => {
+        count += 1
+        return { songs: [{ id: 1 }], total: 0 }
+      }
+    } as unknown as ApiClient
+
+    const songs = await getAllPlaylistSongs(client, 7)
+
+    expect(songs.map((s) => s.id)).toEqual([1])
+    expect(count).toBe(1)
   })
 })

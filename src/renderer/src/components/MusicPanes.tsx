@@ -16,7 +16,7 @@ import {
   addSongsToPlaylist,
   deleteSong,
   getFacets,
-  getPlaylistSongs,
+  getAllPlaylistSongs,
   getSongs
 } from '@/api/endpoints'
 import { useAuth } from '@/state/useAuth'
@@ -2428,15 +2428,7 @@ export function LikedPane({ active = true }: { active?: boolean }) {
   const pullPlaylist = useCallback(
     <T,>(playlistId: number, map: (song: ServerSong) => T): Promise<T[]> => {
       if (!client) return Promise.resolve([])
-      const page = (offset: number): Promise<T[]> =>
-        getPlaylistSongs(client, playlistId, { limit: 500, offset }).then((res) => {
-          const rows = res.songs.map(map)
-          if (res.songs.length === 500 && offset + 500 < res.total) {
-            return page(offset + 500).then((rest) => [...rows, ...rest])
-          }
-          return rows
-        })
-      return page(0)
+      return getAllPlaylistSongs(client, playlistId).then((songs) => songs.map(map))
     },
     [client]
   )

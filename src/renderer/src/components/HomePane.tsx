@@ -3,6 +3,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { Song as ServerSong, LibraryStats, SongFacet } from '@shared/types'
 import {
   getFacets,
+  getAllPlaylistSongs,
   getLibraryStats,
   getPlaylistSongs,
   getRandomSongs,
@@ -255,10 +256,10 @@ export function HomePane({
   /** 歌单卡 hover ▶：拉整单歌曲起播（与歌单详情同一 PlaybackContext 口径） */
   const playPlaylist = (id: number) => {
     if (!client) return
-    getPlaylistSongs(client, id, { limit: 500 })
-      .then((res) => {
-        if (res.songs.length > 0) {
-          void usePlayer.getState().playSongs(res.songs, 0, { type: 'playlist', key: String(id) })
+    getAllPlaylistSongs(client, id)
+      .then((songs) => {
+        if (songs.length > 0) {
+          void usePlayer.getState().playSongs(songs, 0, { type: 'playlist', key: String(id) })
         }
       })
       .catch(() => {})

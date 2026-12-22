@@ -8,7 +8,7 @@
  *   · 最近播放来自本机设置 recentSongIds（fixtures/config.json 预置 10 条）。
  */
 
-import { atLeast, containsAll, exactly } from '../lib/assert.mjs'
+import { atLeast, containsAll, exactly, matches } from '../lib/assert.mjs'
 
 export default {
   id: '30-playlists',
@@ -35,8 +35,57 @@ export default {
       }
     },
     {
+      /* 主按钮读真实播放器：当前歌单起播后显示「停止播放」 */
+      id: 'playlist-play-all',
+      title: '歌单详情「播放全部」→ 按钮变「停止播放」',
+      run: "window.__t.click('.content[data-pane=\"pl-detail\"] .pd-head .btn-solid', '播放全部')",
+      expect: {
+        probe: exactly('停止播放'),
+        playIcon: matches(/i-pause/)
+      },
+      probe: 'window.__t.textOf(\'.content[data-pane="pl-detail"] .pd-head .btn-solid\')'
+    },
+    {
+      /* 暂停后不再是「正在播」：仍属当前歌单，按钮变成「继续播放」 */
+      id: 'playlist-pause',
+      title: '点「停止播放」→ 暂停，按钮回到「继续播放」',
+      run: "window.__t.click('.content[data-pane=\"pl-detail\"] .pd-head .btn-solid', '停止播放')",
+      expect: {
+        probe: exactly('继续播放'),
+        playIcon: matches(/i-play/)
+      },
+      probe: 'window.__t.textOf(\'.content[data-pane="pl-detail"] .pd-head .btn-solid\')'
+    },
+    {
+      id: 'playlist-resume',
+      title: '再点「继续播放」→ 续播，按钮变「停止播放」',
+      run: "window.__t.click('.content[data-pane=\"pl-detail\"] .pd-head .btn-solid', '继续播放')",
+      expect: {
+        probe: exactly('停止播放'),
+        playIcon: matches(/i-pause/)
+      },
+      probe: 'window.__t.textOf(\'.content[data-pane="pl-detail"] .pd-head .btn-solid\')'
+    },
+    {
       /* 详情是一条路由（{name:'playlist',id}），Alt+← 退的正是「进详情」那一步 */
       id: 'playlist-back',
+      title: 'Alt+← 退回歌单列表',
+      run: "window.__t.key('ArrowLeft', { altKey: true })",
+      expect: { pageTitle: exactly('歌单'), playlistCards: exactly(3) }
+    },
+    {
+      /* 正在播的是「深夜写码」：另一张歌单的详情按钮仍是「播放全部」 */
+      id: 'playlist-other',
+      title: '切到另一张歌单：非当前歌单按钮仍是「播放全部」',
+      run: "window.__t.click('.pl[data-plk]', '通勤路上')",
+      expect: {
+        pdTitle: containsAll('通勤路上'),
+        probe: exactly('播放全部')
+      },
+      probe: 'window.__t.textOf(\'.content[data-pane="pl-detail"] .pd-head .btn-solid\')'
+    },
+    {
+      id: 'playlist-other-back',
       title: 'Alt+← 退回歌单列表',
       run: "window.__t.key('ArrowLeft', { altKey: true })",
       expect: { pageTitle: exactly('歌单'), playlistCards: exactly(3) }
