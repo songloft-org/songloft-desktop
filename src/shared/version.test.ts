@@ -9,7 +9,16 @@
 
 import { describe, expect, it } from 'vitest'
 
-import { isNewerVersion } from './version'
+import { compareVersions, isNewerVersion } from './version'
+
+describe('compareVersions', () => {
+  it('三段数字逐个比较，认不出返回 null', () => {
+    expect(compareVersions('v1.2.4', '1.2.3')).toBe(1)
+    expect(compareVersions('v1.2.3', '1.2.3')).toBe(0)
+    expect(compareVersions('v1.2.3', '1.2.4')).toBe(-1)
+    expect(compareVersions('dev', '1.0.0')).toBeNull()
+  })
+})
 
 describe('isNewerVersion', () => {
   it('三段数字逐个比较', () => {

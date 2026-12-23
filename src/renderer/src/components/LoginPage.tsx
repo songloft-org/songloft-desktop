@@ -21,6 +21,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { Switch } from '@headlessui/react'
 import { createPortal } from 'react-dom'
 
+import { serverCompatibility } from '@shared/compat'
 import type { ServerCredentialSummary, ServerEntry } from '@shared/ipc'
 
 import { useAuth } from '@/state/useAuth'
@@ -597,6 +598,10 @@ export function LoginPage() {
 
   const message = localError ?? error
 
+  /** 探测到的服务端版本与兼容契约的关系（探测失败 / 无版本时不提示） */
+  const probeCompat =
+    probeResult?.ok && probeResult.version ? serverCompatibility(probeResult.version) : null
+
   /** 选中的服务器本机有没有存凭据（决定免密 hint、锁图标与免密提交分支） */
   const hasCreds = mode === 'saved' && selectedUrl != null && selectedUrl in accounts
   const tlsOn = settings.skipTlsVerify
@@ -779,19 +784,29 @@ export function LoginPage() {
               四态同一套内边距与图标位，切态不跳版；aria-live 让读屏也能听到结果 */}
           <div role="status" aria-live="polite">
             {probeResult ? (
-              <div className={`${STATUS_BASE} ${probeResult.ok ? STATUS_OK : STATUS_ERR}`}>
-                <Icon
-                  name={probeResult.ok ? 'i-check' : 'i-alert'}
-                  className="h-3.5 w-3.5 flex-none"
-                />
-                <span className="min-w-0 truncate">
-                  {probeResult.ok
-                    ? `连接正常${probeResult.version ? ` · 后端 ${probeResult.version}` : ''}${
-                        probeResult.healthy ? '' : '（健康检查未通过）'
-                      }${probeResult.elapsedMs > 0 ? ` · ${probeResult.elapsedMs}ms` : ''}`
-                    : (probeResult.error ?? '无法连接')}
-                </span>
-              </div>
+              <>
+                <div className={`${STATUS_BASE} ${probeResult.ok ? STATUS_OK : STATUS_ERR}`}>
+                  <Icon
+                    name={probeResult.ok ? 'i-check' : 'i-alert'}
+                    className="h-3.5 w-3.5 flex-none"
+                  />
+                  <span className="min-w-0 truncate">
+                    {probeResult.ok
+                      ? `连接正常${probeResult.version ? ` · 后端 ${probeResult.version}` : ''}${
+                          probeResult.healthy ? '' : '（健康检查未通过）'
+                        }${probeResult.elapsedMs > 0 ? ` · ${probeResult.elapsedMs}ms` : ''}`
+                      : (probeResult.error ?? '无法连接')}
+                  </span>
+                </div>
+                {probeCompat?.message ? (
+                  <span
+                    className={`compat-note${probeCompat.level === 'untested' ? ' info' : ''}`}
+                    data-compat={probeCompat.level}
+                  >
+                    {probeCompat.message}
+                  </span>
+                ) : null}
+              </>
             ) : message ? (
               <div className={`${STATUS_BASE} ${STATUS_ERR}`}>
                 <Icon name="i-alert" className="h-3.5 w-3.5 flex-none" />

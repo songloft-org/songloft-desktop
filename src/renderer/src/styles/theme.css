@@ -1169,6 +1169,31 @@
     vertical-align: 1px;
     white-space: nowrap;
   }
+  /* 服务端版本不兼容横幅：挂在顶栏下方，只在服务端低于最低支持版本时出现。
+     颜色走 danger token，深浅皮肤都跟着变。 */
+  .compat-banner {
+    align-items: center;
+    background: color-mix(in srgb, var(--color-danger) 10%, var(--color-surface));
+    border-bottom: 1px solid color-mix(in srgb, var(--color-danger) 35%, transparent);
+    color: var(--color-danger);
+    display: flex;
+    flex: none;
+    font-size: var(--text-ui);
+    gap: 8px;
+    line-height: 1.5;
+    padding: 6px 16px;
+  }
+  /* 设置页与登录页里的兼容性说明：不支持用 danger，未验证用次要文字色 */
+  .compat-note {
+    color: var(--color-danger);
+    display: block;
+    font-size: var(--text-label);
+    line-height: 1.5;
+    margin-top: 4px;
+  }
+  .compat-note.info {
+    color: var(--color-ink-3);
+  }
   /* ---- 统一下拉组件（Select.tsx 配套，全项目唯一出口）----
      触发器沿用原 .set-pane select 的度量：146px 定宽 / 11px 字号 / 圆角 6 /
      surface-2 底 + line 边；弹层对齐账号菜单 .sa-menu 的浮层视觉

@@ -10,6 +10,8 @@
  *      见 DEFAULT_REQUEST_TIMEOUT_MS。**唯一没有超时的是 upload**：上传大包本来就慢。
  */
 
+import { MIN_SERVER_VERSION } from '@shared/compat'
+
 export interface TokenPair {
   accessToken: string
   refreshToken: string
@@ -99,7 +101,7 @@ function extractMessage(payload: unknown, status: number): string {
   }
   if (status === 401) return '登录状态已失效，请重新登录'
   if (status === 403) return '没有权限执行该操作'
-  if (status === 404) return '接口不存在（可能是后端版本过旧）'
+  if (status === 404) return `接口不存在（服务端版本可能过旧，客户端需要 ≥ v${MIN_SERVER_VERSION}）`
   if (status >= 500) return `服务端错误（HTTP ${status}）`
   return `请求失败（HTTP ${status}）`
 }

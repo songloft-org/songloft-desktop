@@ -11,6 +11,7 @@ import {
 import type { Song } from '@shared/types'
 import type { ApiClient } from '@/api/client'
 import { getGithubProxy, getSong } from '@/api/endpoints'
+import { clientVersion } from '@/lib/app-version'
 import {
   authTokenScript,
   handlePluginHostCall,
@@ -52,6 +53,7 @@ import { Icon } from './ui/Icon'
 import { ExtIcon } from './ui/ExtIcon'
 import { Tooltip } from './ui/Tooltip'
 import { WindowControls } from './ui/WindowControls'
+import { ServerCompatBanner } from './ServerCompatBanner'
 
 /** 标题栏扩展 tab：API 图标（无图退 tone 字母头像）+ 名称；active 用 accent-soft 底 */
 const NAV_TAB =
@@ -159,6 +161,10 @@ const pluginHostContext: PluginHostContext = {
     if (!client) return []
     const rows = await Promise.all(ids.map((id) => getSong(client, id).catch(() => null)))
     return rows.filter((row): row is Song => row !== null)
+  },
+  // getter：context 是模块级常量，启动时 app.info() 还没回来，调用时要读到最新缓存值
+  get version() {
+    return clientVersion() ?? undefined
   }
 }
 
@@ -1014,6 +1020,7 @@ export function ExtendedMode({
         {/* 扩展模式：搜索栏 / 换肤 / 设置 / 迷你播放器均不显示，顶栏只留扩展 tab 带 + 窗口按钮 */}
         <WindowControls />
       </div>
+      <ServerCompatBanner />
       {/* 内容主体：侧栏沿用音乐模式 Sidebar 规格（150px / surface-2 / 右描边），随来源显隐——
           管理页恒显示；标题栏 tab / 折叠菜单选中插件时收起，画布占满标题栏下方全部区域；
           侧栏选中时保留，画布只在右侧。标题栏 tab 与侧栏共用 exts 受控数据。

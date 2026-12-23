@@ -34,6 +34,7 @@ import {
 import type { PendingClientUpdate } from '@shared/update'
 import { installAppMenu } from './app-menu'
 import { applyLocalCacheLimit, clearLocalCache, readLocalCache } from './cache'
+import { installClientVersionHeader } from './client-version'
 import { discoverGithubPlugins } from './github-discovery'
 import { checkClientUpdate } from './release'
 import {
@@ -1085,6 +1086,8 @@ if (gotTheLock) {
       )
     )
     applyCsp()
+    // 给后端 API 请求补客户端版本头（在主进程加，避开开发态 CORS 预检，见 client-version.ts）
+    installClientVersionHeader()
     // 本地文件的播放地址由它来读（必须在页面开始请求之前装好）
     installLocalFileProtocol()
     // 外链 HLS 的中继出口（没有 CORS 的源靠它，见 main/hls-relay.ts）

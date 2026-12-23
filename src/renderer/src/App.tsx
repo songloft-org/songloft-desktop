@@ -20,6 +20,7 @@ import { QueuePanel, type QueueRow } from './components/QueuePanel'
 import { LibraryPane, LikedPane, PlaylistsPane, RecentPane } from './components/MusicPanes'
 import { PlayerBar } from './components/PlayerBar'
 import { SearchPane } from './components/SearchPane'
+import { ServerCompatBanner } from './components/ServerCompatBanner'
 import { SettingsPane } from './components/SettingsPanel'
 import { Sidebar } from './components/Sidebar'
 import { PlaylistMetaModal } from './components/ui/PlaylistMetaModal'
@@ -856,6 +857,7 @@ export function App() {
                   onGotoExtended={() => showSurface('extensions')}
                   onSearch={openSearch}
                 />
+                <ServerCompatBanner />
                 {/* 设置页是普通内容页：侧边栏常驻，齿轮只是把内容区切到设置面板 */}
                 <div className="normal-body flex min-h-0 flex-1 [&_.content.on]:flex [&_.content:not([data-pane='pl-detail'])]:mt-3 [&_.content]:hidden [&_.content]:flex-col [&_.content]:gap-3.5 [&_.content]:pb-[6px] [&_.content]:px-6.5">
                   <Sidebar

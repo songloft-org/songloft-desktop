@@ -282,6 +282,15 @@ pnpm run e2e && pnpm run shots
 
 ## 8. 开发约定
 
+* **版本策略：桌面端独立发版 + 服务端兼容契约**（`src/shared/compat.ts`）。
+  桌面端版本号不跟随服务端（服务端版本号不编码 API 兼容性，且发版节奏不同）；
+  兼容性靠显式声明 `MIN_SERVER_VERSION`（桌面端全部已用接口最早齐备的稳定版）与
+  `TESTED_SERVER_VERSION`（最近核对过的版本）。登录/恢复会话/切换服务器
+  拿到 `/api/v1/version` 后比较：低于最低版本在设置页、登录探测与两个内容面的顶栏横幅
+  提示升级（不硬拦）；高于已验证版本只提示「未验证」。所有发往 `/api/v1/` 的请求由
+  主进程补 `X-Client-Version: <app.getVersion()>`（`src/main/client-version.ts`；
+  不在渲染层加是因为开发态会触发 CORS 预检，而后端 `AllowedHeaders` 只放行
+  `Accept / Authorization / Content-Type`）。
 * 提交前至少跑 `pnpm run check`（类型 + lint + 类名护栏 + 格式 + 单测）；动了界面再加
   `pnpm run e2e` 与 `pnpm run shots:diff`，动了打包配置再加 `pnpm run pack:linux` +
   `pnpm run verify:package`（两者都只覆盖 Linux 产物；

@@ -3,6 +3,7 @@ import { createRoot } from 'react-dom/client'
 
 import { App } from './App'
 import { SubtitleApp } from './SubtitleApp'
+import { loadClientVersion } from './lib/app-version'
 import { windowRole } from './lib/window-role'
 import { installCoverRescueSignals } from './state/cover-epoch'
 import { installLocalFileIntake } from './state/useLocalFiles'
@@ -53,6 +54,8 @@ if (!subtitle) {
    * ★ 只主窗口装：歌词窗不显示封面；模块级调用一次即可（不随渲染重跑）。
    */
   installCoverRescueSignals()
+  // 预热客户端版本号：插件 host.getInfo().version 要报真实版本，不能等第一次调用再取
+  void loadClientVersion()
 }
 // 应用设置（含最近播放 recentSongIds / 歌词偏好）：曲库、播放核心与歌词窗都读它。
 // ★ 失败也要把 loaded 放行 —— 播放核心的启动编排等这条线（App.tsx 的

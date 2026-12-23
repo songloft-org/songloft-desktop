@@ -14,16 +14,25 @@ function parseVersion(value: string): number[] | null {
 }
 
 /**
+ * `left` 与 `right` 比较：left 更新返回 1，相等返回 0，更旧返回 -1，认不出返回 null。
+ *
+ * 只比前三段数字（缺段按 0 补）。与 `isNewerVersion` 共用同一个解析口径。
+ */
+export function compareVersions(left: string, right: string): number | null {
+  const a = parseVersion(left)
+  const b = parseVersion(right)
+  if (!a || !b) return null
+  for (let index = 0; index < 3; index += 1) {
+    if (a[index] !== b[index]) return a[index] > b[index] ? 1 : -1
+  }
+  return 0
+}
+
+/**
  * `latest` 是否比 `current` 新。
  *
  * 数字部分相同时判「不新」——`1.1.0-rc.1` 不高于 `1.1.0`，正式版不该被预发布版催着升。
  */
 export function isNewerVersion(latest: string, current: string): boolean {
-  const next = parseVersion(latest)
-  const now = parseVersion(current)
-  if (!next || !now) return false
-  for (let index = 0; index < 3; index += 1) {
-    if (next[index] !== now[index]) return next[index] > now[index]
-  }
-  return false
+  return compareVersions(latest, current) === 1
 }

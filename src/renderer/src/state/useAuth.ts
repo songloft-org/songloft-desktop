@@ -129,6 +129,25 @@ function createClient(baseUrl: string): ApiClient {
   })
 }
 
+/**
+ * 拉一次服务端版本并写入 store（仅当回包时仍是同一台服务器的 client）。
+ *
+ * 启动恢复、登录、切换服务器三条路都要走它 —— 之前 `switchServer` 漏了这一步，
+ * 切服务器后设置页还显示旧服务器的版本；也避免快速切换时旧请求回包覆盖新值。
+ */
+function refreshBackendVersion(client: ApiClient): void {
+  const apply = (version: string | null): void => {
+    const state = useAuth.getState()
+    // 期间切了服务器 / 已退出登录：这份回包属于上一段会话，丢弃
+    if (state.client !== client || state.status !== 'authenticated') return
+    useAuth.setState({ backendVersion: version })
+  }
+  void client
+    .request<{ version?: string }>('/version', { anonymous: true })
+    .then((res) => apply(res.version ?? null))
+    .catch(() => apply(null))
+}
+
 /** 用一次最便宜的认证请求确认 token 还能用 */
 async function verifySession(client: ApiClient): Promise<boolean> {
   try {
@@ -220,10 +239,7 @@ export const useAuth = create<AuthState>((set, get) => ({
 
     // 有会话就不必再待在免登录模式里（双击本地文件进来的那一趟可能比这里更早）
     set({ status: 'authenticated', guest: false, error: null })
-    void get()
-      .client!.request<{ version?: string }>('/version', { anonymous: true })
-      .then((res) => set({ backendVersion: res.version ?? null }))
-      .catch(() => undefined)
+    refreshBackendVersion(get().client!)
   },
 
   refreshServers: async () => {
@@ -271,13 +287,11 @@ export const useAuth = create<AuthState>((set, get) => ({
         status: 'authenticated',
         busy: false,
         error: null,
-        accessToken: tokens.accessToken
+        accessToken: tokens.accessToken,
+        backendVersion: null
       })
 
-      void client
-        .request<{ version?: string }>('/version', { anonymous: true })
-        .then((res) => set({ backendVersion: res.version ?? null }))
-        .catch(() => undefined)
+      refreshBackendVersion(client)
     } catch (error) {
       const message =
         error instanceof ApiError
@@ -305,7 +319,14 @@ export const useAuth = create<AuthState>((set, get) => ({
      * 退出登录是**明确要断开**：界面交还给登录页（guest: false），而不是就地落回免登录的主界面。
      * 想看本机文件的人按那颗返回即可 —— 那条路一直都在，只是不该是「退出」的默认落点。
      */
-    set({ status: 'unauthenticated', guest: false, error: null, username: null, accessToken: '' })
+    set({
+      status: 'unauthenticated',
+      guest: false,
+      error: null,
+      username: null,
+      accessToken: '',
+      backendVersion: null
+    })
   },
 
   openLogin: () => {
@@ -318,7 +339,7 @@ export const useAuth = create<AuthState>((set, get) => ({
   closeLogin: () => set({ guest: true, error: null }),
 
   switchServer: async (url) => {
-    set({ status: 'booting', error: null })
+    set({ status: 'booting', error: null, backendVersion: null })
     const servers = get().servers
     const client = createClient(url)
     set({ client, baseUrl: url, serverName: servers.find((s) => s.url === url)?.name ?? null })
@@ -358,6 +379,7 @@ export const useAuth = create<AuthState>((set, get) => ({
       username: stored.username ?? null,
       accessToken: client.getAccessToken()
     })
+    refreshBackendVersion(client)
   },
 
   forgetServer: async (url) => {
@@ -375,7 +397,8 @@ export const useAuth = create<AuthState>((set, get) => ({
           baseUrl: null,
           serverName: null,
           username: null,
-          accessToken: ''
+          accessToken: '',
+          backendVersion: null
         })
       return
     }

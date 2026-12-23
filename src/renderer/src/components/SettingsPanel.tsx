@@ -53,6 +53,7 @@ import { Tooltip } from './ui/Tooltip'
 import { DEFAULT_SETTINGS, type Settings } from '@/lib/settings'
 import type { SettingsResetResult } from '@/state/useSettingsPane'
 import type { AppInfo, LocalCacheStats } from '@shared/ipc'
+import { serverCompatibility } from '@shared/compat'
 import {
   CLIENT_CACHE_LIMIT_MAX,
   CLIENT_CACHE_LIMIT_MIN,
@@ -1247,6 +1248,7 @@ export function SettingsPane({
   const baseUrl = useAuth((s) => s.baseUrl)
   const openLogin = useAuth((s) => s.openLogin)
   const backendVersion = useAuth((s) => s.backendVersion)
+  const serverCompat = serverCompatibility(backendVersion)
   const loggedIn = authStatus === 'authenticated'
   /*
    * 免登录是纯本地播放器：导航、滚动联动与面包屑都只认这一份裁剪后的 NAV。
@@ -3541,7 +3543,21 @@ export function SettingsPane({
                 {loggedIn ? (
                   <Row
                     title="服务器版本"
-                    sub="检查服务端有没有新版本；Docker 部署可以直接在线升级，也可以上传本地的二进制文件"
+                    sub={
+                      <>
+                        {
+                          '检查服务端有没有新版本；Docker 部署可以直接在线升级，也可以上传本地的二进制文件'
+                        }
+                        {serverCompat.message ? (
+                          <span
+                            className={`compat-note${serverCompat.level === 'untested' ? ' info' : ''}`}
+                            data-compat={serverCompat.level}
+                          >
+                            {serverCompat.message}
+                          </span>
+                        ) : null}
+                      </>
+                    }
                   >
                     <div className="sr-ctl">
                       <span className="sr-val">

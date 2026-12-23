@@ -95,7 +95,7 @@ export default {
       probe:
         "window.__t.innerTextOf('#about-version') + '\\n' + window.__t.innerTextOf('#about-log')",
       expect: {
-        probe: containsAll('服务器版本', 'v2.13.1', '客户端版本', '日志等级', '调试')
+        probe: containsAll('服务器版本', 'v2.13.15', '客户端版本', '日志等级', '调试')
       }
     },
     {
