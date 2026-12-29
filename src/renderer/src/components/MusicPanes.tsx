@@ -529,7 +529,9 @@ export function LibraryPane({ route, active = true }: { route: LibraryRoute; act
         markFresh('library:server')
         return {
           items: res.songs,
-          total: songsTotal(res),
+          // 游标后续页不带 total（后端默认不统计）：传 undefined 让 hook 沿用首屏的精确
+          // 总数，千万别在缺 total 时用 songsTotal 猜（它会退成「这页条数」把总数改小）
+          total: res.total,
           hasMore: res.has_more,
           nextCursor: res.next_cursor
         }

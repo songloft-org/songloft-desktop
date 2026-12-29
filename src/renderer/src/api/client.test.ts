@@ -92,3 +92,30 @@ describe('ApiClient 的 401 处理', () => {
     expect(client.getAccessToken()).toBe('fresh')
   })
 })
+
+describe('查询参数序列化', () => {
+  it('空串要保留（after= 是游标第一页），undefined / null 才省略', async () => {
+    const urls: string[] = []
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string) => {
+        urls.push(String(url))
+        return jsonResponse(200, {})
+      })
+    )
+    const client = new ApiClient(BASE, { onTokens: vi.fn(), onAuthLost: vi.fn() })
+
+    await client.request('/songs', {
+      query: { after: '', include_total: 'true', keyword: undefined, album: null, limit: 30 }
+    })
+
+    const url = new URL(urls[0])
+    // 游标第一页靠这个空 after 成立：吞掉它整份分页会退回偏移模式、误判到底
+    expect(url.searchParams.has('after')).toBe(true)
+    expect(url.searchParams.get('after')).toBe('')
+    expect(url.searchParams.get('include_total')).toBe('true')
+    expect(url.searchParams.get('limit')).toBe('30')
+    expect(url.searchParams.has('keyword')).toBe(false)
+    expect(url.searchParams.has('album')).toBe(false)
+  })
+})

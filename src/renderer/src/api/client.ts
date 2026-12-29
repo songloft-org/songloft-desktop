@@ -83,7 +83,10 @@ function serializeQuery(query: Record<string, QueryValue> | undefined): string {
   if (!query) return ''
   const parts: string[] = []
   for (const [key, value] of Object.entries(query)) {
-    if (value === undefined || value === null || value === '') continue
+    // 只丢 undefined / null。空串**有语义**（`/songs?after=` 是后端定义的游标第一页，
+    // 见 v2.13.16 的 ListSongs）—— 吞掉它整份分页会退回偏移模式，响应里没有 has_more，
+    // 列表当即误判「已经到底」。调用方想省略某字段时传 undefined（`|| undefined`）。
+    if (value === undefined || value === null) continue
     parts.push(`${encodeURIComponent(key)}=${encodeURIComponent(String(value))}`)
   }
   return parts.length > 0 ? `?${parts.join('&')}` : ''
