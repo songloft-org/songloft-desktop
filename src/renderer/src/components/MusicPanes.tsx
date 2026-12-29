@@ -17,7 +17,8 @@ import {
   deleteSong,
   getFacets,
   getAllPlaylistSongs,
-  getSongs
+  getSongs,
+  songsTotal
 } from '@/api/endpoints'
 import { useAuth } from '@/state/useAuth'
 import { useLibrary } from '@/state/useLibrary'
@@ -507,8 +508,10 @@ export function LibraryPane({ route, active = true }: { route: LibraryRoute; act
   } = useInfiniteRemote<ServerSong>({
     keyOf: (s) => s.id,
     resetKey: `server:${sub}:${showHidden}:${sortIdx}:${keyword}:${auth.status}:${auth.baseUrl ?? ''}`,
-    fetch: (offset, limit) => {
-      if (!client) return Promise.resolve({ items: [], total: 0 })
+    // 游标模式只支持按 added_at 排序；其他排序档位保留偏移分页（后端仍支持）
+    cursorMode: serverSort.field === 'added_at',
+    fetch: (page) => {
+      if (!client) return Promise.resolve({ items: [], total: 0, hasMore: false })
       return getSongs(client, {
         type: subType,
         keyword: keyword || undefined,
@@ -516,11 +519,20 @@ export function LibraryPane({ route, active = true }: { route: LibraryRoute; act
         order: serverSort.order,
         // 显示隐藏 = 不排除 hidden 歌单里的歌；默认由后端排除
         exclude_playlist_labels: showHidden ? 'none' : undefined,
-        limit,
-        offset
+        limit: page.limit,
+        // 游标模式：首屏 after='' + include_total=true 拿精确总数，后续透传 next_cursor；
+        // 两种分页参数互斥，绝不同时发给后端
+        ...(page.after !== null
+          ? { after: page.after, include_total: page.includeTotal }
+          : { offset: page.offset ?? 0 })
       }).then((res) => {
         markFresh('library:server')
-        return { items: res.songs, total: res.total }
+        return {
+          items: res.songs,
+          total: songsTotal(res),
+          hasMore: res.has_more,
+          nextCursor: res.next_cursor
+        }
       })
     }
   })
@@ -570,7 +582,7 @@ export function LibraryPane({ route, active = true }: { route: LibraryRoute; act
       getSongs(client, { type: 'remote', keyword: kw, limit: 1, exclude_playlist_labels: exclude })
     ])
       .then(([all, loc, net]) => {
-        if (alive) setCounts([all.total, loc.total, net.total])
+        if (alive) setCounts([songsTotal(all), songsTotal(loc), songsTotal(net)])
       })
       .catch(() => {
         if (alive) setCounts(null)

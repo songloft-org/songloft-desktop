@@ -111,6 +111,9 @@ export function songQuery(query: SongQuery): Record<string, string | number | un
   if (query.order) out.order = query.order
   if (query.limit != null) out.limit = query.limit
   if (query.offset != null) out.offset = query.offset
+  // 空串有语义（游标模式第一页），不能被 truthy 判断吞掉
+  if (query.after !== undefined) out.after = query.after
+  if (query.include_total !== undefined) out.include_total = query.include_total ? 'true' : 'false'
   return out
 }
 
@@ -119,6 +122,18 @@ export function getSongs(client: ApiClient, query: SongQuery): Promise<SongListR
     query: songQuery(query),
     timeoutMs: LIST_TIMEOUT_MS
   })
+}
+
+/**
+ * 从 `/songs` 的响应里取总数。
+ *
+ * v2.13.16 起后端在游标分页 / `include_total=false` 时**不返回** `total`（省略字段），
+ * 改给 `has_more`。桌面端在游标首屏显式传 `include_total=true`、计数查询走偏移分页，
+ * 正常都能拿到精确总数；万一没有，就用「已给的数量 + 是否还有下一页」估一个下界。
+ */
+export function songsTotal(res: SongListResponse): number {
+  if (typeof res.total === 'number') return res.total
+  return res.songs.length + (res.has_more ? 1 : 0)
 }
 
 /**
@@ -157,6 +172,41 @@ export function getSong(
   options: { timeoutMs?: number } = {}
 ): Promise<Song> {
   return client.request<Song>(`/songs/${id}`, { timeoutMs: options.timeoutMs })
+}
+
+/** 一批最多多少个 ID —— 与后端 `song_batch.go` 的 `maxSongBatchIDs` 同值 */
+export const SONG_BATCH_LIMIT = 200
+
+/**
+ * 按 ID 批量取歌（`POST /songs/batch`，后端 v2.13.16 起）。
+ *
+ * 一次最多 200 个 ID；后端按 `view` 给字段：`playback`（缺省）只给「队列显示 + 播放」要用的
+ * 那几个，`full` 与单曲详情相同。返回的 `songs` 以 ID 的十进制字符串为键，缺失的 ID 不出现
+ * （已删除的歌就是这样）—— 调用方按原 ID 顺序自取即可恢复顺序。
+ *
+ * ★ `playback` 视图不是完整的 `Song`（没有 file_path / bit_rate …），这里对外仍按 `Song`
+ *   标注：桌面端只把它用在「按 ID 补齐队列 / 宿主桥」这两处，那里读的字段它都有。
+ */
+export function getSongsBatch(
+  client: ApiClient,
+  ids: number[],
+  options: { view?: 'playback' | 'full' } = {}
+): Promise<Map<number, Song>> {
+  const wanted = [...new Set(ids.filter((id) => id > 0))].slice(0, SONG_BATCH_LIMIT)
+  if (wanted.length === 0) return Promise.resolve(new Map())
+  return client
+    .request<{ songs: Record<string, Song> }>('/songs/batch', {
+      method: 'POST',
+      body: { ids: wanted, ...(options.view ? { view: options.view } : {}) }
+    })
+    .then((res) => {
+      const out = new Map<number, Song>()
+      for (const [key, value] of Object.entries(res.songs ?? {})) {
+        const id = Number(key)
+        if (Number.isFinite(id) && value) out.set(id, value)
+      }
+      return out
+    })
 }
 
 export function getFolders(

@@ -828,13 +828,57 @@ function songsResponse(url) {
       typeof av === 'number' && typeof bv === 'number'
         ? av - bv
         : String(av).localeCompare(String(bv))
+    // 后端游标分页的平局口径：同一 added_at 下 desc 按 ID 升序、asc 按 ID 降序
+    if (cmp === 0 && sort === 'added_at') return desc ? a.id - b.id : b.id - a.id
     return desc ? -cmp : cmp
   })
 
   const total = list.length
-  const offset = Number(q.get('offset') ?? 0)
   const limit = Number(q.get('limit') ?? 50)
-  return { songs: list.slice(offset, offset + limit), total }
+  /*
+   * 游标分页（后端 v2.13.16 起）：传了 after 即游标模式，空串表示第一页，
+   * 后续用响应的 next_cursor（`RFC3339Nano,id`）接着拉。首屏带 include_total=true
+   * 时同时给精确 total；后续页默认不给。偏移模式照旧兼容（计数查询等仍用它）。
+   */
+  const cursorMode = q.has('after')
+  let start = 0
+  if (cursorMode) {
+    const after = q.get('after') ?? ''
+    if (after) {
+      const [ts, rawId] = after.split(',')
+      const addedAt = Date.parse(ts)
+      const id = Number(rawId)
+      const exact = list.findIndex((s) => Date.parse(s.added_at) === addedAt && s.id === id)
+      if (exact >= 0) {
+        start = exact + 1
+      } else {
+        const next = list.findIndex((s) => {
+          const t = Date.parse(s.added_at)
+          return desc
+            ? t < addedAt || (t === addedAt && s.id > id)
+            : t > addedAt || (t === addedAt && s.id < id)
+        })
+        start = next < 0 ? list.length : next
+      }
+    }
+  } else {
+    start = Number(q.get('offset') ?? 0)
+  }
+  const songs = list.slice(start, start + limit)
+  const hasMore = start + limit < list.length
+  const includeTotal = cursorMode
+    ? q.get('include_total') === 'true'
+    : q.get('include_total') !== 'false'
+  const out = { songs, limit }
+  if (includeTotal) out.total = total
+  if (cursorMode || !includeTotal) {
+    out.has_more = hasMore
+    if (cursorMode && hasMore) {
+      const last = songs[songs.length - 1]
+      out.next_cursor = `${new Date(last.added_at).toISOString()},${last.id}`
+    }
+  }
+  return out
 }
 
 /**
@@ -1061,12 +1105,12 @@ const server = createServer((req, res) => {
   if (path === '/health') return json(res, 200, { status: 'ok' })
   if (path === '/api/v1/version') {
     // 版本号刻意取「正式发版」的形态：真实后端在发版构建里注入的是 git tag 原值（自带 v）。
-    // 客户端若再无条件拼一个 v，界面上就是 vv2.13.15 —— 账号分区的断言正是按这个整串比的，
-    // 而 includes('v2.13.15') 抓不到它（vv2.13.15 本身就包含 v2.13.15）。
-    // 取 2.13.15（当前已验证的最高服务端版本）而不是更低的版本：低于兼容契约最低支持
+    // 客户端若再无条件拼一个 v，界面上就是 vv2.13.17 —— 账号分区的断言正是按这个整串比的，
+    // 而 includes('v2.13.17') 抓不到它（vv2.13.17 本身就包含 v2.13.17）。
+    // 取 2.13.17（当前已验证的最高服务端版本）而不是更低的版本：低于兼容契约最低支持
     // 版本（2.13.2）会触发全局横幅，把与版本无关的场景截图全部带偏。
     return json(res, 200, {
-      version: 'v2.13.15',
+      version: 'v2.13.17',
       git_commit: 'mockcafe',
       build_time: '2026-10-12T10:00:00Z'
     })
@@ -1176,6 +1220,19 @@ const server = createServer((req, res) => {
   }
   if (path === '/api/v1/songs/batch-delete' && req.method === 'POST')
     return json(res, 200, { deleted: 0 })
+  /*
+   * 按 ID 批量取歌（后端 v2.13.16 起）：队列恢复与插件宿主桥都走它。
+   * 形状对齐真实后端 —— `songs` 以 ID 的十进制字符串为键，缺失的 ID 不出现。
+   */
+  if (path === '/api/v1/songs/batch' && req.method === 'POST')
+    return void readJsonBody(req).then((body) => {
+      const songs = {}
+      for (const id of Array.isArray(body?.ids) ? body.ids : []) {
+        const song = SONGS.find((s) => s.id === Number(id))
+        if (song) songs[String(song.id)] = song
+      }
+      json(res, 200, { songs })
+    })
 
   let m = /^\/api\/v1\/songs\/(\d+)$/.exec(path)
   if (m) {

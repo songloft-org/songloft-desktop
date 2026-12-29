@@ -51,6 +51,17 @@ describe('songQuery', () => {
   it("'none' 的 exclude_playlist_labels 有语义，不能被 truthy 判断吞掉", () => {
     expect(songQuery({ exclude_playlist_labels: 'none' }).exclude_playlist_labels).toBe('none')
   })
+
+  it('游标分页：空 after（第一页）与 include_total 都不能被 truthy 判断吞掉', () => {
+    expect(songQuery({ after: '', include_total: true })).toMatchObject({
+      after: '',
+      include_total: 'true'
+    })
+    expect(songQuery({ after: '2026-12-01T10:00:00Z,17' }).after).toBe('2026-12-01T10:00:00Z,17')
+    expect(songQuery({ include_total: false }).include_total).toBe('false')
+    expect(songQuery({}).after).toBeUndefined()
+    expect(songQuery({}).include_total).toBeUndefined()
+  })
 })
 
 describe('getAllPlaylistSongs', () => {

@@ -16,7 +16,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 
 import type { Song, SongQuery } from '@shared/types'
 
-import { getSongs } from '@/api/endpoints'
+import { getSongs, songsTotal } from '@/api/endpoints'
 import { useAuth } from '@/state/useAuth'
 import { useLocalFiles } from '@/state/useLocalFiles'
 import { useSongRows } from '@/lib/use-song-rows'
@@ -109,7 +109,7 @@ export function useEntitySongs(input: {
       .then((res) => {
         if (token !== seqRef.current) return
         setFetched(res.songs)
-        setTotal(res.total ?? res.songs.length)
+        setTotal(songsTotal(res))
         setLoading(false)
       })
       .catch(() => {

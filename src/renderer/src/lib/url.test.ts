@@ -27,7 +27,8 @@ import {
   buildSongUrl,
   prefetchSongPath,
   stripHlsSuffix,
-  transcodeFormatFor
+  transcodeFormatFor,
+  withMediaRevision
 } from './url'
 
 /** token 特意带上空格与 + / ，用来验证 encodeURIComponent 有没有真的生效 */
@@ -369,5 +370,57 @@ describe('prefetchSongPath', () => {
   it('id 非正 / 没有地址时不预热', () => {
     expect(prefetchSongPath(song({ type: 'remote', id: -3 }))).toBeNull()
     expect(prefetchSongPath(song({ type: 'remote', url: null, source_url: null }))).toBeNull()
+  })
+
+  it('带媒体版本的网络歌曲：预热路径也要带版本号（后端 v2.13.16 起）', () => {
+    const versioned = song({
+      id: 9,
+      type: 'remote',
+      url: '/api/v1/songs/9/play/v2',
+      media_revision: 2
+    })
+    expect(prefetchSongPath(versioned)).toBe('/songs/9/play/v2?prefetch=1')
+    // 队列里存着升级前的旧对象：url 没带版本，但 media_revision 说明它该带
+    const stale = song({ id: 9, type: 'remote', url: '/api/v1/songs/9/play', media_revision: 2 })
+    expect(prefetchSongPath(stale)).toBe('/songs/9/play/v2?prefetch=1')
+  })
+  it('没开媒体版本的网络歌曲：地址原样，不会凭空多出 /v0', () => {
+    expect(prefetchSongPath(song({ id: 8, type: 'remote', url: '/api/v1/songs/8/play' }))).toBe(
+      '/songs/8/play?prefetch=1'
+    )
+    expect(
+      prefetchSongPath(
+        song({ id: 8, type: 'remote', url: '/api/v1/songs/8/play', media_revision: 0 })
+      )
+    ).toBe('/songs/8/play?prefetch=1')
+  })
+})
+
+describe('withMediaRevision', () => {
+  it('只给 media_revision > 0 的网络歌曲补版本号', () => {
+    expect(
+      withMediaRevision('/api/v1/songs/3/play', { id: 3, type: 'remote', media_revision: 4 })
+    ).toBe('/api/v1/songs/3/play/v4')
+    expect(withMediaRevision('/api/v1/songs/3/play', { id: 3, type: 'remote' })).toBe(
+      '/api/v1/songs/3/play'
+    )
+    expect(
+      withMediaRevision('/api/v1/songs/3/play', { id: 3, type: 'local', media_revision: 4 })
+    ).toBe('/api/v1/songs/3/play')
+  })
+
+  it('外链不改（后端不参与转发，改了就是 404）', () => {
+    expect(
+      withMediaRevision('https://cdn.example/a.mp3', { id: 3, type: 'remote', media_revision: 4 })
+    ).toBe('https://cdn.example/a.mp3')
+  })
+
+  it('已经带版本或带 query 的地址不会被改坏', () => {
+    expect(
+      withMediaRevision('/api/v1/songs/3/play/v4', { id: 3, type: 'remote', media_revision: 4 })
+    ).toBe('/api/v1/songs/3/play/v4')
+    expect(
+      withMediaRevision('/api/v1/songs/3/play?x=1', { id: 3, type: 'remote', media_revision: 4 })
+    ).toBe('/api/v1/songs/3/play/v4?x=1')
   })
 })

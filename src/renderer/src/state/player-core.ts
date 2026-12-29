@@ -62,7 +62,7 @@ import { create } from 'zustand'
 
 import { SESSION_QUEUE_LIMIT, type AppSettings } from '@shared/ipc'
 import type { PlayMode, PlaybackContext, Song } from '@shared/types'
-import { getLyric, getSong, reportPlayed } from '@/api/endpoints'
+import { getLyric, getSong, getSongsBatch, reportPlayed } from '@/api/endpoints'
 import { rememberLocalPath } from '@shared/local-file'
 import { fetchCoverAccentFor } from '@/lib/accent'
 import { parseLyrics, type ParsedLyric } from '@shared/lyric'
@@ -1709,6 +1709,8 @@ export const playerCore = create<PlayerState>((set, get) => {
           wanted,
           currentIndex: wantedIndex,
           fetchSong: (id) => client.request<Song>(`/songs/${id}`),
+          // 后端 v2.13.16 起可以按 ID 批量取：一批合成一次请求，不再每首一个
+          fetchSongs: (ids) => getSongsBatch(client, ids),
           isActive,
           onBatch: (fetched) => {
             if (!restored) {

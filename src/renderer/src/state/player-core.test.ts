@@ -1,6 +1,7 @@
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { StoreApi, UseBoundStore } from 'zustand'
 
+import type * as Endpoints from '@/api/endpoints'
 import { getLyric, reportPlayed } from '@/api/endpoints'
 import type { Song } from '@shared/types'
 
@@ -53,7 +54,18 @@ const { fakeClient, settingsStub, trayUpdate, patchSpy, localLyricRef, queueSong
         uiSettings: { rememberProgress: true, autoNext: true }
       },
       fakeClient: {
-        request: async (path: string) => {
+        request: async (path: string, options?: { body?: unknown }) => {
+          // POST /songs/batch：按 ID 批量取歌（v2.13.16 起，队列恢复走这条）
+          if (path === '/songs/batch') {
+            const body = options?.body as { ids?: number[] } | undefined
+            const songs: Record<string, unknown> = {}
+            for (const id of body?.ids ?? []) {
+              if (!queueSongs.missing.has(id) && queueSongs.map.has(id)) {
+                songs[String(id)] = queueSongs.map.get(id)
+              }
+            }
+            return { songs }
+          }
           const match = /^\/songs\/(\d+)$/.exec(path)
           if (!match) return { tracks: [] }
           const id = Number(match[1])
@@ -84,12 +96,20 @@ vi.mock('./useAuth', () => ({
   resourceContext: () => ({ baseUrl: 'http://srv', accessToken: 'tk' })
 }))
 
-vi.mock('@/api/endpoints', () => ({
-  getSong: vi.fn(async () => null),
-  getLyric: vi.fn(async () => ({})),
-  reportPlayed: vi.fn(async () => undefined),
-  prefetchSong: vi.fn(async () => undefined)
-}))
+vi.mock('@/api/endpoints', async (importOriginal) => {
+  /*
+   * getSongsBatch 用真实现：它把请求交给 fakeClient，而 fakeClient 认得 /songs/batch
+   * （见下面 request 的分支）—— 队列恢复的批量路径因此走的是与生产一致的代码。
+   */
+  const actual = await importOriginal<typeof Endpoints>()
+  return {
+    ...actual,
+    getSong: vi.fn(async () => null),
+    getLyric: vi.fn(async () => ({})),
+    reportPlayed: vi.fn(async () => undefined),
+    prefetchSong: vi.fn(async () => undefined)
+  }
+})
 
 vi.mock('@/lib/accent', () => ({ fetchCoverAccentFor: vi.fn(async () => null) }))
 

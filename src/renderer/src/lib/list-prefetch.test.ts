@@ -1,10 +1,12 @@
 import { describe, expect, it } from 'vitest'
 
 import {
+  CursorPageSequence,
   LIST_PREFETCH_MARGIN,
   PageSequence,
   mergePage,
   planPageRequest,
+  planCursorPageRequest,
   prefetchReached,
   prefetchRootMargin
 } from './list-prefetch'
@@ -78,6 +80,84 @@ describe('取页计划', () => {
       [60, 90],
       [90, 120]
     ])
+  })
+})
+
+describe('游标取页计划', () => {
+  it('首屏与刷新：after 为空串、include_total=true 拿精确总数', () => {
+    expect(
+      planCursorPageRequest({ cursor: null, loaded: 0, pageSize: 30, replace: false })
+    ).toEqual({
+      after: '',
+      limit: 30,
+      includeTotal: true
+    })
+    expect(
+      planCursorPageRequest({ cursor: 'ts,9', loaded: 90, pageSize: 30, replace: true })
+    ).toEqual({
+      after: '',
+      limit: 90,
+      includeTotal: true
+    })
+  })
+
+  it('后续页只带 next_cursor，不带 include_total', () => {
+    expect(
+      planCursorPageRequest({
+        cursor: '2026-12-01T00:00:00Z,9',
+        loaded: 30,
+        pageSize: 30,
+        replace: false
+      })
+    ).toEqual({
+      after: '2026-12-01T00:00:00Z,9',
+      limit: 30,
+      includeTotal: false
+    })
+  })
+})
+
+describe('游标取页序号', () => {
+  it('游标由响应接力、翻页时不统计总数，同一时刻只有一页在途', () => {
+    const seq = new CursorPageSequence()
+    const first = seq.beginRemote({ loaded: 0, pageSize: 30, replace: false })!
+    expect(first).toMatchObject({ after: '', limit: 30, includeTotal: true, offset: null })
+    expect(seq.beginRemote({ loaded: 0, pageSize: 30, replace: false })).toBeNull()
+    seq.observe(first.token, { hasMore: true, nextCursor: '2026-12-01T00:00:00Z,30' })
+    expect(seq.isDone()).toBe(false)
+    seq.settle(first.token)
+
+    const second = seq.beginRemote({ loaded: 30, pageSize: 30, replace: false })!
+    expect(second).toMatchObject({
+      after: '2026-12-01T00:00:00Z,30',
+      limit: 30,
+      includeTotal: false
+    })
+    seq.observe(second.token, { hasMore: false })
+    expect(seq.isDone()).toBe(true)
+  })
+
+  it('刷新顶掉在途那一轮并回到第一页，作废后旧响应一律丢弃', () => {
+    const seq = new CursorPageSequence()
+    const inflight = seq.beginRemote({ loaded: 30, pageSize: 30, replace: false })!
+    seq.observe(inflight.token, { hasMore: true, nextCursor: 'ts,30' })
+    const refresh = seq.beginRemote({ loaded: 30, pageSize: 30, replace: true })!
+    expect(refresh).toMatchObject({ after: '', limit: 30, includeTotal: true })
+    expect(seq.isCurrent(inflight.token)).toBe(false)
+    seq.observe(inflight.token, { hasMore: false })
+    // 旧响应不能改写新一代的到底状态
+    expect(seq.isDone()).toBe(false)
+    seq.invalidate()
+    expect(seq.isCurrent(refresh.token)).toBe(false)
+    expect(seq.pendingCursor).toBeNull()
+    expect(seq.isDone()).toBe(false)
+  })
+
+  it('后端说还有下一页却没给游标时当作到底，避免拿空游标反复拉第一页', () => {
+    const seq = new CursorPageSequence()
+    const first = seq.beginRemote({ loaded: 0, pageSize: 30, replace: false })!
+    seq.observe(first.token, { hasMore: true })
+    expect(seq.isDone()).toBe(true)
   })
 })
 

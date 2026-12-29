@@ -113,6 +113,12 @@ export interface RestoreQueueRequestsOptions<T> {
   wanted: readonly number[]
   currentIndex: number
   fetchSong: (id: number) => Promise<T | null>
+  /**
+   * 按 ID **批量**取歌的通道（后端 v2.13.16 起 `POST /songs/batch`）。给了就优先走它：
+   * 一批 indices 合成一次请求，而不是每首一个。缺失的 ID（已删除）不在返回的 Map 里，
+   * 与 `fetchSong` 返回 null 同义。
+   */
+  fetchSongs?: (ids: number[]) => Promise<Map<number, T>>
   /** 每一批结果可合并时返回 false（用户已换掉/清空队列），并停止后续请求 */
   isActive: () => boolean
   onBatch: (fetched: ReadonlyMap<number, T>) => void
@@ -126,13 +132,36 @@ export async function restoreQueueRequests<T>(
   options: RestoreQueueRequestsOptions<T>
 ): Promise<void> {
   const { wanted, currentIndex, fetchSong, isActive, onBatch } = options
+  const fetchSongs = options.fetchSongs
   const total = wanted.length
   if (total === 0) return
   const initial = initialRestoreIndices(total, currentIndex)
   const done = new Set<number>()
+  /*
+   * 批量通道失败一次就不再试：`/songs/batch` 是 v2.13.16 才有的，老服务端每批都会 404，
+   * 不记住的话每一批都白挨一次失败再退回逐首。瞬时网络错误也走同一条路 —— 逐首取
+   * 本来就是完整的兜底，损失只是一次多余的请求。
+   */
+  let batchUsable = fetchSongs != null
 
   const run = async (indices: number[]): Promise<void> => {
     if (indices.length === 0 || !isActive()) return
+    if (batchUsable && fetchSongs) {
+      const found = await fetchSongs(indices.map((at) => wanted[at])).catch(() => null)
+      if (!isActive()) return
+      if (found) {
+        const fetched = new Map<number, T>()
+        indices.forEach((at) => {
+          done.add(at)
+          const song = found.get(wanted[at])
+          if (song) fetched.set(at, song)
+        })
+        onBatch(fetched)
+        return
+      }
+      // 整批失败（接口不存在 / 网络错误）：这一批退回逐首，之后不再试批量
+      batchUsable = false
+    }
     const songs = await mapLimit(indices, QUEUE_RESTORE_CONCURRENCY, async (at) => {
       const song = await fetchSong(wanted[at]).catch(() => null)
       return [at, song] as const

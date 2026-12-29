@@ -10,7 +10,7 @@ import {
 } from '@shared/plugin'
 import type { Song } from '@shared/types'
 import type { ApiClient } from '@/api/client'
-import { getGithubProxy, getSong } from '@/api/endpoints'
+import { SONG_BATCH_LIMIT, getGithubProxy, getSongsBatch } from '@/api/endpoints'
 import { clientVersion } from '@/lib/app-version'
 import {
   authTokenScript,
@@ -159,8 +159,20 @@ const pluginHostContext: PluginHostContext = {
   resolveSongs: async (ids) => {
     const client = useAuth.getState().client
     if (!client) return []
-    const rows = await Promise.all(ids.map((id) => getSong(client, id).catch(() => null)))
-    return rows.filter((row): row is Song => row !== null)
+    /*
+     * 后端 v2.13.16 起有按 ID 批量取歌的接口：一次请求代替 N 次，缺失的 ID（已删除）
+     * 后端直接不给键。按调用方给的 ID 顺序取回，保持原序；单批上限 200，超出分批串行。
+     */
+    const rows: Song[] = []
+    for (let from = 0; from < ids.length; from += SONG_BATCH_LIMIT) {
+      const slice = ids.slice(from, from + SONG_BATCH_LIMIT)
+      const found = await getSongsBatch(client, slice).catch(() => new Map<number, Song>())
+      for (const id of slice) {
+        const song = found.get(id)
+        if (song) rows.push(song)
+      }
+    }
+    return rows
   },
   // getter：context 是模块级常量，启动时 app.info() 还没回来，调用时要读到最新缓存值
   get version() {

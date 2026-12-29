@@ -124,6 +124,61 @@ describe('队列恢复请求调度', () => {
     expect(batches.length).toBeGreaterThan(1)
   })
 
+  it('给了 fetchSongs 就走批量：一批只发一次请求，缺失的 ID 按缺失处理', async () => {
+    const wanted = [10, 11, 12, 13, 14, 15]
+    const calls: number[][] = []
+    const singles: number[] = []
+    const batches: number[][] = []
+    await restoreQueueRequests<{ id: number }>({
+      wanted,
+      currentIndex: 2,
+      // 批量通道在的时候，单首通道不该被碰到
+      fetchSong: async (id) => {
+        singles.push(id)
+        return { id }
+      },
+      fetchSongs: async (ids) => {
+        calls.push(ids)
+        // 12 号（当前曲）已被删除：后端不给键
+        return new Map(ids.filter((id) => id !== 12).map((id) => [id, { id }]))
+      },
+      isActive: () => true,
+      onBatch: (fetched) => batches.push([...fetched.keys()])
+    })
+    expect(singles).toEqual([])
+    expect(calls).toHaveLength(1)
+    // 首批下标由 initialRestoreIndices 决定：当前曲优先，再带邻居
+    expect(calls[0]).toEqual([12, 10, 11, 13, 14, 15])
+    expect(batches).toEqual([[0, 1, 3, 4, 5]])
+  })
+
+  it('批量通道整体失败：这一批退回逐首，之后不再试批量（老服务端没有这个接口）', async () => {
+    const wanted = Array.from({ length: 40 }, (_, i) => i + 1)
+    let calls = 0
+    const singles: number[] = []
+    const batches: number[][] = []
+    await restoreQueueRequests<{ id: number }>({
+      wanted,
+      currentIndex: -1,
+      fetchSong: async (id) => {
+        singles.push(id)
+        return { id }
+      },
+      fetchSongs: async () => {
+        calls += 1
+        if (calls === 1) throw new Error('网络抖动')
+        // 不该再走到这里：失败一次后批量通道就停用
+        throw new Error('不该再试批量')
+      },
+      isActive: () => true,
+      onBatch: (fetched) => batches.push([...fetched.keys()])
+    })
+    expect(calls).toBe(1)
+    // 首批（16 首）退回逐首取回来了，其余批次也全走逐首
+    expect(singles.length).toBe(wanted.length)
+    expect(batches[0].length).toBe(16)
+  })
+
   it('isActive=false 后不再发起后续批次，也不提交当前结果', async () => {
     let active = true
     let requests = 0

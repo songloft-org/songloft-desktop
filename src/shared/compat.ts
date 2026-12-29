@@ -21,8 +21,13 @@ import { compareVersions } from './version'
  */
 export const MIN_SERVER_VERSION = '2.13.2'
 
-/** 最近一次核对过的服务端版本；比它更新只提示「未验证」，不拦截。 */
-export const TESTED_SERVER_VERSION = '2.13.15'
+/**
+ * 最近一次核对过的服务端版本；比它更新只提示「未验证」，不拦截。
+ *
+ * 2.13.17 核对（v2.13.15 → v2.13.17）：`/songs/batch`、`/songs/{id}/play/v{revision}` 与
+ * `Song.bypass_cache` / `media_revision`、`/songs` 的 `has_more` / `next_cursor` 均已接入。
+ */
+export const TESTED_SERVER_VERSION = '2.13.17'
 
 export type ServerCompatLevel = 'ok' | 'untested' | 'unsupported' | 'unknown'
 

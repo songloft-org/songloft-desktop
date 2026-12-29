@@ -166,6 +166,34 @@ export function stripHlsSuffix(url: string): string {
 }
 
 /**
+ * 把后端播放地址换成**带媒体版本**的那一条（`/songs/{id}/play/v{revision}`）。
+ *
+ * v2.13.16 起，开了「不缓存」或换过缓存策略的固定直链网络歌曲，后端把播放流挂在
+ * 版本号下：缓存策略 / 媒体来源一变就递增版本，旧地址回 409 而不是继续端出一份过期
+ * 的媒体。这类歌的 `url` 由后端 `PlaybackURL()` 直接给出带版本的路径，所以桌面端
+ * **只需要在 `url` 落后于 `media_revision` 时补上** —— 典型是队列里存着升级前的旧对象。
+ * 其他歌（本地 / 电台 / 普通网络歌）的地址不带版本，原样返回。
+ *
+ * 只认**后端自己的**相对路径：外链 HLS 后端不参与转发，改了就是 404。
+ */
+export function withMediaRevision(
+  url: string,
+  song: Pick<Song, 'id' | 'type' | 'media_revision'>
+): string {
+  const revision = song.media_revision ?? 0
+  if (song.type !== 'remote' || revision <= 0) return url
+  // 已经带版本的地址（后端 PlaybackURL 给的就是这条）不用再补
+  if (/\/play\/v\d+/.test(url)) return url
+  /*
+   * 两种相对路径都认：后端给的完整路径（`/api/v1/songs/{id}/play`，走 buildResourceUrl）
+   * 与客户端自己的请求路径（`/songs/{id}/play`，走 ApiClient，它会补 /api/v1 前缀）。
+   * `.m3u8` / `.flv` 那些后缀变体不匹配 —— 它们是电台的播放形态，与媒体版本无关。
+   */
+  if (!url.startsWith('/')) return url
+  return url.replace(/^(\/(?:api\/v1\/)?songs\/\d+)\/play(?=\?|$)/, `$1/play/v${revision}`)
+}
+
+/**
  * 歌曲播放地址。
  *
  * 与 Flutter 端一致：指定 track 时**不再附加 format** —— 容器由后端按该音轨编码决定
@@ -183,6 +211,7 @@ export function buildSongUrl(
 ): string {
   const source = song.url ?? song.source_url ?? ''
   if (!source) return ''
+  const versioned = withMediaRevision(source, song)
   /*
    * 本地文件：地址就是我们自己的协议，后端那些参数（quality / normalize / track / format）
    * 一个都不适用 —— 拼上去等于把一个本机路径当成后端资源来谈。
@@ -193,7 +222,7 @@ export function buildSongUrl(
     const retry = options.retry ?? 0
     return retry > 0 ? `${source}?retry=${retry}` : source
   }
-  const resolved = buildResourceUrl(source, ctx)
+  const resolved = buildResourceUrl(versioned, ctx)
   if (!resolved) return ''
   /*
    * 服务端转码只对**后端自己的播放地址**成立（`/songs/{id}/play…` 这种相对路径）。
@@ -230,5 +259,6 @@ export function prefetchSongPath(song: Song, options: SongUrlOptions = {}): stri
   const source = song.url ?? song.source_url ?? ''
   if (!source.startsWith('/')) return null
   const query = buildSongQuery(song, options)
-  return `/songs/${song.id}/play?${query ? `${query}&` : ''}prefetch=1`
+  const path = withMediaRevision(`/songs/${song.id}/play`, song)
+  return `${path}?${query ? `${query}&` : ''}prefetch=1`
 }
