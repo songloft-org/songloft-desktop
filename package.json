@@ -21,8 +21,8 @@
   "scripts": {
     "postinstall": "install-electron",
     "prepare": "node -e \"const{execSync}=require('child_process');try{execSync('git config core.hooksPath .githooks',{stdio:'ignore'})}catch{}\"",
-    "dev": "electron-vite dev",
-    "start": "electron-vite preview",
+    "dev": "electron-vite dev -- --no-sandbox",
+    "start": "electron-vite preview -- --no-sandbox",
     "build": "pnpm run typecheck && electron-vite build",
     "typecheck:node": "tsc --noEmit -p tsconfig.node.json --composite false",
     "typecheck:web": "tsc --noEmit -p tsconfig.web.json --composite false",
