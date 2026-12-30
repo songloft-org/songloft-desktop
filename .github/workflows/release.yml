@@ -4,10 +4,11 @@
 #   1. 推送 `v*` 标签 —— 由 `pnpm run release`（bumpp）推送，见 bump.config.ts；
 #   2. 手动触发（workflow_dispatch），对**已存在**的标签重跑或补发。
 #
-# 四个 job 刻意分开，「产物是否齐全」由最后一个 job 兜底：
+# 五个 job 刻意分开，「产物是否齐全」由最后一个 job 兜底：
 #   preflight  校验「标签 ↔ package.json 版本」一致，并跑一遍 check
 #   e2e        复用 e2e.yml 跑全量界面巡检；失败则三平台一份产物都不构建
 #   build      三平台并行构建，每份产物只落在自己的 release/ 目录里；Linux 额外做启动冒烟
+#   retry-macos  macOS 构建被取消 / 失败时等 5 分钟重排，最多 3 次（见该 job 的注释）
 #   release    生成发布说明 → 断言产物齐全 → 创建 Release 并上传 → 再断言说明与资产都在
 #
 # 为什么不用 electron-builder 的 GitHub publisher（`--publish always`）直接上传：
@@ -33,10 +34,16 @@ on:
 # 创建 / 更新 Release 与上传产物都需要写权限；默认的 `read` 会让最后一步 403。
 permissions:
   contents: write
+  # 重排被取消的 macOS 构建要调 GitHub Actions API（`gh run rerun`）。
+  actions: write
 
 concurrency:
   group: release-${{ github.event.inputs.tag || github.ref_name }}
   cancel-in-progress: false
+  # 同组里多份排队时**不要**互相顶掉（默认只有 1 个 pending，新的会取消旧的）。
+  # 之前「macOS 构建经常被 cancel」的一个来源就是：前一个 run 还在排 macOS，
+  # 又触发了同组的 run，旧的 pending run 被直接取消。queue: max 允许最多 100 个排队。
+  queue: max
 
 env:
   # electron-builder 的 publisher 与 `gh` 都认这个变量
@@ -183,6 +190,68 @@ jobs:
             release/*.exe
             release/*.dmg
             release/*.zip
+
+  # macOS 构建被取消 / 失败后的延时重试（最多 3 次，每次等 5 分钟）。
+  #
+  # 为什么需要：macOS runner 排队久，排不到机器时 GitHub 会把 job 判 cancelled（实测
+  # v2.1.0 的 macOS 构建 attempt=1 就是 completed/cancelled）。而 release 要求三平台
+  # 全成功，缺一份就整单卡住。
+  #
+  # 为什么是独立 job：被取消的是整个 build job，它内部的步骤不会再执行（`if: always()`
+  # 也没用），只能从 job 外面重排。重排用 `gh run rerun --job <macOS job id>` ——
+  # GitHub 会连同依赖它的 job 一起重跑（release 与本 job），于是本 job 会被再次执行，
+  # 形成「检查 → 等 5 分钟 → 重排 → 再检查」的循环，最多 3 次。
+  # 次数按 `jobs?filter=all` 里 macOS job 的 attempt 数算：初始 1 次 + 3 次重试 = 4。
+  #
+  # ⚠️ 只处理 job 级取消 / 失败；整个 run 被取消（例如手动取消）时本 job 也不会跑。
+  retry-macos:
+    name: 重试被取消的 macOS 构建
+    needs: [preflight, e2e, build]
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: 检查 macOS 构建并按需延时重排
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RUN_ID: ${{ github.run_id }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+
+          # filter=all 才看得到历史 attempt；取 run_attempt 最大的那条 = 最新一次。
+          latest=$(gh api "repos/$REPO/actions/runs/$RUN_ID/jobs?per_page=100&filter=all" \
+            --jq '[.jobs[] | select(.name == "构建 macos")] | sort_by(.run_attempt) | last // empty | "\(.run_attempt) \(.id) \(.status) \(.conclusion // "")"')
+
+          if [ -z "$latest" ]; then
+            echo "本次 run 没有 macOS 构建 job（preflight 可能已失败），不重试"
+            exit 0
+          fi
+
+          read -r attempt job_id status conclusion <<<"$latest"
+          echo "macOS 最新：attempt=$attempt job_id=$job_id status=$status conclusion=${conclusion:-无}"
+
+          if [ "$conclusion" = "success" ]; then
+            echo "✅ macOS 构建已成功，无需重试"
+            exit 0
+          fi
+
+          if [ "$status" != "completed" ]; then
+            echo "⏳ macOS 还在 $status，不干预"
+            exit 0
+          fi
+
+          # 初始 1 次 + 最多 3 次重试 = 4 个 attempt
+          if [ "$attempt" -ge 4 ]; then
+            echo "⚠️ 已重试 3 次仍未成功（attempt=$attempt），停止自动重试，交给人工"
+            exit 0
+          fi
+
+          echo "等待 5 分钟后重排 macOS 构建（第 $attempt 次重试 / 3）"
+          sleep 300
+
+          gh run rerun "$RUN_ID" --job "$job_id"
+          echo "已触发 macOS job 重排"
 
   release:
     name: 创建 Release 并上传
