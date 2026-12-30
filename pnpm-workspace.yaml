@@ -22,3 +22,22 @@ minimumReleaseAgeExclude:
   - '@vitest/mocker@5.0.4'
   - '@vitest/spy@5.0.4'
   - vitest@5.0.4
+  - minimatch@11.0.31
+
+# 安全覆盖：app-builder-lib 锁的是 semver ~7.7.3，公告要求 >=7.8.6；钉到 7.8.x 消除
+# 「semver ReDoS」公告（GHSA-22gq-4q8c-9h2c 等）。只动 7.x 这一支，不碰 5/6 两个大版本。
+# minimatch：app-builder-lib 锁 ^10.2.5、@electron/universal 锁 ^9.0.3，两条公告的修复都只在
+# 11.x（GHSA-g3hv-75wg-m249 / GHSA-c859-jr93-m5j4）。两个父包只用到 { dot } / { matchBase }
+# 这类稳定选项，11 仍支持 node 20+，跨 major 钉过去风险低。只覆盖 >=7 的那一支（3.x/5.x 不在公告范围）。
+overrides:
+  'semver@>=7.0.0 <7.8.6': '>=7.8.6'
+  'minimatch@>=7.0.0 <11.0.31': '>=11.0.31'
+  # tar：node-gyp 12.4.0 锁 ^7.5.4，而 7.x 整条线有 15 条公告（修复只在 8.x）。
+  # tar 8 是新 API：extract() 不再返回 Node stream，node-gyp 12 的 pipeline(res.body, …, tar.extract())
+  # 会坏；node-gyp 13.2.0 已改成 extract({ input }) 并依赖 tar ^8.0.2，所以**只能连 node-gyp 一起升**。
+  # engines 要求 node ^22.22.2 || ^24.15.0 || >=26，与本项目 engines.node >=22.12.0 有交集，
+  # 但 node 22.12~22.21 会装不上 —— 升级前请确认 CI 的 node 版本。
+  # app-builder-lib 26.18.0（latest）也锁 ^7.5.7，但它只用了 create(opts,[dir]) / extract({file,cwd,strip})，
+  # 这两个形态在 tar 8 下已冒烟通过，所以 tar 可以被整体覆盖到 8.x。
+  'node-gyp@<13.2.0': '>=13.2.0'
+  'tar@>=7.0.0 <8.2.3': '>=8.2.3'
